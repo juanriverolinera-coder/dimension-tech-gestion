@@ -225,3 +225,32 @@ En la pantalla de recepción, la ficha del cliente debe estar disponible como pu
 El primer acceso de comunicación debe ser un botón visible **“Abrir WhatsApp”** junto al teléfono del cliente. Al pulsarlo, el sistema abrirá WhatsApp o WhatsApp Business en la conversación con ese número, usando el teléfono guardado en la ficha y el formato internacional correspondiente. El botón no debe enviar mensajes automáticamente: la recepcionista revisa y envía el mensaje desde WhatsApp.
 
 Si el cliente no tiene un teléfono válido registrado, el sistema debe indicar que falta o corregir el número antes de ofrecer la apertura de WhatsApp.
+
+
+## 13. Historial de equipos por cliente
+
+Cada ficha de cliente debe mantener un **historial de todos los equipos que ingresó al taller**, no solamente la orden más reciente.
+
+### Vista resumida en la ficha del cliente
+La ficha mostrará una lista de los ingresos anteriores, con datos básicos para identificar cada equipo y su visita:
+- Número de orden.
+- Fecha de ingreso.
+- Marca y modelo.
+- Problema informado al ingresar.
+- Estado actual o resultado final.
+- Fecha de entrega, si corresponde.
+
+Esta vista es un resumen para que recepción pueda reconocer rápidamente qué equipos trajo el cliente y cuándo.
+
+### Vista completa de cada equipo / orden
+Al abrir un ingreso del historial, se accederá a la ficha completa de esa orden, con toda la información registrada durante su paso por el taller, incluyendo:
+- Datos completos del dispositivo e inspección de ingreso.
+- Fotografías y accesorios recibidos, si se registraron.
+- Problema informado por el cliente.
+- Diagnóstico técnico y fallas adicionales detectadas.
+- Reparaciones realizadas y repuestos utilizados.
+- Presupuestos, autorizaciones y comunicaciones asociadas.
+- Técnico responsable y cambios de estado.
+- Pagos, señas, saldo y constancia de entrega, cuando corresponda.
+
+Cada nuevo ingreso del mismo cliente genera una nueva orden y un nuevo registro en su historial. No se debe sobrescribir ni mezclar la información de reparaciones anteriores. El historial debe permitir abrir cualquier orden anterior para consultar exactamente qué se hizo con ese equipo.
