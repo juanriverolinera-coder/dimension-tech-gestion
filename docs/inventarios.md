@@ -168,3 +168,7 @@ Las fichas de repuestos y accesorios podrán incluir fotografías para facilitar
 - Se podrán guardar una o varias fotos por producto, procurando que correspondan al artículo y su variante exacta.
 - Las imágenes se mostrarán en la ficha del producto y en los resultados de búsqueda para ayudar a distinguir modelos, conectores, colores y presentaciones.
 - La fotografía es informativa y no reemplaza el SKU ni los datos de compatibilidad.
+
+
+### Escaneo desde el celular
+El administrador podrá usar la cámara del celular para escanear códigos de barras durante la búsqueda de productos y la recepción de mercadería. El sistema también deberá permitir el uso de un lector externo compatible. Si el artículo no tiene código de barras, se utilizará su código interno o la búsqueda manual.
