@@ -122,11 +122,12 @@ Al preparar una reparación, el técnico podrá agregar los materiales necesario
 
 ### Recepción
 - Puede consultar ambos inventarios: repuestos y accesorios para venta.
-- Puede verificar existencia, disponibilidad y precio de referencia para informar al cliente cuando consulte cuánto cuesta un repuesto o accesorio.
+- Puede verificar existencia, disponibilidad y **precio de venta al cliente** para informar cuánto cuesta un repuesto o accesorio.
+- No puede ver el costo interno de compra que pagó el taller por los productos.
 - Esta consulta no autoriza a modificar existencias, registrar compras, hacer ajustes ni confirmar salidas de stock.
 - Las ventas y los movimientos de inventario se registrarán mediante las funciones habilitadas para ese rol, según se definan los permisos del sistema.
 
 ### Administrador
 - Puede consultar y administrar ambos inventarios, sus costos, precios, movimientos, ajustes y permisos de acceso.
 
-**Criterio de privacidad:** el precio que se informa al cliente debe distinguirse del costo interno de compra del taller. El acceso de recepción al costo interno de compra queda pendiente de confirmación; no se mostrará por defecto.
+**Criterio de privacidad confirmado:** recepción ve el precio de venta al cliente, pero no el costo interno de compra del taller. El costo interno queda reservado para el administrador.
