@@ -92,3 +92,22 @@ Los cambios futuros en el costo de compra o en el precio de venta no deben modif
 - Definir si se registrarán proveedores y datos de compra/factura desde la primera versión.
 - Definir si las ventas de accesorios emitirán comprobante desde el sistema o solo quedarán registradas para control interno.
 - Definir si se manejarán variantes (por ejemplo, color, modelo o capacidad) como productos separados.
+
+
+## 7. Búsqueda simple para el técnico y preparación de materiales
+
+Aunque existan dos inventarios separados, el técnico no debe tener que recorrer categorías o buscar manualmente entre cargadores, cables, fundas y repuestos para encontrar lo que necesita para una reparación.
+
+La ficha de cada orden tendrá una sección **Materiales necesarios**, donde se mostrarán únicamente los artículos vinculados a ese trabajo:
+- Nombre del artículo y tipo: repuesto o accesorio.
+- Compatibilidad con marca y modelo del equipo.
+- Cantidad necesaria.
+- Cantidad disponible y, si corresponde, reservada.
+- Ubicación física en el taller.
+- Estado: disponible, reservado, faltante o pendiente de compra.
+
+El sistema ofrecerá una búsqueda única por nombre, código o modelo compatible, con filtros por tipo y categoría. Así se pueden localizar artículos sin mezclar la administración de los dos inventarios.
+
+Al preparar una reparación, el técnico podrá agregar los materiales necesarios a la orden. El sistema verificará existencias y mostrará faltantes antes de confirmar el presupuesto o comenzar el trabajo. No se reservará ni descontará stock por una simple búsqueda.
+
+**Criterio de uso:** inventarios separados para controlar compras, existencias y movimientos; búsqueda integrada y contextual dentro de la orden para que el técnico encuentre rápidamente lo que necesita.
