@@ -187,3 +187,7 @@ Tanto repuestos como accesorios tendrán una ficha con estos datos:
 - **Aviso de stock bajo:** umbral mínimo configurable por producto. El sistema avisará cuando la cantidad disponible llegue al mínimo o quede por debajo; para repuestos se tendrá en cuenta lo reservado.
 
 El código local será obligatorio aunque el producto tenga código de barras. El código de barras no reemplaza al identificador interno.
+
+
+### Configuración individual del stock mínimo
+El stock mínimo se configurará **por producto**, tanto para repuestos como para accesorios. El administrador podrá establecer y modificar el umbral de cada artículo según su rotación y necesidad de reposición. El sistema generará un aviso cuando la cantidad disponible alcance o quede por debajo de ese mínimo. En repuestos, la cantidad disponible se calcula descontando las unidades reservadas; en accesorios, se considera la existencia disponible para la venta.
