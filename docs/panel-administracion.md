@@ -53,3 +53,24 @@ Esta vista analítica corresponde al administrador, que puede consultar ambos in
 - Una venta se contabiliza cuando queda confirmada.
 - Una devolución confirmada reduce las unidades vendidas netas.
 - Los movimientos deben conservar su vínculo con la orden de trabajo o la venta para poder auditar los resultados.
+
+## Sugerencias de reposición
+
+El panel de administración ofrecerá sugerencias para ayudar a decidir qué repuestos y accesorios conviene volver a comprar. Estas sugerencias serán informativas: **no crearán pedidos ni compras automáticamente**.
+
+Para cada producto, el sistema tendrá en cuenta:
+- Stock disponible actual y stock mínimo configurado.
+- Unidades consumidas en reparaciones confirmadas, para repuestos.
+- Unidades vendidas netas de devoluciones, para accesorios.
+- Ritmo de consumo o venta durante el período seleccionado.
+- Productos reservados y órdenes que esperan ese repuesto, cuando corresponda.
+- Tiempo de reposición estimado, si el administrador lo configuró.
+
+La sugerencia podrá mostrar:
+- Producto, código y tipo de inventario.
+- Stock disponible y mínimo.
+- Consumo o ventas recientes.
+- Motivo de la sugerencia (por ejemplo, stock bajo, alta rotación o demanda sostenida).
+- Cantidad orientativa a reponer, claramente identificada como estimación.
+
+El administrador podrá revisar la sugerencia y decidir si registra una compra. La decisión final, la carga de la compra y la entrada de mercadería seguirán siendo exclusivas del administrador.
