@@ -210,3 +210,18 @@ El acceso a las órdenes depende del rol de cada usuario:
 La asignación de una orden y cada cambio de responsable deben quedar registrados con fecha, hora y usuario. Los permisos deben aplicarse también a las búsquedas, filtros, notificaciones y accesos directos: un técnico no debe poder abrir una orden ajena pegando su enlace o número.
 
 La definición de permisos para recepción y otros perfiles se completará al diseñar los usuarios del sistema.
+
+
+### Recepción
+- Puede crear y actualizar la ficha de clientes y registrar el ingreso de dispositivos.
+- Puede consultar las órdenes necesarias para la atención al cliente y, en particular, debe tener una vista clara de las órdenes **terminadas y pendientes de entrega**.
+- Puede comunicarse con el cliente por WhatsApp y registrar pagos y entregas.
+- No puede modificar el diagnóstico técnico ni los datos técnicos de reparación cargados por el técnico, salvo que se defina un permiso administrativo específico.
+- Puede consultar el estado de las órdenes para informar al cliente.
+
+#### Ficha de cliente y acceso rápido a WhatsApp
+En la pantalla de recepción, la ficha del cliente debe estar disponible como punto central de atención. Debe mostrar sus datos de contacto y permitir consultar sus órdenes asociadas.
+
+El primer acceso de comunicación debe ser un botón visible **“Abrir WhatsApp”** junto al teléfono del cliente. Al pulsarlo, el sistema abrirá WhatsApp o WhatsApp Business en la conversación con ese número, usando el teléfono guardado en la ficha y el formato internacional correspondiente. El botón no debe enviar mensajes automáticamente: la recepcionista revisa y envía el mensaje desde WhatsApp.
+
+Si el cliente no tiene un teléfono válido registrado, el sistema debe indicar que falta o corregir el número antes de ofrecer la apertura de WhatsApp.
