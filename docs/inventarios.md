@@ -157,3 +157,14 @@ El procedimiento será el mismo para el inventario de repuestos y el inventario 
 
 ### Trazabilidad
 Cada ingreso confirmado conservará el usuario administrador que lo registró, fecha y hora, inventario, productos, cantidades, proveedor, referencia de factura/comprobante y costos unitarios cargados. Una corrección posterior deberá quedar asentada como ajuste, sin borrar el ingreso original.
+
+
+## 10. Fotografías de productos
+
+Las fichas de repuestos y accesorios podrán incluir fotografías para facilitar su identificación visual.
+
+- El administrador podrá tomar una foto con la cámara del celular o cargar una imagen existente al crear o editar un producto.
+- Las fotos serán opcionales: ningún producto quedará impedido de ingresar al inventario por no tener imagen.
+- Se podrán guardar una o varias fotos por producto, procurando que correspondan al artículo y su variante exacta.
+- Las imágenes se mostrarán en la ficha del producto y en los resultados de búsqueda para ayudar a distinguir modelos, conectores, colores y presentaciones.
+- La fotografía es informativa y no reemplaza el SKU ni los datos de compatibilidad.
