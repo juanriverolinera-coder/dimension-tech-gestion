@@ -254,3 +254,40 @@ Al abrir un ingreso del historial, se accederá a la ficha completa de esa orden
 - Pagos, señas, saldo y constancia de entrega, cuando corresponda.
 
 Cada nuevo ingreso del mismo cliente genera una nueva orden y un nuevo registro en su historial. No se debe sobrescribir ni mezclar la información de reparaciones anteriores. El historial debe permitir abrir cualquier orden anterior para consultar exactamente qué se hizo con ese equipo.
+
+
+## 14. Ingresos por garantía de trabajos realizados
+
+Cuando un cliente vuelva porque considera que un trabajo anterior está cubierto por garantía, el sistema debe permitir registrar el ingreso como **reclamo de garantía**, sin generar una nueva orden de trabajo común ni perder el historial original.
+
+### Búsqueda y vinculación
+- Recepción busca al cliente y localiza la orden original por número de orden, teléfono, cliente o equipo.
+- Se selecciona la reparación o el trabajo anterior al que corresponde el reclamo.
+- El nuevo ingreso queda registrado como un **evento/visita de garantía vinculado a la orden original**. No se crea una nueva orden comercial ni se duplica el historial del equipo.
+- Se conservan la fecha del reclamo, el motivo informado por el cliente, el estado físico del equipo al volver y las fotografías actuales, cuando corresponda.
+
+### Evaluación de garantía
+- El sistema muestra la fecha del trabajo original, qué reparación se realizó, qué repuestos se utilizaron y las condiciones/plazo de garantía registrados para ese trabajo.
+- El técnico revisa el equipo y determina si la falla actual está relacionada con el trabajo o repuesto garantizado.
+- El reclamo puede quedar como **Pendiente de evaluación**, **Garantía aprobada** o **Garantía no cubierta**, con el motivo y responsable registrados.
+- No se debe aprobar automáticamente un reclamo solo porque el equipo ya tenga una reparación anterior.
+
+### Si la garantía es aprobada
+- Se registra el trabajo realizado en garantía dentro del historial de la orden original, como una intervención posterior, sin borrar ni modificar lo que se hizo inicialmente.
+- Se registran diagnóstico, tareas, repuestos utilizados, técnico y fechas.
+- Los costos internos y movimientos de inventario se registran para control del taller, aunque no se cobre al cliente cuando corresponda a una cobertura sin cargo.
+- Se deja constancia de la devolución del equipo al cliente.
+
+### Si la garantía no está cubierta
+- Se registra el motivo de la decisión y se comunica al cliente.
+- Si el cliente desea una reparación paga, se solicita su autorización y se genera una nueva orden de trabajo vinculada como antecedente a la orden original. Esa nueva reparación no debe mezclarse con el reclamo de garantía.
+
+### Historial y trazabilidad
+La ficha del cliente y la del equipo deben mostrar que hubo un reclamo de garantía, su resultado y la intervención realizada. La orden original conserva su información histórica y el reclamo queda agregado como un registro relacionado.
+
+### Datos que deben definirse
+- Plazos y condiciones de garantía por tipo de reparación y repuesto.
+- Exclusiones aplicables y quién tiene autoridad para aprobar excepciones.
+- Si el plazo se cuenta desde la reparación, la entrega u otra fecha acordada.
+
+Hasta definir esos criterios, el sistema debe permitir registrar la garantía ofrecida en cada trabajo, sin imponer un plazo único para todos los servicios.
