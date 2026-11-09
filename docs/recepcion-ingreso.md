@@ -190,3 +190,23 @@ La pantalla principal debe priorizar el trabajo operativo del taller. Al ingresa
 La lista debe permitir buscar y filtrar por número de orden, cliente, equipo, estado y técnico. También debe poder ordenarse por antigüedad y prioridad.
 
 Una orden no debe aparecer como **lista para reparar** si el cliente no autorizó el presupuesto o si falta un repuesto necesario. En esos casos debe mostrarse en su sección de espera con el motivo claramente indicado.
+
+
+## 12. Roles y visibilidad de las órdenes
+
+El acceso a las órdenes depende del rol de cada usuario:
+
+### Técnico
+- Ve las órdenes de trabajo que tiene asignadas.
+- Puede abrir la ficha de esas órdenes y cargar el diagnóstico, las fallas detectadas, los repuestos, el presupuesto técnico y el avance de la reparación.
+- Recibe avisos relacionados con sus órdenes asignadas, especialmente cuando el cliente autoriza y el trabajo puede comenzar.
+- No puede consultar las órdenes asignadas a otros técnicos ni acceder a la vista global del taller.
+
+### Administrador
+- Puede consultar todas las órdenes del taller, sin importar qué técnico tenga asignado cada trabajo.
+- Puede ver el estado general, reasignar órdenes y supervisar el trabajo.
+- Puede acceder a los avisos y al historial de todas las órdenes.
+
+La asignación de una orden y cada cambio de responsable deben quedar registrados con fecha, hora y usuario. Los permisos deben aplicarse también a las búsquedas, filtros, notificaciones y accesos directos: un técnico no debe poder abrir una orden ajena pegando su enlace o número.
+
+La definición de permisos para recepción y otros perfiles se completará al diseñar los usuarios del sistema.
