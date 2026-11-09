@@ -125,9 +125,12 @@ Al preparar una reparación, el técnico podrá agregar los materiales necesario
 - Puede verificar existencia, disponibilidad y **precio de venta al cliente** para informar cuánto cuesta un repuesto o accesorio.
 - No puede ver el costo interno de compra que pagó el taller por los productos.
 - Esta consulta no autoriza a modificar existencias, registrar compras, hacer ajustes ni confirmar salidas de stock.
+- Puede consultar los precios de venta al público, pero no modificarlos ni registrar compras o entradas de mercadería.
 - Las ventas y los movimientos de inventario se registrarán mediante las funciones habilitadas para ese rol, según se definan los permisos del sistema.
 
 ### Administrador
 - Puede consultar y administrar ambos inventarios, sus costos, precios, movimientos, ajustes y permisos de acceso.
+- Es el único rol autorizado para registrar compras y entradas de mercadería.
+- Es el único rol autorizado para crear o modificar los precios de venta al público de repuestos y accesorios. Recepción puede consultar esos precios, pero no cambiarlos.
 
 **Criterio de privacidad confirmado:** recepción ve el precio de venta al cliente, pero no el costo interno de compra del taller. El costo interno queda reservado para el administrador.
