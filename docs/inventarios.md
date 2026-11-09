@@ -1,0 +1,94 @@
+# Inventarios de Dimensión Tech
+
+## Objetivo
+
+El sistema tendrá **dos inventarios diferenciados**, porque cumplen funciones distintas y tienen movimientos diferentes:
+
+1. **Inventario de repuestos:** piezas destinadas principalmente a diagnósticos y reparaciones de equipos.
+2. **Inventario de accesorios para venta:** productos ofrecidos directamente a los clientes, como fundas, vidrios templados, cargadores, cables, auriculares y otros accesorios.
+
+Los dos inventarios estarán disponibles desde el panel de administración, pero sus existencias, movimientos, costos y precios se controlarán por separado.
+
+## 1. Inventario de repuestos
+
+Cada repuesto tendrá, como mínimo:
+- Código interno o SKU.
+- Nombre y descripción.
+- Marca, modelo o familia de equipos compatibles.
+- Proveedor, si se conoce.
+- Ubicación física dentro del taller.
+- Costo de compra.
+- Precio que se incluirá en el presupuesto al cliente.
+- Existencia física.
+- Cantidad reservada para órdenes.
+- Cantidad disponible.
+- Stock mínimo y alerta de reposición.
+
+### Relación con las órdenes de reparación
+- Al preparar un presupuesto, el sistema consulta si hay existencias suficientes, pero todavía no descuenta unidades.
+- Cuando el cliente autoriza el presupuesto, el sistema puede reservar las piezas disponibles para esa orden.
+- La reserva no equivale a consumo: el stock físico se descuenta cuando el técnico confirma que utilizó el repuesto.
+- Si no hay unidades suficientes, se informa el faltante y la orden queda a la espera del repuesto cuando sea necesario.
+- Si se cancela la reparación o ya no se necesita la pieza, se libera la reserva.
+- Si se devuelve una pieza sin utilizar, se registra su devolución al inventario.
+- Los repuestos utilizados durante una reparación en garantía también generan un movimiento de salida, asociado al reclamo y a la orden original.
+
+## 2. Inventario de accesorios para venta
+
+Cada accesorio tendrá, como mínimo:
+- Código interno o SKU.
+- Nombre y descripción.
+- Categoría (fundas, protectores, cargadores, cables, audio, etc.).
+- Marca y modelo o compatibilidad, cuando corresponda.
+- Proveedor.
+- Costo de compra.
+- Precio de venta al público.
+- Existencia física y cantidad disponible.
+- Stock mínimo y alerta de reposición.
+- Ubicación dentro del local.
+
+### Movimientos de venta
+- La venta confirmada descuenta las unidades del inventario de accesorios.
+- Se registra fecha, producto, cantidad, precio aplicado, descuento si lo hubiera y usuario que realizó la operación.
+- Deben poder registrarse devoluciones, cambios, productos fallados y ajustes de stock, dejando motivo y responsable.
+- La venta de un accesorio no debe modificar el inventario de repuestos.
+
+## 3. Movimientos y trazabilidad
+
+Ambos inventarios tendrán un historial de movimientos que permita identificar:
+- Ingreso por compra.
+- Salida por uso en reparación o por venta, según el inventario.
+- Reserva y liberación de reserva, para repuestos.
+- Devolución.
+- Ajuste por diferencia o rotura.
+- Fecha y hora.
+- Cantidad.
+- Costo registrado cuando corresponda.
+- Usuario responsable.
+- Orden de trabajo o venta relacionada, cuando corresponda.
+
+No se debe borrar un movimiento confirmado: las correcciones se realizan mediante un movimiento compensatorio o ajuste con motivo, para conservar la trazabilidad.
+
+## 4. Alertas y consultas
+
+El panel permitirá consultar cada inventario por separado y mostrar:
+- Productos con stock disponible.
+- Productos reservados.
+- Productos por debajo del mínimo.
+- Productos sin existencias.
+- Movimientos recientes.
+- Historial de entradas y salidas.
+- Necesidades de reposición.
+
+Las alertas de repuestos deben poder relacionarse con órdenes que esperan una pieza. Las alertas de accesorios deben ayudar a reponer productos de venta.
+
+## 5. Costos y precios históricos
+
+Los cambios futuros en el costo de compra o en el precio de venta no deben modificar operaciones anteriores. Cada orden y cada venta conservarán el costo y precio que tenían registrados al momento de la operación.
+
+## 6. Decisiones pendientes
+
+- Definir si un mismo artículo puede existir en ambos inventarios o si cada código pertenece exclusivamente a uno.
+- Definir si se registrarán proveedores y datos de compra/factura desde la primera versión.
+- Definir si las ventas de accesorios emitirán comprobante desde el sistema o solo quedarán registradas para control interno.
+- Definir si se manejarán variantes (por ejemplo, color, modelo o capacidad) como productos separados.
