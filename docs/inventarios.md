@@ -134,3 +134,26 @@ Al preparar una reparación, el técnico podrá agregar los materiales necesario
 - Es el único rol autorizado para crear o modificar los precios de venta al público de repuestos y accesorios. Recepción puede consultar esos precios, pero no cambiarlos.
 
 **Criterio de privacidad confirmado:** recepción ve el precio de venta al cliente, pero no el costo interno de compra del taller. El costo interno queda reservado para el administrador.
+
+
+## 9. Registro de compras y entrada de mercadería
+
+El procedimiento será el mismo para el inventario de repuestos y el inventario de accesorios. **Solo el administrador** podrá registrar compras, dar de alta productos y confirmar entradas de mercadería.
+
+### Carga de productos recibidos
+1. El administrador inicia un registro de ingreso y selecciona el inventario correspondiente: repuestos o accesorios.
+2. Puede escanear el código de barras del producto para identificarlo, si tiene uno.
+3. **El código de barras es opcional.** Si el producto no tiene código o no puede escanearse, el administrador podrá buscarlo por nombre o código interno, o darlo de alta manualmente.
+4. El administrador ingresa la cantidad recibida de cada producto.
+5. Registra los datos de la compra: proveedor, fecha, factura o comprobante y costo unitario, cuando correspondan.
+6. Antes de confirmar, el sistema muestra un resumen de los productos y cantidades ingresadas.
+7. Al confirmar, el sistema actualiza las existencias y guarda el movimiento en el historial.
+
+### Identificación de productos
+- El código de barras, cuando exista, sirve como medio rápido de búsqueda, pero nunca será un requisito para registrar mercadería.
+- Cada producto tendrá un identificador interno obligatorio generado por el sistema, aunque no tenga código de barras.
+- Si el producto ya existe, el ingreso suma la cantidad recibida a su stock; no debe crear un producto duplicado.
+- Si no existe, el administrador podrá crear su ficha y luego registrar la cantidad recibida.
+
+### Trazabilidad
+Cada ingreso confirmado conservará el usuario administrador que lo registró, fecha y hora, inventario, productos, cantidades, proveedor, referencia de factura/comprobante y costos unitarios cargados. Una corrección posterior deberá quedar asentada como ajuste, sin borrar el ingreso original.
