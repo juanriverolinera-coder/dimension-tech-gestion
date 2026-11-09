@@ -123,3 +123,40 @@ Se prevé integrar WhatsApp Business con el sistema para centralizar las comunic
 - Antes de enviar mensajes, se deberán respetar los requisitos de consentimiento, plantillas y ventanas de conversación aplicables a WhatsApp Business Platform.
 
 **Alcance confirmado por el usuario:** desea que las respuestas de WhatsApp se reciban en el sistema y que la orden se actualice automáticamente cuando la respuesta sea clara y pueda asociarse sin dudas a una orden.
+
+
+## 9. Diagnóstico técnico y preparación del presupuesto
+
+El diagnóstico debe realizarse antes de preparar o enviar cualquier presupuesto.
+
+1. La orden queda disponible para el técnico asignado.
+2. El técnico revisa el dispositivo y realiza las pruebas necesarias.
+3. Registra el **diagnóstico técnico**, diferenciándolo del problema que informó el cliente al ingresar el equipo.
+4. Indica si encontró la falla mencionada por el cliente, si no pudo reproducirla o si detectó otras fallas adicionales.
+5. Detalla cada reparación recomendada y los repuestos necesarios. Para cada repuesto se registran, cuando corresponda, descripción, cantidad, costo para el taller y precio considerado en el presupuesto.
+6. Registra mano de obra y cualquier otro concepto que corresponda.
+7. Con esa información prepara el presupuesto. La recepción lo revisa y lo comunica al cliente por WhatsApp.
+8. La reparación **no comienza hasta que el cliente autorice el presupuesto**. La autorización debe quedar registrada en la orden.
+
+La ficha debe conservar por separado:
+- Problema informado por el cliente.
+- Resultado de la revisión y diagnóstico del técnico.
+- Fallas adicionales detectadas.
+- Reparaciones propuestas y repuestos.
+- Presupuesto enviado y versión vigente.
+- Decisión del cliente y fecha/hora de autorización o rechazo.
+
+## 10. Avisos visibles cuando el cliente responde por WhatsApp
+
+Cuando el cliente autorice el presupuesto por WhatsApp, el sistema debe avisar de forma visible al personal para que la autorización no pase inadvertida aunque nadie esté mirando esa conversación o la orden en ese momento.
+
+El aviso debe:
+- Aparecer como notificación destacada en el panel principal y en la sección de notificaciones.
+- Mostrar un texto claro, por ejemplo: **“Cliente autorizó la reparación – Orden DT-2026-00001”**.
+- Identificar al cliente y el equipo, y permitir abrir directamente la orden.
+- Marcar la orden con una señal visual de **Autorización recibida**.
+- Permanecer como pendiente/no leída hasta que alguien responsable la abra o la marque como atendida.
+- Registrar fecha y hora de recepción, y quién atendió la notificación.
+- Si hay un técnico asignado, avisarle también que puede comenzar el trabajo, siempre que no falten repuestos u otras condiciones.
+
+Si el cliente rechaza el presupuesto, pide aclaraciones o envía una respuesta ambigua, el sistema debe generar el aviso correspondiente para recepción y aplicar las reglas de actualización de estado ya definidas. Una respuesta ambigua nunca debe habilitar el inicio de la reparación.
