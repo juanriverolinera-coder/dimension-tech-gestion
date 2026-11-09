@@ -5,8 +5,12 @@ El panel debe ofrecer una vista rápida del funcionamiento de Dimensión Tech y 
 
 ## Indicadores de inventario y movimiento
 
-### Repuestos más utilizados
-Mostrar un ranking de los repuestos con mayor consumo real en reparaciones. El cálculo se basa en las unidades cuyo uso fue confirmado por el técnico y quedó registrado en una orden de trabajo; las reservas no cuentan como consumo.
+### Rankings de repuestos utilizados
+Mostrar dos rankings independientes:
+- **Más utilizados:** repuestos con mayor consumo real en reparaciones.
+- **Menos utilizados:** repuestos con menor consumo real en reparaciones.
+
+El cálculo se basa en las unidades cuyo uso fue confirmado por el técnico y quedó registrado en una orden de trabajo; las reservas no cuentan como consumo. Los productos sin movimientos en el período deben poder identificarse como tales.
 
 Cada fila debe mostrar:
 - Código y nombre del repuesto.
@@ -14,8 +18,12 @@ Cada fila debe mostrar:
 - Cantidad disponible y stock mínimo.
 - Indicador de stock bajo, cuando corresponda.
 
-### Productos más vendidos
-Mostrar un ranking independiente de accesorios y productos vendidos. El cálculo se basa en ventas confirmadas, descontando devoluciones registradas para evitar inflar las cantidades.
+### Rankings de productos vendidos
+Mostrar dos rankings independientes:
+- **Más vendidos:** productos con mayor cantidad de unidades vendidas.
+- **Menos vendidos:** productos con menor cantidad de unidades vendidas.
+
+El cálculo se basa en ventas confirmadas, descontando devoluciones registradas para obtener unidades vendidas netas. Los productos sin ventas en el período deben poder identificarse como tales.
 
 Cada fila debe mostrar:
 - Código y nombre del producto.
@@ -25,12 +33,13 @@ Cada fila debe mostrar:
 
 ## Filtros y lectura de tendencias
 - Permitir consultar períodos predefinidos (hoy, últimos 7 días, mes actual) y un rango de fechas personalizado.
-- Mostrar por separado el ranking de repuestos utilizados y el de productos vendidos; no mezclar consumos de reparaciones con ventas.
-- Ordenar cada ranking de mayor a menor movimiento.
+- Mostrar por separado los rankings de repuestos utilizados y los rankings de productos vendidos; no mezclar consumos de reparaciones con ventas.
+- Ordenar los rankings de mayor a menor o de menor a mayor movimiento, según corresponda.
 - Facilitar la comparación de períodos para detectar aumentos o bajas de consumo y venta, cuando haya datos suficientes.
+- Permitir identificar productos sin movimientos durante el período seleccionado.
 
 ## Alertas dentro del panel
-- Avisos de stock bajo o sin stock, según el mínimo configurado individualmente para cada producto.
+- Avisos de stock bajo o sin stock, según el mínimo configurado individualmente por cada producto.
 - En repuestos, calcular disponibilidad descontando las unidades reservadas.
 - En accesorios, considerar las unidades disponibles para la venta.
 - Los avisos se muestran dentro del panel de administración; no se define envío automático por WhatsApp.
