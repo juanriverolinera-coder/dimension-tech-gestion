@@ -172,3 +172,18 @@ Las fichas de repuestos y accesorios podrán incluir fotografías para facilitar
 
 ### Escaneo desde el celular
 El administrador podrá usar la cámara del celular para escanear códigos de barras durante la búsqueda de productos y la recepción de mercadería. El sistema también deberá permitir el uso de un lector externo compatible. Si el artículo no tiene código de barras, se utilizará su código interno o la búsqueda manual.
+
+
+## 11. Datos principales de la ficha de inventario
+
+Tanto repuestos como accesorios tendrán una ficha con estos datos:
+- **Código local:** identificador interno único y obligatorio, asignado por el sistema.
+- **Código de barras:** opcional; se podrá escanear con la cámara del celular o un lector externo.
+- **Nombre del producto.**
+- **Descripción breve.**
+- **Cantidad:** existencia física; para repuestos también se distinguirán las unidades reservadas y disponibles.
+- **Precio de compra:** costo unitario interno, visible únicamente para el administrador.
+- **Precio de venta:** precio al cliente, consultable por recepción y modificable únicamente por el administrador.
+- **Aviso de stock bajo:** umbral mínimo configurable por producto. El sistema avisará cuando la cantidad disponible llegue al mínimo o quede por debajo; para repuestos se tendrá en cuenta lo reservado.
+
+El código local será obligatorio aunque el producto tenga código de barras. El código de barras no reemplaza al identificador interno.
