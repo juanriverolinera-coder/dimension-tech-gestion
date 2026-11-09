@@ -94,3 +94,32 @@ Los estados deben poder cambiarse desde la ficha de la orden y guardar fecha, ho
 - Si se detallan accesorios recibidos junto con el equipo.
 - Si el cliente firma una constancia de recepción.
 - Datos definitivos que aparecerán en el ticket y tamaño/formato de la etiqueta.
+
+
+## 8. Comunicación con el cliente por WhatsApp Business
+
+Se prevé integrar WhatsApp Business con el sistema para centralizar las comunicaciones de cada orden de trabajo.
+
+### Flujo propuesto para presupuestos
+
+1. El técnico registra el diagnóstico, la reparación recomendada y los repuestos necesarios.
+2. El sistema calcula o presenta el costo de los repuestos y el presupuesto de reparación.
+3. La persona responsable de recepción revisa y autoriza el envío del presupuesto.
+4. El sistema envía al cliente un mensaje de WhatsApp con el número de orden, identificación del equipo, diagnóstico resumido, reparación propuesta e importe.
+5. El cliente puede aceptar o rechazar el presupuesto mediante una respuesta o una opción de confirmación.
+6. La respuesta recibida se asocia a la orden correspondiente y el sistema actualiza su estado:
+   - Si acepta: registrar la autorización y pasar a **En reparación**, siempre que estén dadas las condiciones para comenzar.
+   - Si rechaza: registrar el rechazo y dejar la orden pendiente de definir la devolución/cierre.
+   - Si pide aclaraciones o no responde: mantener **Esperando respuesta / aprobación** y permitir seguimiento.
+7. Guardar fecha y hora del mensaje, respuesta recibida y resultado de la actualización.
+
+### Integración y controles
+
+- La integración automática se realizará mediante la API oficial de WhatsApp Business y un mecanismo de recepción de mensajes (webhook), sujeto a la configuración y aprobación de Meta.
+- Cada conversación deberá vincularse con el número de teléfono del cliente y el número de orden. Si hay más de una orden abierta o la respuesta es ambigua, no se cambiará ningún estado automáticamente: se enviará a revisión de recepción.
+- El sistema no debe interpretar un mensaje ambiguo como autorización de reparación.
+- La recepcionista podrá revisar y corregir manualmente el estado cuando sea necesario, dejando registro de quién realizó el cambio.
+- Si WhatsApp no está disponible, debe existir una alternativa para registrar manualmente la comunicación y la decisión del cliente.
+- Antes de enviar mensajes, se deberán respetar los requisitos de consentimiento, plantillas y ventanas de conversación aplicables a WhatsApp Business Platform.
+
+**Alcance confirmado por el usuario:** desea que las respuestas de WhatsApp se reciban en el sistema y que la orden se actualice automáticamente cuando la respuesta sea clara y pueda asociarse sin dudas a una orden.
