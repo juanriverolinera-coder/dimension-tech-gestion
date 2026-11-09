@@ -160,3 +160,33 @@ El aviso debe:
 - Si hay un técnico asignado, avisarle también que puede comenzar el trabajo, siempre que no falten repuestos u otras condiciones.
 
 Si el cliente rechaza el presupuesto, pide aclaraciones o envía una respuesta ambigua, el sistema debe generar el aviso correspondiente para recepción y aplicar las reglas de actualización de estado ya definidas. Una respuesta ambigua nunca debe habilitar el inicio de la reparación.
+
+
+## 11. Pantalla principal del panel de gestión
+
+La pantalla principal debe priorizar el trabajo operativo del taller. Al ingresar, el usuario verá primero la **lista de órdenes listas para reparar**, es decir, órdenes cuyo presupuesto fue autorizado y que tienen disponibles los repuestos y las condiciones necesarias para comenzar.
+
+### Orden de prioridad de la pantalla
+
+1. **Avisos importantes pendientes:** autorizaciones recibidas por WhatsApp, respuestas que requieren revisión y alertas relevantes.
+2. **Órdenes listas para reparar:** presupuestos autorizados y repuestos disponibles. Deben destacarse para que el técnico pueda comenzar.
+3. **Órdenes en reparación:** trabajos que ya están en curso.
+4. **Órdenes bloqueadas o en espera:** por ejemplo, esperando repuesto, autorización o información del cliente.
+5. **Órdenes terminadas pendientes de entrega:** equipos listos para retirar.
+
+### Datos visibles en la lista principal
+
+- Número de orden.
+- Fecha de ingreso y antigüedad de la orden.
+- Cliente.
+- Marca y modelo del equipo.
+- Trabajo o falla principal.
+- Estado actual.
+- Técnico asignado.
+- Autorización del cliente.
+- Disponibilidad de repuestos.
+- Acción para abrir la ficha de la orden.
+
+La lista debe permitir buscar y filtrar por número de orden, cliente, equipo, estado y técnico. También debe poder ordenarse por antigüedad y prioridad.
+
+Una orden no debe aparecer como **lista para reparar** si el cliente no autorizó el presupuesto o si falta un repuesto necesario. En esos casos debe mostrarse en su sección de espera con el motivo claramente indicado.
