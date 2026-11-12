@@ -4,14 +4,16 @@ Estado: comparación de patrones documentados; no se propone reemplazar el siste
 
 ## 1. Odoo
 
-La documentación oficial de Odoo 18 identifica los módulos argentinos `l10n_ar`, `l10n_ar_reports` y `l10n_ar_edi`; este último implementa los requisitos técnicos y funcionales de facturación electrónica mediante web service.
+La documentación oficial vigente de Odoo 19 identifica los módulos argentinos `l10n_ar`, `l10n_ar_reports` y `l10n_ar_edi`; este último implementa la facturación electrónica mediante servicios web de ARCA. La documentación distingue expresamente WSFEv1 para comprobantes A/B/C/M sin detalle de artículos y documenta sincronización de secuencia con ARCA, consulta del último número y consulta de comprobantes ya emitidos para auditoría.
 
-Fuente: https://www.odoo.com/documentation/18.0/applications/finance/fiscal_localizations/argentina.html
+Fuente: https://www.odoo.com/documentation/19.0/es/applications/finance/fiscal_localizations/argentina.html
 
 Patrón aprovechable:
 - Localización fiscal separada del núcleo de ventas.
-- Configuración fiscal por compañía.
-- Integración de comprobantes como parte del circuito contable, no como simple impresión de tickets.
+- Configuración fiscal por compañía, régimen y punto de venta.
+- Selección de servicio WSFEv1 según el tipo de comprobante.
+- Sincronización de secuencia contra ARCA y herramientas de consulta posterior.
+- La factura autorizada conserva CAE y vencimiento, y admite notas de crédito/débito para correcciones.
 
 Límite para Dimensión Tech: la documentación consultada acredita la localización ARCA, pero no prueba por sí sola compatibilidad con la API Point Smart y el hardware N950 concreto. No se debe asumir que un módulo de pagos online equivale a integración física de terminal.
 
