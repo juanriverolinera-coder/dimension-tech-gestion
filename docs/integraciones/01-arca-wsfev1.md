@@ -52,7 +52,9 @@ Fuente: https://www.arca.gob.ar/ws/documentacion/certificados.asp
 
 ## 5. Reutilización de software
 
-### Candidato principal a evaluar
+### Candidatos reutilizables evaluados
+
+**Candidato recomendado para evaluación:**
 
 Repositorio: https://github.com/fr4ncisx/arca-sdk-java
 
@@ -63,7 +65,8 @@ Repositorio: https://github.com/fr4ncisx/arca-sdk-java
 - No está publicado en Maven Central según su README; exige compilar/instalar desde el código fuente.
 - El proyecto se identifica como beta-release.
 - El changelog 1.3.0 incorpora el tipo explícito de condición IVA del receptor.
-- El propio proyecto aclara que las pruebas reales de homologación son optativas y pueden quedar sin ejecutar. Por lo tanto, un build verde no prueba conectividad real ni autorización de comprobantes.
+- Actualiza Bouncy Castle a 1.86 y documenta controles de seguridad, recuperación ante timeout y pruebas optativas de homologación.
+- El propio proyecto aclara que las pruebas reales de homologación pueden quedar sin ejecutar. Un build verde no prueba conectividad real ni autorización de comprobantes.
 
 Fuentes:
 - https://github.com/fr4ncisx/arca-sdk-java
@@ -71,9 +74,27 @@ Fuentes:
 - https://github.com/fr4ncisx/arca-sdk-java/blob/main/SECURITY.md
 - https://github.com/fr4ncisx/arca-sdk-java/blob/main/LICENSE
 
+**Alternativa secundaria evaluada:**
+
+Repositorio: https://github.com/santiescobares/j-arca
+
+- Implementa WSAA, WSFEv1, consulta de padrón, WSCDC y QR; incluye starter Spring Boot.
+- Licencia declarada: Apache-2.0.
+- Requiere Java 21+ y Maven 3.9+.
+- Distribución documentada mediante JitPack.
+- Su POM consultado declara Bouncy Castle 1.78.1; requiere revisión de vulnerabilidades y actualización antes de adoptarlo.
+- Tiene pruebas de homologación opcionales, que requieren certificado y CUIT de prueba.
+
+Fuentes:
+- https://github.com/santiescobares/j-arca
+- https://github.com/santiescobares/j-arca/blob/main/pom.xml
+- https://github.com/santiescobares/j-arca/blob/main/LICENSE
+
+**Resultado de comparación:** se prefiere evaluar primero `fr4ncisx/arca-sdk-java` por su línea Java 17, actualización criptográfica más reciente y controles documentados para operaciones con resultado incierto. `j-arca` queda registrado como alternativa de respaldo, no como dependencia aprobada.
+
 ### Decisión
 
-No reescribir SOAP, WSAA ni los modelos WSFEv1 desde cero si el SDK supera la evaluación. Integrarlo detrás de una interfaz propia `ArcaGateway` para que el resto del sistema no dependa del proveedor comunitario. Fijar una versión/commit exactos, revisar dependencias y licencia, ejecutar tests unitarios y de seguridad, y completar homologación antes de habilitar producción.
+No reescribir SOAP, WSAA ni los modelos WSFEv1 desde cero si el SDK recomendado supera la evaluación. Integrarlo detrás de una interfaz propia `ArcaGateway` para que el resto del sistema no dependa del proveedor comunitario. Fijar una versión/commit exactos, revisar dependencias y licencia, ejecutar tests unitarios y de seguridad, y completar homologación antes de habilitar producción.
 
 Si el SDK no supera esa validación, conservar el adaptador y reemplazar solo su implementación por un cliente SOAP basado en WSDL oficial. No importar código de repositorios Odoo/Python a la aplicación Java.
 
