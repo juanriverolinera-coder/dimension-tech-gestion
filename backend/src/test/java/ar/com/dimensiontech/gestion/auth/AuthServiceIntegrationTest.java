@@ -21,6 +21,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.equipment.EquipmentService equipment;
     @Autowired private ar.com.dimensiontech.gestion.orders.OrderService orders;
     @Autowired private ar.com.dimensiontech.gestion.interventions.InterventionService interventions;
+    @Autowired private ar.com.dimensiontech.gestion.inventory.InventoryService inventory;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -84,6 +85,48 @@ class AuthServiceIntegrationTest {
                     patron_bloqueo_declarado BOOLEAN, consentimiento_diagnostico BOOLEAN,
                     consentimiento_datos BOOLEAN, condiciones_aceptadas_version VARCHAR(32),
                     creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.productos (
+                    id UUID PRIMARY KEY, sku VARCHAR(48), nombre VARCHAR(180), categoria_id UUID,
+                    tipo_producto VARCHAR(24), unidad_medida VARCHAR(16), controla_stock BOOLEAN,
+                    permite_stock_negativo BOOLEAN, requiere_numero_serie BOOLEAN,
+                    costo_referencia_actual NUMERIC(18,2), moneda_costo_referencia CHAR(3),
+                    stock_minimo NUMERIC(18,4), estado VARCHAR(16), creado_en TIMESTAMPTZ,
+                    actualizado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.depositos (
+                    id UUID PRIMARY KEY, sucursal_id UUID, activo BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_existencias (
+                    id UUID PRIMARY KEY, producto_id UUID, deposito_id UUID,
+                    cantidad_fisica NUMERIC(18,4), cantidad_reservada NUMERIC(18,4),
+                    cantidad_bloqueada NUMERIC(18,4), cantidad_disponible NUMERIC(18,4),
+                    actualizado_en TIMESTAMPTZ, version BIGINT,
+                    UNIQUE(producto_id, deposito_id)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_reservas (
+                    id UUID PRIMARY KEY, producto_id UUID, deposito_id UUID, cantidad NUMERIC(18,4),
+                    orden_id UUID, venta_id UUID, estado VARCHAR(16), reservada_por UUID,
+                    reservada_en TIMESTAMPTZ, vence_en TIMESTAMPTZ, liberada_en TIMESTAMPTZ,
+                    motivo_liberacion TEXT, idempotencia VARCHAR(128) UNIQUE
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_movimientos (
+                    id UUID PRIMARY KEY, producto_id UUID, deposito_id UUID, tipo_movimiento VARCHAR(32),
+                    cantidad NUMERIC(18,4), sentido VARCHAR(8), costo_unitario_snapshot NUMERIC(18,2),
+                    moneda_costo CHAR(3), orden_id UUID, venta_detalle_id UUID,
+                    compra_recepcion_detalle_id UUID, inventario_devolucion_id UUID,
+                    motivo_ajuste TEXT, referencia VARCHAR(100), movimiento_relacionado_id UUID,
+                    confirmado_por UUID, confirmado_en TIMESTAMPTZ, idempotencia VARCHAR(128) UNIQUE
                 )
                 """);
         jdbc.execute("""
@@ -345,6 +388,98 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void inventoryReservationsConsumptionReleaseAndAdjustmentsAreAtomicAndIdempotent() {
+        UUID branch = UUID.randomUUID();
+        UUID warehouse = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        UUID order = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID customer = UUID.randomUUID();
+        UUID equipmentId = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.depositos VALUES (?, ?, true)", warehouse, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.productos
+                    (id, sku, nombre, categoria_id, tipo_producto, unidad_medida, controla_stock,
+                     permite_stock_negativo, requiere_numero_serie, costo_referencia_actual,
+                     moneda_costo_referencia, stock_minimo, estado, creado_en, actualizado_en)
+                VALUES (?, 'REP-001', 'Modulo de prueba', ?, 'REPUESTO', 'UNIDAD', true,
+                        false, false, 10000, 'ARS', 1, 'ACTIVO', now(), now())
+                """, product, UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_existencias
+                    (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
+                     cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
+                VALUES (?, ?, ?, 10, 0, 0, 10, now(), 0)
+                """, UUID.randomUUID(), product, warehouse);
+
+        UUID person = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
+                     moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, 'CLI-STOCK-1', 'MOSTRADOR', 'PARTICULAR', 0, 'ARS', 0, false, 'ACTIVO', now(), now())
+                """, customer, person);
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Apple', 'ACTIVO', now())", brand);
+        jdbc.update("INSERT INTO dimension_tech.equipos(id, tipo_equipo_id, marca_id, creado_en, actualizado_en) VALUES (?, ?, ?, now(), now())",
+                equipmentId, type, brand);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        jdbc.update("""
+                INSERT INTO dimension_tech.ordenes
+                    (id, numero_orden, secuencia_anual, anio, sucursal_id, cliente_id, equipo_id,
+                     estado_orden_id, prioridad, canal_ingreso, fecha_recepcion, creado_por, creado_en, actualizado_en)
+                VALUES (?, 'OT-STOCK-1', 1, 2026, ?, ?, ?, ?, 'NORMAL', 'MOSTRADOR', now(), ?, now(), now())
+                """, order, branch, customer, equipmentId, status, adminUser);
+
+        String[] codes = {"inventario.ver", "inventario.reservar", "inventario.consumir", "inventario.liberar", "inventario.ajustar"};
+        for (String code : codes) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'INVENTARIO', 'GESTIONAR', 'STOCK')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        var command = new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
+                product, warehouse, order, java.math.BigDecimal.valueOf(4), null, "reserve-001");
+        var reservation = inventory.reserve(adminSession, command);
+        var repeated = inventory.reserve(adminSession, command);
+        assertEquals(reservation.id(), repeated.id());
+        assertEquals(new java.math.BigDecimal("6.0000"), inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("4.0000"), inventory.getStock(adminSession, product, warehouse).reserved());
+
+        var consumed = inventory.consumeReservation(adminSession, reservation.id(), "consume-001");
+        var repeatedConsume = inventory.consumeReservation(adminSession, reservation.id(), "consume-001");
+        assertEquals(consumed.id(), repeatedConsume.id());
+        var afterConsume = inventory.getStock(adminSession, product, warehouse);
+        assertEquals(new java.math.BigDecimal("6.0000"), afterConsume.physical());
+        assertEquals(new java.math.BigDecimal("0.0000"), afterConsume.reserved());
+        assertEquals(new java.math.BigDecimal("6.0000"), afterConsume.available());
+
+        var releaseReservation = inventory.reserve(adminSession,
+                new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
+                        product, warehouse, order, java.math.BigDecimal.valueOf(2), null, "reserve-002"));
+        inventory.releaseReservation(adminSession, releaseReservation.id(), "No se utilizó");
+        assertEquals(new java.math.BigDecimal("6.0000"), inventory.getStock(adminSession, product, warehouse).available());
+
+        inventory.adjust(adminSession, new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
+                product, warehouse, java.math.BigDecimal.valueOf(5), "entrada", "Reposición", "adjust-001"));
+        inventory.adjust(adminSession, new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
+                product, warehouse, java.math.BigDecimal.valueOf(3), "salida", "Diferencia inventario", "adjust-002"));
+        var finalStock = inventory.getStock(adminSession, product, warehouse);
+        assertEquals(new java.math.BigDecimal("8.0000"), finalStock.physical());
+        assertEquals(new java.math.BigDecimal("8.0000"), finalStock.available());
+        assertThrows(ResponseStatusException.class, () -> inventory.adjust(adminSession,
+                new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
+                        product, warehouse, java.math.BigDecimal.valueOf(9), "salida", "No debe permitir negativo", "adjust-003")));
     }
 
     @Test
