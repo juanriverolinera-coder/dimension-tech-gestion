@@ -33,7 +33,8 @@ class FullSchemaSmokeTest {
                     "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
                     "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente",
                     "proveedores", "proveedor_contactos", "proveedor_facturas",
-                    "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas")) {
+                    "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",
+                    "conciliaciones_bancarias", "conciliaciones_bancarias_detalles")) {
                 assertTrue(tableExists(connection, table), "Falta tabla dimension_tech." + table);
             }
 
@@ -56,7 +57,11 @@ class FullSchemaSmokeTest {
                     new String[]{"proveedor_facturas", "idempotencia"},
                     new String[]{"proveedor_facturas", "payload_hash"},
                     new String[]{"proveedor_pagos", "idempotencia"},
-                    new String[]{"proveedor_pagos", "payload_hash"})) {
+                    new String[]{"proveedor_pagos", "payload_hash"},
+                    new String[]{"conciliaciones_bancarias", "idempotencia"},
+                    new String[]{"conciliaciones_bancarias", "saldo_final_libro"},
+                    new String[]{"conciliaciones_bancarias_detalles", "movimiento_tesoreria_id"},
+                    new String[]{"conciliaciones_bancarias_detalles", "clave_externa"})) {
                 assertTrue(columnExists(connection, column[0], column[1]),
                         "Falta columna dimension_tech." + column[0] + "." + column[1]);
             }
@@ -74,7 +79,10 @@ class FullSchemaSmokeTest {
                     "ck_proveedor_factura_identificador",
                     "ck_proveedor_pago_importe",
                     "ck_proveedor_pago_aplicacion_importe",
-                    "fk_proveedor_pago_aplicacion_cc")) {
+                    "fk_proveedor_pago_aplicacion_cc",
+                    "fk_conciliaciones_bancarias_cuenta_tesoreria_id_fkey",
+                    "fk_conciliaciones_bancarias_detalles_conciliacion_id_fkey",
+                    "fk_conciliaciones_bancarias_detalles_movimiento_tesoreria_id_fkey")) {
                 assertTrue(constraintExists(connection, constraint),
                         "Falta constraint " + constraint);
             }
@@ -91,7 +99,10 @@ class FullSchemaSmokeTest {
                     "uq_proveedor_factura_comprobante",
                     "uq_proveedor_pago_aplicacion_idempotencia",
                     "uq_proveedor_pago_aplicacion_cc",
-                    "uq_proveedor_pago_aplicacion_reversa")) {
+                    "uq_proveedor_pago_aplicacion_reversa",
+                    "uq_conciliacion_bancaria_idempotencia",
+                    "uq_conciliacion_detalle_clave_externa",
+                    "uq_conciliacion_detalle_movimiento")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }
