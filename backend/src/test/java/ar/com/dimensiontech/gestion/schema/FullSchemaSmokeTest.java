@@ -80,9 +80,9 @@ class FullSchemaSmokeTest {
                     "ck_proveedor_pago_importe",
                     "ck_proveedor_pago_aplicacion_importe",
                     "fk_proveedor_pago_aplicacion_cc",
-                    "fk_conciliaciones_bancarias_cuenta_tesoreria_id_fkey",
-                    "fk_conciliaciones_bancarias_detalles_conciliacion_id_fkey",
-                    "fk_conciliaciones_bancarias_detalles_movimiento_tesoreria_id_fkey")) {
+                    "conciliaciones_bancarias_cuenta_tesoreria_id_fkey",
+                    "conciliaciones_bancarias_detalles_conciliacion_id_fkey",
+                    "conciliaciones_bancarias_detalles_movimiento_tesoreria_id_fkey")) {
                 assertTrue(constraintExists(connection, constraint),
                         "Falta constraint " + constraint);
             }
