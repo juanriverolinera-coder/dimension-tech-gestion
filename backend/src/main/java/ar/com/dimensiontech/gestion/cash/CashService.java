@@ -75,7 +75,7 @@ public class CashService {
         if (!"ABIERTA".equals(session.state())) throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión de caja está cerrada");
         lockIdempotencyKey(key);
         List<ExistingCashMovement> existing = jdbc.query("""
-                SELECT tm.id, tm.importe, tm.sentido, tm.moneda, tm.referencia_externa,
+                SELECT tm.id, tm.importe, CASE WHEN tm.sentido = 'ingreso' THEN 'entrada' ELSE 'salida' END AS sentido, tm.moneda, tm.referencia_externa,
                        cm.caja_sesion_id
                   FROM dimension_tech.tesoreria_movimientos tm
                   LEFT JOIN dimension_tech.caja_movimientos cm ON cm.tesoreria_movimiento_id = tm.id
@@ -103,7 +103,7 @@ public class CashService {
                     (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
                      fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, movementId, accountId, type, command.direction(), command.amount(),
+                """, movementId, accountId, type, "entrada".equals(command.direction()) ? "ingreso" : "egreso", command.amount(),
                 session.currency(), Timestamp.from(now), command.reason().trim(),
                 actor.userId(), Timestamp.from(now), key);
         jdbc.update("""
@@ -171,7 +171,7 @@ public class CashService {
 
     private BigDecimal theoreticalCash(UUID sessionId, BigDecimal openingFund) {
         BigDecimal movements = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(CASE WHEN tm.sentido = 'entrada' THEN tm.importe ELSE -tm.importe END), 0)
+                SELECT COALESCE(SUM(CASE WHEN tm.sentido = 'ingreso' THEN tm.importe ELSE -tm.importe END), 0)
                   FROM dimension_tech.caja_movimientos cm
                   JOIN dimension_tech.tesoreria_movimientos tm ON tm.id = cm.tesoreria_movimiento_id
                  WHERE cm.caja_sesion_id = ?
