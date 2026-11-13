@@ -126,7 +126,7 @@ public class BudgetService {
         }
         jdbc.update("""
                 UPDATE dimension_tech.presupuestos
-                   SET version_actual_id = ?, estado = 'PENDIENTE_AUTORIZACION'
+                   SET version_actual_id = ?, estado = 'PENDIENTE'
                  WHERE id = ?
                 """, versionId, budgetId);
         audit(actor.userId(), "PRESUPUESTO_VERSION_CREADA", budgetId, versionId);
