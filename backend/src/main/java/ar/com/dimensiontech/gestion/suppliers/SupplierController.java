@@ -44,10 +44,12 @@ public class SupplierController {
     @PostMapping("/{supplierId}/invoices")
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierService.Invoice createInvoice(@RequestHeader(value="Authorization", required=false) String authorization,
-            @PathVariable UUID supplierId, @Valid @RequestBody CreateInvoiceRequest r) {
+            @PathVariable UUID supplierId,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max=128) String idempotencyKey,
+            @Valid @RequestBody CreateInvoiceRequest r) {
         return suppliers.createInvoice(auth.authenticate(bearer(authorization)), supplierId,
             new SupplierService.CreateInvoice(r.purchaseOrderId(), r.receiptId(), r.type(), r.pointOfSale(),
-                r.number(), r.issueDate(), r.dueDate(), r.currency(), r.net(), r.tax(), r.total(), r.fileId()));
+                r.number(), r.issueDate(), r.dueDate(), r.currency(), r.net(), r.tax(), r.total(), r.fileId(), idempotencyKey));
     }
 
     @GetMapping("/{supplierId}/invoices")
@@ -71,9 +73,11 @@ public class SupplierController {
     @PostMapping("/{supplierId}/payments")
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierService.SupplierPayment requestPayment(@RequestHeader(value="Authorization", required=false) String authorization,
-            @PathVariable UUID supplierId, @Valid @RequestBody CreatePaymentRequest r) {
+            @PathVariable UUID supplierId,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max=128) String idempotencyKey,
+            @Valid @RequestBody CreatePaymentRequest r) {
         return suppliers.requestPayment(auth.authenticate(bearer(authorization)), supplierId,
-            new SupplierService.CreatePayment(r.amount(), r.currency(), r.scheduledDate(), r.notes()));
+            new SupplierService.CreatePayment(r.amount(), r.currency(), r.scheduledDate(), r.notes(), idempotencyKey));
     }
 
     @PostMapping("/payments/{paymentId}/approve")
