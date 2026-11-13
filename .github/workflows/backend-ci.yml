@@ -47,8 +47,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Load latest database migrations
         run: |
-          git fetch origin audit/integridad-relacional
-          git checkout origin/audit/integridad-relacional -- db/migrations
+          git fetch origin audit/integridad-relacional:refs/remotes/origin/audit/integridad-relacional
+          git checkout refs/remotes/origin/audit/integridad-relacional -- db/migrations
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
