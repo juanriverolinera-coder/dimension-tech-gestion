@@ -73,7 +73,7 @@ Representa una obligación o crédito comercial abierto. No es un pago ni un mov
 | proveedor_factura_id | UUID | Sí | FK proveedor_facturas; origen posible |
 | numero_documento | VARCHAR(32) | No | identificador único del documento dentro de su ámbito de numeración |
 | creado_por | UUID | Sí | FK usuarios; nullable para proceso de sistema auditado |
-| documento_relacionado_id | UUID | Sí | FK a documento de cuenta corriente, para notas/ajustes relacionados |
+| documento_relacionado_id | UUID | Sí | FK documentos_cuenta_corriente; autorreferencia para notas/ajustes relacionados |
 | fecha_emision | DATE | No | fecha civil |
 | fecha_vencimiento | DATE | Sí | nullable |
 | importe_original | NUMERIC(18,2) | No | mayor que cero |
@@ -120,7 +120,7 @@ Libro financiero append-only de fondos por cuenta. Es la fuente de verdad para c
 | id | UUID | No | PK |
 | cuenta_tesoreria_id | UUID | No | FK tesoreria_cuentas |
 | operacion_pago_id | UUID | Sí | FK operaciones_pago; nullable para ajustes/transferencias internas según diseño |
-| transferencia_id | UUID | Sí | FK transferencia interna; nullable |
+| transferencia_id | UUID | Sí | FK transferencias_tesoreria; nullable |
 | tipo_movimiento | VARCHAR(32) | No | ingreso_bruto, egreso, comision, retencion, devolucion, contracargo, transferencia_entrada, transferencia_salida, ajuste |
 | sentido | VARCHAR(8) | No | ingreso o egreso |
 | importe | NUMERIC(18,2) | No | mayor que cero |
