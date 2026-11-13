@@ -642,6 +642,23 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
+    void transferCannotOverdrawCashSession() {
+        TreasuryFixture fixture = seedTreasuryFixture();
+        var command = new ar.com.dimensiontech.gestion.treasury.TreasuryService.CashToBank(
+                fixture.sessionId(), fixture.bankAccountId(), new java.math.BigDecimal("50000.01"),
+                "ARS", "deposito-saldo-insuficiente-001");
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> treasury.transferCashToBank(adminSession, command));
+
+        assertEquals(409, error.getStatusCode().value());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.transferencias_tesoreria", Integer.class));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
+    }
+
+    @Test
     void nonAdministratorCannotTransferCashToBank() {
         TreasuryFixture fixture = seedTreasuryFixture();
         var cashier = new AuthService.SessionUser(UUID.randomUUID(), UUID.randomUUID(),
