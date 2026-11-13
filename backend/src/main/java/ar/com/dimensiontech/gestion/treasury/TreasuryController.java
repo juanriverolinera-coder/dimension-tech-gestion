@@ -17,10 +17,12 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/treasury")
 public class TreasuryController {
     private final TreasuryService treasury;
+    private final BankReconciliationService reconciliations;
     private final AuthService auth;
 
-    public TreasuryController(TreasuryService treasury, AuthService auth) {
+    public TreasuryController(TreasuryService treasury, BankReconciliationService reconciliations, AuthService auth) {
         this.treasury = treasury;
+        this.reconciliations = reconciliations;
         this.auth = auth;
     }
 
@@ -70,10 +72,59 @@ public class TreasuryController {
         return treasury.reverseBankTransfer(auth.authenticate(bearer(authorization)), transferId, idempotencyKey);
     }
 
+    @PostMapping("/reconciliations")
+    @ResponseStatus(HttpStatus.CREATED)
+    public BankReconciliationService.Reconciliation createReconciliation(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody ReconciliationRequest request) {
+        List<BankReconciliationService.StatementLine> lines = request.lines() == null ? List.of()
+                : request.lines().stream().map(line -> new BankReconciliationService.StatementLine(
+                    line.externalKey(), line.date(), line.description(), line.amount(), line.direction())).toList();
+        return reconciliations.create(auth.authenticate(bearer(authorization)),
+                new BankReconciliationService.CreateCommand(request.accountId(), request.startDate(),
+                    request.endDate(), request.currency(), request.openingBalance(), request.closingBalance(),
+                    request.statementReference(), request.idempotencyKey(), request.notes(), lines));
+    }
+
+    @GetMapping("/reconciliations/{reconciliationId}")
+    public BankReconciliationService.Reconciliation getReconciliation(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID reconciliationId) {
+        return reconciliations.get(auth.authenticate(bearer(authorization)), reconciliationId);
+    }
+
+    @PostMapping("/reconciliations/{reconciliationId}/details/{detailId}/match")
+    public BankReconciliationService.Reconciliation matchReconciliationLine(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID reconciliationId, @PathVariable UUID detailId,
+            @Valid @RequestBody MatchMovementRequest request) {
+        return reconciliations.matchLine(auth.authenticate(bearer(authorization)),
+                reconciliationId, detailId, request.movementId());
+    }
+
+    @PostMapping("/reconciliations/{reconciliationId}/close")
+    public BankReconciliationService.Reconciliation closeReconciliation(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID reconciliationId) {
+        return reconciliations.close(auth.authenticate(bearer(authorization)), reconciliationId);
+    }
+
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
         return authorization.substring(7).trim();
     }
+
+
+    public record ReconciliationRequest(@NotNull UUID accountId, @NotNull java.time.LocalDate startDate,
+            @NotNull java.time.LocalDate endDate, @NotBlank @Pattern(regexp = "[A-Za-z]{3}") String currency,
+            @NotNull BigDecimal openingBalance, @NotNull BigDecimal closingBalance,
+            @Size(max = 128) String statementReference,
+            @NotBlank @Size(max = 128) String idempotencyKey, @Size(max = 2000) String notes,
+            List<@Valid StatementLineRequest> lines) {}
+    public record StatementLineRequest(@NotBlank @Size(max = 128) String externalKey,
+            @NotNull java.time.LocalDate date, @Size(max = 2000) String description,
+            @NotNull @Positive BigDecimal amount, @NotBlank @Pattern(regexp = "ingreso|egreso|INGRESO|EGRESO") String direction) {}
+    public record MatchMovementRequest(@NotNull UUID movementId) {}
 
     public record BankTransferRequest(@NotNull UUID sourceAccountId, @NotNull UUID destinationAccountId,
             @NotNull @Positive BigDecimal amount,
