@@ -56,7 +56,7 @@ Este registro separa cuatro estados: implementado, probado automáticamente, ace
 
 - Backend: run [43508105002](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43508105002), success en commit `b9df6659406d576859f289bcd5c555df496001e5`. Valida el backend base y PostgreSQL/migraciones; no cubre todas las funciones pendientes.
 - Web: run [43509990867](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43509990867), success en el primer scaffold; se ejecuta CI de nuevo al cambiar el workflow.
-- Android: los primeros intentos fallaron por configuración del SDK/acción de setup. Workflow corregido; nueva ejecución pendiente de resultado: [43510218087](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43510218087).
+- Android: run [43510218087](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43510218087) instaló correctamente SDK 35 y Build Tools, pero falló al compilar por incompatibilidad entre Java target 1.8 y Kotlin target 17. Corrección aplicada en commit `503ac6fc25ad4b65e1576f71e5b01c858fda9d8b`: ambos targets quedan fijados en JVM 17 en `android/app/build.gradle.kts`. La corrección está subida a la rama de PR #7; la nueva ejecución CI debe confirmar el resultado antes de aprobar Android.
 
 ## Requisitos externos antes de producción
 
