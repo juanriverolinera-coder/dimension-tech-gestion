@@ -32,7 +32,7 @@ public class SalesService {
     @Transactional
     public Sale createCashSale(SessionUser actor, CreateSale command) {
         if (command == null || command.cashSessionId() == null || command.warehouseId() == null
-                || command.paymentMethodId() == null || command.lines() == null || command.lines().isEmpty()) {
+                || command.customerId() == null || command.paymentMethodId() == null || command.lines() == null || command.lines().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sesión de caja, depósito, medio de pago y renglones son obligatorios");
         }
         for (SaleLineInput line : command.lines()) {
@@ -148,7 +148,7 @@ public class SalesService {
                     (id, tipo_operacion, estado, medio_pago_id, cuenta_tesoreria_id,
                      proveedor, ambiente, referencia_interna, clave_idempotencia,
                      importe, moneda, iniciado_en, confirmado_en, creado_por, creado_en, actualizado_en)
-                VALUES (?, 'COBRO_VENTA', 'CONFIRMADA', ?, ?, 'INTERNO', 'PRODUCCION',
+                VALUES (?, 'COBRO_VENTA', 'CONFIRMADA', ?, ?, 'INTERNO', 'produccion',
                         ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, paymentId, payment.id(), accountId, number, "sale-payment-" + keyDigest(key),
                 total, cash.currency(), Timestamp.from(now), Timestamp.from(now),
@@ -166,7 +166,7 @@ public class SalesService {
                 INSERT INTO dimension_tech.tesoreria_movimientos
                     (id, cuenta_tesoreria_id, operacion_pago_id, tipo_movimiento, sentido,
                      importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
-                VALUES (?, ?, ?, 'COBRO_VENTA', 'entrada', ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, 'COBRO_VENTA', 'ingreso', ?, ?, ?, ?, ?, ?, ?)
                 """, treasuryMovementId, accountId, paymentId, total, cash.currency(),
                 Timestamp.from(now), number, actor.userId(), Timestamp.from(now), "sale-cash-" + keyDigest(key));
         jdbc.update("""
