@@ -37,6 +37,7 @@ Una fila por cada operación financiera individual, no por carrito ni por orden 
 | cuenta_tesoreria_id | UUID | FK tesoreria_cuentas; cuenta que recibe/entrega fondos, nullable mientras no se determine |
 | terminal_operacion_id | UUID | FK terminal_operaciones; nullable si no interviene terminal |
 | proveedor | VARCHAR(32) | mercado_pago, efectivo, transferencia_bancaria, otro |
+| ambiente | VARCHAR(12) | prueba, produccion; obligatorio para integraciones externas, prueba por defecto en datos de homologación |
 | cuenta_proveedor_ref | VARCHAR(128) | identificador no secreto de la cuenta del proveedor |
 | id_externo | VARCHAR(128) | ID de transacción externa; nullable antes de recibirlo |
 | referencia_interna | VARCHAR(64) | identificador interno único de correlación |
@@ -46,7 +47,8 @@ Una fila por cada operación financiera individual, no por carrito ni por orden 
 | iniciado_en | TIMESTAMPTZ | UTC |
 | confirmado_en | TIMESTAMPTZ | UTC; solo cuando el resultado queda confirmado |
 | creado_por | UUID | FK usuarios; nullable para webhook/proceso de sistema según auditoría |
-| created_at / updated_at | TIMESTAMPTZ | UTC |
+| creado_en | TIMESTAMPTZ | UTC |
+| actualizado_en | TIMESTAMPTZ | UTC |
 
 Restricciones:
 - `importe > 0`.
@@ -68,7 +70,9 @@ Representa una obligación o crédito comercial abierto. No es un pago ni un mov
 | proveedor_id | UUID | FK proveedores; según tipo |
 | venta_id | UUID | FK ventas; origen posible |
 | orden_id | UUID | FK ordenes; origen posible |
-| factura_proveedor_id | UUID | FK proveedor_facturas; origen posible |
+| proveedor_factura_id | UUID | FK proveedor_facturas; origen posible |
+| numero_documento | VARCHAR(32) | identificador único del documento dentro de su ámbito de numeración |
+| creado_por | UUID | FK usuarios; nullable para proceso de sistema auditado |
 | documento_relacionado_id | UUID | FK a documento de cuenta corriente, para notas/ajustes relacionados |
 | fecha_emision | DATE | fecha civil |
 | fecha_vencimiento | DATE | nullable |
@@ -80,7 +84,7 @@ Representa una obligación o crédito comercial abierto. No es un pago ni un mov
 Reglas:
 - Para cada fila debe existir exactamente un tercero válido y al menos un origen comercial tipado válido, conforme al tipo del documento. Implementar CHECKs y FKs específicos; no usar un par genérico `tipo_origen + origen_id` como relación crítica.
 - El saldo pendiente se calcula: importe original menos aplicaciones vigentes, más/minus ajustes documentales válidos. No mantener un saldo editable como fuente de verdad.
-- La factura fiscal se vincula al documento comercial/fiscal que corresponda, pero no se usa como sustituto de la obligación ni del pago.
+- La factura fiscal se vincula al documento comercial/fiscal que corresponda, pero no se usa como sustituto de la obligación ni del pago. El nombre canónico de la FK a proveedor es proveedor_factura_id.
 
 ### 3.3 `pagos_aplicaciones`
 
