@@ -109,3 +109,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0009_purchase_receipt_idempotency.sql
+
+      - name: Validate treasury movement idempotency
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0010_treasury_movement_idempotency.sql
