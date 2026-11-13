@@ -31,7 +31,7 @@ class FullSchemaSmokeTest {
                     "inventario_existencias", "inventario_reservas", "inventario_movimientos",
                     "presupuestos", "presupuesto_versiones", "ordenes_compra",
                     "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
-                    "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente",\n                    "proveedores", "proveedor_contactos", "proveedor_facturas",\n                    "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",\n                    "tesoreria_movimientos")) {
+                    "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente",\n                    "proveedores", "proveedor_contactos", "proveedor_facturas",\n                    "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas")) {
                 assertTrue(tableExists(connection, table), "Falta tabla dimension_tech." + table);
             }
 
