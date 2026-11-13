@@ -48,7 +48,7 @@ public class AuthService {
         this.tokens = tokens;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public LoginResult login(String email, String password) {
         String normalized = normalizeEmail(email);
         Instant now = Instant.now();
@@ -166,10 +166,9 @@ public class AuthService {
         audit(actor.userId(), "CAMBIO_CREDENCIAL", "SEGURIDAD", "usuarios", actor.userId(), "EXITO", null);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public CreatedUser createEmployeeUser(SessionUser actor, CreateUserCommand command) {
         requireAdmin(actor);
-        validateNewPassword("ValidacionTemporal-1!");
         String email = normalizeEmail(command.email());
         if (command.employeeId() == null || command.personId() == null || command.roleId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Persona, empleado y rol son obligatorios");
@@ -177,6 +176,13 @@ public class AuthService {
         if (jdbc.queryForObject("SELECT count(*) FROM dimension_tech.roles WHERE id = ? AND activo = true",
                 Integer.class, command.roleId()) == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El rol no existe o está inactivo");
+        }
+        Integer employeeMatches = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.empleados WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL",
+                Integer.class, command.employeeId(), command.personId());
+        if (employeeMatches == null || employeeMatches == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El empleado debe existir, pertenecer a la persona indicada y estar vigente");
         }
         String temporary = generateTemporaryCredential();
         UUID userId = UUID.randomUUID();
@@ -204,7 +210,7 @@ public class AuthService {
         return new CreatedUser(userId, email, temporary, temporaryUntil);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public ResetCredential resetEmployeeCredential(SessionUser actor, UUID targetUserId) {
         requireAdmin(actor);
         UserRow target = loadUserForUpdate(targetUserId);
@@ -231,7 +237,7 @@ public class AuthService {
         return new ResetCredential(targetUserId, temporary, expires);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public void deactivateEmployeeUser(SessionUser actor, UUID targetUserId) {
         requireAdmin(actor);
         loadUserForUpdate(targetUserId);
