@@ -116,7 +116,7 @@ public class OrderService {
                        o.observaciones_generales
                   FROM dimension_tech.ordenes o
                   JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
-                 WHERE o.sucursal_id = ? AND (? IS NULL OR eo.codigo = ?)
+                 WHERE o.sucursal_id = ? AND (?::varchar IS NULL OR eo.codigo = ?)
                  ORDER BY o.fecha_recepcion DESC, o.secuencia_anual DESC
                  LIMIT ?
                 """, (rs, row) -> new Order(rs.getObject("id", UUID.class),
