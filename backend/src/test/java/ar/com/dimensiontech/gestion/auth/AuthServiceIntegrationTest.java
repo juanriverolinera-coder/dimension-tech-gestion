@@ -281,7 +281,7 @@ class AuthServiceIntegrationTest {
         adminUser = UUID.randomUUID();
         adminRole = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", adminPerson);
-        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", adminEmployee, adminPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')", adminEmployee, adminPerson);
         jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'ADMIN', true)", adminRole);
         jdbc.update("""
                 INSERT INTO dimension_tech.usuarios
