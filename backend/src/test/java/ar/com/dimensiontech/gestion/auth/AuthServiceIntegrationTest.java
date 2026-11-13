@@ -218,6 +218,17 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
+    void accountsRequiringMfaFailClosedUntilSecondFactorExists() {
+        jdbc.update("UPDATE dimension_tech.usuarios SET mfa_obligatorio = true WHERE id = ?", adminUser);
+        assertThrows(ResponseStatusException.class,
+                () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+        Integer attempts = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.intentos_acceso WHERE resultado = 'MFA_REQUERIDO'",
+                Integer.class);
+        assertEquals(1, attempts);
+    }
+
+    @Test
     void rolePermissionsAndExplicitDenialsAreEvaluatedByBranch() {
         UUID globalPermission = UUID.randomUUID();
         UUID branchPermission = UUID.randomUUID();
