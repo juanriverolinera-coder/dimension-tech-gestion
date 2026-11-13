@@ -160,7 +160,7 @@ public class BudgetService {
         if (exists == null || exists == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La versión no pertenece al presupuesto");
         Integer priorApproval = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.autorizaciones_presupuesto
-                 WHERE presupuesto_version_id = ? AND resultado = 'AUTORIZADO'
+                 WHERE presupuesto_version_id = ?
                 """, Integer.class, versionId);
         if (priorApproval != null && priorApproval > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Esta versión ya fue autorizada");
@@ -210,7 +210,7 @@ public class BudgetService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El repuesto no tiene precio de venta vigente");
             }
             ProductPrice p = products.get(0);
-            if (!tariff.currency().equals(p.currency())) {
+            if (!tariff.currency().equals(p.currency() == null ? null : p.currency().trim())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "La moneda del repuesto no coincide con la moneda de la tarifa");
             }
             return new PricedLine("REPUESTO", p.name(), line.quantity(), p.cost(),
@@ -293,7 +293,7 @@ public class BudgetService {
                 rs.getString("descripcion_snapshot"), rs.getBigDecimal("cantidad"),
                 rs.getBigDecimal("costo_unitario_snapshot"), rs.getBigDecimal("precio_unitario"),
                 rs.getBigDecimal("subtotal")), versionId);
-        return new Budget(h.id(), h.number(), h.status(), h.version(), h.currency(),
+        return new Budget(h.id(), versionId, h.number(), h.status(), h.version(),
                 h.parts(), h.labor(), h.discount(), h.taxes(), h.total(), h.validUntil(), h.conditions(), lines);
     }
 
@@ -340,7 +340,7 @@ public class BudgetService {
     public record CreateBudget(UUID tariffVersionId, List<BudgetLine> lines, Instant validUntil, String conditions) {}
     public record BudgetLineView(String type, String description, BigDecimal quantity, BigDecimal cost,
                                  BigDecimal price, BigDecimal subtotal) {}
-    public record Budget(UUID id, String number, String status, int version, String currency,
+    public record Budget(UUID id, UUID versionId, String number, String status, int version, String currency,
                          BigDecimal partsSubtotal, BigDecimal laborSubtotal, BigDecimal discount,
                          BigDecimal taxes, BigDecimal total, Instant validUntil, String conditions,
                          List<BudgetLineView> lines) {}
