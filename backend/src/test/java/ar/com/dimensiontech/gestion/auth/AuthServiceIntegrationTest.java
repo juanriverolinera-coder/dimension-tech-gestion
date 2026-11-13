@@ -23,6 +23,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.interventions.InterventionService interventions;
     @Autowired private ar.com.dimensiontech.gestion.inventory.InventoryService inventory;
     @Autowired private ar.com.dimensiontech.gestion.budgets.BudgetService budgets;
+    @Autowired private ar.com.dimensiontech.gestion.purchases.PurchaseService purchases;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -86,6 +87,46 @@ class AuthServiceIntegrationTest {
                     patron_bloqueo_declarado BOOLEAN, consentimiento_diagnostico BOOLEAN,
                     consentimiento_datos BOOLEAN, condiciones_aceptadas_version VARCHAR(32),
                     creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.proveedores (
+                    id UUID PRIMARY KEY, codigo_proveedor VARCHAR(24), estado VARCHAR(16),
+                    creado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ordenes_compra (
+                    id UUID PRIMARY KEY, numero_orden_compra VARCHAR(24), proveedor_id UUID,
+                    sucursal_id UUID, cotizacion_compra_id UUID, estado VARCHAR(20), moneda CHAR(3),
+                    subtotal NUMERIC(18,2), impuestos NUMERIC(18,2), envio NUMERIC(18,2),
+                    total NUMERIC(18,2), fecha_emision TIMESTAMPTZ, fecha_entrega_estimada DATE,
+                    aprobada_por UUID, aprobada_en TIMESTAMPTZ, observaciones TEXT
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ordenes_compra_detalles (
+                    id UUID PRIMARY KEY, orden_compra_id UUID, producto_id UUID,
+                    descripcion_snapshot VARCHAR(240), cantidad_pedida NUMERIC(18,4),
+                    cantidad_cancelada NUMERIC(18,4), costo_unitario NUMERIC(18,2),
+                    descuento_unitario NUMERIC(18,2), impuesto_unitario NUMERIC(18,2),
+                    subtotal NUMERIC(18,2), moneda CHAR(3)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.compras_recepciones (
+                    id UUID PRIMARY KEY, orden_compra_id UUID, numero_recepcion VARCHAR(24),
+                    deposito_id UUID, remito_proveedor VARCHAR(100), recibido_por UUID,
+                    estado VARCHAR(16), recibida_en TIMESTAMPTZ, confirmada_en TIMESTAMPTZ,
+                    observaciones TEXT, idempotencia VARCHAR(128) UNIQUE, payload_hash CHAR(64)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.compras_recepciones_detalles (
+                    id UUID PRIMARY KEY, recepcion_id UUID, orden_compra_detalle_id UUID,
+                    cantidad_esperada NUMERIC(18,4), cantidad_recibida NUMERIC(18,4),
+                    cantidad_aceptada NUMERIC(18,4), cantidad_rechazada NUMERIC(18,4),
+                    costo_unitario_snapshot NUMERIC(18,2), movimiento_stock_id UUID, observaciones TEXT
                 )
                 """);
         jdbc.execute("""
@@ -444,6 +485,75 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void purchaseOrdersSupportIdempotentPartialReceiptsAndUpdateStock() {
+        UUID branch = UUID.randomUUID();
+        UUID warehouse = UUID.randomUUID();
+        UUID supplier = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.depositos VALUES (?, ?, true)", warehouse, branch);
+        jdbc.update("INSERT INTO dimension_tech.proveedores VALUES (?, 'PROV-001', 'ACTIVO', now(), now())", supplier);
+        jdbc.update("""
+                INSERT INTO dimension_tech.productos
+                    (id, sku, nombre, categoria_id, tipo_producto, unidad_medida, controla_stock,
+                     permite_stock_negativo, requiere_numero_serie, costo_referencia_actual,
+                     moneda_costo_referencia, precio_venta_actual, moneda_precio_venta,
+                     stock_minimo, estado, creado_en, actualizado_en)
+                VALUES (?, 'REP-PUR-1', 'Repuesto compra', ?, 'REPUESTO', 'UNIDAD', true,
+                        false, false, 15000, 'ARS', 30000, 'ARS', 1, 'ACTIVO', now(), now())
+                """, product, UUID.randomUUID());
+
+        String[] codes = {"compras.crear", "compras.aprobar", "compras.recibir", "compras.ver"};
+        for (String code : codes) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'COMPRAS', 'GESTIONAR', 'COMPRA')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        var draft = purchases.create(adminSession,
+                new ar.com.dimensiontech.gestion.purchases.PurchaseService.CreatePurchase(
+                        supplier, branch, "ARS", java.math.BigDecimal.ZERO, null, "Compra de prueba",
+                        List.of(new ar.com.dimensiontech.gestion.purchases.PurchaseService.PurchaseLineInput(
+                                product, java.math.BigDecimal.TEN, java.math.BigDecimal.valueOf(20000)))));
+        assertEquals("BORRADOR", draft.state());
+        var approved = purchases.approve(adminSession, draft.id());
+        assertEquals("APROBADA", approved.state());
+        UUID lineId = approved.lines().get(0).id();
+
+        var firstCommand = new ar.com.dimensiontech.gestion.purchases.PurchaseService.ReceiveCommand(
+                warehouse, "REMITO-1", "Recepción parcial", "receipt-key-1",
+                List.of(new ar.com.dimensiontech.gestion.purchases.PurchaseService.ReceiveLineInput(
+                        lineId, java.math.BigDecimal.valueOf(5), java.math.BigDecimal.valueOf(4),
+                        java.math.BigDecimal.ONE, "Una unidad rechazada")));
+        var firstReceipt = purchases.receivePartial(adminSession, draft.id(), firstCommand);
+        assertEquals("PARCIAL", firstReceipt.purchaseOrderState());
+        var replay = purchases.receivePartial(adminSession, draft.id(), firstCommand);
+        assertEquals(firstReceipt.id(), replay.id());
+        assertThrows(ResponseStatusException.class, () -> purchases.receivePartial(adminSession, draft.id(),
+                new ar.com.dimensiontech.gestion.purchases.PurchaseService.ReceiveCommand(
+                        warehouse, "REMITO-1", "Cambio de cantidades", "receipt-key-1",
+                        List.of(new ar.com.dimensiontech.gestion.purchases.PurchaseService.ReceiveLineInput(
+                                lineId, java.math.BigDecimal.ONE, java.math.BigDecimal.ONE,
+                                java.math.BigDecimal.ZERO, null)))));
+
+        var secondReceipt = purchases.receivePartial(adminSession, draft.id(),
+                new ar.com.dimensiontech.gestion.purchases.PurchaseService.ReceiveCommand(
+                        warehouse, "REMITO-2", null, "receipt-key-2",
+                        List.of(new ar.com.dimensiontech.gestion.purchases.PurchaseService.ReceiveLineInput(
+                                lineId, java.math.BigDecimal.valueOf(5), java.math.BigDecimal.valueOf(5),
+                                java.math.BigDecimal.ZERO, null))));
+        assertEquals("RECIBIDA", secondReceipt.purchaseOrderState());
+        assertEquals(new java.math.BigDecimal("9.0000"),
+                inventory.getStock(adminSession, product, warehouse).physical());
+        Integer receipts = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.compras_recepciones WHERE orden_compra_id = ?",
+                Integer.class, draft.id());
+        assertEquals(2, receipts);
     }
 
     @Test
