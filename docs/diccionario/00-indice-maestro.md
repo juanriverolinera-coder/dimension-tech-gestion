@@ -11,6 +11,7 @@ Estado: consolidación de diccionarios por dominio. Esta documentación es la fu
 6. [Caja, fiscalidad, integraciones y archivos](06-caja-fiscal-integraciones-archivos.md)
 7. [Pagos, aplicaciones y tesorería](../modelo-datos/pagos-aplicaciones-tesoreria.md)
 8. [Organización, sucursales, tarifas y cuenta corriente](07-organizacion-tarifas-cuenta-corriente.md)
+9. [Auditoría transversal de integridad relacional](08-auditoria-integridad-relacional.md)
 
 ## Convenciones obligatorias
 - PostgreSQL; UUID PK; FKs tipadas; timestamps UTC.
