@@ -119,46 +119,93 @@ public class CashService {
 
     @Transactional
     public CashSession closeSession(SessionUser actor, UUID sessionId, CloseSession command) {
-        if (command == null || command.countedCash() == null || command.countedCash().signum() < 0
-                || command.countedCash().scale() > 2) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El efectivo contado debe ser un importe válido");
-        }
+        if (command == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Datos de cierre obligatorios");
         SessionScope session = loadSessionForUpdate(sessionId);
         auth.requirePermission(actor, "caja.cerrar", session.branchId());
         if (!"ABIERTA".equals(session.state())) throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión ya está cerrada");
-        BigDecimal theoretical = theoreticalCash(sessionId, session.initialFund());
-        BigDecimal difference = command.countedCash().subtract(theoretical).setScale(2);
-        if (difference.signum() != 0 && blank(command.differenceReason())) {
+
+        UUID cashMethod = cashPaymentMethodId();
+        java.util.Map<UUID, BigDecimal> expected = new java.util.LinkedHashMap<>();
+        jdbc.query("""
+            SELECT cm.medio_pago_id,
+                   COALESCE(SUM(CASE WHEN tm.sentido = 'ingreso' THEN tm.importe ELSE -tm.importe END), 0) AS saldo
+              FROM dimension_tech.caja_movimientos cm
+              JOIN dimension_tech.tesoreria_movimientos tm ON tm.id = cm.tesoreria_movimiento_id
+             WHERE cm.caja_sesion_id = ?
+             GROUP BY cm.medio_pago_id
+            """, rs -> {
+                while (rs.next()) expected.put(rs.getObject("medio_pago_id", UUID.class), rs.getBigDecimal("saldo"));
+                return null;
+            }, sessionId);
+        expected.merge(cashMethod, session.initialFund(), BigDecimal::add);
+
+        java.util.Map<UUID, BigDecimal> counted = new java.util.LinkedHashMap<>();
+        if (command.paymentCounts() != null && !command.paymentCounts().isEmpty()) {
+            for (PaymentCount count : command.paymentCounts()) {
+                if (count == null || count.paymentMethodId() == null || count.amount() == null
+                        || count.amount().signum() < 0 || count.amount().scale() > 2
+                        || counted.putIfAbsent(count.paymentMethodId(), count.amount()) != null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Cada medio de pago debe tener un recuento único y un importe válido");
+                }
+                Integer active = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.medios_pago WHERE id = ? AND activo = true
+                    """, Integer.class, count.paymentMethodId());
+                if (active == null || active == 0)
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Medio de pago inexistente o inactivo");
+            }
+        } else {
+            if (command.countedCash() == null || command.countedCash().signum() < 0
+                    || command.countedCash().scale() > 2)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El efectivo contado debe ser un importe válido");
+            counted.put(cashMethod, command.countedCash());
+        }
+
+        for (UUID methodId : expected.keySet()) {
+            if (!counted.containsKey(methodId))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Falta declarar el recuento del medio de pago " + methodId);
+        }
+        java.util.Set<UUID> methods = new java.util.LinkedHashSet<>(expected.keySet());
+        methods.addAll(counted.keySet());
+        BigDecimal theoretical = BigDecimal.ZERO.setScale(2);
+        BigDecimal countedTotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal difference = BigDecimal.ZERO.setScale(2);
+        List<ClosureDetail> details = new java.util.ArrayList<>();
+        for (UUID methodId : methods) {
+            BigDecimal expectedAmount = expected.getOrDefault(methodId, BigDecimal.ZERO).setScale(2);
+            BigDecimal countedAmount = counted.getOrDefault(methodId, BigDecimal.ZERO).setScale(2);
+            BigDecimal methodDifference = countedAmount.subtract(expectedAmount).setScale(2);
+            theoretical = theoretical.add(expectedAmount);
+            countedTotal = countedTotal.add(countedAmount);
+            difference = difference.add(methodDifference);
+            details.add(new ClosureDetail(methodId, expectedAmount, countedAmount, methodDifference));
+        }
+        if (difference.signum() != 0 && blank(command.differenceReason()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debés indicar el motivo de la diferencia de caja");
-        }
-        List<UUID> cashMethods = jdbc.query("""
-                SELECT id FROM dimension_tech.medios_pago
-                 WHERE codigo = 'EFECTIVO' AND activo = true
-                """, (rs, row) -> rs.getObject(1, UUID.class));
-        if (cashMethods.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Falta configurar el medio de pago EFECTIVO");
-        }
-        UUID cashMethod = cashMethods.get(0);
+
         UUID closureId = UUID.randomUUID();
         Instant now = Instant.now();
         jdbc.update("""
-                INSERT INTO dimension_tech.caja_cierres
-                    (id, caja_sesion_id, tipo_cierre, estado, saldo_teorico,
-                     saldo_contado, diferencia, cerrado_por, cerrado_en, motivo_diferencia)
-                VALUES (?, ?, 'CIERRE', 'CERRADO', ?, ?, ?, ?, ?, ?)
-                """, closureId, sessionId, theoretical, command.countedCash(), difference,
+            INSERT INTO dimension_tech.caja_cierres
+                (id, caja_sesion_id, tipo_cierre, estado, saldo_teorico,
+                 saldo_contado, diferencia, cerrado_por, cerrado_en, motivo_diferencia)
+            VALUES (?, ?, 'CIERRE', 'CERRADO', ?, ?, ?, ?, ?, ?)
+            """, closureId, sessionId, theoretical, countedTotal, difference,
                 actor.userId(), Timestamp.from(now), blankToNull(command.differenceReason()));
-        jdbc.update("""
+        for (ClosureDetail detail : details) {
+            jdbc.update("""
                 INSERT INTO dimension_tech.caja_cierres_detalles
                     (id, cierre_id, moneda, medio_pago_id, saldo_teorico, saldo_contado, diferencia)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, UUID.randomUUID(), closureId, session.currency(), cashMethod,
-                theoretical, command.countedCash(), difference);
+                """, UUID.randomUUID(), closureId, session.currency(), detail.paymentMethodId(),
+                detail.theoretical(), detail.counted(), detail.difference());
+        }
         jdbc.update("""
-                UPDATE dimension_tech.caja_sesiones
-                   SET estado = 'CERRADA', cerrada_en = ?, cierre_id = ?
-                 WHERE id = ?
-                """, Timestamp.from(now), closureId, sessionId);
+            UPDATE dimension_tech.caja_sesiones
+               SET estado = 'CERRADA', cerrada_en = ?, cierre_id = ?
+             WHERE id = ?
+            """, Timestamp.from(now), closureId, sessionId);
         audit(actor.userId(), "CAJA_CERRADA", closureId);
         return getInternal(sessionId);
     }
@@ -168,6 +215,15 @@ public class CashService {
         SessionScope session = loadSession(sessionId);
         auth.requirePermission(actor, "caja.ver", session.branchId());
         return getInternal(sessionId);
+    }
+
+    private UUID cashPaymentMethodId() {
+        return jdbc.query("""
+            SELECT id FROM dimension_tech.medios_pago
+             WHERE codigo = 'EFECTIVO' AND activo = true
+            """, (rs,n) -> rs.getObject(1, UUID.class)).stream().findFirst()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Falta configurar el medio de pago EFECTIVO"));
     }
 
     private BigDecimal theoreticalCash(UUID sessionId, BigDecimal openingFund) {
@@ -277,7 +333,13 @@ public class CashService {
     private record SessionData(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund, String currency, Instant openedAt, Instant closedAt) {}
     public record OpenSession(UUID boxId, UUID posId, BigDecimal initialFund) {}
     public record ManualMovement(BigDecimal amount, String direction, String reason, String idempotencyKey) {}
-    public record CloseSession(BigDecimal countedCash, String differenceReason) {}
+    public record PaymentCount(UUID paymentMethodId, BigDecimal amount) {}
+    public record CloseSession(BigDecimal countedCash, String differenceReason, List<PaymentCount> paymentCounts) {
+        public CloseSession(BigDecimal countedCash, String differenceReason) {
+            this(countedCash, differenceReason, null);
+        }
+    }
+    private record ClosureDetail(UUID paymentMethodId, BigDecimal theoretical, BigDecimal counted, BigDecimal difference) {}
     public record CashMovement(UUID id, BigDecimal amount, String direction, String currency, String description) {}
     public record CashSession(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund,
                               String currency, BigDecimal theoreticalCash, Instant openedAt, Instant closedAt) {}
