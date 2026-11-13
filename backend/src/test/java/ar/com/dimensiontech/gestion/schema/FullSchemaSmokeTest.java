@@ -47,6 +47,7 @@ class FullSchemaSmokeTest {
                     new String[]{"tesoreria_movimientos", "idempotencia"},
                     new String[]{"ventas", "idempotencia"},
                     new String[]{"ventas", "payload_hash"},
+                    new String[]{"caja_movimientos", "medio_pago_id"},
                     new String[]{"proveedor_facturas", "estado_validacion"},
                     new String[]{"proveedor_facturas", "fecha_vencimiento"},
                     new String[]{"proveedor_pagos", "operacion_pago_id"},
@@ -102,7 +103,9 @@ class FullSchemaSmokeTest {
                     "uq_proveedor_pago_aplicacion_reversa",
                     "uq_conciliacion_bancaria_idempotencia",
                     "uq_conciliacion_detalle_clave_externa",
-                    "uq_conciliacion_detalle_movimiento")) {
+                    "uq_conciliacion_detalle_movimiento",
+                    "ix_caja_movimientos_sesion_medio",
+                    "uq_caja_cierres_detalle_medio")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }
