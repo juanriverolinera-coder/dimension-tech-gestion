@@ -675,6 +675,16 @@ class AuthServiceIntegrationTest {
         assertEquals("APROBADO", approved.result());
         assertThrows(ResponseStatusException.class,
                 () -> orders.changeStatus(adminSession, orderId, "ENTREGADA", "Entrega sin presupuesto"));
+        var second = quality.create(adminSession, orderId, null);
+        var mandatorySecond = second.results().stream().filter(r -> r.catalogTestId().equals(mandatoryTest)).findFirst().orElseThrow();
+        quality.recordResult(adminSession, second.id(), mandatorySecond.id(),
+                new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("FALLIDO", "No enciende"));
+        var rejected = quality.finalizeControl(adminSession, second.id());
+        assertEquals("RECHAZADO", rejected.result());
+        var exception = quality.approveException(adminSession, second.id(), "Excepción autorizada para prueba");
+        assertEquals("APROBADO_EXC", exception.result());
+        assertThrows(ResponseStatusException.class, () -> quality.recordResult(adminSession, second.id(),
+                mandatorySecond.id(), new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Cambio posterior")));
 
         UUID budgetId = UUID.randomUUID();
         UUID budgetVersionId = UUID.randomUUID();
@@ -698,16 +708,6 @@ class AuthServiceIntegrationTest {
         var delivered = orders.changeStatus(adminSession, orderId, "ENTREGADA", "Control de calidad y presupuesto aprobados");
         assertEquals("ENTREGADA", delivered.statusCode());
 
-        var second = quality.create(adminSession, orderId, null);
-        var mandatorySecond = second.results().stream().filter(r -> r.catalogTestId().equals(mandatoryTest)).findFirst().orElseThrow();
-        quality.recordResult(adminSession, second.id(), mandatorySecond.id(),
-                new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("FALLIDO", "No enciende"));
-        var rejected = quality.finalizeControl(adminSession, second.id());
-        assertEquals("RECHAZADO", rejected.result());
-        var exception = quality.approveException(adminSession, second.id(), "Excepción autorizada para prueba");
-        assertEquals("APROBADO_EXC", exception.result());
-        assertThrows(ResponseStatusException.class, () -> quality.recordResult(adminSession, second.id(),
-                mandatorySecond.id(), new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Cambio posterior")));
     }
 
     @Test
