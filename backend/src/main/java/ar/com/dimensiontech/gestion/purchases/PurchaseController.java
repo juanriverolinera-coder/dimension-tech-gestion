@@ -55,7 +55,7 @@ public class PurchaseController {
                 .toList();
         return purchases.receivePartial(auth.authenticate(bearer(authorization)), purchaseOrderId,
                 new PurchaseService.ReceiveCommand(request.warehouseId(), request.supplierDeliveryNote(),
-                        request.notes(), lines));
+                        request.notes(), request.idempotencyKey(), lines));
     }
 
     @GetMapping("/{purchaseOrderId}")
@@ -79,7 +79,8 @@ public class PurchaseController {
                                       @NotNull @jakarta.validation.constraints.DecimalMin(value = "0.0001") BigDecimal quantity,
                                       @NotNull @jakarta.validation.constraints.DecimalMin(value = "0.00") BigDecimal unitCost) {}
     public record ReceiveRequest(@NotNull UUID warehouseId, String supplierDeliveryNote,
-                                 String notes, @NotEmpty List<@Valid ReceiveLineRequest> lines) {}
+                                 String notes, @NotBlank @Size(max = 128) String idempotencyKey,
+                                 @NotEmpty List<@Valid ReceiveLineRequest> lines) {}
     public record ReceiveLineRequest(@NotNull UUID purchaseLineId,
                                      @NotNull @jakarta.validation.constraints.DecimalMin(value = "0.0000") BigDecimal receivedQuantity,
                                      @NotNull @jakarta.validation.constraints.DecimalMin(value = "0.0000") BigDecimal acceptedQuantity,
