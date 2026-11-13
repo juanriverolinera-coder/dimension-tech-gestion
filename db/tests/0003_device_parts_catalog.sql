@@ -27,11 +27,35 @@ BEGIN
     WHERE b.nombre='Motorola' AND m.nombre='Moto G84'
   ) THEN RAISE EXCEPTION 'Falta modelo Motorola de catálogo'; END IF;
 
+  SELECT count(*) INTO v_count FROM dimension_tech.modelos;
+  IF v_count < 160 THEN RAISE EXCEPTION 'Falta la ampliación de modelos: %',v_count; END IF;
+
   SELECT count(*) INTO v_count FROM dimension_tech.productos;
   IF v_count < 35 THEN RAISE EXCEPTION 'Catálogo inicial de repuestos incompleto: %',v_count; END IF;
 
   SELECT count(*) INTO v_count FROM dimension_tech.productos_compatibilidades;
   IF v_count < 35 THEN RAISE EXCEPTION 'No se cargaron equivalencias iniciales suficientes: %',v_count; END IF;
+
+  SELECT count(*) INTO v_count FROM dimension_tech.productos_compatibilidades;
+  IF v_count < 65 THEN RAISE EXCEPTION 'Faltan equivalencias ampliadas de proveedores: %',v_count; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.productos p
+    JOIN dimension_tech.productos_compatibilidades pc ON pc.producto_id=p.id
+    JOIN dimension_tech.modelos m ON m.id=pc.modelo_id
+    JOIN dimension_tech.marcas b ON b.id=m.marca_id
+    WHERE p.sku='REP-MOD-REALME-C51-C53-N50'
+      AND b.nombre='Realme' AND m.nombre='Note 50'
+  ) THEN RAISE EXCEPTION 'Falta equivalencia Realme Note 50'; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.productos p
+    JOIN dimension_tech.productos_compatibilidades pc ON pc.producto_id=p.id
+    JOIN dimension_tech.modelos m ON m.id=pc.modelo_id
+    JOIN dimension_tech.marcas b ON b.id=m.marca_id
+    WHERE p.sku='REP-BAT-MOT-PC50-G14-G54'
+      AND b.nombre='Motorola' AND m.nombre IN ('Moto G14','Moto G54')
+  ) THEN RAISE EXCEPTION 'Falta equivalencia batería PC50 Motorola'; END IF;
 
   IF EXISTS (SELECT 1 FROM dimension_tech.productos_compatibilidades WHERE validado) THEN
     RAISE EXCEPTION 'Las compatibilidades importadas no deben marcarse como validadas automáticamente';
