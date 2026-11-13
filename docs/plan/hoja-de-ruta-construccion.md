@@ -106,3 +106,5 @@ No se requieren contraseñas, tokens ni códigos de verificación en el chat. Lo
 - Se amplía el catálogo a Realme, OPPO, HONOR y Alcatel; cada sugerencia se mantiene no validada hasta revisión técnica.
 - Wifix publica modelos de placas de carga y variantes específicas (incluye revisiones de A10s/A20s y distintas versiones para modelos concretos); el próximo lote debe mapear esas variantes como SKU separados, no agruparlas por el nombre comercial general.
 - CI pendiente: comprobar migraciones 0001–0007 y pruebas de compatibilidad en PostgreSQL 16.
+
+- Migración draft 0008 separa revisiones físicas M15/M16 para Samsung A10s y M12/M14 para A20s, además de dos variantes publicadas para A52. La ficha genérica A10s se inactiva para evitar una selección incorrecta.
