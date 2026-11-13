@@ -71,8 +71,8 @@ No permitir dos sesiones abiertas en el mismo puesto/caja salvo configuración e
 
 Entrega requiere doble confirmación; diferencia genera alerta y ajuste autorizado, no se oculta.
 
-### `caja_movimientos`
-La estructura detallada se encuentra en `pagos-aplicaciones-tesoreria.md`. Requiere FK UNIQUE a `tesoreria_movimientos`; no duplica el importe financiero.
+### Relación del libro operativo de caja
+La definición canónica de `caja_movimientos` se encuentra en `pagos-aplicaciones-tesoreria.md`. Requiere FK UNIQUE a `tesoreria_movimientos`; no duplica el importe financiero.
 
 ### `caja_cierres`
 | Campo | Tipo | Nulo | Regla |
