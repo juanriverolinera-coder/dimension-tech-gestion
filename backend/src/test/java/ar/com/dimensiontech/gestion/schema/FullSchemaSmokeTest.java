@@ -51,7 +51,12 @@ class FullSchemaSmokeTest {
                     new String[]{"proveedor_pagos", "operacion_pago_id"},
                     new String[]{"proveedor_pagos_aplicaciones", "importe_aplicado"},
                     new String[]{"proveedor_pagos_aplicaciones", "idempotencia"},
-                    new String[]{"proveedor_pagos_aplicaciones", "payload_hash"})) {
+                    new String[]{"proveedor_pagos_aplicaciones", "payload_hash"},
+                    new String[]{"proveedor_pagos_aplicaciones", "cuenta_corriente_aplicacion_id"},
+                    new String[]{"proveedor_facturas", "idempotencia"},
+                    new String[]{"proveedor_facturas", "payload_hash"},
+                    new String[]{"proveedor_pagos", "idempotencia"},
+                    new String[]{"proveedor_pagos", "payload_hash"})) {
                 assertTrue(columnExists(connection, column[0], column[1]),
                         "Falta columna dimension_tech." + column[0] + "." + column[1]);
             }
@@ -63,7 +68,13 @@ class FullSchemaSmokeTest {
                     "fk_proveedor_pagos_proveedor_id_177",
                     "fk_proveedor_pagos_operacion_pago_id_178",
                     "fk_proveedor_pagos_aplica_proveedor_pago_id_181",
-                    "fk_proveedor_pagos_aplica_proveedor_factura_id_182")) {
+                    "fk_proveedor_pagos_aplica_proveedor_factura_id_182",
+                    "ck_proveedores_codigo_no_vacio",
+                    "ck_proveedor_factura_importes",
+                    "ck_proveedor_factura_identificador",
+                    "ck_proveedor_pago_importe",
+                    "ck_proveedor_pago_aplicacion_importe",
+                    "fk_proveedor_pago_aplicacion_cc")) {
                 assertTrue(constraintExists(connection, constraint),
                         "Falta constraint " + constraint);
             }
@@ -76,7 +87,9 @@ class FullSchemaSmokeTest {
                     "uq_ventas_idempotencia",
                     "uq_proveedores_codigo",
                     "uq_proveedor_factura_comprobante",
-                    "uq_proveedor_pago_aplicacion_idempotencia")) {
+                    "uq_proveedor_pago_aplicacion_idempotencia",
+                    "uq_proveedor_pago_aplicacion_cc",
+                    "uq_proveedor_pago_aplicacion_reversa")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }
