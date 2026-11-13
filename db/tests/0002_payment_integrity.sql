@@ -3,11 +3,11 @@ DO $$
 DECLARE
   v_expected TEXT[] := ARRAY[
     'uq_operaciones_pago_referencia_interna',
-    'uq_operaciones_pago_id_externo',
-    'uq_operaciones_pago_idempotencia',
+    'uq_operaciones_pago_id_externo_normalizado',
+    'uq_operaciones_pago_idempotencia_normalizada',
     'uq_terminal_operaciones_idempotencia',
-    'uq_terminal_operaciones_order_externa',
-    'uq_webhook_eventos_deduplicacion',
+    'uq_terminal_operaciones_orden_externa',
+    'uq_webhook_eventos_deduplicacion_normalizada',
     'uq_pagos_aplicaciones_reversa',
     'uq_tesoreria_movimientos_reversa',
     'uq_tesoreria_un_ingreso_bruto_por_operacion'
