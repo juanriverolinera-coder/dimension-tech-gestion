@@ -292,7 +292,7 @@ public class SalesService {
 
     private Sale getInternal(UUID saleId) {
         List<SaleHeader> rows = jdbc.query("""
-                SELECT id, numero_venta, estado, moneda, subtotal, descuentos, impuestos, total, sucursal_id
+                SELECT id, numero_venta, estado, moneda, subtotal, descuentos, impuestos, total, sucursal_id, payload_hash
                   FROM dimension_tech.ventas WHERE id = ?
                 """, (rs, row) -> new SaleHeader(rs.getObject("id", UUID.class),
                 rs.getString("numero_venta"), rs.getString("payload_hash"), rs.getString("estado"),
