@@ -104,3 +104,20 @@ Usar importes sintéticos en CI; los valores reales se importan desde la planill
 - Rechazar cambios por usuarios sin permiso y registrar el intento en auditoría.
 - Impedir la eliminación de una versión referenciada por un presupuesto.
 - Comprobar que una nueva versión del presupuesto conserve la versión previa y sus autorizaciones.
+
+
+## 9. Tarifas de mano de obra con versiones
+
+Usar valores sintéticos en CI. Los importes reales se cargarán solo después de recuperar y validar la planilla original.
+
+- Una modalidad estable admite varias versiones históricas.
+- Rechazar dos versiones superpuestas para la misma modalidad.
+- Aceptar una versión futura y comprobar el límite temporal.
+- Resolver tarifa por modalidad, fecha/hora y código de trabajo.
+- Verificar correspondencia de equipo, marca y modelo cuando el renglón tenga alcance específico.
+- Emitir presupuesto y comprobar que guarda la versión tarifaria exacta y el renglón aplicado.
+- Modificar la tarifa y comprobar que el presupuesto previo y sus autorizaciones no cambian.
+- Emitir presupuesto nuevo y comprobar que toma el nuevo importe vigente.
+- Si falta un renglón tarifario, impedir cotización automática y mostrar una advertencia explícita.
+- Rechazar modificación por usuario sin permiso y generar auditoría.
+- Impedir borrar versiones o renglones referenciados por presupuestos.
