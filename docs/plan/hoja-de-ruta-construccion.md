@@ -1,113 +1,119 @@
 # Hoja de ruta de construcción — Dimensión Tech
 
-Estado del proyecto: diccionario y esquema PostgreSQL draft en evolución. Se implementó una migración de versionado histórico de tarifas y se incorporaron comprobaciones estructurales al CI; todavía falta confirmar el resultado de esa ejecución y completar pruebas funcionales. No existe aún backend ejecutable ni aplicación Android/web.
+Última actualización: 2026-11-13
 
-## Objetivo de calidad
+## Estado general
 
-Construir un sistema modular, seguro, auditable y mantenible que cubra taller y comercio. Ningún módulo se considera terminado por tener pantallas o tablas: debe cumplir reglas de negocio, permisos, transacciones, trazabilidad, pruebas automatizadas y pruebas de aceptación.
+| Etapa | Alcance | Estado |
+|---|---|---|
+| Etapa 1 | Relevamiento funcional, reglas y arquitectura de módulos | Cerrada como especificación base |
+| Etapa 2 | Diccionario relacional, esquema PostgreSQL, migraciones e integridad | **CERRADA** |
+| Etapa 3 | Backend central Java/Spring Boot, reglas, permisos, transacciones, integraciones y pruebas | **EN DESARROLLO** |
+| Etapa 4 | Aplicación web React/TypeScript y aplicación Android Kotlin | Pendiente; comienza al aceptar Etapa 3 |
+| Etapa 5 | Aceptación de negocio, despliegue gradual y operación productiva | Pendiente |
 
-## Situación actual y faltantes
+La Etapa 2 está cerrada e integrada en `main`. La Etapa 3 ya tiene una base backend ejecutable y módulos operativos iniciales, pero aún no está terminada. No iniciar la construcción completa de interfaces de Etapa 4 antes de congelar los contratos API y superar las pruebas de aceptación del backend.
 
-### A. Base de datos
-- Diccionario de 172 tablas de origen; la migración agrega `tarifas_versiones`.
-- Migraciones draft 0001–0003 y CI para PostgreSQL 16 desde una base vacía.
-- El versionado tarifario ya tiene catálogo estable, vigencias temporales sin superposición, detalle por versión y referencias exactas desde presupuestos.
-- Se incorporaron comprobaciones estructurales y fixtures SQL tarifarios; la migración 0004 añade índices de idempotencia/deduplicación para pagos, terminales y webhooks. Falta confirmar ejecución verde del CI y ampliar cobertura a snapshots y transacciones de saldos.
-- Falta cerrar cardinalidades, constraints y reglas transaccionales de los módulos de pagos, stock, caja, compras, fiscal y sincronización offline.
-- Falta documentar estrategia formal de migraciones y recuperación forward-fix.
+## Principios de arquitectura obligatorios
 
-### B. Datos maestros y reglas comerciales
-- Falta recuperar la planilla original de tarifas para verificar importes, moneda, trabajos y excepciones; no cargar importes estimados.
-- Falta probar la selección de versión tarifaria en el instante de emisión y la inmutabilidad de presupuestos autorizados en el backend.
-- Las reglas fiscales y laborales requieren validación con contador/asesor competente antes de operar en producción.
+- PostgreSQL es la fuente única de verdad.
+- Java/Spring Boot concentra reglas de negocio, validaciones, permisos y transacciones.
+- Web y Android consumen la API; nunca se conectan directamente a PostgreSQL.
+- Los módulos tienen una responsabilidad y un origen de datos canónico.
+- Las pantallas no crean tablas ni definen el modelo.
+- Relaciones por UUID y claves foráneas tipadas; revisar 1:1, 1:N y N:M y eliminar relaciones innecesarias.
+- No duplicar clientes, empleados, productos, pagos ni estados.
+- Movimientos confirmados e históricos son inmutables; las correcciones se registran como movimientos compensatorios relacionados.
+- El stock cambia solo mediante movimientos confirmados.
+- Idempotencia, bloqueos y validación de saldos para operaciones repetibles/concurrentes.
+- Automatizaciones y eventos centralizados mediante outbox/inbox.
+- Secretos fuera de GitHub, del código y del frontend.
 
-### C. Backend y seguridad
-- No existe backend implementado.
-- Falta API REST documentada, autenticación, RBAC servidor, validación de entradas, idempotencia, auditoría, almacenamiento privado de archivos, gestión de secretos y límites de uso.
-- Faltan transacciones y bloqueos para secuencias, stock, caja, pagos, cierres y sincronización offline.
-- Falta observabilidad: logs estructurados sin datos sensibles, métricas, trazas, alertas y manejo de errores.
+## Etapa 2 — Modelo relacional y PostgreSQL
 
-### D. Aplicaciones
-- No existe frontend web ni aplicación Android ejecutable.
-- Falta definir prototipos navegables y contratos API compartidos.
-- Falta implementar flujos de recepción, diagnóstico, presupuesto, autorización, reparación, control de calidad, entrega, inventario, POS, caja, compras, proveedores, RRHH, agenda, comunicaciones y administración.
-- Falta estrategia offline Android/web con cola de salida, resolución de conflictos e idempotencia. Caja, pagos, stock confirmado y emisión fiscal no se confirman offline.
+**Estado: CERRADA.**
 
-### E. Integraciones
-- Mercado Pago Point Smart N950: la terminal está vinculada a la cuenta, pero el modo PDV, procesamiento, notificaciones y pruebas de extremo a extremo siguen pendientes. No hay integración productiva ni pagos reales ejecutados por el sistema.
-- ARCA: falta homologación, validación contable, manejo de certificados/credenciales y pruebas de comprobantes en entorno de homologación.
-- WhatsApp Business Platform: falta validar coexistencia con la app actual, alta de la cuenta/API, plantillas, webhooks y consentimiento.
-- Google Calendar y otras integraciones quedan detrás de adaptadores, sin convertir servicios externos en fuente principal de datos.
+Entregables:
+- Diccionario relacional y reglas de cardinalidad.
+- 174 tablas, 16 migraciones y 11 pruebas SQL.
+- Validación PostgreSQL 16 desde una base vacía.
+- CI estructural: 174 PK, al menos 451 FK y 30 CHECK.
+- Integridad de tarifas, pagos, inventario, credenciales, reservas, compras parciales, tesorería y ventas idempotentes.
 
-### F. Calidad y operación
-- Falta suite de pruebas unitarias, integración, contrato API, UI/E2E, seguridad, carga y recuperación.
-- Falta entorno dev/staging/producción, CI/CD, migraciones controladas, backups cifrados, restauración probada, monitoreo y manuales operativos.
-- Falta plan de capacitación, permisos por puesto, aceptación de usuarios y despliegue gradual.
+Evidencia y límites: ver [Cierre técnico de la base de datos](cierre-tecnico-base-datos.md). El cierre habilita el desarrollo backend; no significa que los flujos comerciales completos estén probados ni que la base esté desplegada en producción.
 
-## Orden de trabajo
+## Etapa 3 — Backend central
 
-### Etapa 1 — Cerrar modelo y reglas
-1. Confirmar CI verde para migraciones 0001–0003.
-2. Añadir pruebas funcionales PostgreSQL de vigencias no superpuestas, cambios inmediatos/futuros, snapshots y rechazo de renglones duplicados.
-3. Completar pruebas transaccionales de pagos, caja/tesorería y movimientos de inventario; los índices de idempotencia no sustituyen bloqueos ni validaciones de saldos.
-4. Recuperar la planilla de tarifas para importar valores verificados.
-5. Congelar contratos de datos y publicar una versión revisada del diccionario.
+**Estado: EN DESARROLLO.** Rama de trabajo: `feature/backend-central-base`. Seguimiento: [PR #3 Backend central — base Spring Boot](https://github.com/juanriverolinera-coder/dimension-tech-gestion/pull/3).
 
-Criterio de salida: migración reproducible, pruebas críticas verdes y decisiones sin contradicciones.
+### Base implementada y probada
+- Java 21, Spring Boot 3.5.6, Maven y PostgreSQL 16.
+- Salud y readiness.
+- Autenticación individual, hash Argon2id, sesiones opacas, vencimiento, revocación, bloqueo por intentos y cambio de credencial provisional.
+- Usuarios, roles y permisos por sucursal; denegación individual prevalece.
+- Clientes, catálogo/equipos, recepción/órdenes y secuencias por sucursal/año.
+- Intervenciones técnicas y períodos de trabajo.
+- Inventario, reservas, consumo, liberación y ajustes idempotentes.
+- Presupuestos versionados con snapshot y autorización de versión exacta.
+- Compras y recepción parcial.
+- Caja, ventas POS en efectivo y control de calidad con bloqueo de entrega.
+- CI registrado: 25 pruebas Maven sin fallas; migraciones 0001–0016 aplicadas desde cero en base PostgreSQL 16 separada.
 
-### Etapa 2 — Contratos de API y backend base
-1. Crear backend modular Java/Spring Boot.
-2. Definir OpenAPI y DTOs, validaciones y errores consistentes.
-3. Implementar autenticación, RBAC, auditoría, configuración y archivos privados.
-4. Implementar módulos por dominio con transacciones y pruebas.
-5. Añadir idempotencia y outbox/inbox para eventos y webhooks.
+### Trabajo obligatorio para cerrar la etapa
+1. **Configuración y seguridad:** provisionamiento seguro de primera cuenta ADMIN; matriz definitiva de roles/permisos; recuperación de credenciales; MFA según política; límites de frecuencia y auditoría transversal.
+2. **Tarifas:** motor de fórmulas porcentuales, reglas de redondeo y vigencias; importar solo valores reales verificados, nunca estimados.
+3. **Proveedores y compras:** fichas de proveedor, facturas, validación, cuentas por pagar, pagos parciales y aplicaciones.
+4. **Ventas y pagos:** medios mixtos, tarjeta, transferencia y Point; confirmación externa; ventas a cuenta corriente; devoluciones parciales/totales, anulaciones y reversas.
+5. **Tesorería:** cuentas, bancos, movimientos, transferencias, conciliación y arqueos por medio de pago. Solo administradores pueden operar bancos. Empleados y cajeros no tendrán acceso bancario.
+6. **Caja → Banco:** retiro para depósito debe crear en una sola transacción el egreso de caja y el ingreso en la cuenta bancaria, con vínculos cruzados, permisos y comprobante; impedir doble contabilización.
+7. **Facturación ARCA:** adaptador WSFEv1, snapshot fiscal, numeración segura, timeout con consulta/reconciliación y notas de crédito/débito. Homologación antes de producción.
+8. **Mercado Pago Point N950:** adaptador de órdenes, firma de webhooks, consulta verificadora, deduplicación, reintentos, conciliación y reversas. No acreditar por HTTP 200 ni por webhook no verificado.
+9. **Eventos y archivos:** outbox/inbox, webhooks, reintentos, almacenamiento privado, referencias de archivos y saneamiento de datos.
+10. **API:** OpenAPI versionado, DTOs/validaciones, errores consistentes, paginación, filtros, límites y permisos verificados en servidor.
+11. **Calidad:** pruebas unitarias, integración, contrato, concurrencia, idempotencia, rollback, E2E de reparación/compra/venta/caja/tesorería, seguridad y regresión.
+12. **Operación técnica:** configuración segura por ambiente, logs saneados, métricas, alertas, backups y restauración probada; documentación de instalación y mantenimiento.
 
-Criterio de salida: API desplegable en staging, con pruebas automatizadas y permisos verificados.
+### Criterio de aceptación de Etapa 3
+- No quedan endpoints de negocio críticos sin autorización por rol/sucursal.
+- Cada módulo tiene reglas y transacciones probadas; no hay saldos ni existencias editables que contradigan el libro de movimientos.
+- Las operaciones críticas son seguras ante repetición, concurrencia, timeout y reversa.
+- Las reglas bancarias se cumplen: solo administrador; depósito de efectivo sincronizado entre Caja y Bancos.
+- Las integraciones externas pasan pruebas sandbox/homologación; ninguna credencial queda en el repositorio.
+- Suite CI verde sobre PostgreSQL 16; pruebas E2E y de seguridad aprobadas.
+- Contratos OpenAPI congelados para que Etapa 4 pueda consumirlos.
 
-### Etapa 3 — Aplicación web y Android
-1. Web React/TypeScript para administración, recepción, caja e inventario.
-2. Android Kotlin para recepción y tareas técnicas, con almacenamiento local protegido.
-3. UI accesible, rápida, responsive, con estados claros y prevención de errores.
-4. Sincronización offline limitada a operaciones autorizadas y resolución explícita de conflictos.
+## Etapa 4 — Interfaces web y Android
 
-Criterio de salida: flujos E2E de cada rol en staging y pruebas en dispositivos reales.
+**Pendiente.** Se inicia después del cierre de Etapa 3.
 
-### Etapa 4 — Integraciones
-1. Mercado Pago Point N950 primero en entorno de pruebas; nunca iniciar cobros reales sin aprobación explícita.
-2. ARCA en homologación y revisión contable.
-3. WhatsApp Business Platform y Google Calendar con webhooks, reintentos, consentimiento y monitoreo.
+- Web React/TypeScript para administración, recepción, taller, caja, compras, inventario, ventas y reportes.
+- Android Kotlin para recepción y tareas técnicas; almacenamiento local protegido.
+- Interfaces responsive, accesibles, con prevención de errores y estados claros.
+- Autorización de UI alineada con los permisos del backend; ocultar botones no sustituye seguridad del servidor.
+- Sincronización offline limitada a operaciones autorizadas y resolución explícita de conflictos. Caja, pagos, stock confirmado y facturación no se confirman offline.
+- Pruebas E2E por rol en staging y dispositivos reales.
 
-Criterio de salida: conciliación, duplicados, rechazos, timeouts y recuperación probados.
+Criterio de salida: flujos completos por rol contra el backend aprobado, sin acceso directo a PostgreSQL y con errores/conflictos controlados.
 
-### Etapa 5 — Producción
-1. Prueba de aceptación con datos controlados.
-2. Capacitación y manuales.
-3. Backups y restauración ensayados, monitoreo y soporte.
-4. Despliegue gradual, plan de reversión y seguimiento.
+## Etapa 5 — Aceptación y producción
 
-Criterio de salida: autorización formal del responsable del negocio tras validar escenarios críticos.
+- Datos controlados y pruebas de aceptación del negocio.
+- Capacitación y manuales por rol.
+- Backups cifrados y restauración ensayada.
+- Monitoreo, alertas, soporte y plan de reversión.
+- Despliegue gradual con autorización formal del responsable del negocio.
 
-## Insumos que se pedirán cuando sean necesarios
+## Decisiones del negocio que deben respetarse
 
-- La planilla original de tarifas para verificar importes y asociarlos a códigos de trabajo.
-- Confirmación de criterios comerciales que no puedan inferirse de documentos existentes.
-- Aprobación explícita antes de habilitar cobros reales, emitir comprobantes reales o fusionar cambios estructurales a la rama principal.
+- Dimensión Tech opera como taller con recepción coordinada en Caseros, Buenos Aires.
+- La prioridad funcional es reparación de celulares, con venta de accesorios y repuestos.
+- Roles funcionales definidos: administrador principal/secundario, recepción, técnico, cajero y personal autorizado.
+- Solo administrador puede operar bancos; empleados no tienen acceso bancario.
+- Los retiros de efectivo para depósito deben reflejarse en Caja y Bancos como movimientos coordinados.
+- No habilitar pagos reales, facturación productiva ni despliegue productivo sin aprobación expresa.
 
-No se requieren contraseñas, tokens ni códigos de verificación en el chat. Los secretos se configuran directamente en un gestor seguro.
+## Insumos que se solicitarán solo cuando hagan falta
 
-### G. Catálogo de equipos y equivalencias
-- Migraciones draft 0005–0006 incorporan 12 marcas de teléfonos, más de 120 modelos seleccionables y fichas iniciales de módulos/placas de carga. El selector de modelos no infiere compatibilidades sin relación explícita.
-- Las equivalencias se enlazan al modelo exacto y conservan fuente de proveedor; todas ingresan pendientes de validación técnica.
-- Los productos se crean sin stock, costos ni precios. La carga de cantidades requiere depósito inicial y movimientos de apertura; no se inventa una existencia.
-- Pendiente ampliar equivalencias por demanda real y confirmar CI PostgreSQL 16 para las migraciones 0005–0006.
-
-### H. Ampliación de equivalencias por catálogos de proveedores
-- Migración draft 0007 incorpora agrupaciones de módulos y batería PC50 con referencias a Macrocell, Koyology y Comercial Antártica.
-- Se amplía el catálogo a Realme, OPPO, HONOR y Alcatel; cada sugerencia se mantiene no validada hasta revisión técnica.
-- Wifix publica modelos de placas de carga y variantes específicas (incluye revisiones de A10s/A20s y distintas versiones para modelos concretos); el próximo lote debe mapear esas variantes como SKU separados, no agruparlas por el nombre comercial general.
-- CI pendiente: comprobar migraciones 0001–0007 y pruebas de compatibilidad en PostgreSQL 16.
-
-- Migración draft 0008 separa revisiones físicas M15/M16 para Samsung A10s y M12/M14 para A20s, además de dos variantes publicadas para A52. La ficha genérica A10s se inactiva para evitar una selección incorrecta.
-
-- Migración draft 0009 crea vistas de lectura para el selector de equipos y sugerencias de repuestos, con fuentes y stock disponible agregado. Las vistas son la base de la consulta del módulo de recepción; no reemplazan todavía el endpoint ni la pantalla.
-- Pendiente validar migraciones 0001–0009 y las pruebas de consulta de recepción en PostgreSQL 16.
+- Planilla original de tarifas para verificar importes, moneda y códigos de trabajo.
+- Confirmación de decisiones comerciales no contenidas en los acuerdos existentes.
+- Credenciales no se solicitan en el chat: se cargan directamente en el gestor seguro del entorno correspondiente.
