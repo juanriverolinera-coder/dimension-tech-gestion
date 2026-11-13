@@ -1,6 +1,6 @@
 # Hoja de ruta de construcción — Dimensión Tech
 
-Estado del proyecto: definición documental y borrador de base de datos. Todavía no existe backend ejecutable ni aplicación Android/web. La rama de auditoría contiene una propuesta de esquema PostgreSQL y validación estructural automatizada; esto no equivale a una aplicación operativa.
+Estado del proyecto: diccionario y esquema PostgreSQL draft en evolución. Se implementó una migración de versionado histórico de tarifas y se incorporaron comprobaciones estructurales al CI; todavía falta confirmar el resultado de esa ejecución y completar pruebas funcionales. No existe aún backend ejecutable ni aplicación Android/web.
 
 ## Objetivo de calidad
 
@@ -9,16 +9,16 @@ Construir un sistema modular, seguro, auditable y mantenible que cubra taller y 
 ## Situación actual y faltantes
 
 ### A. Base de datos
-- Hay un diccionario de 172 tablas y un DDL inicial.
-- La migración draft se aplica en PostgreSQL 16 desde una base vacía en CI.
-- Falta cerrar la normalización y las reglas de negocio que cruzan varias filas/módulos.
-- Falta corregir el versionado de tarifas: el índice UNIQUE actual sobre tarifas.codigo impide múltiples versiones; se definió el modelo catálogo + tarifas_versiones + detalles de versión.
-- Faltan pruebas funcionales de transacciones, concurrencia, saldos, stock, pagos, caja, permisos e idempotencia.
-- Falta decidir y documentar estrategia de migraciones versionadas y rollback/forward-fix.
+- Diccionario de 172 tablas de origen; la migración agrega `tarifas_versiones`.
+- Migraciones draft 0001–0003 y CI para PostgreSQL 16 desde una base vacía.
+- El versionado tarifario ya tiene catálogo estable, vigencias temporales sin superposición, detalle por versión y referencias exactas desde presupuestos.
+- Falta confirmar ejecución verde del CI y ampliar pruebas estructurales a pruebas funcionales con datos sintéticos.
+- Falta cerrar cardinalidades, constraints y reglas transaccionales de los módulos de pagos, stock, caja, compras, fiscal y sincronización offline.
+- Falta documentar estrategia formal de migraciones y recuperación forward-fix.
 
 ### B. Datos maestros y reglas comerciales
 - Falta recuperar la planilla original de tarifas para verificar importes, moneda, trabajos y excepciones; no cargar importes estimados.
-- Falta revisar de extremo a extremo los snapshots de presupuestos, impuestos, costos, tipo de cambio, autorización y garantía.
+- Falta probar la selección de versión tarifaria en el instante de emisión y la inmutabilidad de presupuestos autorizados en el backend.
 - Las reglas fiscales y laborales requieren validación con contador/asesor competente antes de operar en producción.
 
 ### C. Backend y seguridad
@@ -44,16 +44,16 @@ Construir un sistema modular, seguro, auditable y mantenible que cubra taller y 
 - Falta entorno dev/staging/producción, CI/CD, migraciones controladas, backups cifrados, restauración probada, monitoreo y manuales operativos.
 - Falta plan de capacitación, permisos por puesto, aceptación de usuarios y despliegue gradual.
 
-## Orden de trabajo recomendado
+## Orden de trabajo
 
-### Etapa 1 — Cerrar modelo y reglas (siguiente)
-1. Revisar tablas y relaciones reales contra todos los flujos de negocio.
-2. Resolver hallazgos de integridad y cardinalidad; versionar tarifas sin duplicar el catálogo.
-3. Definir constraints, índices, transacciones y reglas de estados.
-4. Construir fixtures sintéticos y pruebas PostgreSQL de escenarios completos.
-5. No avanzar a producción ni cargar datos reales en CI.
+### Etapa 1 — Cerrar modelo y reglas
+1. Confirmar CI verde para migraciones 0001–0003.
+2. Añadir pruebas funcionales PostgreSQL de vigencias no superpuestas, cambios inmediatos/futuros, snapshots y rechazo de renglones duplicados.
+3. Revisar integridad de pagos/caja/tesorería y movimientos de inventario con el mismo criterio de transacciones y pruebas.
+4. Recuperar la planilla de tarifas para importar valores verificados.
+5. Congelar contratos de datos y publicar una versión revisada del diccionario.
 
-Criterio de salida: migración reproducible desde cero, pruebas funcionales críticas verdes y documentación de decisiones sin contradicciones.
+Criterio de salida: migración reproducible, pruebas críticas verdes y decisiones sin contradicciones.
 
 ### Etapa 2 — Contratos de API y backend base
 1. Crear backend modular Java/Spring Boot.
@@ -87,11 +87,10 @@ Criterio de salida: conciliación, duplicados, rechazos, timeouts y recuperació
 
 Criterio de salida: autorización formal del responsable del negocio tras validar escenarios críticos.
 
-## Próximas decisiones / insumos del usuario
+## Insumos que se pedirán cuando sean necesarios
 
-Solo pedir información cuando sea imprescindible:
-- La planilla original de tarifas para verificar los importes reales y asociarlos a cada código de trabajo.
+- La planilla original de tarifas para verificar importes y asociarlos a códigos de trabajo.
 - Confirmación de criterios comerciales que no puedan inferirse de documentos existentes.
 - Aprobación explícita antes de habilitar cobros reales, emitir comprobantes reales o fusionar cambios estructurales a la rama principal.
 
-No se requieren contraseñas, tokens ni códigos de verificación en el chat. Los secretos se configuran directamente en un gestor seguro cuando llegue el momento.
+No se requieren contraseñas, tokens ni códigos de verificación en el chat. Los secretos se configuran directamente en un gestor seguro.
