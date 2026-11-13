@@ -1,0 +1,473 @@
+package ar.com.dimensiontech.gestion.suppliers;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class SupplierService {
+    private final JdbcTemplate jdbc;
+    private final AuthService auth;
+
+    public SupplierService(JdbcTemplate jdbc, AuthService auth) {
+        this.jdbc = jdbc;
+        this.auth = auth;
+    }
+
+    @Transactional
+    public Supplier create(SessionUser actor, CreateSupplier c) {
+        if (c == null || blank(c.code()) || c.code().trim().length() > 24
+                || (c.personId() == null) == (c.organizationId() == null)) {
+            throw bad("Código y exactamente una persona u organización son obligatorios");
+        }
+        auth.requirePermission(actor, "compras.crear", null);
+        String code = c.code().trim().toUpperCase(java.util.Locale.ROOT);
+        UUID id = UUID.randomUUID();
+        try {
+            jdbc.update("""
+                INSERT INTO dimension_tech.proveedores
+                    (id, persona_id, organizacion_id, codigo_proveedor, estado,
+                     condicion_pago, plazo_pago_dias, moneda_preferida, observaciones,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, ?, ?, 'ACTIVO', ?, ?, ?, ?, now(), now())
+                """, id, c.personId(), c.organizationId(), code, blankNull(c.paymentTerms()),
+                    c.paymentDays(), currencyOrNull(c.preferredCurrency()), blankNull(c.notes()));
+        } catch (DuplicateKeyException ex) {
+            throw conflict("El código de proveedor ya existe");
+        }
+        audit(actor, "PROVEEDOR_CREADO", "proveedores", id);
+        return getInternal(id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Supplier> list(SessionUser actor) {
+        auth.requirePermission(actor, "compras.ver", null);
+        return jdbc.query("""
+            SELECT p.id, p.codigo_proveedor, p.estado, p.persona_id, p.organizacion_id,
+                   COALESCE(NULLIF(trim(o.nombre_fantasia), ''), o.razon_social,
+                            trim(pe.nombres || ' ' || pe.apellidos)) AS nombre,
+                   p.condicion_pago, p.plazo_pago_dias, p.moneda_preferida
+              FROM dimension_tech.proveedores p
+              LEFT JOIN dimension_tech.organizaciones o ON o.id = p.organizacion_id
+              LEFT JOIN dimension_tech.personas pe ON pe.id = p.persona_id
+             ORDER BY nombre, p.codigo_proveedor
+            """, (rs, n) -> new Supplier(rs.getObject("id", UUID.class),
+                rs.getString("codigo_proveedor"), rs.getString("estado"),
+                rs.getObject("persona_id", UUID.class), rs.getObject("organizacion_id", UUID.class),
+                rs.getString("nombre"), rs.getString("condicion_pago"),
+                (Integer) rs.getObject("plazo_pago_dias"), rs.getString("moneda_preferida")));
+    }
+
+    @Transactional(readOnly = true)
+    public Supplier get(SessionUser actor, UUID id) {
+        auth.requirePermission(actor, "compras.ver", null);
+        return getInternal(id);
+    }
+
+    @Transactional
+    public Invoice createInvoice(SessionUser actor, UUID supplierId, CreateInvoice c) {
+        if (c == null || c.issueDate() == null || blank(c.type()) || blank(c.currency())
+                || c.net() == null || c.tax() == null || c.total() == null
+                || c.net().signum() < 0 || c.tax().signum() < 0 || c.total().signum() <= 0
+                || c.net().scale() > 2 || c.tax().scale() > 2 || c.total().scale() > 2
+                || c.total().compareTo(c.net().add(c.tax())) != 0
+                || (c.dueDate() != null && c.dueDate().isBefore(c.issueDate()))) {
+            throw bad("Datos de factura inválidos: importes, moneda y fechas deben ser coherentes");
+        }
+        auth.requirePermission(actor, "compras.crear", null);
+        ensureSupplier(supplierId);
+        String currency = currency(c.currency());
+        if (c.purchaseOrderId() != null) {
+            PurchaseScope order = jdbc.query("""
+                SELECT proveedor_id, moneda FROM dimension_tech.ordenes_compra WHERE id = ?
+                """, (rs,n) -> new PurchaseScope(rs.getObject(1, UUID.class), rs.getString(2).trim()),
+                c.purchaseOrderId()).stream().findFirst()
+                .orElseThrow(() -> notFound("Orden de compra no encontrada"));
+            if (!order.supplierId().equals(supplierId) || !order.currency().equalsIgnoreCase(currency))
+                throw conflict("La orden de compra no corresponde al proveedor o moneda de la factura");
+        }
+        if (c.receiptId() != null) {
+            UUID orderSupplier = jdbc.query("""
+                SELECT oc.proveedor_id
+                  FROM dimension_tech.compras_recepciones r
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                 WHERE r.id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), c.receiptId())
+                .stream().findFirst().orElseThrow(() -> notFound("Recepción no encontrada"));
+            if (!orderSupplier.equals(supplierId)) throw conflict("La recepción pertenece a otro proveedor");
+        }
+        UUID id = UUID.randomUUID();
+        try {
+            jdbc.update("""
+                INSERT INTO dimension_tech.proveedor_facturas
+                    (id, proveedor_id, orden_compra_id, recepcion_id, tipo_comprobante,
+                     punto_venta, numero_comprobante, fecha_emision, fecha_vencimiento,
+                     moneda, neto, impuestos, total, archivo_id, estado_validacion, creado_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now())
+                """, id, supplierId, c.purchaseOrderId(), c.receiptId(), c.type().trim().toUpperCase(),
+                c.pointOfSale(), blankNull(c.number()), c.issueDate(), c.dueDate(), currency,
+                c.net(), c.tax(), c.total(), c.fileId());
+        } catch (DuplicateKeyException ex) {
+            throw conflict("El comprobante ya está registrado para este proveedor");
+        }
+        audit(actor, "FACTURA_PROVEEDOR_CREADA", "proveedor_facturas", id);
+        return getInvoiceInternal(id);
+    }
+
+    @Transactional
+    public Invoice validateInvoice(SessionUser actor, UUID invoiceId) {
+        InvoiceScope invoice = loadInvoiceForUpdate(invoiceId);
+        auth.requirePermission(actor, "compras.aprobar", null);
+        if (!"PENDIENTE".equals(invoice.validationState()))
+            throw conflict("La factura no está pendiente de validación");
+        jdbc.update("""
+            UPDATE dimension_tech.proveedor_facturas
+               SET estado_validacion = 'VALIDADA', validada_por = ?, validada_en = now()
+             WHERE id = ?
+            """, actor.userId(), invoiceId);
+        UUID documentId = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO dimension_tech.documentos_cuenta_corriente
+                (id, tipo, proveedor_id, proveedor_factura_id, numero_documento,
+                 creado_por, fecha_emision, fecha_vencimiento, importe_original,
+                 moneda, estado, creado_en)
+            VALUES (?, 'deuda_proveedor', ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now())
+            """, documentId, invoice.supplierId(), invoiceId, "PF-" + invoiceId,
+                actor.userId(), invoice.issueDate(), invoice.dueDate(), invoice.total(), invoice.currency());
+        audit(actor, "FACTURA_PROVEEDOR_VALIDADA", "proveedor_facturas", invoiceId);
+        return getInvoiceInternal(invoiceId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Invoice> invoices(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        return jdbc.query("""
+            SELECT id, proveedor_id, orden_compra_id, recepcion_id, tipo_comprobante,
+                   punto_venta, numero_comprobante, fecha_emision, fecha_vencimiento,
+                   moneda, neto, impuestos, total, estado_validacion
+              FROM dimension_tech.proveedor_facturas WHERE proveedor_id = ?
+             ORDER BY fecha_emision DESC, creado_en DESC
+            """, (rs,n) -> mapInvoice(rs), supplierId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayableBalance> account(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        return jdbc.query("""
+            SELECT f.id AS invoice_id, f.tipo_comprobante, f.numero_comprobante,
+                   f.fecha_emision, f.fecha_vencimiento, f.moneda, f.total,
+                   COALESCE(SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                     ELSE -orig.importe_aplicado END), 0) AS paid
+              FROM dimension_tech.proveedor_facturas f
+              LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones a
+                ON a.proveedor_factura_id = f.id
+              LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones orig
+                ON orig.id = a.reversa_de_id
+             WHERE f.proveedor_id = ? AND f.estado_validacion = 'VALIDADA'
+             GROUP BY f.id
+             ORDER BY f.fecha_vencimiento NULLS LAST, f.fecha_emision
+            """, (rs,n) -> {
+                BigDecimal total = rs.getBigDecimal("total");
+                BigDecimal paid = rs.getBigDecimal("paid");
+                return new PayableBalance(rs.getObject("invoice_id", UUID.class),
+                    rs.getString("tipo_comprobante"), rs.getString("numero_comprobante"),
+                    rs.getDate("fecha_emision").toLocalDate(),
+                    rs.getDate("fecha_vencimiento") == null ? null : rs.getDate("fecha_vencimiento").toLocalDate(),
+                    rs.getString("moneda").trim(), total, paid, total.subtract(paid).max(BigDecimal.ZERO));
+            }, supplierId);
+    }
+
+    @Transactional
+    public SupplierPayment requestPayment(SessionUser actor, UUID supplierId, CreatePayment c) {
+        if (c == null || c.amount() == null || c.amount().signum() <= 0 || c.amount().scale() > 2
+                || c.scheduledDate() == null || blank(c.currency()))
+            throw bad("Importe, moneda y fecha programada son obligatorios");
+        auth.requirePermission(actor, "compras.crear", null);
+        ensureSupplier(supplierId);
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO dimension_tech.proveedor_pagos
+                (id, proveedor_id, estado, importe, moneda, fecha_programada, solicitado_por, observaciones)
+            VALUES (?, ?, 'SOLICITADO', ?, ?, ?, ?, ?)
+            """, id, supplierId, c.amount(), currency(c.currency()), c.scheduledDate(),
+                actor.userId(), blankNull(c.notes()));
+        audit(actor, "PAGO_PROVEEDOR_SOLICITADO", "proveedor_pagos", id);
+        return paymentInternal(id);
+    }
+
+    @Transactional
+    public SupplierPayment approvePayment(SessionUser actor, UUID paymentId) {
+        auth.requireAdministrator(actor);
+        PaymentScope p = loadPaymentForUpdate(paymentId);
+        if (!"SOLICITADO".equals(p.state())) throw conflict("Solo se puede aprobar un pago solicitado");
+        jdbc.update("""
+            UPDATE dimension_tech.proveedor_pagos SET estado = 'APROBADO', aprobado_por = ?
+             WHERE id = ?
+            """, actor.userId(), paymentId);
+        audit(actor, "PAGO_PROVEEDOR_APROBADO", "proveedor_pagos", paymentId);
+        return paymentInternal(paymentId);
+    }
+
+    /** Records a payment already executed and verified by an administrator; it does not initiate a bank transfer. */
+    @Transactional
+    public SupplierPayment confirmPayment(SessionUser actor, UUID paymentId, ConfirmPayment c) {
+        auth.requireAdministrator(actor);
+        if (c == null || c.treasuryAccountId() == null || blank(c.externalReference())
+                || blank(c.idempotencyKey()) || c.idempotencyKey().length() > 128)
+            throw bad("Cuenta de tesorería, referencia externa y clave idempotente son obligatorias");
+        PaymentScope p = loadPaymentForUpdate(paymentId);
+        if ("CONFIRMADO".equals(p.state())) return paymentInternal(paymentId);
+        if (!"APROBADO".equals(p.state())) throw conflict("El pago debe estar aprobado");
+        String currency = p.currency().trim();
+        TreasuryAccount account = jdbc.query("""
+            SELECT id, moneda FROM dimension_tech.tesoreria_cuentas
+             WHERE id = ? AND activa = true AND lower(tipo) = 'banco' FOR UPDATE
+            """, (rs,n) -> new TreasuryAccount(rs.getObject(1, UUID.class), rs.getString(2).trim()),
+            c.treasuryAccountId()).stream().findFirst().orElseThrow(() -> notFound("Cuenta bancaria no encontrada o inactiva"));
+        if (!account.currency().equalsIgnoreCase(currency)) throw conflict("La cuenta bancaria y el pago deben tener la misma moneda");
+        lockKey(c.idempotencyKey());
+        String hash = hash(paymentId + "|" + account.id() + "|" + p.amount().toPlainString() + "|" + c.externalReference());
+        List<UUID> existing = jdbc.query("SELECT id FROM dimension_tech.operaciones_pago WHERE clave_idempotencia = ?",
+                (rs,n) -> rs.getObject(1, UUID.class), c.idempotencyKey());
+        if (!existing.isEmpty()) throw conflict("La clave de idempotencia ya fue utilizada");
+        UUID operationId = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.update("""
+            INSERT INTO dimension_tech.operaciones_pago
+                (id, tipo_operacion, estado, cuenta_tesoreria_id, proveedor, ambiente,
+                 id_externo, referencia_interna, clave_idempotencia, importe, moneda,
+                 iniciado_en, confirmado_en, creado_por, creado_en, actualizado_en)
+            VALUES (?, 'PAGO_PROVEEDOR', 'CONFIRMADA', ?, 'manual', 'produccion',
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, operationId, account.id(), c.externalReference(), "PP-" + paymentId,
+                c.idempotencyKey(), p.amount(), currency, Timestamp.from(now), Timestamp.from(now),
+                actor.userId(), Timestamp.from(now), Timestamp.from(now));
+        UUID movementId = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO dimension_tech.tesoreria_movimientos
+                (id, cuenta_tesoreria_id, operacion_pago_id, tipo_movimiento, sentido,
+                 importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en)
+            VALUES (?, ?, ?, 'pago_proveedor', 'egreso', ?, ?, ?, ?, ?, ?)
+            """, movementId, account.id(), operationId, p.amount(), currency,
+                Timestamp.from(now), c.externalReference(), actor.userId(), Timestamp.from(now));
+        jdbc.update("""
+            UPDATE dimension_tech.proveedor_pagos
+               SET estado = 'CONFIRMADO', operacion_pago_id = ?, confirmado_en = now()
+             WHERE id = ?
+            """, operationId, paymentId);
+        audit(actor, "PAGO_PROVEEDOR_CONFIRMADO", "proveedor_pagos", paymentId);
+        return paymentInternal(paymentId);
+    }
+
+    @Transactional
+    public Allocation applyPayment(SessionUser actor, UUID paymentId, UUID invoiceId, ApplyPayment c) {
+        if (c == null || c.amount() == null || c.amount().signum() <= 0 || c.amount().scale() > 2
+                || blank(c.idempotencyKey()) || c.idempotencyKey().length() > 128)
+            throw bad("Importe y clave de idempotencia son obligatorios");
+        PaymentScope p = loadPaymentForUpdate(paymentId);
+        auth.requirePermission(actor, "compras.aprobar", null);
+        if (!"CONFIRMADO".equals(p.state())) throw conflict("Solo se aplican pagos confirmados");
+        InvoiceScope f = loadInvoiceForUpdate(invoiceId);
+        if (!p.supplierId().equals(f.supplierId()) || !p.currency().equalsIgnoreCase(f.currency()))
+            throw conflict("El pago y la factura deben pertenecer al mismo proveedor y moneda");
+        if (!"VALIDADA".equals(f.validationState())) throw conflict("La factura debe estar validada");
+        lockKey(c.idempotencyKey());
+        String payload = hash(paymentId + "|" + invoiceId + "|" + c.amount().toPlainString());
+        List<Allocation> prior = jdbc.query("""
+            SELECT id, proveedor_pago_id, proveedor_factura_id, importe_aplicado, moneda
+              FROM dimension_tech.proveedor_pagos_aplicaciones WHERE idempotencia = ?
+            """, (rs,n) -> new Allocation(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getObject(3, UUID.class), rs.getBigDecimal(4), rs.getString(5).trim()), c.idempotencyKey());
+        if (!prior.isEmpty()) {
+            Allocation a = prior.get(0);
+            if (!a.paymentId().equals(paymentId) || !a.invoiceId().equals(invoiceId)
+                    || a.amount().compareTo(c.amount()) != 0) throw conflict("Clave idempotente usada con otros datos");
+            return a;
+        }
+        BigDecimal paidOnInvoice = sumApplications("proveedor_factura_id", invoiceId);
+        BigDecimal appliedOnPayment = sumApplications("proveedor_pago_id", paymentId);
+        BigDecimal invoiceBalance = f.total().subtract(paidOnInvoice);
+        BigDecimal paymentBalance = p.amount().subtract(appliedOnPayment);
+        if (c.amount().compareTo(invoiceBalance) > 0 || c.amount().compareTo(paymentBalance) > 0)
+            throw conflict("La aplicación supera el saldo de la factura o del pago");
+        UUID allocationId = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO dimension_tech.proveedor_pagos_aplicaciones
+                (id, proveedor_pago_id, proveedor_factura_id, importe_aplicado, moneda,
+                 aplicado_en, aplicado_por, idempotencia, payload_hash)
+            VALUES (?, ?, ?, ?, ?, now(), ?, ?, ?)
+            """, allocationId, paymentId, invoiceId, c.amount(), p.currency(), actor.userId(),
+                c.idempotencyKey(), payload);
+        UUID documentId = jdbc.query("""
+            SELECT id FROM dimension_tech.documentos_cuenta_corriente
+             WHERE proveedor_factura_id = ?
+            """, (rs,n) -> rs.getObject(1, UUID.class), invoiceId)
+            .stream().findFirst().orElseThrow(() -> conflict("La factura no tiene documento de cuenta corriente"));
+        jdbc.update("""
+            INSERT INTO dimension_tech.pagos_aplicaciones
+                (id, operacion_pago_id, documento_cuenta_corriente_id,
+                 importe_aplicado_pago, moneda_pago, importe_aplicado_documento,
+                 moneda_documento, tipo_cambio_snapshot, aplicado_en, aplicado_por)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1, now(), ?)
+            """, UUID.randomUUID(), p.operationId(), documentId, c.amount(), p.currency(),
+                c.amount(), p.currency(), actor.userId());
+        BigDecimal newBalance = invoiceBalance.subtract(c.amount());
+        jdbc.update("""
+            UPDATE dimension_tech.documentos_cuenta_corriente
+               SET estado = ? WHERE id = ?
+            """, newBalance.signum() == 0 ? "PAGADO" : "PARCIAL", documentId);
+        audit(actor, "PAGO_PROVEEDOR_APLICADO", "proveedor_pagos_aplicaciones", allocationId);
+        return new Allocation(allocationId, paymentId, invoiceId, c.amount(), p.currency());
+    }
+
+    private BigDecimal sumApplications(String column, UUID id) {
+        if (!"proveedor_factura_id".equals(column) && !"proveedor_pago_id".equals(column))
+            throw new IllegalArgumentException("Columna no permitida");
+        return jdbc.queryForObject("SELECT COALESCE(SUM(importe_aplicado),0) FROM dimension_tech.proveedor_pagos_aplicaciones WHERE "
+                + column + " = ? AND reversa_de_id IS NULL", BigDecimal.class, id);
+    }
+
+    private Supplier getInternal(UUID id) {
+        return jdbc.query("""
+            SELECT p.id, p.codigo_proveedor, p.estado, p.persona_id, p.organizacion_id,
+                   COALESCE(NULLIF(trim(o.nombre_fantasia), ''), o.razon_social,
+                            trim(pe.nombres || ' ' || pe.apellidos)) AS nombre,
+                   p.condicion_pago, p.plazo_pago_dias, p.moneda_preferida
+              FROM dimension_tech.proveedores p
+              LEFT JOIN dimension_tech.organizaciones o ON o.id = p.organizacion_id
+              LEFT JOIN dimension_tech.personas pe ON pe.id = p.persona_id
+             WHERE p.id = ?
+            """, (rs,n) -> new Supplier(rs.getObject("id", UUID.class), rs.getString("codigo_proveedor"),
+                rs.getString("estado"), rs.getObject("persona_id", UUID.class),
+                rs.getObject("organizacion_id", UUID.class), rs.getString("nombre"),
+                rs.getString("condicion_pago"), (Integer) rs.getObject("plazo_pago_dias"),
+                rs.getString("moneda_preferida")), id).stream().findFirst()
+                .orElseThrow(() -> notFound("Proveedor no encontrado"));
+    }
+
+    private Invoice getInvoiceInternal(UUID id) {
+        return jdbc.query("""
+            SELECT id, proveedor_id, orden_compra_id, recepcion_id, tipo_comprobante,
+                   punto_venta, numero_comprobante, fecha_emision, fecha_vencimiento,
+                   moneda, neto, impuestos, total, estado_validacion
+              FROM dimension_tech.proveedor_facturas WHERE id = ?
+            """, (rs,n) -> mapInvoice(rs), id).stream().findFirst()
+                .orElseThrow(() -> notFound("Factura no encontrada"));
+    }
+
+    private Invoice mapInvoice(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Invoice(rs.getObject("id", UUID.class), rs.getObject("proveedor_id", UUID.class),
+            rs.getObject("orden_compra_id", UUID.class), rs.getObject("recepcion_id", UUID.class),
+            rs.getString("tipo_comprobante"), (Integer) rs.getObject("punto_venta"),
+            rs.getString("numero_comprobante"), rs.getDate("fecha_emision").toLocalDate(),
+            rs.getDate("fecha_vencimiento") == null ? null : rs.getDate("fecha_vencimiento").toLocalDate(),
+            rs.getString("moneda").trim(), rs.getBigDecimal("neto"), rs.getBigDecimal("impuestos"),
+            rs.getBigDecimal("total"), rs.getString("estado_validacion"));
+    }
+
+    private InvoiceScope loadInvoiceForUpdate(UUID id) {
+        return jdbc.query("""
+            SELECT proveedor_id, fecha_emision, fecha_vencimiento, moneda, total, estado_validacion
+              FROM dimension_tech.proveedor_facturas WHERE id = ? FOR UPDATE
+            """, (rs,n) -> new InvoiceScope(rs.getObject(1, UUID.class), rs.getDate(2).toLocalDate(),
+                rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate(), rs.getString(4).trim(),
+                rs.getBigDecimal(5), rs.getString(6)), id).stream().findFirst()
+                .orElseThrow(() -> notFound("Factura no encontrada"));
+    }
+
+    private PaymentScope loadPaymentForUpdate(UUID id) {
+        return jdbc.query("""
+            SELECT proveedor_id, estado, importe, moneda, operacion_pago_id
+              FROM dimension_tech.proveedor_pagos WHERE id = ? FOR UPDATE
+            """, (rs,n) -> new PaymentScope(rs.getObject(1, UUID.class), rs.getString(2),
+                rs.getBigDecimal(3), rs.getString(4).trim(), rs.getObject(5, UUID.class)), id)
+                .stream().findFirst().orElseThrow(() -> notFound("Pago no encontrado"));
+    }
+
+    private SupplierPayment paymentInternal(UUID id) {
+        return jdbc.query("""
+            SELECT id, proveedor_id, estado, importe, moneda, fecha_programada,
+                   solicitado_por, aprobado_por, confirmado_en, operacion_pago_id
+              FROM dimension_tech.proveedor_pagos WHERE id = ?
+            """, (rs,n) -> new SupplierPayment(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getString(3), rs.getBigDecimal(4), rs.getString(5).trim(),
+                rs.getDate(6) == null ? null : rs.getDate(6).toLocalDate(),
+                rs.getObject(7, UUID.class), rs.getObject(8, UUID.class),
+                rs.getTimestamp(9) == null ? null : rs.getTimestamp(9).toInstant(),
+                rs.getObject(10, UUID.class)), id).stream().findFirst()
+                .orElseThrow(() -> notFound("Pago no encontrado"));
+    }
+
+    private void ensureSupplier(UUID id) {
+        if (jdbc.queryForObject("SELECT count(*) FROM dimension_tech.proveedores WHERE id = ?", Integer.class, id) == 0)
+            throw notFound("Proveedor no encontrado");
+    }
+    private void lockKey(String key) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { rs.next(); return null; }, key);
+    }
+    private String hash(String value) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+            .digest(value.getBytes(StandardCharsets.UTF_8))); }
+        catch (Exception e) { throw new IllegalStateException("SHA-256 no disponible", e); }
+    }
+    private String currency(String c) {
+        if (blank(c) || !c.trim().matches("[A-Za-z]{3}")) throw bad("Moneda inválida");
+        return c.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+    private String currencyOrNull(String c) { return blank(c) ? null : currency(c); }
+    private String blankNull(String s) { return blank(s) ? null : s.trim(); }
+    private boolean blank(String s) { return s == null || s.isBlank(); }
+    private void audit(SessionUser actor, String action, String entity, UUID id) {
+        jdbc.update("""
+            INSERT INTO dimension_tech.auditoria_eventos
+                (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+            VALUES (?, ?, ?, 'PROVEEDORES', ?, ?, 'EXITO', now())
+            """, UUID.randomUUID(), actor.userId(), action, entity, id);
+    }
+    private ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
+    private ResponseStatusException conflict(String m) { return new ResponseStatusException(HttpStatus.CONFLICT, m); }
+    private ResponseStatusException notFound(String m) { return new ResponseStatusException(HttpStatus.NOT_FOUND, m); }
+
+    public record CreateSupplier(UUID personId, UUID organizationId, String code, String paymentTerms,
+                                 Integer paymentDays, String preferredCurrency, String notes) {}
+    public record Supplier(UUID id, String code, String state, UUID personId, UUID organizationId,
+                           String name, String paymentTerms, Integer paymentDays, String preferredCurrency) {}
+    public record CreateInvoice(UUID purchaseOrderId, UUID receiptId, String type, Integer pointOfSale,
+                                String number, LocalDate issueDate, LocalDate dueDate, String currency,
+                                BigDecimal net, BigDecimal tax, BigDecimal total, UUID fileId) {}
+    public record Invoice(UUID id, UUID supplierId, UUID purchaseOrderId, UUID receiptId, String type,
+                          Integer pointOfSale, String number, LocalDate issueDate, LocalDate dueDate,
+                          String currency, BigDecimal net, BigDecimal tax, BigDecimal total, String validationState) {}
+    public record PayableBalance(UUID invoiceId, String type, String number, LocalDate issueDate,
+                                 LocalDate dueDate, String currency, BigDecimal total,
+                                 BigDecimal paid, BigDecimal balance) {}
+    public record CreatePayment(BigDecimal amount, String currency, LocalDate scheduledDate, String notes) {}
+    public record ConfirmPayment(UUID treasuryAccountId, String externalReference, String idempotencyKey) {}
+    public record ApplyPayment(BigDecimal amount, String idempotencyKey) {}
+    public record SupplierPayment(UUID id, UUID supplierId, String state, BigDecimal amount, String currency,
+                                  LocalDate scheduledDate, UUID requestedBy, UUID approvedBy,
+                                  Instant confirmedAt, UUID operationId) {}
+    public record Allocation(UUID id, UUID paymentId, UUID invoiceId, BigDecimal amount, String currency) {}
+    private record PurchaseScope(UUID supplierId, String currency) {}
+    private record InvoiceScope(UUID supplierId, LocalDate issueDate, LocalDate dueDate, String currency,
+                                BigDecimal total, String validationState) {}
+    private record PaymentScope(UUID supplierId, String state, BigDecimal amount, String currency,
+                                UUID operationId) {}
+    private record TreasuryAccount(UUID id, String currency) {}
+}
