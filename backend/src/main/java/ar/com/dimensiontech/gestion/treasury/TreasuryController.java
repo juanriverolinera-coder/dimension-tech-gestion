@@ -51,10 +51,35 @@ public class TreasuryController {
                         request.amount(), request.currency(), request.idempotencyKey()));
     }
 
+    @PostMapping("/bank-transfers")
+    @ResponseStatus(HttpStatus.CREATED)
+    public TreasuryService.TreasuryTransfer transferBetweenBanks(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody BankTransferRequest request) {
+        return treasury.transferBetweenBanks(auth.authenticate(bearer(authorization)),
+                new TreasuryService.BankTransfer(request.sourceAccountId(), request.destinationAccountId(),
+                        request.amount(), request.currency(), request.reference(), request.idempotencyKey()));
+    }
+
+    @PostMapping("/bank-transfers/{transferId}/reverse")
+    public TreasuryService.TreasuryTransfer reverseBankTransfer(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID transferId,
+            @RequestHeader("Idempotency-Key") @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(max = 128) String idempotencyKey) {
+        return treasury.reverseBankTransfer(auth.authenticate(bearer(authorization)), transferId, idempotencyKey);
+    }
+
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
         return authorization.substring(7).trim();
     }
+
+    public record BankTransferRequest(@NotNull UUID sourceAccountId, @NotNull UUID destinationAccountId,
+            @NotNull @Positive BigDecimal amount,
+            @NotBlank @Pattern(regexp = "[A-Za-z]{3}") String currency,
+            @Size(max = 128) String reference,
+            @NotBlank @Size(max = 128) String idempotencyKey) {}
 
     public record BankAccountRequest(@NotNull UUID branchId,
             @NotBlank @Size(max = 32) String code,
