@@ -12,6 +12,21 @@ BEGIN
    WHERE b.nombre='Samsung' AND m.nombre IN ('Galaxy A03','Galaxy A03 Core','Galaxy A03s','Galaxy A04e');
   IF v_count <> 4 THEN RAISE EXCEPTION 'Faltan variantes Samsung A03/A04e diferenciadas: %',v_count; END IF;
 
+  SELECT count(*) INTO v_count FROM dimension_tech.modelos;
+  IF v_count < 110 THEN RAISE EXCEPTION 'Catálogo ampliado de modelos incompleto: %',v_count; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.modelos m
+    JOIN dimension_tech.marcas b ON b.id=m.marca_id
+    WHERE b.nombre='Apple' AND m.nombre='iPhone 17 Pro Max'
+  ) THEN RAISE EXCEPTION 'Falta modelo Apple de catálogo actual'; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.modelos m
+    JOIN dimension_tech.marcas b ON b.id=m.marca_id
+    WHERE b.nombre='Motorola' AND m.nombre='Moto G84'
+  ) THEN RAISE EXCEPTION 'Falta modelo Motorola de catálogo'; END IF;
+
   SELECT count(*) INTO v_count FROM dimension_tech.productos;
   IF v_count < 35 THEN RAISE EXCEPTION 'Catálogo inicial de repuestos incompleto: %',v_count; END IF;
 
