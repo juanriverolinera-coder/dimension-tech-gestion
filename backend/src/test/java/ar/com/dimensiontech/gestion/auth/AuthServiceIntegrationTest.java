@@ -47,6 +47,36 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.permisos (
+                    id UUID PRIMARY KEY,
+                    codigo VARCHAR(100) NOT NULL,
+                    modulo VARCHAR(40) NOT NULL,
+                    accion VARCHAR(40) NOT NULL,
+                    recurso VARCHAR(60) NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.rol_permisos (
+                    id UUID PRIMARY KEY,
+                    rol_id UUID NOT NULL,
+                    permiso_id UUID NOT NULL,
+                    alcance VARCHAR(20) NOT NULL,
+                    creado_en TIMESTAMPTZ NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.usuario_permisos (
+                    id UUID PRIMARY KEY,
+                    usuario_id UUID NOT NULL,
+                    permiso_id UUID NOT NULL,
+                    efecto VARCHAR(8) NOT NULL,
+                    sucursal_id UUID,
+                    asignado_por UUID NOT NULL,
+                    asignado_en TIMESTAMPTZ NOT NULL,
+                    vence_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.usuarios (
                     id UUID PRIMARY KEY,
                     persona_id UUID NOT NULL,
@@ -185,6 +215,31 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void rolePermissionsAndExplicitDenialsAreEvaluatedByBranch() {
+        UUID globalPermission = UUID.randomUUID();
+        UUID branchPermission = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'ordenes.ver', 'ORDENES', 'VER', 'ORDEN')", globalPermission);
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'inventario.ver', 'INVENTARIO', 'VER', 'INVENTARIO')", branchPermission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                UUID.randomUUID(), adminRole, globalPermission);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_permisos
+                    (id, usuario_id, permiso_id, efecto, asignado_por, asignado_en)
+                VALUES (?, ?, ?, 'DENEGAR', ?, now())
+                """, UUID.randomUUID(), adminUser, globalPermission, adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_permisos
+                    (id, usuario_id, permiso_id, efecto, sucursal_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, 'PERMITIR', ?, ?, now())
+                """, UUID.randomUUID(), adminUser, branchPermission, branch, adminUser);
+
+        assertFalse(auth.effectivePermissions(adminSession, null).contains("ordenes.ver"));
+        assertFalse(auth.effectivePermissions(adminSession, null).contains("inventario.ver"));
+        assertTrue(auth.effectivePermissions(adminSession, branch).contains("inventario.ver"));
     }
 
     @Test
