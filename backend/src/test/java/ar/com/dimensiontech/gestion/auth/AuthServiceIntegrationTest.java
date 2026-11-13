@@ -602,7 +602,7 @@ class AuthServiceIntegrationTest {
         jdbc.update("""
                 INSERT INTO dimension_tech.caja_sesiones
                     (id, caja_id, puesto_pos_id, abierta_por, abierta_en, fondo_inicial, moneda, estado)
-                VALUES (?, ?, ?, ?, now(), 5000, 'ARS', 'ABIERTA')
+                VALUES (?, ?, ?, ?, now(), 50000, 'ARS', 'ABIERTA')
                 """, sessionId, boxId, posId, adminUser);
         jdbc.update("""
                 INSERT INTO dimension_tech.tesoreria_cuentas
