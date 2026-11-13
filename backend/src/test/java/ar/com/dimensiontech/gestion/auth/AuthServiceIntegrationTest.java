@@ -18,6 +18,7 @@ class AuthServiceIntegrationTest {
     @Autowired private CredentialEncoder encoder;
     @Autowired private ar.com.dimensiontech.gestion.customers.CustomerService customers;
     @Autowired private ar.com.dimensiontech.gestion.equipment.EquipmentService equipment;
+    @Autowired private ar.com.dimensiontech.gestion.orders.OrderService orders;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -42,6 +43,52 @@ class AuthServiceIntegrationTest {
                     estado VARCHAR(16),
                     creado_en TIMESTAMPTZ,
                     actualizado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.sucursales (
+                    id UUID PRIMARY KEY, codigo VARCHAR(24), zona_horaria VARCHAR(64), estado VARCHAR(16)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.estados_orden (
+                    id UUID PRIMARY KEY, codigo VARCHAR(32), nombre VARCHAR(64),
+                    orden_visual SMALLINT, es_final BOOLEAN, activo BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_secuencias (
+                    id UUID PRIMARY KEY, sucursal_id UUID NOT NULL, anio SMALLINT NOT NULL,
+                    ultimo_numero BIGINT NOT NULL, actualizado_en TIMESTAMPTZ NOT NULL,
+                    UNIQUE(sucursal_id, anio)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ordenes (
+                    id UUID PRIMARY KEY, numero_orden VARCHAR(20), secuencia_anual BIGINT,
+                    anio SMALLINT, sucursal_id UUID, cliente_id UUID, equipo_id UUID,
+                    estado_orden_id UUID, prioridad VARCHAR(16), canal_ingreso VARCHAR(20),
+                    fecha_recepcion TIMESTAMPTZ, fecha_prometida TIMESTAMPTZ,
+                    fecha_cierre TIMESTAMPTZ, resultado_final VARCHAR(24),
+                    saldo_pendiente_snapshot NUMERIC(18,2), observaciones_generales TEXT,
+                    creado_por UUID, creado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ,
+                    UNIQUE(sucursal_id, anio, secuencia_anual)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_recepciones (
+                    id UUID PRIMARY KEY, orden_id UUID, recibido_por UUID,
+                    falla_declarada TEXT, antecedentes_declarados TEXT, accesorios_declarados TEXT,
+                    patron_bloqueo_declarado BOOLEAN, consentimiento_diagnostico BOOLEAN,
+                    consentimiento_datos BOOLEAN, condiciones_aceptadas_version VARCHAR(32),
+                    creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_estados_historial (
+                    id UUID PRIMARY KEY, orden_id UUID, estado_anterior_id UUID,
+                    estado_nuevo_id UUID, actor_usuario_id UUID, motivo TEXT,
+                    ocurrido_en TIMESTAMPTZ, correlacion_id UUID
                 )
                 """);
         jdbc.execute("""
@@ -272,6 +319,77 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void orderReceptionNumbersAreAtomicPerBranchAndYear() throws Exception {
+        UUID createPermission = UUID.randomUUID();
+        UUID viewPermission = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'ordenes.crear', 'ORDENES', 'CREAR', 'ORDEN')",
+                createPermission);
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'ordenes.ver', 'ORDENES', 'VER', 'ORDEN')",
+                viewPermission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                UUID.randomUUID(), adminRole, createPermission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                UUID.randomUUID(), adminRole, viewPermission);
+
+        UUID branch = UUID.randomUUID();
+        UUID secondBranch = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID customer = UUID.randomUUID();
+        UUID equipmentId = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS2', 'America/Argentina/Buenos_Aires', 'ACTIVO')", secondBranch);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        UUID person = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
+                     moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, 'CLI-ORDER-1', 'MOSTRADOR', 'PARTICULAR', 0, 'ARS', 0, false, 'ACTIVO', now(), now())
+                """, customer, person);
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Motorola', 'ACTIVO', now())", brand);
+        jdbc.update("""
+                INSERT INTO dimension_tech.equipos
+                    (id, tipo_equipo_id, marca_id, creado_en, actualizado_en)
+                VALUES (?, ?, ?, now(), now())
+                """, equipmentId, type, brand);
+
+        var command = new ar.com.dimensiontech.gestion.orders.OrderService.CreateOrder(
+                branch, customer, equipmentId, status, "NORMAL", "MOSTRADOR", null,
+                "No enciende", "Se apagó durante el uso", "Funda y cargador",
+                false, true, true, "RECEPCION-1", "Prueba de recepción");
+        var first = orders.create(adminSession, command);
+        var second = orders.create(adminSession, command);
+        assertEquals(1, first.sequence());
+        assertEquals(2, second.sequence());
+        assertTrue(first.number().startsWith("OT-"));
+
+        var otherBranch = orders.create(adminSession,
+                new ar.com.dimensiontech.gestion.orders.OrderService.CreateOrder(
+                        secondBranch, customer, equipmentId, status, "NORMAL", "MOSTRADOR", null,
+                        "No carga", null, null, false, true, true, "RECEPCION-1", null));
+        assertEquals(1, otherBranch.sequence());
+        assertEquals(first.year(), otherBranch.year());
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+        try {
+            var tasks = java.util.stream.IntStream.range(0, 6)
+                    .mapToObj(i -> (java.util.concurrent.Callable<Long>) () -> orders.create(adminSession, command).sequence())
+                    .toList();
+            var results = pool.invokeAll(tasks).stream().map(future -> {
+                try { return future.get(); } catch (Exception ex) { throw new RuntimeException(ex); }
+            }).sorted().toList();
+            assertEquals(List.of(3L, 4L, 5L, 6L, 7L, 8L), results);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
