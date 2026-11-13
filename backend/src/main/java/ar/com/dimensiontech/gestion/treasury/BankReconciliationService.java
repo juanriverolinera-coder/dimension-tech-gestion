@@ -183,7 +183,7 @@ public class BankReconciliationService {
             """, (rs,n) -> new ReconciliationHeader(rs.getObject(1, UUID.class),
                 rs.getObject(2, UUID.class), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
                 rs.getString(5).trim(), rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8),
-                rs.getBigDecimal(9), rs.getString(10), rs.getString(11))
+                rs.getBigDecimal(9), rs.getString(10), rs.getString(11)))
             .stream().findFirst().orElseThrow(() -> notFound("Conciliación no encontrada"));
         List<StatementDetailView> details = jdbc.query("""
             SELECT id, movimiento_tesoreria_id, clave_externa, fecha_movimiento,
