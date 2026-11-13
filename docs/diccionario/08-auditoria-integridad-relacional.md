@@ -9,9 +9,9 @@ Estado: primera auditoría estructural automatizada y revisión manual. No equiv
 - Se detectaron relaciones polimórficas críticas, una duplicación de la definición de `documentos_cuenta_corriente` y un campo `ambiente` usado en restricciones de pago pero ausente en la tabla.
 - El diccionario no está cerrado. No se generó ni ejecutó todavía un esquema PostgreSQL.
 
-## Hallazgos y correcciones obligatorias
+## Hallazgos y correcciones aplicadas en esta rama
 
-### H-01. Inventario: orígenes polimórficos
+### H-01. Inventario: orígenes polimórficos — aplicado en diccionario
 
 `inventario_movimientos` usa `origen_tipo/origen_id`; `inventario_reservas` usa otro par equivalente. Un UUID no puede tener FK declarativa a varias tablas según el valor de un texto.
 
@@ -20,7 +20,7 @@ Estado: primera auditoría estructural automatizada y revisión manual. No equiv
 - En reservas, reemplazar por `orden_id` y `venta_id`; exigir exactamente uno. El origen `reserva_cliente` queda fuera hasta que exista una entidad comercial propia.
 - CHECKs deben alinear tipo, sentido y origen. El ledger confirmado permanece append-only.
 
-### H-02. Tareas: discriminador redundante
+### H-02. Tareas: discriminador redundante — aplicado en diccionario
 
 `tareas` contiene `origen_tipo` además de FKs `orden_id`, `venta_id` y `compra_id`.
 
@@ -28,7 +28,7 @@ Estado: primera auditoría estructural automatizada y revisión manual. No equiv
 - Renombrar `compra_id` a `orden_compra_id`.
 - CHECK: como máximo una referencia de origen; tareas sin origen operativo siguen permitidas.
 
-### H-03. Alertas y notificaciones
+### H-03. Alertas y notificaciones — aplicado en diccionario
 
 `alertas(entidad, entidad_id)` y `notificaciones(referencia_tipo, referencia_id)` carecen de FK real.
 
@@ -36,7 +36,7 @@ Estado: primera auditoría estructural automatizada y revisión manual. No equiv
 - Permitir alertas del sistema sin entidad vinculada.
 - CHECK para permitir cero o una referencia tipada por registro.
 
-### H-04. Outbox offline
+### H-04. Outbox offline — aplicado en diccionario
 
 `outbox_eventos(entidad_tipo, entidad_id)` no garantiza que el objeto exista.
 
@@ -44,7 +44,7 @@ Estado: primera auditoría estructural automatizada y revisión manual. No equiv
 - Rechazar eventos offline de cobros, caja, movimientos confirmados de stock y emisión fiscal.
 - Mantener idempotencia por dispositivo y UUID de evento.
 
-### H-05. Definición duplicada de cuenta corriente
+### H-05. Definición duplicada de cuenta corriente — aplicado en diccionario
 
 `documentos_cuenta_corriente` está descrita en el documento 07 y en el modelo de pagos con diferencias:
 
@@ -54,7 +54,7 @@ Estado: primera auditoría estructural automatizada y revisión manual. No equiv
 
 Corrección: mantener una única definición canónica en `pagos-aplicaciones-tesoreria.md`; normalizar el campo como `proveedor_factura_id`; incorporar número documental y actor de creación; aplicar XOR de tercero y FKs/CHECKs por tipo. En el documento 07 dejar referencia a la definición canónica.
 
-### H-06. Ambiente de operaciones de pago
+### H-06. Ambiente de operaciones de pago — aplicado en diccionario
 
 Las restricciones únicas de `operaciones_pago` mencionan ambiente, pero la tabla no declara el campo.
 
@@ -65,7 +65,7 @@ Corrección: agregar `ambiente` (prueba/produccion) y usarlo en índices únicos
 - `auditoria_eventos(entidad, entidad_id)` puede mantenerse como puntero histórico deliberadamente no FK: el log debe sobrevivir a cambios de módulos. Debe quedar explícito que no es una relación operacional.
 - Se omite `archivos_relaciones` genérica; se conservan vínculos tipados como `orden_documentos`, `tarea_adjuntos` y `documentos_empleados`.
 
-## Reglas transversales a convertir en constraints
+## Reglas transversales pendientes de materializar en constraints SQL
 
 1. XOR de persona/organización en perfiles cliente/proveedor y XOR del tercero en cuenta corriente.
 2. Integridad marca/modelo/equipo y consistencia de `marca_id` con el modelo.
@@ -94,7 +94,7 @@ Corrección: agregar `ambiente` (prueba/produccion) y usarlo en índices únicos
 
 ## Próximo proceso técnico
 
-1. Aplicar H-01 a H-06 a los documentos canónicos.
+1. Verificar en revisión final que H-01 a H-06 se mantengan consistentes en todos los documentos canónicos.
 2. Ejecutar validador documental de tablas, campos, tipos, nulabilidad y destinos FK.
 3. Generar DDL PostgreSQL por dominios con constraints, índices y migraciones ordenadas.
 4. Crear una base de desarrollo vacía y ejecutar migraciones desde cero.
