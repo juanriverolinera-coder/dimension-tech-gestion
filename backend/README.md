@@ -1,4 +1,11 @@
 
+### Conciliación bancaria — validación aprobada
+
+- Commit probado: `c3ed8824c16dbb9d9243be1c59cf3440365ba000`.
+- Backend CI [#43528156114](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43528156114): **42 pruebas, 0 fallas, 0 errores, 0 omitidas; BUILD SUCCESS**.
+- Esquema PostgreSQL [#43528156084](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43528156084): SUCCESS; migraciones 0001–0018 aplicadas desde base vacía.
+- La integración valida extracto JSON, tres coincidencias automáticas, replay idempotente, diferencia cero y cierre de conciliación.
+- Los archivos CSV/OFX y conectores bancarios automáticos no están incluidos todavía.
 ### Última ejecución consolidada de Etapa 3 (en progreso)
 
 - Commit con código probado: `c3ed8824c16dbb9d9243be1c59cf3440365ba000`.
