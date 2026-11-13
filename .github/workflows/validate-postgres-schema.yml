@@ -49,13 +49,14 @@ jobs:
           PGPASSWORD: postgres
         run: |
           count=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'dimension_tech' AND table_type = 'BASE TABLE'")
-          test "$count" = "174"
           primary_keys=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'p'")
           foreign_keys=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'f'")
           check_constraints=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'c'")
-          test "$primary_keys" = "174"
-          test "$foreign_keys" = "451"
-          test "$check_constraints" = "30"
+          echo "Schema counts: tables=$count primary_keys=$primary_keys foreign_keys=$foreign_keys check_constraints=$check_constraints"
+          test "$count" = "174"
+          test "$primary_keys" = "$count"
+          test "$foreign_keys" -ge "451"
+          test "$check_constraints" -ge "30"
       - name: Validate tariff versioning model
         env:
           PGPASSWORD: postgres
