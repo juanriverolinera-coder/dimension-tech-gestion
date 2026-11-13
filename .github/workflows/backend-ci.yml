@@ -10,10 +10,12 @@ on:
       - feature/backend-central-base
     paths:
       - 'backend/**'
+      - 'db/**'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
+      - 'db/**'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
@@ -37,6 +39,9 @@ jobs:
       DB_URL: jdbc:postgresql://localhost:5432/dimension_tech_test
       DB_USER: dimension_test
       DB_PASSWORD: dimension_test_password
+      SCHEMA_TEST_DB_URL: jdbc:postgresql://localhost:5432/dimension_tech_schema
+      SCHEMA_TEST_DB_USER: dimension_test
+      SCHEMA_TEST_DB_PASSWORD: dimension_test_password
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,5 +52,14 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: backend/pom.xml
+      - name: Create full-schema validation database
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_schema"
+          for migration in $(find db/migrations -maxdepth 1 -name '*.sql' | sort); do
+            echo "Applying $migration to full-schema validation database"
+            psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f "$migration"
+          done
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
