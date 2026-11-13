@@ -24,6 +24,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.inventory.InventoryService inventory;
     @Autowired private ar.com.dimensiontech.gestion.budgets.BudgetService budgets;
     @Autowired private ar.com.dimensiontech.gestion.purchases.PurchaseService purchases;
+    @Autowired private ar.com.dimensiontech.gestion.cash.CashService cash;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -87,6 +88,66 @@ class AuthServiceIntegrationTest {
                     patron_bloqueo_declarado BOOLEAN, consentimiento_diagnostico BOOLEAN,
                     consentimiento_datos BOOLEAN, condiciones_aceptadas_version VARCHAR(32),
                     creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.cajas (
+                    id UUID PRIMARY KEY, sucursal_id UUID, codigo VARCHAR(24), nombre VARCHAR(80),
+                    moneda_base CHAR(3), estado VARCHAR(16), requiere_apertura BOOLEAN, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.puestos_pos (
+                    id UUID PRIMARY KEY, sucursal_id UUID, caja_id UUID, codigo VARCHAR(24),
+                    nombre VARCHAR(80), dispositivo_id UUID, activo BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.caja_sesiones (
+                    id UUID PRIMARY KEY, caja_id UUID, puesto_pos_id UUID, abierta_por UUID,
+                    abierta_en TIMESTAMPTZ, fondo_inicial NUMERIC(18,2), moneda CHAR(3),
+                    estado VARCHAR(16), cerrada_en TIMESTAMPTZ, cierre_id UUID
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.tesoreria_cuentas (
+                    id UUID PRIMARY KEY, sucursal_id UUID, codigo VARCHAR(32), nombre VARCHAR(100),
+                    tipo VARCHAR(20), proveedor VARCHAR(32), moneda CHAR(3),
+                    identificador_externo VARCHAR(128), referencia_secreto VARCHAR(128), activa BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.tesoreria_movimientos (
+                    id UUID PRIMARY KEY, cuenta_tesoreria_id UUID, operacion_pago_id UUID,
+                    transferencia_id UUID, tipo_movimiento VARCHAR(32), sentido VARCHAR(8),
+                    importe NUMERIC(18,2), moneda CHAR(3), fecha_hora TIMESTAMPTZ,
+                    referencia_externa VARCHAR(128), movimiento_reversa_id UUID,
+                    creado_por UUID, creado_en TIMESTAMPTZ, idempotencia VARCHAR(128) UNIQUE
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.caja_movimientos (
+                    id UUID PRIMARY KEY, caja_id UUID, caja_sesion_id UUID,
+                    tesoreria_movimiento_id UUID, tipo_movimiento VARCHAR(32), creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.caja_cierres (
+                    id UUID PRIMARY KEY, caja_sesion_id UUID, tipo_cierre VARCHAR(16), estado VARCHAR(16),
+                    saldo_teorico NUMERIC(18,2), saldo_contado NUMERIC(18,2), diferencia NUMERIC(18,2),
+                    cerrado_por UUID, cerrado_en TIMESTAMPTZ, aprobado_por UUID, motivo_diferencia TEXT
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.caja_cierres_detalles (
+                    id UUID PRIMARY KEY, cierre_id UUID, moneda CHAR(3), medio_pago_id UUID,
+                    saldo_teorico NUMERIC(18,2), saldo_contado NUMERIC(18,2), diferencia NUMERIC(18,2)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.medios_pago (
+                    id UUID PRIMARY KEY, codigo VARCHAR(32), nombre VARCHAR(80), proveedor VARCHAR(32),
+                    requiere_confirmacion BOOLEAN, afecta_caja_fisica BOOLEAN, activo BOOLEAN
                 )
                 """);
         jdbc.execute("""
@@ -485,6 +546,66 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void cashSessionOpeningMovementsAndClosingReconcileTheoreticalCash() {
+        UUID branch = UUID.randomUUID();
+        UUID box = UUID.randomUUID();
+        UUID pos = UUID.randomUUID();
+        UUID cashMethod = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.cajas
+                    (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
+                VALUES (?, ?, 'CAJA-01', 'Caja principal', 'ARS', 'ACTIVA', true, now())
+                """, box, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puestos_pos
+                    (id, sucursal_id, caja_id, codigo, nombre, activo)
+                VALUES (?, ?, ?, 'POS-01', 'Puesto principal', true)
+                """, pos, branch, box);
+        jdbc.update("INSERT INTO dimension_tech.medios_pago VALUES (?, 'EFECTIVO', 'Efectivo', null, false, true, true)", cashMethod);
+
+        String[] codes = {"caja.abrir", "caja.movimiento", "caja.cerrar", "caja.ver"};
+        for (String code : codes) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'CAJA', 'GESTIONAR', 'CAJA')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        var session = cash.openSession(adminSession,
+                new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
+                        box, pos, java.math.BigDecimal.valueOf(10000)));
+        assertEquals("ABIERTA", session.state());
+        assertEquals(new java.math.BigDecimal("10000.00"), session.theoreticalCash());
+        assertThrows(ResponseStatusException.class, () -> cash.openSession(adminSession,
+                new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
+                        box, pos, java.math.BigDecimal.ZERO)));
+
+        var incoming = new ar.com.dimensiontech.gestion.cash.CashService.ManualMovement(
+                java.math.BigDecimal.valueOf(5000), "entrada", "Cobro manual", "cash-in-1");
+        var firstMovement = cash.createManualMovement(adminSession, session.id(), incoming);
+        var replay = cash.createManualMovement(adminSession, session.id(), incoming);
+        assertEquals(firstMovement.id(), replay.id());
+        assertThrows(ResponseStatusException.class, () -> cash.createManualMovement(adminSession, session.id(),
+                new ar.com.dimensiontech.gestion.cash.CashService.ManualMovement(
+                        java.math.BigDecimal.valueOf(6000), "entrada", "Cobro manual", "cash-in-1")));
+        cash.createManualMovement(adminSession, session.id(),
+                new ar.com.dimensiontech.gestion.cash.CashService.ManualMovement(
+                        java.math.BigDecimal.valueOf(2000), "salida", "Pago menor", "cash-out-1"));
+        assertEquals(new java.math.BigDecimal("13000.00"), cash.getSession(adminSession, session.id()).theoreticalCash());
+
+        var closed = cash.closeSession(adminSession, session.id(),
+                new ar.com.dimensiontech.gestion.cash.CashService.CloseSession(
+                        java.math.BigDecimal.valueOf(12900), "Diferencia de arqueo"));
+        assertEquals("CERRADA", closed.state());
+        assertEquals(new java.math.BigDecimal("13000.00"), closed.theoreticalCash());
+        assertThrows(ResponseStatusException.class, () -> cash.closeSession(adminSession, session.id(),
+                new ar.com.dimensiontech.gestion.cash.CashService.CloseSession(
+                        java.math.BigDecimal.valueOf(12900), "Segundo cierre")));
     }
 
     @Test
