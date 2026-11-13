@@ -818,10 +818,10 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | observaciones | TEXT | Sí |  |
 | ejecutada_por | UUID | No | FK usuarios |
 
-CHECK en alertas y notificaciones: como máximo una referencia tipada; las alertas de sistema pueden no tener entidad vinculada.
+CHECK en alertas y notificaciones: como máximo una referencia tipada; las alertas de sistema pueden no tener entidad vinculada. La restricción SQL debe sumar los indicadores IS NOT NULL de las ocho FK y exigir un total <= 1.
 
 ## 7. Pendientes de revisión antes de SQL
-- Aplicar CHECKs de exclusión mutua a las referencias tipadas de alertas y notificaciones.
+- Los CHECKs de exclusión mutua de alertas y notificaciones ya están especificados; convertirlos en constraints SQL y probar los ocho vínculos.
 - Revisar minimización/retención de datos personales, médicos, laborales y de contacto con asesoramiento legal.
 - Definir multiempresa/multisucursal: alcance global, sucursal y aislamiento de datos.
 - Definir el motor de búsqueda de reportes: vistas controladas, no SQL arbitrario.
