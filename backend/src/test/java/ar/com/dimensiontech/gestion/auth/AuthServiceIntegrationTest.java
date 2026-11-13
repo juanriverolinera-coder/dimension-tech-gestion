@@ -26,6 +26,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.purchases.PurchaseService purchases;
     @Autowired private ar.com.dimensiontech.gestion.cash.CashService cash;
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesService sales;
+    @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -89,6 +90,26 @@ class AuthServiceIntegrationTest {
                     patron_bloqueo_declarado BOOLEAN, consentimiento_diagnostico BOOLEAN,
                     consentimiento_datos BOOLEAN, condiciones_aceptadas_version VARCHAR(32),
                     creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.catalogo_pruebas (
+                    id UUID PRIMARY KEY, codigo VARCHAR(32), nombre VARCHAR(120), descripcion TEXT,
+                    categoria VARCHAR(32), obligatoria_por_defecto BOOLEAN, activa BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.controles_calidad (
+                    id UUID PRIMARY KEY, orden_id UUID, intervencion_id UUID, tipo_control VARCHAR(16),
+                    resultado_general VARCHAR(16), tecnico_revisor_id UUID, excepcion_aprobada_por UUID,
+                    motivo_excepcion TEXT, iniciado_en TIMESTAMPTZ, finalizado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.resultados_pruebas (
+                    id UUID PRIMARY KEY, control_calidad_id UUID, catalogo_prueba_id UUID,
+                    resultado VARCHAR(20), obligatorio_en_este_caso BOOLEAN, observaciones TEXT,
+                    evidencia_archivo_id UUID, probado_por UUID, probado_en TIMESTAMPTZ
                 )
                 """);
         jdbc.execute("""
@@ -595,6 +616,71 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void qualityControlRequiresMandatoryTestsAndAuditsApprovedExceptions() {
+        UUID branch = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID customer = UUID.randomUUID();
+        UUID equipmentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID person = UUID.randomUUID();
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
+                     moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, 'CLI-QUALITY-1', 'MOSTRADOR', 'PARTICULAR', 0, 'ARS', 0, false, 'ACTIVO', now(), now())
+                """, customer, person);
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Motorola', 'ACTIVO', now())", brand);
+        jdbc.update("INSERT INTO dimension_tech.equipos(id, tipo_equipo_id, marca_id, creado_en, actualizado_en) VALUES (?, ?, ?, now(), now())",
+                equipmentId, type, brand);
+        jdbc.update("""
+                INSERT INTO dimension_tech.ordenes
+                    (id, numero_orden, secuencia_anual, anio, sucursal_id, cliente_id, equipo_id,
+                     estado_orden_id, prioridad, canal_ingreso, fecha_recepcion, creado_por, creado_en, actualizado_en)
+                VALUES (?, 'OT-QUALITY-1', 1, 2026, ?, ?, ?, ?, 'NORMAL', 'MOSTRADOR', now(), ?, now(), now())
+                """, orderId, branch, customer, equipmentId, status, adminUser);
+
+        String[] codes = {"calidad.crear", "calidad.registrar", "calidad.finalizar", "calidad.excepcion", "calidad.ver"};
+        for (String code : codes) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'CALIDAD', 'GESTIONAR', 'CONTROL')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+        UUID mandatoryTest = UUID.randomUUID();
+        UUID optionalTest = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.catalogo_pruebas VALUES (?, 'ENCENDIDO', 'Encendido', null, 'FUNCIONAL', true, true)", mandatoryTest);
+        jdbc.update("INSERT INTO dimension_tech.catalogo_pruebas VALUES (?, 'CAMARA', 'Cámara', null, 'FUNCIONAL', false, true)", optionalTest);
+
+        var first = quality.create(adminSession, orderId, null);
+        assertEquals(2, first.results().size());
+        assertThrows(ResponseStatusException.class, () -> quality.finalizeControl(adminSession, first.id()));
+        var mandatory = first.results().stream().filter(r -> r.catalogTestId().equals(mandatoryTest)).findFirst().orElseThrow();
+        quality.recordResult(adminSession, first.id(), mandatory.id(),
+                new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Prueba correcta"));
+        var approved = quality.finalizeControl(adminSession, first.id());
+        assertEquals("APROBADO", approved.result());
+
+        var second = quality.create(adminSession, orderId, null);
+        var mandatorySecond = second.results().stream().filter(r -> r.catalogTestId().equals(mandatoryTest)).findFirst().orElseThrow();
+        quality.recordResult(adminSession, second.id(), mandatorySecond.id(),
+                new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("FALLIDO", "No enciende"));
+        var rejected = quality.finalizeControl(adminSession, second.id());
+        assertEquals("RECHAZADO", rejected.result());
+        var exception = quality.approveException(adminSession, second.id(), "Excepción autorizada para prueba");
+        assertEquals("APROBADO_EXC", exception.result());
+        assertThrows(ResponseStatusException.class, () -> quality.recordResult(adminSession, second.id(),
+                mandatorySecond.id(), new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Cambio posterior")));
     }
 
     @Test
