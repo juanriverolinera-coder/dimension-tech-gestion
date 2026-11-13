@@ -42,6 +42,14 @@ CREATE INDEX ix_proveedor_pagos_proveedor_estado
 ALTER TABLE dimension_tech.proveedor_pagos_aplicaciones
   ADD CONSTRAINT ck_proveedor_pago_aplicacion_importe CHECK (importe_aplicado > 0);
 
+ALTER TABLE dimension_tech.proveedor_pagos_aplicaciones
+  ADD COLUMN idempotencia VARCHAR(128),
+  ADD COLUMN payload_hash CHAR(64);
+
+CREATE UNIQUE INDEX uq_proveedor_pago_aplicacion_idempotencia
+  ON dimension_tech.proveedor_pagos_aplicaciones (idempotencia)
+  WHERE idempotencia IS NOT NULL;
+
 CREATE INDEX ix_proveedor_pago_aplicaciones_factura
   ON dimension_tech.proveedor_pagos_aplicaciones (proveedor_factura_id)
   WHERE reversa_de_id IS NULL;
