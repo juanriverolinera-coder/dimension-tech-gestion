@@ -1,0 +1,74 @@
+package ar.com.dimensiontech.gestion.auth;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1")
+public class AuthController {
+    private final AuthService auth;
+
+    public AuthController(AuthService auth) { this.auth = auth; }
+
+    @PostMapping("/auth/login")
+    public AuthService.LoginResult login(@Valid @RequestBody LoginRequest request) {
+        return auth.login(request.email(), request.password());
+    }
+
+    @PostMapping("/auth/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        auth.logout(auth.authenticate(bearer(authorization)));
+    }
+
+    @PostMapping("/auth/change-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@RequestHeader(value = "Authorization", required = false) String authorization,
+                               @Valid @RequestBody ChangePasswordRequest request) {
+        auth.changeOwnPassword(auth.authenticate(bearer(authorization)), request.currentPassword(), request.newPassword());
+    }
+
+    @PostMapping("/admin/users")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AuthService.CreatedUser createUser(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody CreateUserRequest request) {
+        return auth.createEmployeeUser(auth.authenticate(bearer(authorization)),
+                new AuthService.CreateUserCommand(request.personId(), request.employeeId(),
+                        request.email(), request.roleId(), request.branchId()));
+    }
+
+    @PostMapping("/admin/users/{userId}/reset-credential")
+    public AuthService.ResetCredential resetCredential(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID userId) {
+        return auth.resetEmployeeCredential(auth.authenticate(bearer(authorization)), userId);
+    }
+
+    @PostMapping("/admin/users/{userId}/deactivate")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deactivate(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID userId) {
+        auth.deactivateEmployeeUser(auth.authenticate(bearer(authorization)), userId);
+    }
+
+    private String bearer(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        return authorization.substring(7).trim();
+    }
+
+    public record LoginRequest(@NotBlank @Email @Size(max = 254) String email,
+                               @NotBlank @Size(max = 128) String password) {}
+    public record ChangePasswordRequest(@NotBlank String currentPassword,
+                                        @NotBlank @Size(min = 12, max = 128) String newPassword) {}
+    public record CreateUserRequest(@NotNull UUID personId, @NotNull UUID employeeId,
+                                    @NotBlank @Email @Size(max = 254) String email,
+                                    @NotNull UUID roleId, UUID branchId) {}
+}
