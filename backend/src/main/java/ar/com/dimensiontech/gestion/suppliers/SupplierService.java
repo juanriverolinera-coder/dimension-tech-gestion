@@ -69,7 +69,7 @@ public class SupplierService {
                 rs.getString("codigo_proveedor"), rs.getString("estado"),
                 rs.getObject("persona_id", UUID.class), rs.getObject("organizacion_id", UUID.class),
                 rs.getString("nombre"), rs.getString("condicion_pago"),
-                (Integer) rs.getObject("plazo_pago_dias"), rs.getString("moneda_preferida")));
+                optionalInt(rs, "plazo_pago_dias"), rs.getString("moneda_preferida")));
     }
 
     @Transactional(readOnly = true)
@@ -356,7 +356,7 @@ public class SupplierService {
             """, (rs,n) -> new Supplier(rs.getObject("id", UUID.class), rs.getString("codigo_proveedor"),
                 rs.getString("estado"), rs.getObject("persona_id", UUID.class),
                 rs.getObject("organizacion_id", UUID.class), rs.getString("nombre"),
-                rs.getString("condicion_pago"), (Integer) rs.getObject("plazo_pago_dias"),
+                rs.getString("condicion_pago"), optionalInt(rs, "plazo_pago_dias"),
                 rs.getString("moneda_preferida")), id).stream().findFirst()
                 .orElseThrow(() -> notFound("Proveedor no encontrado"));
     }
@@ -374,7 +374,7 @@ public class SupplierService {
     private Invoice mapInvoice(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Invoice(rs.getObject("id", UUID.class), rs.getObject("proveedor_id", UUID.class),
             rs.getObject("orden_compra_id", UUID.class), rs.getObject("recepcion_id", UUID.class),
-            rs.getString("tipo_comprobante"), (Integer) rs.getObject("punto_venta"),
+            rs.getString("tipo_comprobante"), optionalInt(rs, "punto_venta"),
             rs.getString("numero_comprobante"), rs.getDate("fecha_emision").toLocalDate(),
             rs.getDate("fecha_vencimiento") == null ? null : rs.getDate("fecha_vencimiento").toLocalDate(),
             rs.getString("moneda").trim(), rs.getBigDecimal("neto"), rs.getBigDecimal("impuestos"),
@@ -426,6 +426,7 @@ public class SupplierService {
             .digest(value.getBytes(StandardCharsets.UTF_8))); }
         catch (Exception e) { throw new IllegalStateException("SHA-256 no disponible", e); }
     }
+    private Integer optionalInt(java.sql.ResultSet rs, String column) throws java.sql.SQLException { int value = rs.getInt(column); return rs.wasNull() ? null : value; }
     private String currency(String c) {
         if (blank(c) || !c.trim().matches("[A-Za-z]{3}")) throw bad("Moneda inválida");
         return c.trim().toUpperCase(java.util.Locale.ROOT);
