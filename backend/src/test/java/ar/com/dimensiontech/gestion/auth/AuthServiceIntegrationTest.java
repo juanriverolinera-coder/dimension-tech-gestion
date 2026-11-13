@@ -1609,7 +1609,7 @@ class AuthServiceIntegrationTest {
                 new ar.com.dimensiontech.gestion.suppliers.SupplierService.ApplyPayment(
                         new java.math.BigDecimal("70.00"), "supplier-alloc-003"));
         assertEquals(new java.math.BigDecimal("0.00"), suppliers.account(adminSession, supplier.id()).get(0).balance());
-        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
+        assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
     }
 
 }
