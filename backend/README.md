@@ -1,3 +1,15 @@
+### Transferencias bancarias generales
+
+Además del depósito Caja → Banco, se incorporaron transferencias Banco → Banco y reversas compensatorias:
+
+| Método | Endpoint | Acceso |
+|---|---|---|
+| POST | /api/v1/treasury/bank-transfers | Administrador |
+| POST | /api/v1/treasury/bank-transfers/{transferId}/reverse | Administrador, con `Idempotency-Key` |
+
+Las transferencias bloquean las dos cuentas en orden estable, verifican moneda y saldo de origen, registran egreso e ingreso vinculados en una transacción e impiden duplicados. La reversa crea dos movimientos compensatorios y marca la transferencia original como `REVERSADA`; nunca borra movimientos.
+
+Validación: head `f5b8751b37a261e8a1afcf181fc47f3e30b1a50f`; backend CI [#43527045542](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43527045542), 41 pruebas sin fallas; esquema [#43527045544](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43527045544), SUCCESS.
 ### Verificación del módulo de proveedores y cuentas por pagar
 
 - Commit probado: `493dce5b6158adb21aaa435e73c1efc13e5f0326`.
