@@ -1,0 +1,204 @@
+package ar.com.dimensiontech.gestion.auth;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import ar.com.dimensiontech.gestion.security.CredentialEncoder;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+@SpringBootTest
+class AuthServiceIntegrationTest {
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private AuthService auth;
+    @Autowired private CredentialEncoder encoder;
+
+    private UUID adminUser;
+    private UUID adminPerson;
+    private UUID adminEmployee;
+    private UUID adminRole;
+    private AuthService.SessionUser adminSession;
+
+    @BeforeEach
+    void createMinimalAuthSchemaAndAdmin() {
+        jdbc.execute("DROP SCHEMA IF EXISTS dimension_tech CASCADE");
+        jdbc.execute("CREATE SCHEMA dimension_tech");
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.personas (
+                    id UUID PRIMARY KEY
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.empleados (
+                    id UUID PRIMARY KEY,
+                    persona_id UUID NOT NULL,
+                    fecha_egreso DATE
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.roles (
+                    id UUID PRIMARY KEY,
+                    codigo VARCHAR(40) NOT NULL,
+                    activo BOOLEAN NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.usuarios (
+                    id UUID PRIMARY KEY,
+                    persona_id UUID NOT NULL,
+                    empleado_id UUID,
+                    email_login VARCHAR(254) NOT NULL UNIQUE,
+                    hash_credencial TEXT NOT NULL,
+                    estado VARCHAR(16) NOT NULL,
+                    mfa_obligatorio BOOLEAN NOT NULL,
+                    ultimo_acceso_en TIMESTAMPTZ,
+                    credencial_actualizada_en TIMESTAMPTZ NOT NULL,
+                    creado_en TIMESTAMPTZ NOT NULL,
+                    debe_cambiar_credencial BOOLEAN NOT NULL DEFAULT false,
+                    credencial_temporal_hasta TIMESTAMPTZ,
+                    intentos_fallidos SMALLINT NOT NULL DEFAULT 0,
+                    bloqueado_hasta TIMESTAMPTZ,
+                    ultimo_intento_fallido_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.usuario_roles (
+                    id UUID PRIMARY KEY,
+                    usuario_id UUID NOT NULL,
+                    rol_id UUID NOT NULL,
+                    sucursal_id UUID,
+                    asignado_por UUID NOT NULL,
+                    asignado_en TIMESTAMPTZ NOT NULL,
+                    revocado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.sesiones (
+                    id UUID PRIMARY KEY,
+                    usuario_id UUID NOT NULL,
+                    token_hash BYTEA NOT NULL,
+                    dispositivo_id UUID,
+                    creada_en TIMESTAMPTZ NOT NULL,
+                    expira_en TIMESTAMPTZ NOT NULL,
+                    revocada_en TIMESTAMPTZ,
+                    ip_hash BYTEA,
+                    motivo_revocacion VARCHAR(32)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.intentos_acceso (
+                    id UUID PRIMARY KEY,
+                    identificador_login_hash BYTEA NOT NULL,
+                    usuario_id UUID,
+                    resultado VARCHAR(16) NOT NULL,
+                    ocurrido_en TIMESTAMPTZ NOT NULL,
+                    origen_hash BYTEA
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.auditoria_eventos (
+                    id UUID PRIMARY KEY,
+                    actor_usuario_id UUID,
+                    accion VARCHAR(64) NOT NULL,
+                    modulo VARCHAR(40) NOT NULL,
+                    entidad VARCHAR(80) NOT NULL,
+                    entidad_id UUID,
+                    resultado VARCHAR(16) NOT NULL,
+                    motivo TEXT,
+                    datos_antes JSONB,
+                    datos_despues JSONB,
+                    dispositivo_id UUID,
+                    correlacion_id UUID,
+                    ocurrido_en TIMESTAMPTZ NOT NULL
+                )
+                """);
+
+        adminPerson = UUID.randomUUID();
+        adminEmployee = UUID.randomUUID();
+        adminUser = UUID.randomUUID();
+        adminRole = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", adminPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", adminEmployee, adminPerson);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'ADMIN', true)", adminRole);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuarios
+                    (id, persona_id, empleado_id, email_login, hash_credencial, estado,
+                     mfa_obligatorio, credencial_actualizada_en, creado_en)
+                VALUES (?, ?, ?, 'admin@dimension.test', ?, 'ACTIVO', false, now(), now())
+                """, adminUser, adminPerson, adminEmployee, encoder.encode("AdminInicial-2026"));
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, ?, now())
+                """, UUID.randomUUID(), adminUser, adminRole, adminUser);
+        AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
+        adminSession = auth.authenticate(login.accessToken());
+    }
+
+    @Test
+    void provisionsChangesResetsAndDeactivatesEmployeeAccount() {
+        UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID employeeRole = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", employee, person);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'TECNICO', true)", employeeRole);
+
+        AuthService.CreatedUser created = auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeeRole, null));
+        assertNotNull(created.temporaryCredential());
+        assertTrue(created.temporaryCredentialExpiresAt().isAfter(java.time.Instant.now()));
+
+        AuthService.LoginResult provisional = auth.login("tecnico@dimension.test", created.temporaryCredential());
+        assertTrue(provisional.mustChangeCredential());
+        AuthService.SessionUser technicianSession = auth.authenticate(provisional.accessToken());
+        auth.changeOwnPassword(technicianSession, created.temporaryCredential(), "ClaveTecnicoNueva-2026");
+        assertFalse(auth.authenticate(provisional.accessToken()).mustChangeCredential());
+
+        AuthService.ResetCredential reset = auth.resetEmployeeCredential(adminSession, created.userId());
+        assertNotNull(reset.temporaryCredential());
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(provisional.accessToken()));
+        AuthService.LoginResult afterReset = auth.login("tecnico@dimension.test", reset.temporaryCredential());
+        assertTrue(afterReset.mustChangeCredential());
+
+        auth.deactivateEmployeeUser(adminSession, created.userId());
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(afterReset.accessToken()));
+        assertThrows(ResponseStatusException.class,
+                () -> auth.login("tecnico@dimension.test", reset.temporaryCredential()));
+        Integer retainedUser = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.usuarios WHERE id = ?", Integer.class, created.userId());
+        assertEquals(1, retainedUser);
+    }
+
+    @Test
+    void failedLoginsPersistAndTemporarilyLockAccount() {
+        for (int i = 0; i < 5; i++) {
+            assertThrows(ResponseStatusException.class,
+                    () -> auth.login("admin@dimension.test", "ClaveIncorrecta-2026"));
+        }
+        Integer attempts = jdbc.queryForObject(
+                "SELECT intentos_fallidos FROM dimension_tech.usuarios WHERE id = ?", Integer.class, adminUser);
+        assertEquals(5, attempts);
+        assertThrows(ResponseStatusException.class,
+                () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void nonAdminCannotCreateAccounts() {
+        UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID role = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", employee, person);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'OPERADOR', true)", role);
+        AuthService.LoginResult userLogin = auth.login("admin@dimension.test", "AdminInicial-2026");
+        AuthService.SessionUser nonAdmin = auth.authenticate(userLogin.accessToken());
+        jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id = ?", adminUser);
+        assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(nonAdmin,
+                new AuthService.CreateUserCommand(person, employee, "otro@dimension.test", role, null)));
+    }
+}
