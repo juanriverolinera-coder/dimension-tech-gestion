@@ -1,0 +1,53 @@
+-- Pruebas del catálogo inicial de marcas, modelos y equivalencias de repuestos.
+DO $$
+DECLARE
+  v_count INTEGER;
+BEGIN
+  SELECT count(*) INTO v_count FROM dimension_tech.marcas
+   WHERE nombre IN ('Samsung','Motorola','Xiaomi','Apple','Huawei','TCL','ZTE','Infinix','Tecno','Nokia','LG','Sony');
+  IF v_count <> 12 THEN RAISE EXCEPTION 'No se cargaron las 12 marcas iniciales: %',v_count; END IF;
+
+  SELECT count(*) INTO v_count FROM dimension_tech.modelos m
+   JOIN dimension_tech.marcas b ON b.id=m.marca_id
+   WHERE b.nombre='Samsung' AND m.nombre IN ('Galaxy A03','Galaxy A03 Core','Galaxy A03s','Galaxy A04e');
+  IF v_count <> 4 THEN RAISE EXCEPTION 'Faltan variantes Samsung A03/A04e diferenciadas: %',v_count; END IF;
+
+  SELECT count(*) INTO v_count FROM dimension_tech.productos;
+  IF v_count < 35 THEN RAISE EXCEPTION 'Catálogo inicial de repuestos incompleto: %',v_count; END IF;
+
+  SELECT count(*) INTO v_count FROM dimension_tech.productos_compatibilidades;
+  IF v_count < 35 THEN RAISE EXCEPTION 'No se cargaron equivalencias iniciales suficientes: %',v_count; END IF;
+
+  IF EXISTS (SELECT 1 FROM dimension_tech.productos_compatibilidades WHERE validado) THEN
+    RAISE EXCEPTION 'Las compatibilidades importadas no deben marcarse como validadas automáticamente';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.productos p
+    JOIN dimension_tech.productos_compatibilidades pc ON pc.producto_id=p.id
+    JOIN dimension_tech.modelos m ON m.id=pc.modelo_id
+    JOIN dimension_tech.marcas b ON b.id=m.marca_id
+    WHERE p.sku='REP-MOD-SAM-A02S-A03-A03S'
+      AND b.nombre='Samsung' AND m.nombre='Galaxy A03'
+  ) THEN RAISE EXCEPTION 'Falta equivalencia de módulo A03'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM dimension_tech.productos p
+    JOIN dimension_tech.productos_compatibilidades pc ON pc.producto_id=p.id
+    JOIN dimension_tech.modelos m ON m.id=pc.modelo_id
+    JOIN dimension_tech.marcas b ON b.id=m.marca_id
+    WHERE p.sku='REP-MOD-SAM-A02S-A03-A03S'
+      AND b.nombre='Samsung' AND m.nombre IN ('Galaxy A03 Core','Galaxy A04e')
+  ) THEN RAISE EXCEPTION 'Equivalencia de módulo extendida incorrectamente a A03 Core/A04e'; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.productos_compatibilidades_fuentes
+    WHERE proveedor_nombre='Wifix Argentina'
+      AND url_fuente='https://www.wifixargentina.com.ar/placa-de-carga'
+  ) THEN RAISE EXCEPTION 'No se registró la fuente del proveedor Wifix'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM dimension_tech.productos
+    WHERE sku LIKE 'REP-%' AND (costo_referencia_actual IS NOT NULL OR precio_venta_actual IS NOT NULL)
+  ) THEN RAISE EXCEPTION 'No deben inventarse costos ni precios en el catálogo inicial'; END IF;
+END $$;
