@@ -63,7 +63,7 @@ public class BankReconciliationService {
         BigDecimal bookBalance = jdbc.queryForObject("""
             SELECT COALESCE(SUM(CASE WHEN sentido = 'ingreso' THEN importe ELSE -importe END), 0)
               FROM dimension_tech.tesoreria_movimientos
-             WHERE cuenta_tesoreria_id = ? AND fecha_hora::date <= ?
+             WHERE cuenta_tesoreria_id = ? AND (fecha_hora AT TIME ZONE 'America/Argentina/Buenos_Aires')::date <= ?
             """, BigDecimal.class, c.accountId(), c.endDate());
         if (bookBalance == null) bookBalance = BigDecimal.ZERO;
         BigDecimal difference = c.closingBalance().subtract(bookBalance);
@@ -85,7 +85,7 @@ public class BankReconciliationService {
                 SELECT m.id
                   FROM dimension_tech.tesoreria_movimientos m
                  WHERE m.cuenta_tesoreria_id = ? AND m.moneda = ?
-                   AND m.fecha_hora::date = ? AND m.referencia_externa = ?
+                   AND  (m.fecha_hora AT TIME ZONE 'America/Argentina/Buenos_Aires')::date = ? AND m.referencia_externa = ?
                    AND m.importe = ? AND m.sentido = ?
                    AND NOT EXISTS (
                        SELECT 1 FROM dimension_tech.conciliaciones_bancarias_detalles d
@@ -182,7 +182,7 @@ public class BankReconciliationService {
             """, (rs,n) -> new ReconciliationHeader(rs.getObject(1, UUID.class),
                 rs.getObject(2, UUID.class), rs.getDate(3).toLocalDate(), rs.getDate(4).toLocalDate(),
                 rs.getString(5).trim(), rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8),
-                rs.getBigDecimal(9), rs.getString(10), rs.getString(11), id)
+                rs.getBigDecimal(9), rs.getString(10), rs.getString(11))
             .stream().findFirst().orElseThrow(() -> notFound("Conciliación no encontrada"));
         List<StatementDetailView> details = jdbc.query("""
             SELECT id, movimiento_tesoreria_id, clave_externa, fecha_movimiento,
@@ -275,5 +275,5 @@ public class BankReconciliationService {
     private record ReconciliationHeader(UUID id, UUID accountId, LocalDate startDate, LocalDate endDate,
                                         String currency, BigDecimal openingBalance, BigDecimal closingBalance,
                                         BigDecimal bookBalance, BigDecimal difference, String statementReference,
-                                        String state, UUID unused) {}
+                                        String state) {}
 }
