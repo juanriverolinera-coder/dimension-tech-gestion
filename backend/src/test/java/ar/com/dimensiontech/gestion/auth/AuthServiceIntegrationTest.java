@@ -25,6 +25,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.budgets.BudgetService budgets;
     @Autowired private ar.com.dimensiontech.gestion.purchases.PurchaseService purchases;
     @Autowired private ar.com.dimensiontech.gestion.cash.CashService cash;
+    @Autowired private ar.com.dimensiontech.gestion.treasury.TreasuryService treasury;
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesService sales;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
 
@@ -193,6 +194,16 @@ class AuthServiceIntegrationTest {
                     importe NUMERIC(18,2), moneda CHAR(3), fecha_hora TIMESTAMPTZ,
                     referencia_externa VARCHAR(128), movimiento_reversa_id UUID,
                     creado_por UUID, creado_en TIMESTAMPTZ, idempotencia VARCHAR(128) UNIQUE
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.transferencias_tesoreria (
+                    id UUID PRIMARY KEY, cuenta_origen_id UUID, cuenta_destino_id UUID,
+                    importe_origen NUMERIC(18,2), moneda_origen CHAR(3),
+                    importe_destino NUMERIC(18,2), moneda_destino CHAR(3), tipo_cambio_id UUID,
+                    estado VARCHAR(16), referencia VARCHAR(128), movimiento_salida_id UUID,
+                    movimiento_entrada_id UUID, creada_por UUID, creada_en TIMESTAMPTZ,
+                    confirmada_en TIMESTAMPTZ
                 )
                 """);
         jdbc.execute("""
@@ -567,6 +578,119 @@ class AuthServiceIntegrationTest {
                 """, UUID.randomUUID(), adminUser, adminRole, adminUser);
         AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
         adminSession = auth.authenticate(login.accessToken());
+    }
+
+    private record TreasuryFixture(UUID branchId, UUID boxId, UUID sessionId,
+                                   UUID cashAccountId, UUID bankAccountId) {}
+
+    private TreasuryFixture seedTreasuryFixture() {
+        UUID branchId = UUID.randomUUID();
+        UUID boxId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
+        UUID cashAccountId = UUID.randomUUID();
+        UUID bankAccountId = UUID.randomUUID();
+        UUID posId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, zona_horaria, estado)
+                VALUES (?, 'SUC-TES', 'America/Argentina/Buenos_Aires', 'ACTIVA')
+                """, branchId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.cajas
+                    (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
+                VALUES (?, ?, '01', 'Caja principal', 'ARS', 'ACTIVA', true, now())
+                """, boxId, branchId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.caja_sesiones
+                    (id, caja_id, puesto_pos_id, abierta_por, abierta_en, fondo_inicial, moneda, estado)
+                VALUES (?, ?, ?, ?, now(), 5000, 'ARS', 'ABIERTA')
+                """, sessionId, boxId, posId, adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_cuentas
+                    (id, sucursal_id, codigo, nombre, tipo, proveedor, moneda, activa)
+                VALUES (?, ?, 'CAJA-01', 'Caja principal', 'caja', 'efectivo', 'ARS', true)
+                """, cashAccountId, branchId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_cuentas
+                    (id, sucursal_id, codigo, nombre, tipo, proveedor, moneda, activa)
+                VALUES (?, ?, 'BANCO-01', 'Cuenta corriente', 'banco', 'banco', 'ARS', true)
+                """, bankAccountId, branchId);
+        return new TreasuryFixture(branchId, boxId, sessionId, cashAccountId, bankAccountId);
+    }
+
+    @Test
+    void administratorTransfersCashToBankAtomicallyAndIdempotently() {
+        TreasuryFixture fixture = seedTreasuryFixture();
+        var command = new ar.com.dimensiontech.gestion.treasury.TreasuryService.CashToBank(
+                fixture.sessionId(), fixture.bankAccountId(), new java.math.BigDecimal("12000.00"),
+                "ARS", "deposito-prueba-001");
+
+        var first = treasury.transferCashToBank(adminSession, command);
+        var replay = treasury.transferCashToBank(adminSession, command);
+
+        assertEquals(first.id(), replay.id());
+        assertEquals(first.outgoingMovementId(), replay.outgoingMovementId());
+        assertEquals(first.incomingMovementId(), replay.incomingMovementId());
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.tesoreria_movimientos WHERE transferencia_id = ?",
+                Integer.class, first.id()));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.caja_movimientos WHERE tesoreria_movimiento_id = ?",
+                Integer.class, first.outgoingMovementId()));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.transferencias_tesoreria WHERE id = ?",
+                Integer.class, first.id()));
+    }
+
+    @Test
+    void nonAdministratorCannotTransferCashToBank() {
+        TreasuryFixture fixture = seedTreasuryFixture();
+        var cashier = new AuthService.SessionUser(UUID.randomUUID(), UUID.randomUUID(),
+                "cashier@dimension.test", false);
+        var command = new ar.com.dimensiontech.gestion.treasury.TreasuryService.CashToBank(
+                fixture.sessionId(), fixture.bankAccountId(), new java.math.BigDecimal("100.00"),
+                "ARS", "deposito-denegado-001");
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> treasury.transferCashToBank(cashier, command));
+
+        assertEquals(403, error.getStatusCode().value());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.transferencias_tesoreria", Integer.class));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
+    }
+
+    @Test
+    void failureOnBankMovementRollsBackCashMovementAndTransfer() {
+        TreasuryFixture fixture = seedTreasuryFixture();
+        jdbc.execute("""
+                CREATE FUNCTION dimension_tech.reject_bank_credit() RETURNS trigger AS $
+                BEGIN
+                    IF NEW.sentido = 'ingreso' THEN
+                        RAISE EXCEPTION 'simulated bank ledger failure';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $ LANGUAGE plpgsql
+                """);
+        jdbc.execute("""
+                CREATE TRIGGER reject_bank_credit
+                BEFORE INSERT ON dimension_tech.tesoreria_movimientos
+                FOR EACH ROW EXECUTE FUNCTION dimension_tech.reject_bank_credit()
+                """);
+        var command = new ar.com.dimensiontech.gestion.treasury.TreasuryService.CashToBank(
+                fixture.sessionId(), fixture.bankAccountId(), new java.math.BigDecimal("250.00"),
+                "ARS", "deposito-rollback-001");
+
+        assertThrows(org.springframework.dao.DataAccessException.class,
+                () -> treasury.transferCashToBank(adminSession, command));
+
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.transferencias_tesoreria", Integer.class));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.caja_movimientos", Integer.class));
     }
 
     @Test
