@@ -9,6 +9,14 @@ CREATE UNIQUE INDEX uq_proveedores_codigo
   ON dimension_tech.proveedores (codigo_proveedor);
 
 ALTER TABLE dimension_tech.proveedor_facturas
+  ADD COLUMN idempotencia VARCHAR(128),
+  ADD COLUMN payload_hash CHAR(64);
+
+CREATE UNIQUE INDEX uq_proveedor_factura_idempotencia
+  ON dimension_tech.proveedor_facturas (idempotencia)
+  WHERE idempotencia IS NOT NULL;
+
+ALTER TABLE dimension_tech.proveedor_facturas
   ADD CONSTRAINT ck_proveedor_factura_importes
   CHECK (neto >= 0 AND impuestos >= 0 AND total > 0
          AND total = neto + impuestos
@@ -32,6 +40,14 @@ CREATE INDEX ix_proveedor_facturas_vencimiento
 CREATE INDEX ix_proveedor_facturas_recepcion
   ON dimension_tech.proveedor_facturas (recepcion_id)
   WHERE recepcion_id IS NOT NULL;
+
+ALTER TABLE dimension_tech.proveedor_pagos
+  ADD COLUMN idempotencia VARCHAR(128),
+  ADD COLUMN payload_hash CHAR(64);
+
+CREATE UNIQUE INDEX uq_proveedor_pago_idempotencia
+  ON dimension_tech.proveedor_pagos (idempotencia)
+  WHERE idempotencia IS NOT NULL;
 
 ALTER TABLE dimension_tech.proveedor_pagos
   ADD CONSTRAINT ck_proveedor_pago_importe CHECK (importe > 0);
