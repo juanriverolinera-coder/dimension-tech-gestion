@@ -6,6 +6,15 @@ API REST central con Java 21, Spring Boot 3.5.6, Maven y PostgreSQL 16. Web y An
 
 **En desarrollo.** La base funcional inicial y el primer flujo de tesorería están implementados en esta rama de sincronización. No se declara cerrada la etapa hasta completar los flujos pendientes, pruebas de negocio y seguridad, contratos OpenAPI y staging.
 
+### Última verificación CI
+
+- Commit validado: `971a3cf518fd27ecfa0d8d1faff176cf5e3ef3f1`.
+- Ejecución: [GitHub Actions #43514568594](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43514568594).
+- Entorno: Java 21, Maven y PostgreSQL 16.16.
+- Resultado: **34 pruebas, 0 fallas, 0 errores, 0 omitidas; BUILD SUCCESS**.
+- La suite incluye pruebas de integración de autenticación y Tesorería, además de smoke test del esquema completo.
+- Esta evidencia valida el head indicado; cada nuevo commit deberá volver a pasar CI.
+
 ## Capacidades implementadas en la base actual
 
 - Autenticación individual, Argon2id, sesiones revocables, bloqueo por intentos fallidos y cambio de credencial provisional.
