@@ -26,6 +26,7 @@ public class QualityService {
     public QualityControl create(SessionUser actor, UUID orderId, UUID interventionId) {
         OrderScope order = loadOrder(orderId);
         auth.requirePermission(actor, "calidad.crear", order.branchId());
+        if (order.finalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede abrir un control de calidad sobre una orden finalizada");
         UUID reviewerEmployee = activeEmployee(actor.userId());
         List<CatalogTest> tests = jdbc.query("""
                 SELECT id, obligatoria_por_defecto
@@ -182,8 +183,12 @@ public class QualityService {
 
     private OrderScope loadOrder(UUID orderId) {
         List<OrderScope> rows = jdbc.query("""
-                SELECT sucursal_id FROM dimension_tech.ordenes WHERE id = ?
-                """, (rs, row) -> new OrderScope(rs.getObject(1, UUID.class)), orderId);
+                SELECT o.sucursal_id, eo.es_final
+                  FROM dimension_tech.ordenes o
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE o.id = ?
+                """, (rs, row) -> new OrderScope(rs.getObject("sucursal_id", UUID.class),
+                rs.getBoolean("es_final")), orderId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
         return rows.get(0);
     }
@@ -238,7 +243,7 @@ public class QualityService {
     private boolean blank(String value) { return value == null || value.isBlank(); }
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
-    private record OrderScope(UUID branchId) {}
+    private record OrderScope(UUID branchId, boolean finalState) {}
     private record CatalogTest(UUID id, boolean mandatory) {}
     private record ControlScope(UUID orderId, String result, Instant finishedAt, UUID branchId) {}
     public record RecordResult(String result, String notes) {}
