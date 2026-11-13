@@ -135,6 +135,49 @@ public class AuthService {
         return rows.get(0);
     }
 
+    @Transactional(readOnly = true)
+    public List<String> effectivePermissions(SessionUser actor, UUID branchId) {
+        return jdbc.query("""
+                SELECT p.codigo
+                  FROM dimension_tech.permisos p
+                 WHERE (
+                    EXISTS (
+                      SELECT 1 FROM dimension_tech.usuario_permisos up
+                       WHERE up.usuario_id = ? AND up.permiso_id = p.id
+                         AND up.efecto = 'PERMITIR'
+                         AND (up.sucursal_id IS NULL OR up.sucursal_id = ?)
+                         AND (up.vence_en IS NULL OR up.vence_en > now())
+                    )
+                    OR EXISTS (
+                      SELECT 1
+                        FROM dimension_tech.usuario_roles ur
+                        JOIN dimension_tech.roles r ON r.id = ur.rol_id
+                        JOIN dimension_tech.rol_permisos rp ON rp.rol_id = r.id
+                       WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL AND r.activo = true
+                         AND rp.permiso_id = p.id
+                         AND (rp.alcance = 'GLOBAL' OR
+                              (rp.alcance = 'SUCURSAL' AND ur.sucursal_id = ?))
+                    )
+                 )
+                 AND NOT EXISTS (
+                    SELECT 1 FROM dimension_tech.usuario_permisos denied
+                     WHERE denied.usuario_id = ? AND denied.permiso_id = p.id
+                       AND denied.efecto = 'DENEGAR'
+                       AND (denied.sucursal_id IS NULL OR denied.sucursal_id = ?)
+                       AND (denied.vence_en IS NULL OR denied.vence_en > now())
+                 )
+                 ORDER BY p.codigo
+                """, (rs, n) -> rs.getString(1),
+                actor.userId(), branchId, actor.userId(), branchId, actor.userId(), branchId);
+    }
+
+    @Transactional(readOnly = true)
+    public void requirePermission(SessionUser actor, String permissionCode, UUID branchId) {
+        if (!effectivePermissions(actor, branchId).contains(permissionCode)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para esta operación");
+        }
+    }
+
     @Transactional
     public void logout(SessionUser actor) {
         jdbc.update("""
