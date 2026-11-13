@@ -34,6 +34,15 @@ public class OrderController {
                         request.dataConsent(), request.conditionsVersion(), request.generalNotes()));
     }
 
+    @GetMapping
+    public java.util.List<OrderService.Order> list(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "50") int limit) {
+        return orders.list(auth.authenticate(bearer(authorization)), branchId, status, limit);
+    }
+
     @GetMapping("/{orderId}")
     public OrderService.Order get(
             @RequestHeader(value = "Authorization", required = false) String authorization,
