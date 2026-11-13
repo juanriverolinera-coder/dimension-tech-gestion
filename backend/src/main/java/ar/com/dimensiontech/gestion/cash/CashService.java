@@ -180,22 +180,20 @@ public class CashService {
     }
 
     private CashSession getInternal(UUID sessionId) {
-        List<CashSession> rows = jdbc.query("""
+        List<SessionData> rows = jdbc.query("""
                 SELECT s.id, s.caja_id, s.puesto_pos_id, s.estado, s.fondo_inicial,
-                       s.moneda, s.abierta_en, s.cerrada_en, c.sucursal_id
+                       s.moneda, s.abierta_en, s.cerrada_en
                   FROM dimension_tech.caja_sesiones s
-                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
                  WHERE s.id = ?
-                """, (rs, row) -> {
-            BigDecimal opening = rs.getBigDecimal("fondo_inicial");
-            return new CashSession(rs.getObject("id", UUID.class), rs.getObject("caja_id", UUID.class),
-                    rs.getObject("puesto_pos_id", UUID.class), rs.getString("estado"), opening,
-                    rs.getString("moneda").trim(), theoreticalCash(sessionId, opening),
-                    rs.getTimestamp("abierta_en").toInstant(),
-                    rs.getTimestamp("cerrada_en") == null ? null : rs.getTimestamp("cerrada_en").toInstant());
-        }, sessionId);
+                """, (rs, row) -> new SessionData(rs.getObject("id", UUID.class),
+                rs.getObject("caja_id", UUID.class), rs.getObject("puesto_pos_id", UUID.class),
+                rs.getString("estado"), rs.getBigDecimal("fondo_inicial"),
+                rs.getString("moneda").trim(), rs.getTimestamp("abierta_en").toInstant(),
+                rs.getTimestamp("cerrada_en") == null ? null : rs.getTimestamp("cerrada_en").toInstant()), sessionId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesión de caja no encontrada");
-        return rows.get(0);
+        SessionData s = rows.get(0);
+        return new CashSession(s.id(), s.boxId(), s.posId(), s.state(), s.initialFund(),
+                s.currency(), theoreticalCash(sessionId, s.initialFund()), s.openedAt(), s.closedAt());
     }
 
     private Box loadBoxForUpdate(UUID boxId) {
@@ -275,6 +273,7 @@ public class CashService {
     private record Box(UUID id, UUID branchId, String code, String currency, String state) {}
     private record ExistingCashMovement(UUID id, BigDecimal amount, String direction, String currency, String description, UUID sessionId) {}
     private record SessionScope(UUID boxId, String state, BigDecimal initialFund, String currency, UUID branchId) {}
+    private record SessionData(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund, String currency, Instant openedAt, Instant closedAt) {}
     public record OpenSession(UUID boxId, UUID posId, BigDecimal initialFund) {}
     public record ManualMovement(BigDecimal amount, String direction, String reason, String idempotencyKey) {}
     public record CloseSession(BigDecimal countedCash, String differenceReason) {}
