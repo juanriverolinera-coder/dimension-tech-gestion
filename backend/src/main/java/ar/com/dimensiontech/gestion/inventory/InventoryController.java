@@ -1,0 +1,83 @@
+package ar.com.dimensiontech.gestion.inventory;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/inventory")
+public class InventoryController {
+    private final InventoryService inventory;
+    private final AuthService auth;
+
+    public InventoryController(InventoryService inventory, AuthService auth) {
+        this.inventory = inventory;
+        this.auth = auth;
+    }
+
+    @GetMapping("/stock")
+    public InventoryService.Stock stock(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID productId, @RequestParam UUID warehouseId) {
+        return inventory.getStock(auth.authenticate(bearer(authorization)), productId, warehouseId);
+    }
+
+    @PostMapping("/reservations")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventoryService.Reservation reserve(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody ReserveRequest request) {
+        return inventory.reserve(auth.authenticate(bearer(authorization)),
+                new InventoryService.ReserveCommand(request.productId(), request.warehouseId(),
+                        request.orderId(), request.quantity(), request.expiresAt(), request.idempotencyKey()));
+    }
+
+    @PostMapping("/reservations/{reservationId}/consume")
+    public InventoryService.Movement consume(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID reservationId, @Valid @RequestBody IdempotencyRequest request) {
+        return inventory.consumeReservation(auth.authenticate(bearer(authorization)),
+                reservationId, request.idempotencyKey());
+    }
+
+    @PostMapping("/reservations/{reservationId}/release")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void release(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID reservationId, @RequestBody(required = false) ReleaseRequest request) {
+        inventory.releaseReservation(auth.authenticate(bearer(authorization)), reservationId,
+                request == null ? null : request.reason());
+    }
+
+    @PostMapping("/adjustments")
+    public InventoryService.Movement adjust(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody AdjustmentRequest request) {
+        return inventory.adjust(auth.authenticate(bearer(authorization)),
+                new InventoryService.AdjustmentCommand(request.productId(), request.warehouseId(),
+                        request.quantity(), request.direction(), request.reason(), request.idempotencyKey()));
+    }
+
+    private String bearer(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        return authorization.substring(7).trim();
+    }
+
+    public record ReserveRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
+                                 @NotNull UUID orderId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
+                                 Instant expiresAt, @NotBlank @Size(max = 128) String idempotencyKey) {}
+    public record IdempotencyRequest(@NotBlank @Size(max = 128) String idempotencyKey) {}
+    public record ReleaseRequest(String reason) {}
+    public record AdjustmentRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
+                                    @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
+                                    @NotBlank String direction, @NotBlank String reason,
+                                    @NotBlank @Size(max = 128) String idempotencyKey) {}
+}
