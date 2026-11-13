@@ -171,9 +171,10 @@ public class SalesService {
                 Timestamp.from(now), number, actor.userId(), Timestamp.from(now), "sale-cash-" + keyDigest(key));
         jdbc.update("""
                 INSERT INTO dimension_tech.caja_movimientos
-                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en)
-                VALUES (?, ?, ?, ?, 'VENTA_EFECTIVO', ?)
-                """, UUID.randomUUID(), cash.boxId(), command.cashSessionId(), treasuryMovementId, Timestamp.from(now));
+                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en, medio_pago_id)
+                VALUES (?, ?, ?, ?, 'VENTA_EFECTIVO', ?, ?)
+                """, UUID.randomUUID(), cash.boxId(), command.cashSessionId(), treasuryMovementId,
+                Timestamp.from(now), command.paymentMethodId());
         audit(actor.userId(), "VENTA_CONFIRMADA", saleId);
         return getInternal(saleId);
     }
