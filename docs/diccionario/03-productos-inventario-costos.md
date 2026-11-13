@@ -313,3 +313,6 @@ La migración `0005_device_parts_catalog_seed.sql` precarga marcas de teléfonos
 Fuentes públicas consultadas para el primer lote: [Lalo Cell — módulos](https://lalocell.com.ar/), [Lalo Cell — placas de carga](https://lalocell.com.ar/placas-de-carga), [Wifix Argentina — placas de carga](https://www.wifixargentina.com.ar/placa-de-carga), [Cover Tec — catálogo](https://covertec.ar/cover-tec), [i2C Mayorista — repuestos](https://i2cmayorista.com.ar/repuestos/repuestos-100-originales-de-fabrica/), [Deixus — catálogo mayorista](https://deixuselectronica.com.ar/mayorista). Las listas comerciales cambian; antes de comprar, confirmar disponibilidad, revisión y código exacto con el proveedor.
 
 La ampliación del catálogo debe continuar por frecuencia real de ingreso al taller y evidencia de proveedores. Los modelos sin ficha confiable se pueden seleccionar como equipo, pero no deben mostrar equivalencias inventadas.
+
+
+La migración `0006_device_model_catalog_expansion.sql` amplía el selector con familias iPhone 8–17, más Samsung Galaxy A/M/S, Motorola E/G/Edge, Xiaomi Redmi/Note y modelos de Huawei, TCL, ZTE, Infinix y Tecno. La selección de un modelo no implica que ya exista una equivalencia de repuesto: el sistema solo sugerirá productos con una relación explícita cargada.
