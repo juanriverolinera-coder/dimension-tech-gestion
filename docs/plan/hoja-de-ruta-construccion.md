@@ -12,7 +12,7 @@ Construir un sistema modular, seguro, auditable y mantenible que cubra taller y 
 - Diccionario de 172 tablas de origen; la migración agrega `tarifas_versiones`.
 - Migraciones draft 0001–0003 y CI para PostgreSQL 16 desde una base vacía.
 - El versionado tarifario ya tiene catálogo estable, vigencias temporales sin superposición, detalle por versión y referencias exactas desde presupuestos.
-- Se incorporaron comprobaciones estructurales y fixtures SQL para vigencias contiguas, rechazo de superposiciones y unicidad de renglones; falta confirmar ejecución verde del CI y ampliar cobertura a snapshots de presupuestos.
+- Se incorporaron comprobaciones estructurales y fixtures SQL tarifarios; la migración 0004 añade índices de idempotencia/deduplicación para pagos, terminales y webhooks. Falta confirmar ejecución verde del CI y ampliar cobertura a snapshots y transacciones de saldos.
 - Falta cerrar cardinalidades, constraints y reglas transaccionales de los módulos de pagos, stock, caja, compras, fiscal y sincronización offline.
 - Falta documentar estrategia formal de migraciones y recuperación forward-fix.
 
@@ -49,7 +49,7 @@ Construir un sistema modular, seguro, auditable y mantenible que cubra taller y 
 ### Etapa 1 — Cerrar modelo y reglas
 1. Confirmar CI verde para migraciones 0001–0003.
 2. Añadir pruebas funcionales PostgreSQL de vigencias no superpuestas, cambios inmediatos/futuros, snapshots y rechazo de renglones duplicados.
-3. Revisar integridad de pagos/caja/tesorería y movimientos de inventario con el mismo criterio de transacciones y pruebas.
+3. Completar pruebas transaccionales de pagos, caja/tesorería y movimientos de inventario; los índices de idempotencia no sustituyen bloqueos ni validaciones de saldos.
 4. Recuperar la planilla de tarifas para importar valores verificados.
 5. Congelar contratos de datos y publicar una versión revisada del diccionario.
 
