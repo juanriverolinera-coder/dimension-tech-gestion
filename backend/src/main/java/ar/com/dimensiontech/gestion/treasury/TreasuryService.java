@@ -168,8 +168,8 @@ public class TreasuryService {
         auth.requireAdministrator(actor);
         String key = command.idempotencyKey().trim();
         lockIdempotencyKey(key);
-        String outKey = digest(key + "|OUT");
-        String inKey = digest(key + "|IN");
+        String outKey = digest("BANK_TRANSFER|" + key + "|OUT");
+        String inKey = digest("BANK_TRANSFER|" + key + "|IN");
         String requested = bankFingerprint(command);
         List<TreasuryTransfer> replay = jdbc.query("""
             SELECT t.id, t.movimiento_salida_id, t.movimiento_entrada_id,
@@ -251,7 +251,7 @@ public class TreasuryService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clave de idempotencia obligatoria");
         String key = idempotencyKey.trim();
         lockIdempotencyKey(key);
-        String outKey = digest(key + "|OUT");
+        String outKey = digest("BANK_TRANSFER_REVERSAL|" + key + "|OUT");
         List<TreasuryTransfer> replay = jdbc.query("""
             SELECT t.id, t.movimiento_salida_id, t.movimiento_entrada_id,
                    t.cuenta_origen_id, t.cuenta_destino_id, t.importe_origen,
@@ -265,7 +265,16 @@ public class TreasuryService {
                 rs.getBigDecimal("importe_origen"), rs.getString("moneda_origen").trim(),
                 rs.getString("estado"), rs.getTimestamp("confirmada_en") == null ? null :
                 rs.getTimestamp("confirmada_en").toInstant()), outKey);
-        if (!replay.isEmpty()) return replay.get(0);
+        if (!replay.isEmpty()) {
+            String actualReference = jdbc.queryForObject("""
+                SELECT t.referencia FROM dimension_tech.tesoreria_movimientos m
+                JOIN dimension_tech.transferencias_tesoreria t ON t.id = m.transferencia_id
+                WHERE m.idempotencia = ?
+                """, String.class, outKey);
+            if (!("REVERSA:" + transferId).equals(actualReference))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de reversa ya fue usada con otra transferencia");
+            return replay.get(0);
+        }
 
         TransferScope original = jdbc.query("""
             SELECT id, cuenta_origen_id, cuenta_destino_id, importe_origen, moneda_origen,
@@ -318,7 +327,7 @@ public class TreasuryService {
                  creado_por, creado_en, idempotencia)
             VALUES (?, ?, ?, 'transferencia_reversa_entrada', 'ingreso', ?, ?, ?, ?, ?, ?, ?, ?)
             """, inId, original.sourceId(), reversalId, original.amount(), original.currency(),
-                ts, "REVERSA:" + transferId, original.outgoingMovementId(), actor.userId(), ts, digest(key + "|IN"));
+                ts, "REVERSA:" + transferId, original.outgoingMovementId(), actor.userId(), ts, digest("BANK_TRANSFER_REVERSAL|" + key + "|IN"));
         jdbc.update("UPDATE dimension_tech.transferencias_tesoreria SET estado = 'REVERSADA' WHERE id = ?", transferId);
         audit(actor.userId(), "TRANSFERENCIA_BANCARIA_REVERTIDA", transferId);
         return new TreasuryTransfer(reversalId, outId, inId, original.destinationId(),
@@ -337,7 +346,8 @@ public class TreasuryService {
     private String bankFingerprint(BankTransfer c) {
         return "ORIGEN:" + c.sourceAccountId() + "|DESTINO:" + c.destinationAccountId()
                 + "|IMPORTE:" + c.amount().setScale(2).toPlainString()
-                + "|MONEDA:" + c.currency().trim().toUpperCase(java.util.Locale.ROOT);
+                + "|MONEDA:" + c.currency().trim().toUpperCase(java.util.Locale.ROOT)
+                + "|REFERENCIA:" + blankToNull(c.reference());
     }
 
     private void validateBankTransfer(BankTransfer c) {
