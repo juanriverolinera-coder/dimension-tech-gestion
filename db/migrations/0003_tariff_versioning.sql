@@ -44,13 +44,14 @@ INSERT INTO _tarifa_version_map (tarifa_id, tarifa_version_id)
 SELECT tarifa_id, id FROM nuevas_versiones;
 
 -- Las líneas tarifarias pasan a pertenecer a una versión concreta.
+-- Primero se retira la FK anterior: PostgreSQL valida las referencias inmediatamente.
+ALTER TABLE dimension_tech.tarifas_detalles
+  DROP CONSTRAINT fk_tarifas_detalles_tarifa_id_415;
+
 UPDATE dimension_tech.tarifas_detalles d
 SET tarifa_id = m.tarifa_version_id
 FROM _tarifa_version_map m
 WHERE d.tarifa_id = m.tarifa_id;
-
-ALTER TABLE dimension_tech.tarifas_detalles
-  DROP CONSTRAINT fk_tarifas_detalles_tarifa_id_415;
 ALTER TABLE dimension_tech.tarifas_detalles
   RENAME COLUMN tarifa_id TO tarifa_version_id;
 ALTER TABLE dimension_tech.tarifas_detalles
@@ -62,13 +63,13 @@ ALTER TABLE dimension_tech.tarifas_detalles
   ON UPDATE RESTRICT ON DELETE RESTRICT;
 
 -- Cada presupuesto conserva la versión exacta que originó sus importes.
+ALTER TABLE dimension_tech.presupuesto_versiones
+  DROP CONSTRAINT fk_presupuesto_versiones_tarifa_id_59;
+
 UPDATE dimension_tech.presupuesto_versiones pv
 SET tarifa_id = m.tarifa_version_id
 FROM _tarifa_version_map m
 WHERE pv.tarifa_id = m.tarifa_id;
-
-ALTER TABLE dimension_tech.presupuesto_versiones
-  DROP CONSTRAINT fk_presupuesto_versiones_tarifa_id_59;
 ALTER TABLE dimension_tech.presupuesto_versiones
   RENAME COLUMN tarifa_id TO tarifa_version_id;
 ALTER TABLE dimension_tech.presupuesto_versiones
