@@ -124,7 +124,7 @@ class AuthServiceIntegrationTest {
         jdbc.execute("""
                 CREATE TABLE dimension_tech.documentos_cuenta_corriente (
                     id UUID PRIMARY KEY, tipo VARCHAR(24), cliente_id UUID, venta_id UUID,
-                    orden_compra_id UUID, proveedor_factura_id UUID, numero_documento VARCHAR(48),
+                    orden_id UUID, proveedor_factura_id UUID, numero_documento VARCHAR(48),
                     documento_relacionado_id UUID, creado_por UUID, fecha_emision DATE,
                     fecha_vencimiento DATE, importe_original NUMERIC(18,2), moneda CHAR(3),
                     estado VARCHAR(16), creado_en TIMESTAMPTZ
