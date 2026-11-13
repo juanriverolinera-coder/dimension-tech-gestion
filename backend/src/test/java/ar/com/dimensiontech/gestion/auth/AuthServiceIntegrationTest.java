@@ -532,7 +532,7 @@ class AuthServiceIntegrationTest {
 
         var second = budgets.createVersion(adminSession, orderId, command);
         assertEquals(2, second.version());
-        assertEquals("PENDIENTE_AUTORIZACION", second.status());
+        assertEquals("PENDIENTE", second.status());
         assertThrows(ResponseStatusException.class,
                 () -> budgets.authorizeVersion(adminSession, second.id(), first.versionId(), true, "WHATSAPP"));
         budgets.authorizeVersion(adminSession, second.id(), second.versionId(), false, "WHATSAPP");
