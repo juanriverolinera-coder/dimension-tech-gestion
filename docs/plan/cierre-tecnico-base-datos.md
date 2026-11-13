@@ -1,49 +1,44 @@
 # Cierre técnico de la base de datos — Dimensión Tech
 
-Fecha de verificación: 2026-11-13
+Fecha de cierre: 2026-11-13  
+Estado: **ETAPA 2 CERRADA** — modelo relacional y PostgreSQL integrados en `main`.
 
-## Resultado
+## Resultado verificado
 
-**Base de datos lista como plataforma estable para iniciar el Backend central.** Esto cierra la etapa de construcción del esquema y de sus controles estructurales iniciales; no significa que todos los flujos operativos del negocio estén probados.
+La base queda aprobada como plataforma de desarrollo para construir el backend. El cierre no equivale a habilitación productiva ni reemplaza las pruebas transaccionales de los servicios.
 
-## Qué quedó verificado
+- 174 tablas en el esquema `dimension_tech`.
+- 16 migraciones versionadas: `0001` a `0016`.
+- 11 archivos de pruebas SQL: `0001` a `0011`.
+- CI comprueba 174 claves primarias, al menos 451 claves foráneas y 30 restricciones CHECK.
+- PostgreSQL 16 crea el esquema desde una base vacía y ejecuta las pruebas SQL con `ON_ERROR_STOP=1`.
+- Se validan tarifas, pagos, catálogo de equipos/repuestos, inventario, credenciales, secuencias por sucursal/año, reservas, recepciones parciales de compras, movimientos de tesorería y ventas POS idempotentes.
 
-- PostgreSQL 16 crea el esquema desde una base vacía aplicando las migraciones en orden.
-- GitHub Actions ejecuta las pruebas SQL versionadas en cada cambio.
-- Migraciones incluidas: 0001 a 0011.
-- Pruebas incluidas: 0001 a 0006.
-- Integridad estructural de tarifas, pagos, catálogo de equipos/repuestos, vistas de recepción, idempotencia de inventario y ciclo de credenciales.
-- Inventario: la prueba sintética verifica rechazo de clave idempotente duplicada, aceptación de claves NULL, rechazo de stock negativo y coherencia aritmética de cantidades físicas/reservadas/disponibles.
-- Usuarios: la migración 0011 agrega soporte de cambio obligatorio de credencial provisional, vencimiento, contador de intentos y bloqueo temporal.
-- La ejecución de CI del commit `41e49006687a967ab418440e69f5b3111e7405d9` terminó en `success` (GitHub Actions run `43448833711`).
+## Evidencia
 
-## Alcance de la prueba de inventario
+- PR #2 — [Diccionario relacional y base PostgreSQL validada](https://github.com/juanriverolinera-coder/dimension-tech-gestion/pull/2): **merged**.
+- Commit de base validado: `db5e0809115eace616488c1bc995e571bc2771aa`.
+- GitHub Actions [43499656682](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43499656682): **success** en PostgreSQL 16.
+- PR #1 — [Documentación de integraciones ARCA y Mercado Pago Point](https://github.com/juanriverolinera-coder/dimension-tech-gestion/pull/1): **merged**.
+- Merge integrado en `main`: `dfe2a302f6040cbb87e5f9cca9058811ebb5cad7`.
 
-La prueba 0005 usa fixtures sintéticos dentro de una transacción que termina en ROLLBACK. Para verificar los CHECKs de saldo, realiza actualizaciones SQL directas que simulan el resultado de reservar, consumir parcialmente y liberar.
+## Qué significa el cierre
 
-**No prueba todavía** que un servicio backend haga esas operaciones de forma atómica y segura ante concurrencia. Esa verificación corresponde a las pruebas de integración del servicio de inventario en el Backend central.
+Quedan congelados como referencia de desarrollo el diccionario, las cardinalidades aprobadas, las migraciones y los controles estructurales. Los cambios posteriores de esquema deberán ser migraciones nuevas, revisadas y con pruebas de regresión; no se reescribe una migración ya aplicada.
 
-## Pendientes que pasan a la etapa Backend
+## Lo que NO cubre esta etapa
 
-1. Secuencia de órdenes por sucursal/año con bloqueo transaccional.
-2. Reservar, consumir, liberar y ajustar inventario mediante servicio transaccional con bloqueo de filas e idempotencia.
-3. Inmutabilidad de versiones de presupuesto y autorización de la versión exacta.
-4. Aplicación concurrente de pagos y control de saldos sin sobreaplicación.
-5. Reglas de calidad que impiden entrega ante pruebas obligatorias fallidas.
-6. Conciliación de caja/tesorería sin duplicar movimientos.
-7. Recepción parcial de compras y actualización de stock confirmada.
-8. Garantías, sincronización offline y fiscalidad de homologación.
-9. Matriz definitiva de permisos por acción, sucursal y dato sensible.
+- No valida por sí sola la atomicidad de cada servicio backend ni sus carreras concurrentes.
+- No certifica todos los flujos de cobro, devolución, conciliación o facturación.
+- No incluye credenciales reales, datos personales, IMEI ni operaciones reales con terminales.
+- No habilita despliegue productivo ni aplicación de migraciones en producción.
 
-Estos puntos no se consideran fallas de la creación del esquema; son reglas que requieren servicios, transacciones o pruebas integradas y se implementarán/validarán antes de habilitar cada módulo.
+Esas validaciones corresponden a la **Etapa 3 — Backend**.
 
-## Seguridad y operación
+## Criterio de salida
 
-- Los clientes web y Android nunca se conectarán directamente a PostgreSQL.
-- No se aplican migraciones a producción desde CI.
-- No se cargan datos personales reales, IMEI, claves ni comprobantes en las pruebas.
-- No fusionar PR ni desplegar sin revisión y autorización explícita.
+Etapa 2 cerrada: esquema reproducible desde cero, estructura comprobada, migraciones versionadas, pruebas SQL verdes e integración del modelo en `main`.
 
-## Decisión de etapa
+## Próxima etapa
 
-La base de datos queda **cerrada para iniciar la Etapa 2 — Backend central**, manteniendo los pendientes operativos anteriores como criterios de aceptación de los servicios correspondientes.
+Completar servicios Spring Boot y contratos API. Cada flujo crítico debe probar éxito, rechazo, permisos, rollback, concurrencia, idempotencia y movimiento compensatorio cuando aplique. No declarar un módulo terminado solo porque existan sus tablas o endpoints.
