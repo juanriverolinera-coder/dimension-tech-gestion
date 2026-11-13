@@ -464,6 +464,13 @@ class AuthServiceIntegrationTest {
         assertEquals(new java.math.BigDecimal("0.0000"), afterConsume.reserved());
         assertEquals(new java.math.BigDecimal("6.0000"), afterConsume.available());
 
+        var secondReservation = inventory.reserve(adminSession,
+                new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
+                        product, warehouse, order, java.math.BigDecimal.ONE, null, "reserve-duplicate-check"));
+        assertThrows(ResponseStatusException.class,
+                () -> inventory.consumeReservation(adminSession, secondReservation.id(), "consume-001"));
+        inventory.releaseReservation(adminSession, secondReservation.id(), "Prueba de idempotencia");
+
         var releaseReservation = inventory.reserve(adminSession,
                 new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
                         product, warehouse, order, java.math.BigDecimal.valueOf(2), null, "reserve-002"));
