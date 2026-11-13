@@ -240,6 +240,39 @@ public class PurchaseService {
                 """, movementId, receiptDetailId);
     }
 
+    private String normalizeKey(String key) {
+        if (blank(key) || key.trim().length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La clave de idempotencia es obligatoria (máximo 128 caracteres)");
+        }
+        return key.trim();
+    }
+
+    private String payloadHash(ReceiveCommand command) {
+        StringBuilder payload = new StringBuilder();
+        payload.append(command.warehouseId()).append('|')
+                .append(blankToNull(command.supplierDeliveryNote())).append('|')
+                .append(blankToNull(command.notes()));
+        command.lines().stream()
+                .sorted(java.util.Comparator.comparing(line -> line.purchaseLineId().toString()))
+                .forEach(line -> payload.append('|').append(line.purchaseLineId())
+                        .append(':').append(line.receivedQuantity().stripTrailingZeros().toPlainString())
+                        .append(':').append(line.acceptedQuantity().stripTrailingZeros().toPlainString())
+                        .append(':').append(line.rejectedQuantity().stripTrailingZeros().toPlainString())
+                        .append(':').append(blankToNull(line.notes())));
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(payload.toString().getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
+    private void lockIdempotencyKey(String key) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
+    }
+
     private void ensureStockRow(UUID productId, UUID warehouseId) {
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_existencias
@@ -339,6 +372,8 @@ public class PurchaseService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
     private record PurchaseScope(UUID supplierId, UUID branchId, String state, String currency) {}
+    private record ProductForPurchase(String name, boolean controlsStock) {}
+    private record ReceiptHeader(UUID id, String number, UUID purchaseOrderId, UUID warehouseId, String payloadHash) {}
     private record PurchaseLine(UUID productId, String description, BigDecimal quantity,
                                 BigDecimal unitCost, BigDecimal subtotal) {}
     private record PurchaseLineRow(UUID id, UUID productId, String description, BigDecimal ordered,
@@ -357,6 +392,6 @@ public class PurchaseService {
     public record ReceiveLineInput(UUID purchaseLineId, BigDecimal receivedQuantity,
                                    BigDecimal acceptedQuantity, BigDecimal rejectedQuantity, String notes) {}
     public record ReceiveCommand(UUID warehouseId, String supplierDeliveryNote,
-                                 String notes, List<ReceiveLineInput> lines) {}
+                                 String notes, String idempotencyKey, List<ReceiveLineInput> lines) {}
     public record Receipt(UUID id, String number, UUID purchaseOrderId, String purchaseOrderState) {}
 }
