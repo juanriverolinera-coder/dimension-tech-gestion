@@ -103,6 +103,9 @@ public class TreasuryService {
         if (!cash.currency().equalsIgnoreCase(command.currency().trim())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La moneda del depósito debe coincidir con la caja");
         }
+        if (command.amount().compareTo(cash.availableBalance()) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El depósito supera el efectivo disponible en la caja");
+        }
         BankAccount bank = loadBankAccountForUpdate(command.bankAccountId(), cash.branchId());
         if (!bank.currency().equalsIgnoreCase(cash.currency())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La moneda del banco debe coincidir con la caja");
@@ -162,7 +165,13 @@ public class TreasuryService {
     private CashScope loadOpenCashSession(UUID sessionId) {
         List<CashScope> rows = jdbc.query("""
                 SELECT s.id, s.caja_id, s.moneda, s.estado, c.sucursal_id, c.codigo,
-                       tc.id AS cash_account_id
+                       tc.id AS cash_account_id,
+                       s.fondo_inicial + COALESCE((
+                           SELECT SUM(CASE WHEN tm.sentido = 'ingreso' THEN tm.importe ELSE -tm.importe END)
+                             FROM dimension_tech.caja_movimientos cm
+                             JOIN dimension_tech.tesoreria_movimientos tm ON tm.id = cm.tesoreria_movimiento_id
+                            WHERE cm.caja_sesion_id = s.id
+                       ), 0) AS saldo_disponible
                   FROM dimension_tech.caja_sesiones s
                   JOIN dimension_tech.cajas c ON c.id = s.caja_id
                   JOIN dimension_tech.tesoreria_cuentas tc
@@ -175,7 +184,7 @@ public class TreasuryService {
                 """, (rs, row) -> new CashScope(rs.getObject("id", UUID.class),
                 rs.getObject("caja_id", UUID.class), rs.getObject("sucursal_id", UUID.class),
                 rs.getObject("cash_account_id", UUID.class), rs.getString("moneda").trim(),
-                rs.getString("estado")), sessionId);
+                rs.getString("estado"), rs.getBigDecimal("saldo_disponible")), sessionId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                 "No se encontró la sesión o la cuenta de tesorería de caja");
         CashScope cash = rows.get(0);
@@ -278,7 +287,7 @@ public class TreasuryService {
                                    BigDecimal amount, String currency, String state, Instant confirmedAt) {}
 
     private record CashScope(UUID sessionId, UUID boxId, UUID branchId, UUID cashAccountId,
-                             String currency, String state) {}
+                             String currency, String state, BigDecimal availableBalance) {}
     private record BankAccount(UUID id, String currency) {}
     private record ExistingTransfer(UUID id, UUID outgoingId, UUID incomingId, UUID sourceId,
                                     UUID destinationId, BigDecimal amount, String currency,
