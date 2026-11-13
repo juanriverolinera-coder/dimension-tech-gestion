@@ -477,8 +477,13 @@ class AuthServiceIntegrationTest {
         inventory.releaseReservation(adminSession, releaseReservation.id(), "No se utilizó");
         assertEquals(new java.math.BigDecimal("6.0000"), inventory.getStock(adminSession, product, warehouse).available());
 
-        inventory.adjust(adminSession, new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
-                product, warehouse, java.math.BigDecimal.valueOf(5), "entrada", "Reposición", "adjust-001"));
+        var entryMovement = inventory.adjust(adminSession,
+                new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
+                        product, warehouse, java.math.BigDecimal.valueOf(5), "entrada", "Reposición", "adjust-001"));
+        var repeatedEntry = inventory.adjust(adminSession,
+                new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
+                        product, warehouse, java.math.BigDecimal.valueOf(5), "entrada", "Reposición", "adjust-001"));
+        assertEquals(entryMovement.id(), repeatedEntry.id());
         inventory.adjust(adminSession, new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
                 product, warehouse, java.math.BigDecimal.valueOf(3), "salida", "Diferencia inventario", "adjust-002"));
         var finalStock = inventory.getStock(adminSession, product, warehouse);
