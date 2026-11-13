@@ -53,7 +53,7 @@ public class AuthService {
         String normalized = normalizeEmail(email);
         Instant now = Instant.now();
         List<UserRow> rows = jdbc.query("""
-                SELECT id, hash_credencial, estado, debe_cambiar_credencial,
+                SELECT id, hash_credencial, estado, mfa_obligatorio, debe_cambiar_credencial,
                        credencial_temporal_hasta, intentos_fallidos, bloqueado_hasta
                   FROM dimension_tech.usuarios
                  WHERE lower(email_login) = lower(?)
@@ -70,6 +70,11 @@ public class AuthService {
         if (!ACTIVE.equals(user.state)) {
             recordAttempt(loginHash, user.id, "CUENTA_INACTIVA", now);
             throw unauthorized();
+        }
+        if (user.mfaRequired) {
+            recordAttempt(loginHash, user.id, "MFA_REQUERIDO", now);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "La cuenta requiere segundo factor; el acceso queda bloqueado hasta habilitar MFA");
         }
         if (user.lockedUntil != null && user.lockedUntil.isAfter(now)) {
             recordAttempt(loginHash, user.id, "BLOQUEADO", now);
@@ -311,7 +316,7 @@ public class AuthService {
     private UserRow loadUserForUpdate(UUID id) {
         try {
             return jdbc.queryForObject("""
-                    SELECT id, hash_credencial, estado, debe_cambiar_credencial,
+                    SELECT id, hash_credencial, estado, mfa_obligatorio, debe_cambiar_credencial,
                            credencial_temporal_hasta, intentos_fallidos, bloqueado_hasta
                       FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
                     """, (rs, n) -> mapUser(rs), id);
@@ -324,9 +329,9 @@ public class AuthService {
         Timestamp temporary = rs.getTimestamp("credencial_temporal_hasta");
         Timestamp locked = rs.getTimestamp("bloqueado_hasta");
         return new UserRow(rs.getObject("id", UUID.class), rs.getString("hash_credencial"),
-                rs.getString("estado"), rs.getBoolean("debe_cambiar_credencial"),
-                temporary == null ? null : temporary.toInstant(), rs.getInt("intentos_fallidos"),
-                locked == null ? null : locked.toInstant());
+                rs.getString("estado"), rs.getBoolean("mfa_obligatorio"),
+                rs.getBoolean("debe_cambiar_credencial"), temporary == null ? null : temporary.toInstant(),
+                rs.getInt("intentos_fallidos"), locked == null ? null : locked.toInstant());
     }
 
     private void recordAttempt(byte[] loginHash, UUID userId, String result, Instant at) {
@@ -380,6 +385,6 @@ public class AuthService {
     public record CreateUserCommand(UUID personId, UUID employeeId, String email, UUID roleId, UUID branchId) {}
     public record CreatedUser(UUID userId, String email, String temporaryCredential, Instant temporaryCredentialExpiresAt) {}
     public record ResetCredential(UUID userId, String temporaryCredential, Instant expiresAt) {}
-    private record UserRow(UUID id, String passwordHash, String state, boolean mustChange,
-                           Instant temporaryUntil, int failedAttempts, Instant lockedUntil) {}
+    private record UserRow(UUID id, String passwordHash, String state, boolean mfaRequired,
+                           boolean mustChange, Instant temporaryUntil, int failedAttempts, Instant lockedUntil) {}
 }
