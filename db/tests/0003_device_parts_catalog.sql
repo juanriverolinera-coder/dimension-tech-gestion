@@ -97,4 +97,21 @@ BEGIN
     SELECT 1 FROM dimension_tech.productos
     WHERE sku LIKE 'REP-%' AND (costo_referencia_actual IS NOT NULL OR precio_venta_actual IS NOT NULL)
   ) THEN RAISE EXCEPTION 'No deben inventarse costos ni precios en el catálogo inicial'; END IF;
-END $$;
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.vw_recepcion_repuestos_compatibles
+    WHERE sku='REP-MOD-SAM-A02S-A03-A03S'
+      AND marca='Samsung' AND modelo='Galaxy A03'
+      AND compatibilidad_validada=false
+      AND jsonb_array_length(fuentes)>0
+  ) THEN RAISE EXCEPTION 'La vista de recepción no devuelve equivalencia, estado y fuente'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM dimension_tech.vw_recepcion_repuestos_compatibles
+    WHERE sku='REP-PIN-SAM-A10S'
+  ) THEN RAISE EXCEPTION 'La vista de recepción expone SKU genérico inactivo A10s'; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.vw_recepcion_selector_modelos
+    WHERE marca='Samsung' AND modelo='Galaxy A04e' AND codigo_fabricante='SM-A042'
+  ) THEN RAISE EXCEPTION 'El selector de recepción no encuentra el código de modelo Samsung'; END IF;
+END $;
