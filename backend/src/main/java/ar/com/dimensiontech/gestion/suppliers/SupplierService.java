@@ -345,6 +345,12 @@ public class SupplierService {
         if (blank(idempotencyKey) || idempotencyKey.length() > 128)
             throw bad("Clave de idempotencia obligatoria");
         lockKey(idempotencyKey);
+        List<Allocation> replay = jdbc.query("""
+            SELECT id, proveedor_pago_id, proveedor_factura_id, importe_aplicado, moneda
+              FROM dimension_tech.proveedor_pagos_aplicaciones WHERE idempotencia = ?
+            """, (rs,n) -> new Allocation(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getObject(3, UUID.class), rs.getBigDecimal(4).negate(), rs.getString(5).trim()), idempotencyKey);
+        if (!replay.isEmpty()) return replay.get(0);
         List<OriginalAllocation> rows = jdbc.query("""
             SELECT a.id, a.proveedor_pago_id, a.proveedor_factura_id, a.importe_aplicado,
                    a.moneda, a.cuenta_corriente_aplicacion_id, a.reversa_de_id
@@ -395,10 +401,15 @@ public class SupplierService {
             ), 0)
               FROM dimension_tech.proveedor_facturas f WHERE f.id = ?
             """, BigDecimal.class, original.invoiceId());
+        BigDecimal invoiceTotal = jdbc.queryForObject(
+            "SELECT total FROM dimension_tech.proveedor_facturas WHERE id = ?",
+            BigDecimal.class, original.invoiceId());
+        String documentState = balance.signum() == 0 ? "PAGADO"
+                : balance.compareTo(invoiceTotal) == 0 ? "PENDIENTE" : "PARCIAL";
         jdbc.update("""
             UPDATE dimension_tech.documentos_cuenta_corriente
                SET estado = ? WHERE proveedor_factura_id = ?
-            """, balance.signum() == 0 ? "PAGADO" : "PARCIAL", original.invoiceId());
+            """, documentState, original.invoiceId());
         audit(actor, "APLICACION_PAGO_PROVEEDOR_REVERTIDA", "proveedor_pagos_aplicaciones", reversalId);
         return new Allocation(reversalId, original.paymentId(), original.invoiceId(),
                 original.amount().negate(), original.currency());
