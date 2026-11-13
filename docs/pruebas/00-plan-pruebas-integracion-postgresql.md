@@ -89,3 +89,18 @@ Comprobar permisos de recepción, técnico, caja y administración. Un técnico 
 2. Crear fixtures sintéticos mínimos por dominio.
 3. Implementar pruebas automatizadas de constraints y flujos F-01 a F-12.
 4. Habilitar backend solo después de que la suite de base de datos pase de forma repetible.
+
+
+## 9. Tarifas de mano de obra con vigencia e historial
+
+Usar importes sintéticos en CI; los valores reales se importan desde la planilla vigente fuera de las pruebas automatizadas.
+
+- Crear una versión inicial para Particular, Taller/Local, Comisión y Gremio.
+- Emitir un presupuesto y verificar que conserve el importe, modalidad, moneda y versión de tarifa utilizados.
+- Modificar una tarifa y comprobar que el presupuesto anterior no cambie.
+- Emitir un presupuesto nuevo y comprobar que tome el valor vigente nuevo.
+- Programar un cambio futuro y comprobar el límite temporal entre ambas versiones.
+- Rechazar períodos superpuestos para una misma modalidad.
+- Rechazar cambios por usuarios sin permiso y registrar el intento en auditoría.
+- Impedir la eliminación de una versión referenciada por un presupuesto.
+- Comprobar que una nueva versión del presupuesto conserve la versión previa y sus autorizaciones.
