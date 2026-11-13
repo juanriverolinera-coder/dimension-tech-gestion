@@ -113,4 +113,5 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM dimension_tech.vw_recepcion_selector_modelos
     WHERE marca='Samsung' AND modelo='Galaxy A04e' AND codigo_fabricante='SM-A042'
-  ) THEN RAISE EXCEPTION 'El selector de recepción no encuentra el código de modelo Samsung'; END IF;END $$;
+  ) THEN RAISE EXCEPTION 'El selector de recepción no encuentra el código de modelo Samsung'; END IF;
+END $;
