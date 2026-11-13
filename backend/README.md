@@ -1,3 +1,14 @@
+### Verificación del módulo de proveedores y cuentas por pagar
+
+- Commit probado: `17850719f7b7da66cadea3941dcf1eb242a11d90`.
+- Backend CI: [GitHub Actions #43525999657](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43525999657).
+- Validación del esquema: [GitHub Actions #43526000137](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43526000137).
+- Entorno: Java 21, Maven y PostgreSQL 16.16.
+- Backend: **40 pruebas, 0 fallas, 0 errores, 0 omitidas; BUILD SUCCESS**.
+- Esquema: migraciones 0001–0017 aplicadas desde una base vacía y validaciones de integridad completadas.
+- La prueba de integración cubre alta de proveedor, factura, deuda, solicitud y aprobación de pago, registro de pago bancario ya ejecutado, aplicaciones parciales, rechazo de sobreaplicación, reversa y repetición idempotente.
+- La creación de facturas, solicitudes de pago y reversas requiere `Idempotency-Key`; la migración 0017 agrega las claves e índices necesarios.
+
 # Dimensión Tech — Backend central
 
 API REST central con Java 21, Spring Boot 3.5.6, Maven y PostgreSQL 16. Web y Android consumen exclusivamente esta API; nunca acceden directamente a PostgreSQL.
