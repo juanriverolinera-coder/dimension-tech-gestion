@@ -20,8 +20,8 @@ CREATE TABLE IF NOT EXISTS dimension_tech.productos_compatibilidades_fuentes (
   CONSTRAINT ck_productos_compatibilidades_fuentes_estado
     CHECK (estado_revision IN ('pendiente','corroborada','discrepancia','obsoleta'))
 );
-CREATE INDEX IF NOT EXISTS ix_productos_compatibilidades_fuentes_rel
-  ON dimension_tech.productos_compatibilidades_fuentes(producto_compatibilidad_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_productos_compatibilidades_fuente_ref
+  ON dimension_tech.productos_compatibilidades_fuentes(producto_compatibilidad_id, proveedor_nombre, url_fuente, referencia_publicada);
 
 INSERT INTO dimension_tech.marcas(nombre, estado, creado_en)
 VALUES
@@ -48,16 +48,16 @@ FROM (VALUES
  ('Samsung','Galaxy A10s','SM-A107',NULL),
  ('Samsung','Galaxy A12','SM-A125',NULL),
  ('Samsung','Galaxy A13','SM-A135',NULL),
- ('Samsung','Galaxy A14','SM-A145','4G'),
- ('Samsung','Galaxy A14','SM-A146','5G'),
- ('Samsung','Galaxy A15','SM-A155','4G'),
- ('Samsung','Galaxy A16','SM-A165','4G'),
+ ('Samsung','Galaxy A14 4G','SM-A145',NULL),
+ ('Samsung','Galaxy A14 5G','SM-A146',NULL),
+ ('Samsung','Galaxy A15 4G','SM-A155',NULL),
+ ('Samsung','Galaxy A16 4G','SM-A165',NULL),
  ('Samsung','Galaxy A20','SM-A205',NULL),
  ('Samsung','Galaxy A21s','SM-A217',NULL),
- ('Samsung','Galaxy A22','SM-A225','4G'),
- ('Samsung','Galaxy A22','SM-A226','5G'),
- ('Samsung','Galaxy A23','SM-A235','4G'),
- ('Samsung','Galaxy A23','SM-A236','5G'),
+ ('Samsung','Galaxy A22 4G','SM-A225',NULL),
+ ('Samsung','Galaxy A22 5G','SM-A226',NULL),
+ ('Samsung','Galaxy A23 4G','SM-A235',NULL),
+ ('Samsung','Galaxy A23 5G','SM-A236',NULL),
  ('Samsung','Galaxy A24','SM-A245',NULL),
  ('Samsung','Galaxy A30','SM-A305',NULL),
  ('Samsung','Galaxy A30s','SM-A307',NULL),
@@ -153,11 +153,11 @@ WITH rel AS (
   ('REP-MOD-SAM-A06','Samsung','Galaxy A06','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A06 CT'),
   ('REP-MOD-SAM-A12','Samsung','Galaxy A12','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A12 A125 con marco CT'),
   ('REP-MOD-SAM-A13','Samsung','Galaxy A13','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A13 CT'),
-  ('REP-MOD-SAM-A14-5G','Samsung','Galaxy A14','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A14 5G CT'),
+  ('REP-MOD-SAM-A14-5G','Samsung','Galaxy A14 5G','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A14 5G CT'),
   ('REP-MOD-SAM-A21S','Samsung','Galaxy A21s','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A21S CT'),
-  ('REP-MOD-SAM-A22-5G','Samsung','Galaxy A22','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A22 5G CT'),
-  ('REP-MOD-SAM-A23-4G','Samsung','Galaxy A23','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A23 CT'),
-  ('REP-MOD-SAM-A23-5G','Samsung','Galaxy A23','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A23 5G CT'),
+  ('REP-MOD-SAM-A22-5G','Samsung','Galaxy A22 5G','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A22 5G CT'),
+  ('REP-MOD-SAM-A23-4G','Samsung','Galaxy A23 4G','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A23 CT'),
+  ('REP-MOD-SAM-A23-5G','Samsung','Galaxy A23 5G','Cover Tec','https://covertec.ar/cover-tec','Módulo Samsung A23 5G CT'),
   ('REP-MOD-XIA-REDMI13C','Xiaomi','Redmi 13C','Cover Tec','https://covertec.ar/cover-tec','Módulo Xiaomi Redmi 13C CT'),
   ('REP-MOD-XIA-REDMI9A','Xiaomi','Redmi 9A','Cover Tec','https://covertec.ar/cover-tec','Módulo Xiaomi Redmi 9A CT'),
   ('REP-MOD-XIA-NOTE9PRO','Xiaomi','Redmi Note 9 Pro','Cover Tec','https://covertec.ar/cover-tec','Módulo Xiaomi Redmi Note 9 Pro CT'),
@@ -172,8 +172,8 @@ WITH rel AS (
   ('REP-PIN-SAM-A10S','Samsung','Galaxy A10s','Wifix Argentina','https://www.wifixargentina.com.ar/placa-de-carga','Galaxy A10s A107; el proveedor advierte variantes de placa'),
   ('REP-PIN-SAM-A12','Samsung','Galaxy A12','Lalo Cell','https://lalocell.com.ar/placas-de-carga','Placa de carga Samsung A12/A125/A127'),
   ('REP-PIN-SAM-A13','Samsung','Galaxy A13','Wifix Argentina','https://www.wifixargentina.com.ar/placa-de-carga','Galaxy A13 A135'),
-  ('REP-PIN-SAM-A14-4G','Samsung','Galaxy A14','Wifix Argentina','https://www.wifixargentina.com.ar/placa-de-carga','Galaxy A14 A145'),
-  ('REP-PIN-SAM-A14-5G','Samsung','Galaxy A14','Wifix Argentina','https://www.wifixargentina.com.ar/placa-de-carga','Galaxy A14 A146; variante 5G'),
+  ('REP-PIN-SAM-A14-4G','Samsung','Galaxy A14 4G','Wifix Argentina','https://www.wifixargentina.com.ar/placa-de-carga','Galaxy A14 A145'),
+  ('REP-PIN-SAM-A14-5G','Samsung','Galaxy A14 5G','Wifix Argentina','https://www.wifixargentina.com.ar/placa-de-carga','Galaxy A14 A146; variante 5G'),
   ('REP-PIN-SAM-A15','Samsung','Galaxy A15','Wifix Argentina','https://www.wifixargentina.com.ar/placa-de-carga','Galaxy A15'),
   ('REP-PIN-SAM-A16-4G','Samsung','Galaxy A16','Lalo Cell','https://lalocell.com.ar/placas-de-carga','Placa de carga Samsung A16 4G'),
   ('REP-PIN-MOT-E13','Motorola','Moto E13','Lalo Cell','https://lalocell.com.ar/placas-de-carga','Placa de carga Motorola E13'),
