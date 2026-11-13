@@ -298,3 +298,18 @@ CHECK exige exactamente un origen según tipo. Producto devuelto entra primero e
 - Cerrar la integridad FK de los orígenes de `inventario_movimientos` y `inventario_reservas`; evitar polimorfismo sin FK.
 - Definir depósito inicial y catálogo de categorías/SKU.
 - Confirmar umbral de obsolescencia de lista de precios y moneda de referencia por producto.
+
+## 18. Catálogo inicial de equipos y equivalencias
+
+La migración `0005_device_parts_catalog_seed.sql` precarga marcas de teléfonos (Samsung, Motorola, Xiaomi, Apple, Huawei, TCL, ZTE, Infinix, Tecno, Nokia, LG y Sony), modelos con códigos de fabricante cuando la fuente los publica, y fichas iniciales de módulos y placas de carga.
+
+- `productos_compatibilidades` permite buscar repuestos desde el modelo seleccionado en recepción.
+- `productos_compatibilidades_fuentes` conserva proveedor, URL, texto de referencia y fecha de consulta para auditar de dónde salió cada sugerencia.
+- Todas las compatibilidades importadas comienzan con `validado=false`: son sugerencias, no una garantía. El técnico debe confirmar código exacto, variante 4G/5G, revisión de placa, flex, marco, tipo de conector y distribución de componentes.
+- No se carga stock físico, costo ni precio inventado. Las fichas quedan disponibles en el maestro de productos para completar posteriormente cantidades, costos, precios y depósito.
+- Las placas USB-C no se agrupan por cantidad de pines ni por forma del conector. La cantidad de pines por sí sola no acredita compatibilidad eléctrica o mecánica.
+- Los modelos A03, A03 Core y A03s se mantienen separados. La compatibilidad de módulo A02s/A03/A03s se precarga como sugerencia de catálogo, pero no se extiende a A03 Core ni A04e.
+
+Fuentes públicas consultadas para el primer lote: [Lalo Cell — módulos](https://lalocell.com.ar/), [Lalo Cell — placas de carga](https://lalocell.com.ar/placas-de-carga), [Wifix Argentina — placas de carga](https://www.wifixargentina.com.ar/placa-de-carga), [Cover Tec — catálogo](https://covertec.ar/cover-tec), [i2C Mayorista — repuestos](https://i2cmayorista.com.ar/repuestos/repuestos-100-originales-de-fabrica/), [Deixus — catálogo mayorista](https://deixuselectronica.com.ar/mayorista). Las listas comerciales cambian; antes de comprar, confirmar disponibilidad, revisión y código exacto con el proveedor.
+
+La ampliación del catálogo debe continuar por frecuencia real de ingreso al taller y evidencia de proveedores. Los modelos sin ficha confiable se pueden seleccionar como equipo, pero no deben mostrar equivalencias inventadas.
