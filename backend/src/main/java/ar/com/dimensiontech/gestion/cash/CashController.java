@@ -68,6 +68,8 @@ public class CashController {
     public record ManualMovementRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
                                         @NotBlank String direction, @NotBlank String reason,
                                         @NotBlank @Size(max = 128) String idempotencyKey) {}
-    public record CloseSessionRequest(@NotNull @DecimalMin("0.00") BigDecimal countedCash,
-                                      String differenceReason) {}
+    public record PaymentCountRequest(@NotNull UUID paymentMethodId,
+                                      @NotNull @DecimalMin("0.00") BigDecimal amount) {}
+    public record CloseSessionRequest(@DecimalMin("0.00") BigDecimal countedCash,
+                                      String differenceReason, List<@Valid PaymentCountRequest> paymentCounts) {}
 }
