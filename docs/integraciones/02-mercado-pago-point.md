@@ -1,6 +1,6 @@
 # Mercado Pago — Point Smart integrado
 
-Estado: API oficial seleccionada; terminal, cuenta y credenciales aún no verificadas.
+Estado: API oficial seleccionada; terminal física Point Smart N950 y asociación a la sucursal/caja confirmadas por el usuario; modo operativo vía API y credenciales aún no verificados.
 
 ## 1. Compatibilidad oficial
 
