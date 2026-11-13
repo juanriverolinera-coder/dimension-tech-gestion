@@ -86,6 +86,8 @@ class FullSchemaSmokeTest {
                     "uq_tesoreria_movimientos_idempotencia",
                     "uq_ventas_idempotencia",
                     "uq_proveedores_codigo",
+                    "uq_proveedor_factura_idempotencia",
+                    "uq_proveedor_pago_idempotencia",
                     "uq_proveedor_factura_comprobante",
                     "uq_proveedor_pago_aplicacion_idempotencia",
                     "uq_proveedor_pago_aplicacion_cc",
