@@ -28,6 +28,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.treasury.TreasuryService treasury;
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesService sales;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
+    @Autowired private ar.com.dimensiontech.gestion.suppliers.SupplierService suppliers;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -146,7 +147,7 @@ class AuthServiceIntegrationTest {
         jdbc.execute("""
                 CREATE TABLE dimension_tech.documentos_cuenta_corriente (
                     id UUID PRIMARY KEY, tipo VARCHAR(24), cliente_id UUID, venta_id UUID,
-                    orden_id UUID, proveedor_factura_id UUID, numero_documento VARCHAR(48),
+                    orden_id UUID, proveedor_id UUID, proveedor_factura_id UUID, numero_documento VARCHAR(48),
                     documento_relacionado_id UUID, creado_por UUID, fecha_emision DATE,
                     fecha_vencimiento DATE, importe_original NUMERIC(18,2), moneda CHAR(3),
                     estado VARCHAR(16), creado_en TIMESTAMPTZ
@@ -232,9 +233,8 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
-                CREATE TABLE dimension_tech.proveedores (
-                    id UUID PRIMARY KEY, codigo_proveedor VARCHAR(24), estado VARCHAR(16),
-                    creado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ
+                CREATE TABLE dimension_tech.organizaciones (
+                    id UUID PRIMARY KEY, razon_social VARCHAR(180), nombre_fantasia VARCHAR(180)
                 )
                 """);
         jdbc.execute("""
@@ -1515,4 +1515,68 @@ class AuthServiceIntegrationTest {
         assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(nonAdmin,
                 new AuthService.CreateUserCommand(person, employee, "otro@dimension.test", role, null)));
     }
+    @Test
+    void supplierInvoicePayablePaymentPartialApplicationAndReversalAreAtomicAndIdempotent() {
+        for (String code : List.of("compras.crear", "compras.ver", "compras.aprobar")) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'COMPRAS', 'GESTIONAR', 'COMPRA')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        var supplier = suppliers.create(adminSession,
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreateSupplier(
+                        adminPerson, null, "SUP-TEST-001", "TRANSFERENCIA", 30, "ARS", "Proveedor de prueba"));
+        var invoice = suppliers.createInvoice(adminSession, supplier.id(),
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreateInvoice(
+                        null, null, "FACTURA", 1, "00001234", java.time.LocalDate.now(),
+                        java.time.LocalDate.now().plusDays(30), "ARS",
+                        new java.math.BigDecimal("100.00"), new java.math.BigDecimal("21.00"),
+                        new java.math.BigDecimal("121.00"), null));
+        assertEquals("PENDIENTE", invoice.validationState());
+        suppliers.validateInvoice(adminSession, invoice.id());
+        assertEquals(new java.math.BigDecimal("121.00"), suppliers.account(adminSession, supplier.id()).get(0).balance());
+
+        var payment = suppliers.requestPayment(adminSession, supplier.id(),
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreatePayment(
+                        new java.math.BigDecimal("121.00"), "ARS", java.time.LocalDate.now(), "Pago de prueba"));
+        suppliers.approvePayment(adminSession, payment.id());
+        UUID bank = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_cuentas
+                    (id, codigo, nombre, tipo, proveedor, moneda, activa)
+                VALUES (?, 'BANK-SUP-TEST', 'Banco de prueba', 'banco', 'manual', 'ARS', true)
+                """, bank);
+        suppliers.confirmPayment(adminSession, payment.id(),
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.ConfirmPayment(
+                        bank, "TRANSFER-TEST-001", "supplier-pay-test-001"));
+
+        var first = suppliers.applyPayment(adminSession, payment.id(), invoice.id(),
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.ApplyPayment(
+                        new java.math.BigDecimal("70.00"), "supplier-alloc-001"));
+        var replay = suppliers.applyPayment(adminSession, payment.id(), invoice.id(),
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.ApplyPayment(
+                        new java.math.BigDecimal("70.00"), "supplier-alloc-001"));
+        assertEquals(first.id(), replay.id());
+        var second = suppliers.applyPayment(adminSession, payment.id(), invoice.id(),
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.ApplyPayment(
+                        new java.math.BigDecimal("51.00"), "supplier-alloc-002"));
+        assertEquals(new java.math.BigDecimal("0.00"), suppliers.account(adminSession, supplier.id()).get(0).balance());
+        assertThrows(ResponseStatusException.class, () -> suppliers.applyPayment(adminSession, payment.id(), invoice.id(),
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.ApplyPayment(
+                        new java.math.BigDecimal("0.01"), "supplier-alloc-overflow")));
+
+        var reversed = suppliers.reverseAllocation(adminSession, first.id(), "supplier-reversal-001");
+        var reversedReplay = suppliers.reverseAllocation(adminSession, first.id(), "supplier-reversal-001");
+        assertEquals(reversed.id(), reversedReplay.id());
+        assertEquals(new java.math.BigDecimal("70.00"), suppliers.account(adminSession, supplier.id()).get(0).balance());
+
+        suppliers.applyPayment(adminSession, payment.id(), invoice.id(),
+                new ar.com.dimensiontech.gestion.suppliers.SupplierService.ApplyPayment(
+                        new java.math.BigDecimal("70.00"), "supplier-alloc-003"));
+        assertEquals(new java.math.BigDecimal("0.00"), suppliers.account(adminSession, supplier.id()).get(0).balance());
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
+    }
+
 }
