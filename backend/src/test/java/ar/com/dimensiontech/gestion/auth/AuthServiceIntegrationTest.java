@@ -17,6 +17,7 @@ class AuthServiceIntegrationTest {
     @Autowired private AuthService auth;
     @Autowired private CredentialEncoder encoder;
     @Autowired private ar.com.dimensiontech.gestion.customers.CustomerService customers;
+    @Autowired private ar.com.dimensiontech.gestion.equipment.EquipmentService equipment;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -41,6 +42,31 @@ class AuthServiceIntegrationTest {
                     estado VARCHAR(16),
                     creado_en TIMESTAMPTZ,
                     actualizado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.tipos_equipo (
+                    id UUID PRIMARY KEY, codigo VARCHAR(24), nombre VARCHAR(80),
+                    requiere_imei BOOLEAN, estado VARCHAR(16)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.marcas (
+                    id UUID PRIMARY KEY, nombre VARCHAR(100), estado VARCHAR(16), creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.modelos (
+                    id UUID PRIMARY KEY, marca_id UUID, nombre VARCHAR(120),
+                    codigo_fabricante VARCHAR(80), variante VARCHAR(80), estado VARCHAR(16), creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.equipos (
+                    id UUID PRIMARY KEY, tipo_equipo_id UUID, marca_id UUID, modelo_id UUID,
+                    fabricante_modelo_texto VARCHAR(160), color VARCHAR(48), capacidad VARCHAR(32),
+                    numero_serie VARCHAR(100), observaciones_tecnicas TEXT,
+                    creado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ
                 )
                 """);
         jdbc.execute("""
@@ -246,6 +272,40 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void equipmentCatalogAndRegistrationValidateBrandModelRelationship() {
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        UUID model = UUID.randomUUID();
+        UUID permission = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Samsung', 'ACTIVO', now())", brand);
+        jdbc.update("INSERT INTO dimension_tech.modelos VALUES (?, ?, 'Galaxy A55', 'SM-A556', '5G', 'ACTIVO', now())", model, brand);
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'equipos.ver', 'EQUIPOS', 'VER', 'EQUIPO')",
+                permission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                UUID.randomUUID(), adminRole, permission);
+        UUID createPermission = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'equipos.crear', 'EQUIPOS', 'CREAR', 'EQUIPO')",
+                createPermission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                UUID.randomUUID(), adminRole, createPermission);
+
+        var catalog = equipment.catalog(adminSession);
+        assertEquals(1, catalog.types().size());
+        assertEquals(1, catalog.brands().size());
+        var created = equipment.create(adminSession,
+                new ar.com.dimensiontech.gestion.equipment.EquipmentService.CreateEquipment(
+                        type, brand, model, null, "Negro", "256 GB", "SERIE-123", "Equipo de prueba"));
+        assertEquals("Samsung", created.brandName());
+        assertEquals("Galaxy A55", created.modelName());
+        UUID otherBrand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Apple', 'ACTIVO', now())", otherBrand);
+        assertThrows(ResponseStatusException.class, () -> equipment.create(adminSession,
+                new ar.com.dimensiontech.gestion.equipment.EquipmentService.CreateEquipment(
+                        type, otherBrand, model, null, null, null, null, null)));
     }
 
     @Test
