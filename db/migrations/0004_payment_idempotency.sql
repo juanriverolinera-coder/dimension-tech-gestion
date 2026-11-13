@@ -8,28 +8,21 @@ BEGIN;
 CREATE UNIQUE INDEX uq_operaciones_pago_referencia_interna
   ON dimension_tech.operaciones_pago (referencia_interna);
 
-CREATE UNIQUE INDEX uq_operaciones_pago_id_externo
+CREATE UNIQUE INDEX uq_operaciones_pago_id_externo_normalizado
   ON dimension_tech.operaciones_pago
     (proveedor, COALESCE(cuenta_proveedor_ref, ''), ambiente, id_externo)
   WHERE id_externo IS NOT NULL;
 
-CREATE UNIQUE INDEX uq_operaciones_pago_idempotencia
+CREATE UNIQUE INDEX uq_operaciones_pago_idempotencia_normalizada
   ON dimension_tech.operaciones_pago
     (proveedor, COALESCE(cuenta_proveedor_ref, ''), ambiente, clave_idempotencia)
   WHERE clave_idempotencia IS NOT NULL;
 
--- Una order Point no debe duplicarse dentro de una integración/ambiente.
-CREATE UNIQUE INDEX uq_terminal_operaciones_idempotencia
-  ON dimension_tech.terminal_operaciones
-    (integracion_terminal_id, ambiente, clave_idempotencia);
-
-CREATE UNIQUE INDEX uq_terminal_operaciones_order_externa
-  ON dimension_tech.terminal_operaciones
-    (integracion_terminal_id, ambiente, orden_externa_id)
-  WHERE orden_externa_id IS NOT NULL;
+-- La unicidad de idempotencia y orden externa de terminal ya está cubierta
+-- por los índices equivalentes creados en 0001; no duplicar esos índices.
 
 -- El mismo webhook no se procesa como un evento distinto por reintentos del proveedor.
-CREATE UNIQUE INDEX uq_webhook_eventos_deduplicacion
+CREATE UNIQUE INDEX uq_webhook_eventos_deduplicacion_normalizada
   ON dimension_tech.webhook_eventos
     (proveedor, COALESCE(cuenta_proveedor_ref, ''), tipo_evento, id_evento_externo);
 
