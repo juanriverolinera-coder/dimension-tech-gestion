@@ -46,7 +46,9 @@ public class CashController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable UUID sessionId, @Valid @RequestBody CloseSessionRequest request) {
         return cash.closeSession(auth.authenticate(bearer(authorization)), sessionId,
-                new CashService.CloseSession(request.countedCash(), request.differenceReason()));
+                new CashService.CloseSession(request.countedCash(), request.differenceReason(),
+                        request.paymentCounts() == null ? null : request.paymentCounts().stream()
+                            .map(c -> new CashService.PaymentCount(c.paymentMethodId(), c.amount())).toList()));
     }
 
     @GetMapping("/sessions/{sessionId}")
