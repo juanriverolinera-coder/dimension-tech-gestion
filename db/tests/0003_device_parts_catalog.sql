@@ -165,6 +165,8 @@ BEGIN
      SET estado='inactivo'
    WHERE marca_id=(SELECT id FROM dimension_tech.marcas WHERE nombre='Samsung')
      AND nombre='Galaxy A04e';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'La prueba requiere exactamente un modelo Samsung Galaxy A04e activo'; END IF;
   IF EXISTS (
     SELECT 1 FROM dimension_tech.vw_recepcion_selector_modelos
     WHERE marca='Samsung' AND modelo='Galaxy A04e'
@@ -173,6 +175,8 @@ BEGIN
   END IF;
 
   UPDATE dimension_tech.marcas SET estado='inactivo' WHERE nombre='Samsung';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'La prueba requiere exactamente una marca Samsung activa'; END IF;
   IF EXISTS (
     SELECT 1 FROM dimension_tech.vw_recepcion_selector_modelos
     WHERE marca='Samsung'
@@ -182,6 +186,8 @@ BEGIN
 
   UPDATE dimension_tech.productos SET estado='inactivo'
    WHERE sku='REP-MOD-SAM-A02S-A03-A03S';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'La prueba requiere exactamente un producto de módulo A03 activo'; END IF;
   IF EXISTS (
     SELECT 1 FROM dimension_tech.vw_recepcion_repuestos_compatibles
     WHERE sku='REP-MOD-SAM-A02S-A03-A03S'
@@ -189,7 +195,7 @@ BEGIN
     RAISE EXCEPTION 'La vista de repuestos expone un producto inactivo';
   END IF;
 
-END $;
+END $$;
 
 -- Todos los cambios de las pruebas negativas se descartan.
 ROLLBACK;
