@@ -360,7 +360,7 @@ public class PurchaseService {
                 SELECT id, numero_orden_compra, subtotal, impuestos, envio, total
                   FROM dimension_tech.ordenes_compra WHERE id = ?
                 """, (rs, row) -> new PurchaseOrder(rs.getObject("id", UUID.class),
-                rs.getString("numero_orden_compra"), scope.proveedorId(), scope.branchId(),
+                rs.getString("numero_orden_compra"), scope.supplierId(), scope.branchId(),
                 scope.state(), scope.currency(), rs.getBigDecimal("subtotal"),
                 rs.getBigDecimal("impuestos"), rs.getBigDecimal("envio"), rs.getBigDecimal("total"), lines), id);
     }
