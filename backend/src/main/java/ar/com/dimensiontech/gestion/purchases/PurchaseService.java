@@ -212,6 +212,8 @@ public class PurchaseService {
 
     private void addAcceptedStock(SessionUser actor, UUID warehouseId, UUID receiptDetailId,
                                   PurchaseLineRow line, BigDecimal quantity, String currency) {
+        ensureCount("SELECT count(*) FROM dimension_tech.productos WHERE id = ? AND estado = 'ACTIVO' AND controla_stock = true",
+                line.productId(), "El producto ya no está activo o no controla stock");
         ensureStockRow(line.productId(), warehouseId);
         Stock stock = loadStockForUpdate(line.productId(), warehouseId);
         BigDecimal physical = stock.physical().add(quantity);
@@ -248,6 +250,12 @@ public class PurchaseService {
     }
 
     private String payloadHash(ReceiveCommand command) {
+        for (ReceiveLineInput line : command.lines()) {
+            if (line == null || line.purchaseLineId() == null || line.receivedQuantity() == null
+                    || line.acceptedQuantity() == null || line.rejectedQuantity() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada renglón de recepción debe tener cantidades y referencia válidas");
+            }
+        }
         StringBuilder payload = new StringBuilder();
         payload.append(command.warehouseId()).append('|')
                 .append(blankToNull(command.supplierDeliveryNote())).append('|')
