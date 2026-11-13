@@ -65,3 +65,14 @@ Prueba de integración PostgreSQL: saldo inicial 100 ARS, transferencia de 30 AR
 Evidencia del head `f5b8751b37a261e8a1afcf181fc47f3e30b1a50f`: backend CI #43527045542, 41 pruebas sin fallas/errores/omisiones; validación de esquema #43527045544, SUCCESS.
 
 El módulo de conciliación de extractos bancarios todavía no está implementado. Tampoco se consideran terminados los pagos mixtos, devoluciones, ARCA, Point ni los demás pendientes de la Etapa 3.
+## Conciliación bancaria — implementada y probada
+
+Se agregó la migración `0018_bank_reconciliation.sql` con cabecera y renglones de extracto, claves idempotentes, unicidad de movimientos conciliados e integridad de fechas/importes/sentidos.
+
+El servicio permite cargar un extracto mediante JSON, autoemparejar movimientos por cuenta/moneda/fecha/referencia/importe/sentido, resolver coincidencias manuales, consultar pendientes y cerrar únicamente cuando todos los renglones del extracto están conciliados y el saldo final coincide con el libro. Todos los endpoints requieren ADMIN.
+
+Limitación: todavía no se importan archivos bancarios CSV/OFX ni hay conexión automática a bancos. Los extractos se envían como datos JSON. Tampoco se concilian automáticamente movimientos que solo estén en el libro y no aparezcan en el extracto; su efecto se refleja en la diferencia de saldos.
+
+Prueba PostgreSQL: crea extracto con saldo inicial 0, ingreso 100, egreso 30, ingreso 30; autoempareja tres movimientos, verifica diferencia 0, repite idempotentemente y cierra la conciliación.
+
+Evidencia head `c3ed8824c16dbb9d9243be1c59cf3440365ba000`: backend CI #43528156114 — 42 pruebas sin fallas/errores/omisiones; esquema PostgreSQL #43528156084 — SUCCESS, migraciones 0001–0018.
