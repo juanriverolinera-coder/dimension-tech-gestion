@@ -35,6 +35,12 @@ public class SalesService {
                 || command.paymentMethodId() == null || command.lines() == null || command.lines().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sesión de caja, depósito, medio de pago y renglones son obligatorios");
         }
+        for (SaleLineInput line : command.lines()) {
+            if (line == null || line.productId() == null || line.quantity() == null
+                    || line.quantity().signum() <= 0 || line.quantity().scale() > 4) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada renglón requiere producto y cantidad positiva");
+            }
+        }
         String key = normalizeKey(command.idempotencyKey());
         String payload = payloadHash(command);
         lockIdempotencyKey(key);
@@ -144,7 +150,7 @@ public class SalesService {
                      importe, moneda, iniciado_en, confirmado_en, creado_por, creado_en, actualizado_en)
                 VALUES (?, 'COBRO_VENTA', 'CONFIRMADA', ?, ?, 'INTERNO', 'PRODUCCION',
                         ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, paymentId, payment.id(), accountId, number, "sale-payment-" + key,
+                """, paymentId, payment.id(), accountId, number, "sale-payment-" + keyDigest(key),
                 total, cash.currency(), Timestamp.from(now), Timestamp.from(now),
                 actor.userId(), Timestamp.from(now), Timestamp.from(now));
         jdbc.update("""
@@ -162,7 +168,7 @@ public class SalesService {
                      importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
                 VALUES (?, ?, ?, 'COBRO_VENTA', 'entrada', ?, ?, ?, ?, ?, ?, ?)
                 """, treasuryMovementId, accountId, paymentId, total, cash.currency(),
-                Timestamp.from(now), number, actor.userId(), Timestamp.from(now), "sale-cash-" + key);
+                Timestamp.from(now), number, actor.userId(), Timestamp.from(now), "sale-cash-" + keyDigest(key));
         jdbc.update("""
                 INSERT INTO dimension_tech.caja_movimientos
                     (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en)
@@ -224,7 +230,8 @@ public class SalesService {
                  WHERE id = ? AND estado = 'ACTIVO'
                 """, (rs, row) -> new Product(rs.getObject("id", UUID.class), rs.getString("sku"),
                 rs.getString("nombre"), rs.getBigDecimal("precio_venta_actual"),
-                rs.getBigDecimal("costo_referencia_actual"), rs.getString("moneda_precio_venta").trim(),
+                rs.getBigDecimal("costo_referencia_actual"),
+                rs.getString("moneda_precio_venta") == null ? null : rs.getString("moneda_precio_venta").trim(),
                 rs.getBoolean("controla_stock")), productId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto inexistente o inactivo");
         return rows.get(0);
@@ -333,6 +340,15 @@ public class SalesService {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 rs -> { rs.next(); return null; }, key);
     }
+    private String keyDigest(String key) {
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(key.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
     private String normalizeKey(String key) {
         if (blank(key) || key.trim().length() > 128) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clave de idempotencia obligatoria (máximo 128 caracteres)");
         return key.trim();
