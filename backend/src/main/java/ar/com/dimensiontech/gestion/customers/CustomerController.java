@@ -2,6 +2,7 @@ package ar.com.dimensiontech.gestion.customers;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.List;
@@ -56,6 +57,6 @@ public class CustomerController {
                                         @NotBlank @Size(max = 16) String documentType,
                                         @NotBlank @Size(max = 32) String documentNumber,
                                         @Size(min = 2, max = 2) String documentCountry,
-                                        @Size(max = 254) String email,
+                                        @Email @Size(max = 254) String email,
                                         @Size(max = 32) String phone) {}
 }
