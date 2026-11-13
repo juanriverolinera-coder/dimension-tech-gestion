@@ -1032,7 +1032,7 @@ class AuthServiceIntegrationTest {
         UUID product = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("INSERT INTO dimension_tech.depositos VALUES (?, ?, true)", warehouse, branch);
-        jdbc.update("INSERT INTO dimension_tech.proveedores VALUES (?, 'PROV-001', 'ACTIVO', now(), now())", supplier);
+        jdbc.update("INSERT INTO dimension_tech.proveedores (id, codigo_proveedor, estado, creado_en, actualizado_en) VALUES (?, 'PROV-001', 'ACTIVO', now(), now())", supplier);
         jdbc.update("""
                 INSERT INTO dimension_tech.productos
                     (id, sku, nombre, categoria_id, tipo_producto, unidad_medida, controla_stock,
