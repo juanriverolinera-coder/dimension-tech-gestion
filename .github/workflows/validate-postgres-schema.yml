@@ -53,7 +53,7 @@ jobs:
           foreign_keys=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'f'")
           check_constraints=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'c'")
           echo "Schema counts: tables=$count primary_keys=$primary_keys foreign_keys=$foreign_keys check_constraints=$check_constraints"
-          test "$count" = "174"
+          test "$count" = "176"
           test "$primary_keys" = "$count"
           test "$foreign_keys" -ge "451"
           test "$check_constraints" -ge "30"
@@ -121,3 +121,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0011_sales_idempotency.sql
+
+      - name: Validate bank statement reconciliation integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0012_bank_reconciliation_integrity.sql
