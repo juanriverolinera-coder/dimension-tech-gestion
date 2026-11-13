@@ -7,7 +7,7 @@ BEGIN;
 CREATE SCHEMA IF NOT EXISTS dimension_tech;
 
 CREATE TABLE dimension_tech."personas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "nombres" VARCHAR(120) NOT NULL,
   "apellidos" VARCHAR(120) NOT NULL,
   "tipo_documento" VARCHAR(16) NOT NULL,
@@ -32,7 +32,7 @@ CREATE TABLE dimension_tech."personas" (
 );
 
 CREATE TABLE dimension_tech."organizaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "razon_social" VARCHAR(180) NOT NULL,
   "nombre_fantasia" VARCHAR(180),
   "tipo_organizacion" VARCHAR(24) NOT NULL,
@@ -52,7 +52,7 @@ CREATE TABLE dimension_tech."organizaciones" (
 );
 
 CREATE TABLE dimension_tech."clientes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "persona_id" UUID,
   "organizacion_id" UUID,
   "codigo_cliente" VARCHAR(24) NOT NULL,
@@ -70,7 +70,7 @@ CREATE TABLE dimension_tech."clientes" (
 );
 
 CREATE TABLE dimension_tech."proveedores" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "persona_id" UUID,
   "organizacion_id" UUID,
   "codigo_proveedor" VARCHAR(24) NOT NULL,
@@ -85,7 +85,7 @@ CREATE TABLE dimension_tech."proveedores" (
 );
 
 CREATE TABLE dimension_tech."proveedor_contactos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor_id" UUID NOT NULL,
   "persona_id" UUID,
   "nombre_contacto" VARCHAR(160),
@@ -98,7 +98,7 @@ CREATE TABLE dimension_tech."proveedor_contactos" (
 );
 
 CREATE TABLE dimension_tech."personas_vinculadas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "persona_titular_id" UUID,
   "organizacion_titular_id" UUID,
   "persona_vinculada_id" UUID NOT NULL,
@@ -109,7 +109,7 @@ CREATE TABLE dimension_tech."personas_vinculadas" (
 );
 
 CREATE TABLE dimension_tech."autorizaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "persona_titular_id" UUID,
   "organizacion_titular_id" UUID,
   "persona_autorizada_id" UUID NOT NULL,
@@ -125,7 +125,7 @@ CREATE TABLE dimension_tech."autorizaciones" (
 );
 
 CREATE TABLE dimension_tech."autorizaciones_historial" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "autorizacion_id" UUID NOT NULL,
   "accion" VARCHAR(16) NOT NULL,
   "datos_anteriores" JSONB,
@@ -136,14 +136,14 @@ CREATE TABLE dimension_tech."autorizaciones_historial" (
 );
 
 CREATE TABLE dimension_tech."marcas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
   "estado" VARCHAR(16) NOT NULL,
   "creado_en" TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE dimension_tech."modelos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "marca_id" UUID NOT NULL,
   "nombre" VARCHAR(120) NOT NULL,
   "codigo_fabricante" VARCHAR(80),
@@ -153,7 +153,7 @@ CREATE TABLE dimension_tech."modelos" (
 );
 
 CREATE TABLE dimension_tech."tipos_equipo" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(24) NOT NULL,
   "nombre" VARCHAR(80) NOT NULL,
   "requiere_imei" BOOLEAN NOT NULL,
@@ -161,7 +161,7 @@ CREATE TABLE dimension_tech."tipos_equipo" (
 );
 
 CREATE TABLE dimension_tech."equipos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tipo_equipo_id" UUID NOT NULL,
   "marca_id" UUID NOT NULL,
   "modelo_id" UUID,
@@ -176,7 +176,7 @@ CREATE TABLE dimension_tech."equipos" (
 );
 
 CREATE TABLE dimension_tech."identificadores_equipo" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "equipo_id" UUID NOT NULL,
   "tipo_identificador" VARCHAR(16) NOT NULL,
   "valor_cifrado" BYTEA NOT NULL,
@@ -188,7 +188,7 @@ CREATE TABLE dimension_tech."identificadores_equipo" (
 );
 
 CREATE TABLE dimension_tech."verificaciones_identificadores" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "identificador_equipo_id" UUID NOT NULL,
   "fuente" VARCHAR(40) NOT NULL,
   "resultado" VARCHAR(20) NOT NULL,
@@ -200,7 +200,7 @@ CREATE TABLE dimension_tech."verificaciones_identificadores" (
 );
 
 CREATE TABLE dimension_tech."ordenes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "numero_orden" VARCHAR(20) NOT NULL,
   "secuencia_anual" BIGINT NOT NULL,
   "anio" SMALLINT NOT NULL,
@@ -222,7 +222,7 @@ CREATE TABLE dimension_tech."ordenes" (
 );
 
 CREATE TABLE dimension_tech."orden_secuencias" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "anio" SMALLINT NOT NULL,
   "ultimo_numero" BIGINT NOT NULL,
@@ -230,7 +230,7 @@ CREATE TABLE dimension_tech."orden_secuencias" (
 );
 
 CREATE TABLE dimension_tech."orden_recepciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "recibido_por" UUID NOT NULL,
   "entregado_por_persona_id" UUID,
@@ -248,7 +248,7 @@ CREATE TABLE dimension_tech."orden_recepciones" (
 );
 
 CREATE TABLE dimension_tech."orden_elementos_recibidos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "tipo_elemento" VARCHAR(32) NOT NULL,
   "descripcion" VARCHAR(180) NOT NULL,
@@ -259,7 +259,7 @@ CREATE TABLE dimension_tech."orden_elementos_recibidos" (
 );
 
 CREATE TABLE dimension_tech."orden_condiciones_fisicas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "zona" VARCHAR(32) NOT NULL,
   "condicion" VARCHAR(24) NOT NULL,
@@ -270,7 +270,7 @@ CREATE TABLE dimension_tech."orden_condiciones_fisicas" (
 );
 
 CREATE TABLE dimension_tech."estados_orden" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(32) NOT NULL,
   "nombre" VARCHAR(64) NOT NULL,
   "orden_visual" SMALLINT NOT NULL,
@@ -279,7 +279,7 @@ CREATE TABLE dimension_tech."estados_orden" (
 );
 
 CREATE TABLE dimension_tech."orden_estados_historial" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "estado_anterior_id" UUID,
   "estado_nuevo_id" UUID NOT NULL,
@@ -290,7 +290,7 @@ CREATE TABLE dimension_tech."orden_estados_historial" (
 );
 
 CREATE TABLE dimension_tech."orden_intervenciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "tipo_intervencion" VARCHAR(32) NOT NULL,
   "descripcion" TEXT NOT NULL,
@@ -305,7 +305,7 @@ CREATE TABLE dimension_tech."orden_intervenciones" (
 );
 
 CREATE TABLE dimension_tech."intervencion_participantes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "intervencion_id" UUID NOT NULL,
   "empleado_id" UUID NOT NULL,
   "funcion" VARCHAR(20) NOT NULL,
@@ -315,7 +315,7 @@ CREATE TABLE dimension_tech."intervencion_participantes" (
 );
 
 CREATE TABLE dimension_tech."intervencion_periodos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "intervencion_id" UUID NOT NULL,
   "empleado_id" UUID NOT NULL,
   "inicio_en" TIMESTAMPTZ NOT NULL,
@@ -325,7 +325,7 @@ CREATE TABLE dimension_tech."intervencion_periodos" (
 );
 
 CREATE TABLE dimension_tech."presupuestos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "numero_presupuesto" VARCHAR(24) NOT NULL,
   "estado" VARCHAR(20) NOT NULL,
@@ -335,7 +335,7 @@ CREATE TABLE dimension_tech."presupuestos" (
 );
 
 CREATE TABLE dimension_tech."presupuesto_versiones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "presupuesto_id" UUID NOT NULL,
   "numero_version" INTEGER NOT NULL,
   "tarifa_id" UUID,
@@ -353,7 +353,7 @@ CREATE TABLE dimension_tech."presupuesto_versiones" (
 );
 
 CREATE TABLE dimension_tech."presupuesto_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "presupuesto_version_id" UUID NOT NULL,
   "tipo_detalle" VARCHAR(20) NOT NULL,
   "producto_id" UUID,
@@ -368,7 +368,7 @@ CREATE TABLE dimension_tech."presupuesto_detalles" (
 );
 
 CREATE TABLE dimension_tech."autorizaciones_presupuesto" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "presupuesto_version_id" UUID NOT NULL,
   "cliente_id" UUID NOT NULL,
   "persona_que_responde_id" UUID,
@@ -382,7 +382,7 @@ CREATE TABLE dimension_tech."autorizaciones_presupuesto" (
 );
 
 CREATE TABLE dimension_tech."catalogo_pruebas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(32) NOT NULL,
   "nombre" VARCHAR(120) NOT NULL,
   "descripcion" TEXT,
@@ -392,7 +392,7 @@ CREATE TABLE dimension_tech."catalogo_pruebas" (
 );
 
 CREATE TABLE dimension_tech."controles_calidad" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "intervencion_id" UUID,
   "tipo_control" VARCHAR(16) NOT NULL,
@@ -405,7 +405,7 @@ CREATE TABLE dimension_tech."controles_calidad" (
 );
 
 CREATE TABLE dimension_tech."resultados_pruebas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "control_calidad_id" UUID NOT NULL,
   "catalogo_prueba_id" UUID NOT NULL,
   "resultado" VARCHAR(20) NOT NULL,
@@ -417,7 +417,7 @@ CREATE TABLE dimension_tech."resultados_pruebas" (
 );
 
 CREATE TABLE dimension_tech."orden_trabajos_externos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "proveedor_id" UUID NOT NULL,
   "autorizado_por" UUID NOT NULL,
@@ -429,7 +429,7 @@ CREATE TABLE dimension_tech."orden_trabajos_externos" (
 );
 
 CREATE TABLE dimension_tech."trabajos_externos_movimientos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "trabajo_externo_id" UUID NOT NULL,
   "tipo_movimiento" VARCHAR(20) NOT NULL,
   "ocurrido_en" TIMESTAMPTZ NOT NULL,
@@ -439,7 +439,7 @@ CREATE TABLE dimension_tech."trabajos_externos_movimientos" (
 );
 
 CREATE TABLE dimension_tech."orden_entregas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "entregado_a_persona_id" UUID NOT NULL,
   "autorizacion_id" UUID,
@@ -456,7 +456,7 @@ CREATE TABLE dimension_tech."orden_entregas" (
 );
 
 CREATE TABLE dimension_tech."orden_documentos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "archivo_id" UUID NOT NULL,
   "tipo_documento" VARCHAR(32) NOT NULL,
@@ -466,7 +466,7 @@ CREATE TABLE dimension_tech."orden_documentos" (
 );
 
 CREATE TABLE dimension_tech."orden_credenciales_temporales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_id" UUID NOT NULL,
   "tipo_credencial" VARCHAR(16) NOT NULL,
   "valor_cifrado" BYTEA NOT NULL,
@@ -481,7 +481,7 @@ CREATE TABLE dimension_tech."orden_credenciales_temporales" (
 );
 
 CREATE TABLE dimension_tech."casos_garantia" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_original_id" UUID NOT NULL,
   "orden_nueva_id" UUID,
   "cliente_id" UUID NOT NULL,
@@ -497,7 +497,7 @@ CREATE TABLE dimension_tech."casos_garantia" (
 );
 
 CREATE TABLE dimension_tech."categorias_productos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "categoria_padre_id" UUID,
   "codigo" VARCHAR(32) NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
@@ -508,14 +508,14 @@ CREATE TABLE dimension_tech."categorias_productos" (
 );
 
 CREATE TABLE dimension_tech."marcas_productos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
   "activa" BOOLEAN NOT NULL,
   "creado_en" TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE dimension_tech."productos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sku" VARCHAR(48) NOT NULL,
   "codigo_interno" VARCHAR(48),
   "nombre" VARCHAR(180) NOT NULL,
@@ -540,7 +540,7 @@ CREATE TABLE dimension_tech."productos" (
 );
 
 CREATE TABLE dimension_tech."productos_compatibilidades" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "producto_id" UUID NOT NULL,
   "modelo_id" UUID NOT NULL,
   "tipo_compatibilidad" VARCHAR(20) NOT NULL,
@@ -551,7 +551,7 @@ CREATE TABLE dimension_tech."productos_compatibilidades" (
 );
 
 CREATE TABLE dimension_tech."productos_codigos_proveedor" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "producto_id" UUID NOT NULL,
   "proveedor_id" UUID NOT NULL,
   "codigo_proveedor" VARCHAR(80) NOT NULL,
@@ -562,7 +562,7 @@ CREATE TABLE dimension_tech."productos_codigos_proveedor" (
 );
 
 CREATE TABLE dimension_tech."depositos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "codigo" VARCHAR(24) NOT NULL,
   "nombre" VARCHAR(80) NOT NULL,
@@ -572,7 +572,7 @@ CREATE TABLE dimension_tech."depositos" (
 );
 
 CREATE TABLE dimension_tech."inventario_existencias" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "producto_id" UUID NOT NULL,
   "deposito_id" UUID NOT NULL,
   "cantidad_fisica" NUMERIC(18,4) NOT NULL,
@@ -584,7 +584,7 @@ CREATE TABLE dimension_tech."inventario_existencias" (
 );
 
 CREATE TABLE dimension_tech."inventario_movimientos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "producto_id" UUID NOT NULL,
   "deposito_id" UUID NOT NULL,
   "tipo_movimiento" VARCHAR(32) NOT NULL,
@@ -605,7 +605,7 @@ CREATE TABLE dimension_tech."inventario_movimientos" (
 );
 
 CREATE TABLE dimension_tech."inventario_reservas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "producto_id" UUID NOT NULL,
   "deposito_id" UUID NOT NULL,
   "cantidad" NUMERIC(18,4) NOT NULL,
@@ -620,7 +620,7 @@ CREATE TABLE dimension_tech."inventario_reservas" (
 );
 
 CREATE TABLE dimension_tech."proveedor_listas_precios" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor_id" UUID NOT NULL,
   "nombre_lista" VARCHAR(120),
   "fecha_lista" DATE NOT NULL,
@@ -636,7 +636,7 @@ CREATE TABLE dimension_tech."proveedor_listas_precios" (
 );
 
 CREATE TABLE dimension_tech."proveedor_listas_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "lista_precio_id" UUID NOT NULL,
   "producto_id" UUID,
   "codigo_proveedor" VARCHAR(80),
@@ -649,7 +649,7 @@ CREATE TABLE dimension_tech."proveedor_listas_detalles" (
 );
 
 CREATE TABLE dimension_tech."productos_costos_historial" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "producto_id" UUID NOT NULL,
   "proveedor_id" UUID,
   "lista_detalle_id" UUID,
@@ -666,7 +666,7 @@ CREATE TABLE dimension_tech."productos_costos_historial" (
 );
 
 CREATE TABLE dimension_tech."inventarios_conteos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "deposito_id" UUID NOT NULL,
   "tipo_conteo" VARCHAR(20) NOT NULL,
   "estado" VARCHAR(16) NOT NULL,
@@ -678,7 +678,7 @@ CREATE TABLE dimension_tech."inventarios_conteos" (
 );
 
 CREATE TABLE dimension_tech."inventarios_conteos_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "conteo_id" UUID NOT NULL,
   "producto_id" UUID NOT NULL,
   "cantidad_sistema_snapshot" NUMERIC(18,4) NOT NULL,
@@ -691,7 +691,7 @@ CREATE TABLE dimension_tech."inventarios_conteos_detalles" (
 );
 
 CREATE TABLE dimension_tech."inventario_devoluciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tipo_devolucion" VARCHAR(20) NOT NULL,
   "venta_detalle_id" UUID,
   "recepcion_compra_detalle_id" UUID,
@@ -708,7 +708,7 @@ CREATE TABLE dimension_tech."inventario_devoluciones" (
 );
 
 CREATE TABLE dimension_tech."proveedor_evaluaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor_id" UUID NOT NULL,
   "fecha_evaluacion" DATE NOT NULL,
   "evaluado_por" UUID NOT NULL,
@@ -722,7 +722,7 @@ CREATE TABLE dimension_tech."proveedor_evaluaciones" (
 );
 
 CREATE TABLE dimension_tech."solicitudes_compra" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "numero_solicitud" VARCHAR(24) NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "solicitante_id" UUID NOT NULL,
@@ -736,7 +736,7 @@ CREATE TABLE dimension_tech."solicitudes_compra" (
 );
 
 CREATE TABLE dimension_tech."solicitudes_compra_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "solicitud_compra_id" UUID NOT NULL,
   "producto_id" UUID NOT NULL,
   "cantidad_solicitada" NUMERIC(18,4) NOT NULL,
@@ -745,7 +745,7 @@ CREATE TABLE dimension_tech."solicitudes_compra_detalles" (
 );
 
 CREATE TABLE dimension_tech."cotizaciones_compra" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "solicitud_compra_id" UUID,
   "proveedor_id" UUID NOT NULL,
   "referencia_proveedor" VARCHAR(100),
@@ -762,7 +762,7 @@ CREATE TABLE dimension_tech."cotizaciones_compra" (
 );
 
 CREATE TABLE dimension_tech."cotizaciones_compra_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "cotizacion_compra_id" UUID NOT NULL,
   "producto_id" UUID,
   "codigo_proveedor" VARCHAR(80),
@@ -775,7 +775,7 @@ CREATE TABLE dimension_tech."cotizaciones_compra_detalles" (
 );
 
 CREATE TABLE dimension_tech."ordenes_compra" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "numero_orden_compra" VARCHAR(24) NOT NULL,
   "proveedor_id" UUID NOT NULL,
   "sucursal_id" UUID NOT NULL,
@@ -794,7 +794,7 @@ CREATE TABLE dimension_tech."ordenes_compra" (
 );
 
 CREATE TABLE dimension_tech."ordenes_compra_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_compra_id" UUID NOT NULL,
   "producto_id" UUID NOT NULL,
   "descripcion_snapshot" VARCHAR(240) NOT NULL,
@@ -808,7 +808,7 @@ CREATE TABLE dimension_tech."ordenes_compra_detalles" (
 );
 
 CREATE TABLE dimension_tech."compras_recepciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "orden_compra_id" UUID NOT NULL,
   "numero_recepcion" VARCHAR(24) NOT NULL,
   "deposito_id" UUID NOT NULL,
@@ -821,7 +821,7 @@ CREATE TABLE dimension_tech."compras_recepciones" (
 );
 
 CREATE TABLE dimension_tech."compras_recepciones_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "recepcion_id" UUID NOT NULL,
   "orden_compra_detalle_id" UUID NOT NULL,
   "cantidad_esperada" NUMERIC(18,4) NOT NULL,
@@ -834,7 +834,7 @@ CREATE TABLE dimension_tech."compras_recepciones_detalles" (
 );
 
 CREATE TABLE dimension_tech."proveedor_facturas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor_id" UUID NOT NULL,
   "orden_compra_id" UUID,
   "recepcion_id" UUID,
@@ -855,7 +855,7 @@ CREATE TABLE dimension_tech."proveedor_facturas" (
 );
 
 CREATE TABLE dimension_tech."proveedor_pagos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor_id" UUID NOT NULL,
   "operacion_pago_id" UUID,
   "estado" VARCHAR(20) NOT NULL,
@@ -869,7 +869,7 @@ CREATE TABLE dimension_tech."proveedor_pagos" (
 );
 
 CREATE TABLE dimension_tech."proveedor_pagos_aplicaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor_pago_id" UUID NOT NULL,
   "proveedor_factura_id" UUID NOT NULL,
   "importe_aplicado" NUMERIC(18,2) NOT NULL,
@@ -880,7 +880,7 @@ CREATE TABLE dimension_tech."proveedor_pagos_aplicaciones" (
 );
 
 CREATE TABLE dimension_tech."ventas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "numero_venta" VARCHAR(24) NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "caja_id" UUID NOT NULL,
@@ -901,7 +901,7 @@ CREATE TABLE dimension_tech."ventas" (
 );
 
 CREATE TABLE dimension_tech."ventas_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "venta_id" UUID NOT NULL,
   "producto_id" UUID NOT NULL,
   "deposito_id" UUID NOT NULL,
@@ -917,7 +917,7 @@ CREATE TABLE dimension_tech."ventas_detalles" (
 );
 
 CREATE TABLE dimension_tech."promociones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(32) NOT NULL,
   "nombre" VARCHAR(120) NOT NULL,
   "tipo" VARCHAR(20) NOT NULL,
@@ -932,7 +932,7 @@ CREATE TABLE dimension_tech."promociones" (
 );
 
 CREATE TABLE dimension_tech."ventas_descuentos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "venta_id" UUID NOT NULL,
   "venta_detalle_id" UUID,
   "promocion_id" UUID,
@@ -944,7 +944,7 @@ CREATE TABLE dimension_tech."ventas_descuentos" (
 );
 
 CREATE TABLE dimension_tech."ventas_devoluciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "venta_id" UUID NOT NULL,
   "numero_devolucion" VARCHAR(24) NOT NULL,
   "cliente_id" UUID,
@@ -958,7 +958,7 @@ CREATE TABLE dimension_tech."ventas_devoluciones" (
 );
 
 CREATE TABLE dimension_tech."ventas_devoluciones_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "devolucion_id" UUID NOT NULL,
   "venta_detalle_id" UUID NOT NULL,
   "cantidad" NUMERIC(18,4) NOT NULL,
@@ -969,7 +969,7 @@ CREATE TABLE dimension_tech."ventas_devoluciones_detalles" (
 );
 
 CREATE TABLE dimension_tech."agenda_eventos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "tipo_evento" VARCHAR(24) NOT NULL,
   "titulo" VARCHAR(160) NOT NULL,
@@ -987,7 +987,7 @@ CREATE TABLE dimension_tech."agenda_eventos" (
 );
 
 CREATE TABLE dimension_tech."agenda_participantes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "evento_id" UUID NOT NULL,
   "empleado_id" UUID,
   "usuario_id" UUID,
@@ -997,7 +997,7 @@ CREATE TABLE dimension_tech."agenda_participantes" (
 );
 
 CREATE TABLE dimension_tech."agenda_recursos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "codigo" VARCHAR(32) NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
@@ -1007,14 +1007,14 @@ CREATE TABLE dimension_tech."agenda_recursos" (
 );
 
 CREATE TABLE dimension_tech."categorias_tareas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "nombre" VARCHAR(80) NOT NULL,
   "color_ui" VARCHAR(16),
   "activa" BOOLEAN NOT NULL
 );
 
 CREATE TABLE dimension_tech."tareas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "categoria_id" UUID,
   "titulo" VARCHAR(180) NOT NULL,
@@ -1034,7 +1034,7 @@ CREATE TABLE dimension_tech."tareas" (
 );
 
 CREATE TABLE dimension_tech."tarea_participantes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tarea_id" UUID NOT NULL,
   "empleado_id" UUID NOT NULL,
   "funcion" VARCHAR(20) NOT NULL,
@@ -1044,7 +1044,7 @@ CREATE TABLE dimension_tech."tarea_participantes" (
 );
 
 CREATE TABLE dimension_tech."tarea_comentarios" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tarea_id" UUID NOT NULL,
   "autor_usuario_id" UUID NOT NULL,
   "comentario" TEXT NOT NULL,
@@ -1052,7 +1052,7 @@ CREATE TABLE dimension_tech."tarea_comentarios" (
 );
 
 CREATE TABLE dimension_tech."tarea_historial" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tarea_id" UUID NOT NULL,
   "accion" VARCHAR(24) NOT NULL,
   "valor_anterior" JSONB,
@@ -1062,7 +1062,7 @@ CREATE TABLE dimension_tech."tarea_historial" (
 );
 
 CREATE TABLE dimension_tech."tarea_adjuntos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tarea_id" UUID NOT NULL,
   "archivo_id" UUID NOT NULL,
   "agregado_por" UUID NOT NULL,
@@ -1070,7 +1070,7 @@ CREATE TABLE dimension_tech."tarea_adjuntos" (
 );
 
 CREATE TABLE dimension_tech."tarea_plantillas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "nombre" VARCHAR(120) NOT NULL,
   "descripcion" TEXT,
   "categoria_id" UUID,
@@ -1080,7 +1080,7 @@ CREATE TABLE dimension_tech."tarea_plantillas" (
 );
 
 CREATE TABLE dimension_tech."tarea_recurrencias" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tarea_plantilla_id" UUID NOT NULL,
   "regla_rrule" VARCHAR(500) NOT NULL,
   "zona_horaria" VARCHAR(64) NOT NULL,
@@ -1091,7 +1091,7 @@ CREATE TABLE dimension_tech."tarea_recurrencias" (
 );
 
 CREATE TABLE dimension_tech."recordatorios" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "usuario_id" UUID,
   "empleado_id" UUID,
   "tarea_id" UUID,
@@ -1103,14 +1103,14 @@ CREATE TABLE dimension_tech."recordatorios" (
 );
 
 CREATE TABLE dimension_tech."canales_comunicacion" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(24) NOT NULL,
   "nombre" VARCHAR(80) NOT NULL,
   "activo" BOOLEAN NOT NULL
 );
 
 CREATE TABLE dimension_tech."cuentas_comunicacion" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "canal_id" UUID NOT NULL,
   "sucursal_id" UUID,
   "proveedor" VARCHAR(40) NOT NULL,
@@ -1121,7 +1121,7 @@ CREATE TABLE dimension_tech."cuentas_comunicacion" (
 );
 
 CREATE TABLE dimension_tech."conversaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "canal_id" UUID NOT NULL,
   "cuenta_comunicacion_id" UUID NOT NULL,
   "cliente_id" UUID,
@@ -1134,7 +1134,7 @@ CREATE TABLE dimension_tech."conversaciones" (
 );
 
 CREATE TABLE dimension_tech."conversacion_participantes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "conversacion_id" UUID NOT NULL,
   "persona_id" UUID,
   "usuario_id" UUID,
@@ -1144,7 +1144,7 @@ CREATE TABLE dimension_tech."conversacion_participantes" (
 );
 
 CREATE TABLE dimension_tech."mensajes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "conversacion_id" UUID NOT NULL,
   "canal_id" UUID NOT NULL,
   "mensaje_padre_id" UUID,
@@ -1161,7 +1161,7 @@ CREATE TABLE dimension_tech."mensajes" (
 );
 
 CREATE TABLE dimension_tech."mensajes_adjuntos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "mensaje_id" UUID NOT NULL,
   "archivo_id" UUID NOT NULL,
   "tipo_mime" VARCHAR(120) NOT NULL,
@@ -1170,7 +1170,7 @@ CREATE TABLE dimension_tech."mensajes_adjuntos" (
 );
 
 CREATE TABLE dimension_tech."plantillas_mensajes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "canal_id" UUID NOT NULL,
   "codigo" VARCHAR(48) NOT NULL,
   "nombre" VARCHAR(120) NOT NULL,
@@ -1183,7 +1183,7 @@ CREATE TABLE dimension_tech."plantillas_mensajes" (
 );
 
 CREATE TABLE dimension_tech."automatizaciones_mensajes" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "nombre" VARCHAR(120) NOT NULL,
   "evento_origen" VARCHAR(40) NOT NULL,
   "plantilla_id" UUID NOT NULL,
@@ -1193,7 +1193,7 @@ CREATE TABLE dimension_tech."automatizaciones_mensajes" (
 );
 
 CREATE TABLE dimension_tech."mensajes_envios" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "mensaje_id" UUID NOT NULL,
   "cuenta_comunicacion_id" UUID NOT NULL,
   "clave_idempotencia" VARCHAR(128) NOT NULL,
@@ -1206,7 +1206,7 @@ CREATE TABLE dimension_tech."mensajes_envios" (
 );
 
 CREATE TABLE dimension_tech."mensajes_respuestas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "mensaje_id" UUID NOT NULL,
   "mensaje_respuesta_id" UUID NOT NULL,
   "presupuesto_version_id" UUID,
@@ -1217,7 +1217,7 @@ CREATE TABLE dimension_tech."mensajes_respuestas" (
 );
 
 CREATE TABLE dimension_tech."consentimientos_comunicacion" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "cliente_id" UUID NOT NULL,
   "canal_id" UUID NOT NULL,
   "finalidad" VARCHAR(24) NOT NULL,
@@ -1228,7 +1228,7 @@ CREATE TABLE dimension_tech."consentimientos_comunicacion" (
 );
 
 CREATE TABLE dimension_tech."costos_mensajeria" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "cuenta_comunicacion_id" UUID NOT NULL,
   "mensaje_envio_id" UUID,
   "categoria" VARCHAR(24) NOT NULL,
@@ -1240,13 +1240,13 @@ CREATE TABLE dimension_tech."costos_mensajeria" (
 );
 
 CREATE TABLE dimension_tech."areas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "nombre" VARCHAR(80) NOT NULL,
   "activa" BOOLEAN NOT NULL
 );
 
 CREATE TABLE dimension_tech."puestos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "area_id" UUID NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
   "descripcion" TEXT,
@@ -1254,7 +1254,7 @@ CREATE TABLE dimension_tech."puestos" (
 );
 
 CREATE TABLE dimension_tech."empleados" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "persona_id" UUID NOT NULL,
   "legajo" VARCHAR(24) NOT NULL,
   "fecha_ingreso" DATE NOT NULL,
@@ -1266,7 +1266,7 @@ CREATE TABLE dimension_tech."empleados" (
 );
 
 CREATE TABLE dimension_tech."asignaciones_laborales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "empleado_id" UUID NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "area_id" UUID NOT NULL,
@@ -1279,7 +1279,7 @@ CREATE TABLE dimension_tech."asignaciones_laborales" (
 );
 
 CREATE TABLE dimension_tech."historial_remuneraciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "empleado_id" UUID NOT NULL,
   "importe_bruto_referencial" NUMERIC(18,2) NOT NULL,
   "moneda" CHAR(3) NOT NULL,
@@ -1291,7 +1291,7 @@ CREATE TABLE dimension_tech."historial_remuneraciones" (
 );
 
 CREATE TABLE dimension_tech."conceptos_remunerativos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(32) NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
   "tipo" VARCHAR(20) NOT NULL,
@@ -1299,7 +1299,7 @@ CREATE TABLE dimension_tech."conceptos_remunerativos" (
 );
 
 CREATE TABLE dimension_tech."solicitudes_licencias" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "empleado_id" UUID NOT NULL,
   "tipo_licencia" VARCHAR(32) NOT NULL,
   "fecha_desde" DATE NOT NULL,
@@ -1312,7 +1312,7 @@ CREATE TABLE dimension_tech."solicitudes_licencias" (
 );
 
 CREATE TABLE dimension_tech."saldos_licencias" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "empleado_id" UUID NOT NULL,
   "tipo_licencia" VARCHAR(32) NOT NULL,
   "periodo" VARCHAR(9) NOT NULL,
@@ -1324,7 +1324,7 @@ CREATE TABLE dimension_tech."saldos_licencias" (
 );
 
 CREATE TABLE dimension_tech."movimientos_licencias" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "empleado_id" UUID NOT NULL,
   "tipo_licencia" VARCHAR(32) NOT NULL,
   "cantidad_dias" NUMERIC(8,2) NOT NULL,
@@ -1336,7 +1336,7 @@ CREATE TABLE dimension_tech."movimientos_licencias" (
 );
 
 CREATE TABLE dimension_tech."adelantos_empleados" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "empleado_id" UUID NOT NULL,
   "importe" NUMERIC(18,2) NOT NULL,
   "moneda" CHAR(3) NOT NULL,
@@ -1349,7 +1349,7 @@ CREATE TABLE dimension_tech."adelantos_empleados" (
 );
 
 CREATE TABLE dimension_tech."pagos_empleados" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "empleado_id" UUID NOT NULL,
   "operacion_pago_id" UUID,
   "periodo" VARCHAR(7) NOT NULL,
@@ -1362,7 +1362,7 @@ CREATE TABLE dimension_tech."pagos_empleados" (
 );
 
 CREATE TABLE dimension_tech."documentos_empleados" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "empleado_id" UUID NOT NULL,
   "archivo_id" UUID NOT NULL,
   "tipo_documento" VARCHAR(32) NOT NULL,
@@ -1373,7 +1373,7 @@ CREATE TABLE dimension_tech."documentos_empleados" (
 );
 
 CREATE TABLE dimension_tech."reportes_definiciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(48) NOT NULL,
   "nombre" VARCHAR(140) NOT NULL,
   "descripcion" TEXT,
@@ -1384,7 +1384,7 @@ CREATE TABLE dimension_tech."reportes_definiciones" (
 );
 
 CREATE TABLE dimension_tech."reportes_permisos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "reporte_id" UUID NOT NULL,
   "rol_id" UUID NOT NULL,
   "alcance_sucursal" BOOLEAN NOT NULL,
@@ -1392,7 +1392,7 @@ CREATE TABLE dimension_tech."reportes_permisos" (
 );
 
 CREATE TABLE dimension_tech."reportes_filtros_guardados" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "reporte_id" UUID NOT NULL,
   "usuario_id" UUID NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
@@ -1402,7 +1402,7 @@ CREATE TABLE dimension_tech."reportes_filtros_guardados" (
 );
 
 CREATE TABLE dimension_tech."reportes_ejecuciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "reporte_id" UUID NOT NULL,
   "usuario_id" UUID NOT NULL,
   "parametros_snapshot" JSONB NOT NULL,
@@ -1414,7 +1414,7 @@ CREATE TABLE dimension_tech."reportes_ejecuciones" (
 );
 
 CREATE TABLE dimension_tech."reportes_exportaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "ejecucion_id" UUID NOT NULL,
   "formato" VARCHAR(8) NOT NULL,
   "archivo_id" UUID NOT NULL,
@@ -1424,7 +1424,7 @@ CREATE TABLE dimension_tech."reportes_exportaciones" (
 );
 
 CREATE TABLE dimension_tech."metricas_diarias" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "fecha" DATE NOT NULL,
   "metrica_codigo" VARCHAR(48) NOT NULL,
@@ -1435,7 +1435,7 @@ CREATE TABLE dimension_tech."metricas_diarias" (
 );
 
 CREATE TABLE dimension_tech."metricas_mensuales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "periodo" DATE NOT NULL,
   "metrica_codigo" VARCHAR(48) NOT NULL,
@@ -1446,7 +1446,7 @@ CREATE TABLE dimension_tech."metricas_mensuales" (
 );
 
 CREATE TABLE dimension_tech."metas_comerciales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "metrica_codigo" VARCHAR(48) NOT NULL,
   "periodo_desde" DATE NOT NULL,
@@ -1459,7 +1459,7 @@ CREATE TABLE dimension_tech."metas_comerciales" (
 );
 
 CREATE TABLE dimension_tech."metas_resultados" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "meta_id" UUID NOT NULL,
   "valor_real" NUMERIC(20,4) NOT NULL,
   "calculado_en" TIMESTAMPTZ NOT NULL,
@@ -1467,7 +1467,7 @@ CREATE TABLE dimension_tech."metas_resultados" (
 );
 
 CREATE TABLE dimension_tech."roles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(40) NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
   "descripcion" TEXT,
@@ -1476,7 +1476,7 @@ CREATE TABLE dimension_tech."roles" (
 );
 
 CREATE TABLE dimension_tech."permisos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(100) NOT NULL,
   "modulo" VARCHAR(40) NOT NULL,
   "accion" VARCHAR(40) NOT NULL,
@@ -1485,7 +1485,7 @@ CREATE TABLE dimension_tech."permisos" (
 );
 
 CREATE TABLE dimension_tech."rol_permisos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "rol_id" UUID NOT NULL,
   "permiso_id" UUID NOT NULL,
   "alcance" VARCHAR(20) NOT NULL,
@@ -1493,7 +1493,7 @@ CREATE TABLE dimension_tech."rol_permisos" (
 );
 
 CREATE TABLE dimension_tech."usuarios" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "persona_id" UUID NOT NULL,
   "empleado_id" UUID,
   "email_login" VARCHAR(254) NOT NULL,
@@ -1506,7 +1506,7 @@ CREATE TABLE dimension_tech."usuarios" (
 );
 
 CREATE TABLE dimension_tech."usuario_roles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "usuario_id" UUID NOT NULL,
   "rol_id" UUID NOT NULL,
   "sucursal_id" UUID,
@@ -1516,7 +1516,7 @@ CREATE TABLE dimension_tech."usuario_roles" (
 );
 
 CREATE TABLE dimension_tech."usuario_permisos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "usuario_id" UUID NOT NULL,
   "permiso_id" UUID NOT NULL,
   "efecto" VARCHAR(8) NOT NULL,
@@ -1527,7 +1527,7 @@ CREATE TABLE dimension_tech."usuario_permisos" (
 );
 
 CREATE TABLE dimension_tech."dispositivos_acceso" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "usuario_id" UUID NOT NULL,
   "identificador_hash" BYTEA NOT NULL,
   "nombre" VARCHAR(100),
@@ -1539,7 +1539,7 @@ CREATE TABLE dimension_tech."dispositivos_acceso" (
 );
 
 CREATE TABLE dimension_tech."sesiones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "usuario_id" UUID NOT NULL,
   "token_hash" BYTEA NOT NULL,
   "dispositivo_id" UUID,
@@ -1551,7 +1551,7 @@ CREATE TABLE dimension_tech."sesiones" (
 );
 
 CREATE TABLE dimension_tech."intentos_acceso" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "identificador_login_hash" BYTEA NOT NULL,
   "usuario_id" UUID,
   "resultado" VARCHAR(16) NOT NULL,
@@ -1560,7 +1560,7 @@ CREATE TABLE dimension_tech."intentos_acceso" (
 );
 
 CREATE TABLE dimension_tech."auditoria_eventos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "actor_usuario_id" UUID,
   "accion" VARCHAR(64) NOT NULL,
   "modulo" VARCHAR(40) NOT NULL,
@@ -1576,7 +1576,7 @@ CREATE TABLE dimension_tech."auditoria_eventos" (
 );
 
 CREATE TABLE dimension_tech."incidentes_seguridad" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tipo" VARCHAR(40) NOT NULL,
   "severidad" VARCHAR(16) NOT NULL,
   "estado" VARCHAR(16) NOT NULL,
@@ -1589,7 +1589,7 @@ CREATE TABLE dimension_tech."incidentes_seguridad" (
 );
 
 CREATE TABLE dimension_tech."configuraciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "clave" VARCHAR(120) NOT NULL,
   "modulo" VARCHAR(40) NOT NULL,
   "valor" JSONB NOT NULL,
@@ -1601,7 +1601,7 @@ CREATE TABLE dimension_tech."configuraciones" (
 );
 
 CREATE TABLE dimension_tech."configuracion_historial" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "configuracion_id" UUID NOT NULL,
   "valor_anterior" JSONB,
   "valor_nuevo" JSONB NOT NULL,
@@ -1611,7 +1611,7 @@ CREATE TABLE dimension_tech."configuracion_historial" (
 );
 
 CREATE TABLE dimension_tech."preferencias_usuario" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "usuario_id" UUID NOT NULL,
   "clave" VARCHAR(80) NOT NULL,
   "valor" JSONB NOT NULL,
@@ -1619,7 +1619,7 @@ CREATE TABLE dimension_tech."preferencias_usuario" (
 );
 
 CREATE TABLE dimension_tech."alertas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "modulo" VARCHAR(40) NOT NULL,
   "tipo" VARCHAR(48) NOT NULL,
   "severidad" VARCHAR(16) NOT NULL,
@@ -1640,7 +1640,7 @@ CREATE TABLE dimension_tech."alertas" (
 );
 
 CREATE TABLE dimension_tech."notificaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "usuario_id" UUID NOT NULL,
   "tipo" VARCHAR(40) NOT NULL,
   "titulo" VARCHAR(160) NOT NULL,
@@ -1658,7 +1658,7 @@ CREATE TABLE dimension_tech."notificaciones" (
 );
 
 CREATE TABLE dimension_tech."copias_seguridad" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tipo" VARCHAR(20) NOT NULL,
   "ubicacion_referencia" VARCHAR(255) NOT NULL,
   "checksum_sha256" CHAR(64) NOT NULL,
@@ -1671,7 +1671,7 @@ CREATE TABLE dimension_tech."copias_seguridad" (
 );
 
 CREATE TABLE dimension_tech."pruebas_restauracion" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "copia_seguridad_id" UUID NOT NULL,
   "entorno" VARCHAR(32) NOT NULL,
   "iniciada_en" TIMESTAMPTZ NOT NULL,
@@ -1684,7 +1684,7 @@ CREATE TABLE dimension_tech."pruebas_restauracion" (
 );
 
 CREATE TABLE dimension_tech."cajas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "codigo" VARCHAR(24) NOT NULL,
   "nombre" VARCHAR(80) NOT NULL,
@@ -1695,7 +1695,7 @@ CREATE TABLE dimension_tech."cajas" (
 );
 
 CREATE TABLE dimension_tech."puestos_pos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "caja_id" UUID NOT NULL,
   "codigo" VARCHAR(24) NOT NULL,
@@ -1705,7 +1705,7 @@ CREATE TABLE dimension_tech."puestos_pos" (
 );
 
 CREATE TABLE dimension_tech."caja_sesiones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "caja_id" UUID NOT NULL,
   "puesto_pos_id" UUID NOT NULL,
   "abierta_por" UUID NOT NULL,
@@ -1718,7 +1718,7 @@ CREATE TABLE dimension_tech."caja_sesiones" (
 );
 
 CREATE TABLE dimension_tech."caja_turnos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "caja_sesion_id" UUID NOT NULL,
   "empleado_id" UUID NOT NULL,
   "inicio_en" TIMESTAMPTZ NOT NULL,
@@ -1728,7 +1728,7 @@ CREATE TABLE dimension_tech."caja_turnos" (
 );
 
 CREATE TABLE dimension_tech."caja_entregas_turno" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "caja_sesion_id" UUID NOT NULL,
   "turno_origen_id" UUID NOT NULL,
   "turno_destino_id" UUID NOT NULL,
@@ -1742,7 +1742,7 @@ CREATE TABLE dimension_tech."caja_entregas_turno" (
 );
 
 CREATE TABLE dimension_tech."caja_cierres" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "caja_sesion_id" UUID NOT NULL,
   "tipo_cierre" VARCHAR(16) NOT NULL,
   "estado" VARCHAR(16) NOT NULL,
@@ -1756,7 +1756,7 @@ CREATE TABLE dimension_tech."caja_cierres" (
 );
 
 CREATE TABLE dimension_tech."caja_cierres_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "cierre_id" UUID NOT NULL,
   "moneda" CHAR(3) NOT NULL,
   "medio_pago_id" UUID NOT NULL,
@@ -1766,7 +1766,7 @@ CREATE TABLE dimension_tech."caja_cierres_detalles" (
 );
 
 CREATE TABLE dimension_tech."medios_pago" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(32) NOT NULL,
   "nombre" VARCHAR(80) NOT NULL,
   "proveedor" VARCHAR(32),
@@ -1776,7 +1776,7 @@ CREATE TABLE dimension_tech."medios_pago" (
 );
 
 CREATE TABLE dimension_tech."gastos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "categoria" VARCHAR(40) NOT NULL,
   "descripcion" VARCHAR(240) NOT NULL,
@@ -1793,7 +1793,7 @@ CREATE TABLE dimension_tech."gastos" (
 );
 
 CREATE TABLE dimension_tech."tesoreria_cuentas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID,
   "codigo" VARCHAR(32) NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
@@ -1806,7 +1806,7 @@ CREATE TABLE dimension_tech."tesoreria_cuentas" (
 );
 
 CREATE TABLE dimension_tech."tipos_cambio" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "moneda_origen" CHAR(3) NOT NULL,
   "moneda_destino" CHAR(3) NOT NULL,
   "tasa" NUMERIC(18,6) NOT NULL,
@@ -1819,7 +1819,7 @@ CREATE TABLE dimension_tech."tipos_cambio" (
 );
 
 CREATE TABLE dimension_tech."configuracion_fiscal" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "organizacion_id" UUID NOT NULL,
   "cuit_emisor" CHAR(11) NOT NULL,
   "regimen" VARCHAR(24) NOT NULL,
@@ -1834,7 +1834,7 @@ CREATE TABLE dimension_tech."configuracion_fiscal" (
 );
 
 CREATE TABLE dimension_tech."puntos_venta_fiscales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "configuracion_fiscal_id" UUID NOT NULL,
   "numero_punto_venta" INTEGER NOT NULL,
   "modalidad" VARCHAR(20) NOT NULL,
@@ -1845,7 +1845,7 @@ CREATE TABLE dimension_tech."puntos_venta_fiscales" (
 );
 
 CREATE TABLE dimension_tech."receptores_fiscales_snapshot" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "comprobante_fiscal_id" UUID NOT NULL,
   "tipo_documento" VARCHAR(16) NOT NULL,
   "numero_documento" VARCHAR(32),
@@ -1857,7 +1857,7 @@ CREATE TABLE dimension_tech."receptores_fiscales_snapshot" (
 );
 
 CREATE TABLE dimension_tech."comprobantes_fiscales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "venta_id" UUID,
   "orden_id" UUID,
   "configuracion_fiscal_id" UUID NOT NULL,
@@ -1881,7 +1881,7 @@ CREATE TABLE dimension_tech."comprobantes_fiscales" (
 );
 
 CREATE TABLE dimension_tech."comprobantes_fiscales_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "comprobante_fiscal_id" UUID NOT NULL,
   "producto_id" UUID,
   "descripcion" VARCHAR(240) NOT NULL,
@@ -1895,7 +1895,7 @@ CREATE TABLE dimension_tech."comprobantes_fiscales_detalles" (
 );
 
 CREATE TABLE dimension_tech."solicitudes_fiscales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "comprobante_fiscal_id" UUID NOT NULL,
   "servicio" VARCHAR(24) NOT NULL,
   "ambiente" VARCHAR(16) NOT NULL,
@@ -1910,7 +1910,7 @@ CREATE TABLE dimension_tech."solicitudes_fiscales" (
 );
 
 CREATE TABLE dimension_tech."comprobantes_relaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "comprobante_origen_id" UUID NOT NULL,
   "comprobante_relacionado_id" UUID NOT NULL,
   "tipo_relacion" VARCHAR(20) NOT NULL,
@@ -1919,7 +1919,7 @@ CREATE TABLE dimension_tech."comprobantes_relaciones" (
 );
 
 CREATE TABLE dimension_tech."controladores_fiscales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "punto_venta_fiscal_id" UUID NOT NULL,
   "fabricante" VARCHAR(80) NOT NULL,
@@ -1931,7 +1931,7 @@ CREATE TABLE dimension_tech."controladores_fiscales" (
 );
 
 CREATE TABLE dimension_tech."configuracion_integraciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor" VARCHAR(40) NOT NULL,
   "producto" VARCHAR(40) NOT NULL,
   "ambiente" VARCHAR(16) NOT NULL,
@@ -1944,7 +1944,7 @@ CREATE TABLE dimension_tech."configuracion_integraciones" (
 );
 
 CREATE TABLE dimension_tech."integraciones_terminales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "configuracion_integracion_id" UUID NOT NULL,
   "sucursal_id" UUID NOT NULL,
   "caja_id" UUID NOT NULL,
@@ -1959,7 +1959,7 @@ CREATE TABLE dimension_tech."integraciones_terminales" (
 );
 
 CREATE TABLE dimension_tech."integraciones_rrhh" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor" VARCHAR(80) NOT NULL,
   "ambiente" VARCHAR(16) NOT NULL,
   "cuenta_externa_ref" VARCHAR(128),
@@ -1969,7 +1969,7 @@ CREATE TABLE dimension_tech."integraciones_rrhh" (
 );
 
 CREATE TABLE dimension_tech."integraciones_rrhh_mapeos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "integracion_rrhh_id" UUID NOT NULL,
   "entidad_local" VARCHAR(48) NOT NULL,
   "campo_local" VARCHAR(64) NOT NULL,
@@ -1979,7 +1979,7 @@ CREATE TABLE dimension_tech."integraciones_rrhh_mapeos" (
 );
 
 CREATE TABLE dimension_tech."integraciones_rrhh_envios" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "integracion_rrhh_id" UUID NOT NULL,
   "periodo" VARCHAR(7) NOT NULL,
   "payload_saneado" JSONB NOT NULL,
@@ -1989,7 +1989,7 @@ CREATE TABLE dimension_tech."integraciones_rrhh_envios" (
 );
 
 CREATE TABLE dimension_tech."integraciones_rrhh_respuestas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "envio_id" UUID NOT NULL,
   "resultado" VARCHAR(16) NOT NULL,
   "respuesta_saneada" JSONB NOT NULL,
@@ -1997,7 +1997,7 @@ CREATE TABLE dimension_tech."integraciones_rrhh_respuestas" (
 );
 
 CREATE TABLE dimension_tech."integraciones_rrhh_errores" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "envio_id" UUID NOT NULL,
   "codigo" VARCHAR(48),
   "detalle_saneado" TEXT NOT NULL,
@@ -2006,7 +2006,7 @@ CREATE TABLE dimension_tech."integraciones_rrhh_errores" (
 );
 
 CREATE TABLE dimension_tech."archivos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "nombre_original" VARCHAR(180) NOT NULL,
   "mime_type" VARCHAR(120) NOT NULL,
   "tamano_bytes" BIGINT NOT NULL,
@@ -2019,7 +2019,7 @@ CREATE TABLE dimension_tech."archivos" (
 );
 
 CREATE TABLE dimension_tech."outbox_eventos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "dispositivo_id" UUID NOT NULL,
   "usuario_id" UUID NOT NULL,
   "evento_tipo" VARCHAR(64) NOT NULL,
@@ -2035,7 +2035,7 @@ CREATE TABLE dimension_tech."outbox_eventos" (
 );
 
 CREATE TABLE dimension_tech."sucursales" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "organizacion_id" UUID NOT NULL,
   "codigo" VARCHAR(24) NOT NULL,
   "nombre" VARCHAR(100) NOT NULL,
@@ -2054,7 +2054,7 @@ CREATE TABLE dimension_tech."sucursales" (
 );
 
 CREATE TABLE dimension_tech."tarifas" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "codigo" VARCHAR(24) NOT NULL,
   "nombre" VARCHAR(80) NOT NULL,
   "descripcion" TEXT,
@@ -2070,7 +2070,7 @@ CREATE TABLE dimension_tech."tarifas" (
 );
 
 CREATE TABLE dimension_tech."tarifas_detalles" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tarifa_id" UUID NOT NULL,
   "codigo_trabajo" VARCHAR(48) NOT NULL,
   "descripcion" VARCHAR(160) NOT NULL,
@@ -2087,7 +2087,7 @@ CREATE TABLE dimension_tech."tarifas_detalles" (
 );
 
 CREATE TABLE dimension_tech."transferencias_tesoreria" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "cuenta_origen_id" UUID NOT NULL,
   "cuenta_destino_id" UUID NOT NULL,
   "importe_origen" NUMERIC(18,2) NOT NULL,
@@ -2105,7 +2105,7 @@ CREATE TABLE dimension_tech."transferencias_tesoreria" (
 );
 
 CREATE TABLE dimension_tech."operaciones_pago" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tipo_operacion" VARCHAR(32) NOT NULL,
   "estado" VARCHAR(24) NOT NULL,
   "medio_pago_id" UUID,
@@ -2127,7 +2127,7 @@ CREATE TABLE dimension_tech."operaciones_pago" (
 );
 
 CREATE TABLE dimension_tech."documentos_cuenta_corriente" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "tipo" VARCHAR(24) NOT NULL,
   "cliente_id" UUID,
   "proveedor_id" UUID,
@@ -2146,7 +2146,7 @@ CREATE TABLE dimension_tech."documentos_cuenta_corriente" (
 );
 
 CREATE TABLE dimension_tech."pagos_aplicaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "operacion_pago_id" UUID NOT NULL,
   "documento_cuenta_corriente_id" UUID NOT NULL,
   "importe_aplicado_pago" NUMERIC(18,2) NOT NULL,
@@ -2160,7 +2160,7 @@ CREATE TABLE dimension_tech."pagos_aplicaciones" (
 );
 
 CREATE TABLE dimension_tech."tesoreria_movimientos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "cuenta_tesoreria_id" UUID NOT NULL,
   "operacion_pago_id" UUID,
   "transferencia_id" UUID,
@@ -2176,7 +2176,7 @@ CREATE TABLE dimension_tech."tesoreria_movimientos" (
 );
 
 CREATE TABLE dimension_tech."terminal_operaciones" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "integracion_terminal_id" UUID NOT NULL,
   "proveedor" VARCHAR(32) NOT NULL,
   "ambiente" VARCHAR(12) NOT NULL,
@@ -2195,7 +2195,7 @@ CREATE TABLE dimension_tech."terminal_operaciones" (
 );
 
 CREATE TABLE dimension_tech."webhook_eventos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "proveedor" VARCHAR(32) NOT NULL,
   "cuenta_proveedor_ref" VARCHAR(128),
   "id_evento_externo" VARCHAR(160) NOT NULL,
@@ -2211,7 +2211,7 @@ CREATE TABLE dimension_tech."webhook_eventos" (
 );
 
 CREATE TABLE dimension_tech."caja_movimientos" (
-  "id" UUID DEFAULT gen_random_uuid() NOT NULL,
+  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "caja_id" UUID NOT NULL,
   "caja_sesion_id" UUID NOT NULL,
   "tesoreria_movimiento_id" UUID NOT NULL,
