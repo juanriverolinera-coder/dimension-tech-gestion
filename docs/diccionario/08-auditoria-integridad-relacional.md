@@ -97,10 +97,10 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 
 ## Próximo proceso técnico
 
-1. Verificar en revisión final que H-01 a H-06 se mantengan consistentes en todos los documentos canónicos.
-2. Ejecutar validador documental de tablas, campos, tipos, nulabilidad y destinos FK.
-3. Generar DDL PostgreSQL por dominios con constraints, índices y migraciones ordenadas.
-4. Crear una base de desarrollo vacía y ejecutar migraciones desde cero.
+1. Verificar que las correcciones H-01 a H-08 se mantengan consistentes.
+2. Generar DDL PostgreSQL desde las 172 fichas: borrador creado en `db/migrations/0001_initial_schema_draft.sql` con tablas, columnas, 448 FKs y 29 índices únicos de campo.
+3. Ejecutar el borrador en PostgreSQL 16 desde una base vacía mediante GitHub Actions (`.github/workflows/validate-postgres-schema.yml`); la ejecución está en curso.
+4. Incorporar CHECKs de negocio, índices parciales/compuestos restantes y defaults; revisar los constraints que requieren triggers/transacciones.
 5. Probar con datos sintéticos: recepción, presupuesto, reparación, consumo de repuesto, venta, pago mixto, devolución, cierre de caja y comprobante fiscal de prueba.
 6. Iniciar backend y clientes Android/web contra contratos estables.
 
