@@ -298,22 +298,8 @@ Un "sí" solo aprueba presupuesto si se identifica inequívocamente versión, cl
 | otorgado_en | TIMESTAMPTZ | Sí | UTC |
 | revocado_en | TIMESTAMPTZ | Sí | UTC |
 
-### `webhook_eventos`
-| Campo | Tipo | Nulo | Regla |
-|---|---|---:|---|
-| id | UUID | No | PK |
-| proveedor | VARCHAR(32) | No |  |
-| cuenta_proveedor_ref | VARCHAR(128) | Sí | No secreto |
-| id_evento_externo | VARCHAR(160) | No |  |
-| tipo_evento | VARCHAR(80) | No |  |
-| recurso_externo_id | VARCHAR(160) | Sí |  |
-| firma_valida | BOOLEAN | No |  |
-| payload_saneado | JSONB | Sí | Sin credenciales ni datos innecesarios |
-| estado_procesamiento | VARCHAR(20) | No | recibido, validado, procesando, procesado, error, descartado |
-| intentos | INTEGER | No | >= 0 |
-| recibido_en | TIMESTAMPTZ | No | UTC |
-| procesado_en | TIMESTAMPTZ | Sí | UTC |
-| error_saneado | TEXT | Sí |  |
+### Webhooks compartidos
+La definición canónica de `webhook_eventos` para Mercado Pago y canales de comunicación se encuentra en [Pagos, aplicaciones y tesorería](../modelo-datos/pagos-aplicaciones-tesoreria.md). Cada proveedor/cuenta conserva su identificador externo, firma, payload saneado y estado de procesamiento.
 
 ### `costos_mensajeria`
 | Campo | Tipo | Nulo | Regla |
