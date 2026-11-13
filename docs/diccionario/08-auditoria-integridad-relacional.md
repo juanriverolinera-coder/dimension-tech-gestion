@@ -4,7 +4,7 @@ Estado: primera auditoría estructural automatizada y revisión manual. No equiv
 
 ## Conclusiones
 
-- Se identificaron 173 definiciones de tablas en los ocho documentos revisados.
+- Se identificaron 172 tablas únicas y 1.696 campos documentados en los ocho documentos revisados. La pasada automatizada encontró cero nombres de tabla duplicados, cero tablas sin ficha de campos, cero tablas sin PK `id` y cero columnas repetidas dentro de una misma tabla.
 - Las referencias FK explícitas apuntan, en general, a tablas definidas en el conjunto documental. La comprobación es preliminar: todavía deben convertirse en constraints SQL reales y validar dependencias circulares y columnas destino.
 - Se detectaron relaciones polimórficas críticas, una duplicación de la definición de `documentos_cuenta_corriente` y un campo `ambiente` usado en restricciones de pago pero ausente en la tabla.
 - El diccionario no está cerrado. No se generó ni ejecutó todavía un esquema PostgreSQL.
