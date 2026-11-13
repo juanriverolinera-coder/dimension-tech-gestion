@@ -43,10 +43,10 @@ public class OrderService {
                 command.equipmentId(), "Equipo inexistente");
         Integer validStatus = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.estados_orden
-                 WHERE id = ? AND activo = true AND es_final = false
+                 WHERE id = ? AND codigo = 'RECIBIDA' AND activo = true AND es_final = false
                 """, Integer.class, command.initialStatusId());
         if (validStatus == null || validStatus == 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El estado inicial no existe, está inactivo o es final");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La recepción debe iniciar en el estado RECIBIDA activo");
         }
 
         int year = Year.now(ZoneId.of(branch.timeZone())).getValue();
