@@ -664,14 +664,14 @@ class AuthServiceIntegrationTest {
     void failureOnBankMovementRollsBackCashMovementAndTransfer() {
         TreasuryFixture fixture = seedTreasuryFixture();
         jdbc.execute("""
-                CREATE FUNCTION dimension_tech.reject_bank_credit() RETURNS trigger AS $
+                CREATE FUNCTION dimension_tech.reject_bank_credit() RETURNS trigger AS $func$
                 BEGIN
                     IF NEW.sentido = 'ingreso' THEN
                         RAISE EXCEPTION 'simulated bank ledger failure';
                     END IF;
                     RETURN NEW;
                 END;
-                $ LANGUAGE plpgsql
+                $func$ LANGUAGE plpgsql
                 """);
         jdbc.execute("""
                 CREATE TRIGGER reject_bank_credit
