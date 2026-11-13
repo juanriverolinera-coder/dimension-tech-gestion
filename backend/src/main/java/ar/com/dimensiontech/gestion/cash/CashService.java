@@ -74,23 +74,25 @@ public class CashService {
         auth.requirePermission(actor, "caja.movimiento", session.branchId());
         if (!"ABIERTA".equals(session.state())) throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión de caja está cerrada");
         lockIdempotencyKey(key);
-        List<CashMovement> existing = jdbc.query("""
-                SELECT tm.id, tm.importe, tm.sentido, tm.moneda, tm.referencia_externa
+        List<ExistingCashMovement> existing = jdbc.query("""
+                SELECT tm.id, tm.importe, tm.sentido, tm.moneda, tm.referencia_externa,
+                       cm.caja_sesion_id
                   FROM dimension_tech.tesoreria_movimientos tm
-                  JOIN dimension_tech.caja_movimientos cm ON cm.tesoreria_movimiento_id = tm.id
-                 WHERE tm.idempotencia = ? AND cm.caja_sesion_id = ?
-                """, (rs, row) -> new CashMovement(rs.getObject("id", UUID.class),
+                  LEFT JOIN dimension_tech.caja_movimientos cm ON cm.tesoreria_movimiento_id = tm.id
+                 WHERE tm.idempotencia = ?
+                """, (rs, row) -> new ExistingCashMovement(rs.getObject("id", UUID.class),
                 rs.getBigDecimal("importe"), rs.getString("sentido"), rs.getString("moneda").trim(),
-                rs.getString("referencia_externa")), key, sessionId);
+                rs.getString("referencia_externa"), rs.getObject("caja_sesion_id", UUID.class)), key);
         if (!existing.isEmpty()) {
-            CashMovement prior = existing.get(0);
-            if (prior.amount().compareTo(command.amount()) != 0
+            ExistingCashMovement prior = existing.get(0);
+            if (!sessionId.equals(prior.sessionId())
+                    || prior.amount().compareTo(command.amount()) != 0
                     || !prior.direction().equals(command.direction())
                     || !prior.currency().equals(session.currency())
                     || !java.util.Objects.equals(prior.description(), command.reason().trim())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
             }
-            return prior;
+            return new CashMovement(prior.id(), prior.amount(), prior.direction(), prior.currency(), prior.description());
         }
         UUID accountId = ensureCashAccount(session.boxId(), session.currency());
         UUID movementId = UUID.randomUUID();
@@ -128,10 +130,14 @@ public class CashService {
         if (difference.signum() != 0 && blank(command.differenceReason())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debés indicar el motivo de la diferencia de caja");
         }
-        UUID cashMethod = jdbc.queryForObject("""
+        List<UUID> cashMethods = jdbc.query("""
                 SELECT id FROM dimension_tech.medios_pago
                  WHERE codigo = 'EFECTIVO' AND activo = true
-                """, UUID.class);
+                """, (rs, row) -> rs.getObject(1, UUID.class));
+        if (cashMethods.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Falta configurar el medio de pago EFECTIVO");
+        }
+        UUID cashMethod = cashMethods.get(0);
         UUID closureId = UUID.randomUUID();
         Instant now = Instant.now();
         jdbc.update("""
@@ -267,6 +273,7 @@ public class CashService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
     private record Box(UUID id, UUID branchId, String code, String currency, String state) {}
+    private record ExistingCashMovement(UUID id, BigDecimal amount, String direction, String currency, String description, UUID sessionId) {}
     private record SessionScope(UUID boxId, String state, BigDecimal initialFund, String currency, UUID branchId) {}
     public record OpenSession(UUID boxId, UUID posId, BigDecimal initialFund) {}
     public record ManualMovement(BigDecimal amount, String direction, String reason, String idempotencyKey) {}
