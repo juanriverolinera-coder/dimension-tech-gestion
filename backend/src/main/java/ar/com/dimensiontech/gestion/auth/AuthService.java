@@ -1,0 +1,336 @@
+package ar.com.dimensiontech.gestion.auth;
+
+import ar.com.dimensiontech.gestion.security.CredentialEncoder;
+import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
+import java.security.SecureRandom;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class AuthService {
+    private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final Duration LOCK_DURATION = Duration.ofMinutes(15);
+    private static final Duration SESSION_DURATION = Duration.ofHours(8);
+    private static final Duration TEMPORARY_CREDENTIAL_DURATION = Duration.ofHours(24);
+    private static final String ACTIVE = "ACTIVO";
+    private static final String INACTIVE = "INACTIVO";
+    private static final char[] TEMP_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%".toCharArray();
+
+    private final JdbcTemplate jdbc;
+    private final CredentialEncoder credentials;
+    private final SessionTokenGenerator tokens;
+    private final SecureRandom random = new SecureRandom();
+
+    @Value("${dimension-tech.auth.max-failed-attempts:5}")
+    private int maxFailedAttempts;
+    @Value("${dimension-tech.auth.lock-minutes:15}")
+    private long lockMinutes;
+    @Value("${dimension-tech.auth.session-hours:8}")
+    private long sessionHours;
+    @Value("${dimension-tech.auth.temporary-credential-hours:24}")
+    private long temporaryCredentialHours;
+
+    public AuthService(JdbcTemplate jdbc, CredentialEncoder credentials, SessionTokenGenerator tokens) {
+        this.jdbc = jdbc;
+        this.credentials = credentials;
+        this.tokens = tokens;
+    }
+
+    @Transactional
+    public LoginResult login(String email, String password) {
+        String normalized = normalizeEmail(email);
+        Instant now = Instant.now();
+        List<UserRow> rows = jdbc.query("""
+                SELECT id, hash_credencial, estado, debe_cambiar_credencial,
+                       credencial_temporal_hasta, intentos_fallidos, bloqueado_hasta
+                  FROM dimension_tech.usuarios
+                 WHERE lower(email_login) = lower(?)
+                 FOR UPDATE
+                """, (rs, n) -> mapUser(rs), normalized);
+
+        byte[] loginHash = tokens.digest(normalized);
+        if (rows.isEmpty()) {
+            recordAttempt(loginHash, null, "FALLIDO", now);
+            throw unauthorized();
+        }
+
+        UserRow user = rows.get(0);
+        if (!ACTIVE.equals(user.state)) {
+            recordAttempt(loginHash, user.id, "CUENTA_INACTIVA", now);
+            throw unauthorized();
+        }
+        if (user.lockedUntil != null && user.lockedUntil.isAfter(now)) {
+            recordAttempt(loginHash, user.id, "BLOQUEADO", now);
+            throw new ResponseStatusException(HttpStatus.LOCKED, "Cuenta temporalmente bloqueada");
+        }
+        if (user.mustChange && (user.temporaryUntil == null || !user.temporaryUntil.isAfter(now))) {
+            recordAttempt(loginHash, user.id, "CREDENCIAL_TEMPORAL_VENCIDA", now);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La credencial provisional venció. Solicitá al administrador un blanqueo.");
+        }
+
+        if (!credentials.matches(password, user.passwordHash)) {
+            int attempts = user.failedAttempts + 1;
+            Instant lockedUntil = attempts >= maxFailedAttempts
+                    ? now.plus(Duration.ofMinutes(lockMinutes)) : null;
+            jdbc.update("""
+                    UPDATE dimension_tech.usuarios
+                       SET intentos_fallidos = ?, bloqueado_hasta = ?, ultimo_intento_fallido_en = ?
+                     WHERE id = ?
+                    """, attempts, timestamp(lockedUntil), timestamp(now), user.id);
+            recordAttempt(loginHash, user.id, "FALLIDO", now);
+            audit(user.id, "LOGIN_FALLIDO", "SEGURIDAD", "usuarios", user.id, "FALLIDO", null);
+            if (lockedUntil != null) {
+                throw new ResponseStatusException(HttpStatus.LOCKED, "Cuenta bloqueada por intentos fallidos");
+            }
+            throw unauthorized();
+        }
+
+        jdbc.update("""
+                UPDATE dimension_tech.usuarios
+                   SET intentos_fallidos = 0, bloqueado_hasta = NULL,
+                       ultimo_intento_fallido_en = NULL, ultimo_acceso_en = ?
+                 WHERE id = ?
+                """, timestamp(now), user.id);
+        String rawToken = tokens.generate();
+        UUID sessionId = UUID.randomUUID();
+        Instant expiresAt = now.plus(Duration.ofHours(sessionHours));
+        jdbc.update("""
+                INSERT INTO dimension_tech.sesiones
+                    (id, usuario_id, token_hash, creada_en, expira_en)
+                VALUES (?, ?, ?, ?, ?)
+                """, sessionId, user.id, tokens.digest(rawToken), timestamp(now), timestamp(expiresAt));
+        recordAttempt(loginHash, user.id, "EXITO", now);
+        audit(user.id, "LOGIN_EXITOSO", "SEGURIDAD", "sesiones", sessionId, "EXITO", null);
+        return new LoginResult(rawToken, sessionId, expiresAt, user.mustChange);
+    }
+
+    @Transactional(readOnly = true)
+    public SessionUser authenticate(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) throw unauthorized();
+        List<SessionUser> rows = jdbc.query("""
+                SELECT s.id AS session_id, u.id AS user_id, u.email_login,
+                       u.debe_cambiar_credencial
+                  FROM dimension_tech.sesiones s
+                  JOIN dimension_tech.usuarios u ON u.id = s.usuario_id
+                 WHERE s.token_hash = ? AND s.revocada_en IS NULL
+                   AND s.expira_en > now() AND u.estado = 'ACTIVO'
+                """, (rs, n) -> new SessionUser(
+                    rs.getObject("session_id", UUID.class),
+                    rs.getObject("user_id", UUID.class),
+                    rs.getString("email_login"),
+                    rs.getBoolean("debe_cambiar_credencial")), tokens.digest(rawToken));
+        if (rows.isEmpty()) throw unauthorized();
+        return rows.get(0);
+    }
+
+    @Transactional
+    public void logout(SessionUser actor) {
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET revocada_en = now(), motivo_revocacion = 'CIERRE_USUARIO'
+                 WHERE id = ? AND usuario_id = ? AND revocada_en IS NULL
+                """, actor.sessionId(), actor.userId());
+        audit(actor.userId(), "LOGOUT", "SEGURIDAD", "sesiones", actor.sessionId(), "EXITO", null);
+    }
+
+    @Transactional
+    public void changeOwnPassword(SessionUser actor, String currentPassword, String newPassword) {
+        validateNewPassword(newPassword);
+        UserRow user = loadUserForUpdate(actor.userId());
+        if (!credentials.matches(currentPassword, user.passwordHash)) throw unauthorized();
+        jdbc.update("""
+                UPDATE dimension_tech.usuarios
+                   SET hash_credencial = ?, debe_cambiar_credencial = false,
+                       credencial_temporal_hasta = NULL, credencial_actualizada_en = now(),
+                       intentos_fallidos = 0, bloqueado_hasta = NULL,
+                       ultimo_intento_fallido_en = NULL
+                 WHERE id = ?
+                """, credentials.encode(newPassword), actor.userId());
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET revocada_en = now(), motivo_revocacion = 'CLAVE_ACTUALIZADA'
+                 WHERE usuario_id = ? AND id <> ? AND revocada_en IS NULL
+                """, actor.userId(), actor.sessionId());
+        audit(actor.userId(), "CAMBIO_CREDENCIAL", "SEGURIDAD", "usuarios", actor.userId(), "EXITO", null);
+    }
+
+    @Transactional
+    public CreatedUser createEmployeeUser(SessionUser actor, CreateUserCommand command) {
+        requireAdmin(actor);
+        validateNewPassword("ValidacionTemporal-1!");
+        String email = normalizeEmail(command.email());
+        if (command.employeeId() == null || command.personId() == null || command.roleId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Persona, empleado y rol son obligatorios");
+        }
+        if (jdbc.queryForObject("SELECT count(*) FROM dimension_tech.roles WHERE id = ? AND activo = true",
+                Integer.class, command.roleId()) == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El rol no existe o está inactivo");
+        }
+        String temporary = generateTemporaryCredential();
+        UUID userId = UUID.randomUUID();
+        Instant now = Instant.now();
+        Instant temporaryUntil = now.plus(Duration.ofHours(temporaryCredentialHours));
+        try {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuarios
+                        (id, persona_id, empleado_id, email_login, hash_credencial, estado,
+                         mfa_obligatorio, credencial_actualizada_en, creado_en,
+                         debe_cambiar_credencial, credencial_temporal_hasta)
+                    VALUES (?, ?, ?, ?, ?, 'ACTIVO', false, ?, ?, true, ?)
+                    """, userId, command.personId(), command.employeeId(), email,
+                    credentials.encode(temporary), timestamp(now), timestamp(now), timestamp(temporaryUntil));
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El empleado o email ya tiene una cuenta");
+        }
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), userId, command.roleId(), command.branchId(),
+                actor.userId(), timestamp(now));
+        audit(actor.userId(), "USUARIO_CREADO", "SEGURIDAD", "usuarios", userId, "EXITO", null);
+        return new CreatedUser(userId, email, temporary, temporaryUntil);
+    }
+
+    @Transactional
+    public ResetCredential resetEmployeeCredential(SessionUser actor, UUID targetUserId) {
+        requireAdmin(actor);
+        UserRow target = loadUserForUpdate(targetUserId);
+        if (!ACTIVE.equals(target.state)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede blanquear una cuenta inactiva");
+        }
+        String temporary = generateTemporaryCredential();
+        Instant now = Instant.now();
+        Instant expires = now.plus(Duration.ofHours(temporaryCredentialHours));
+        jdbc.update("""
+                UPDATE dimension_tech.usuarios
+                   SET hash_credencial = ?, debe_cambiar_credencial = true,
+                       credencial_temporal_hasta = ?, credencial_actualizada_en = ?,
+                       intentos_fallidos = 0, bloqueado_hasta = NULL,
+                       ultimo_intento_fallido_en = NULL
+                 WHERE id = ?
+                """, credentials.encode(temporary), timestamp(expires), timestamp(now), targetUserId);
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET revocada_en = ?, motivo_revocacion = 'BLANQUEO_ADMIN'
+                 WHERE usuario_id = ? AND revocada_en IS NULL
+                """, timestamp(now), targetUserId);
+        audit(actor.userId(), "CREDENCIAL_BLANQUEADA", "SEGURIDAD", "usuarios", targetUserId, "EXITO", null);
+        return new ResetCredential(targetUserId, temporary, expires);
+    }
+
+    @Transactional
+    public void deactivateEmployeeUser(SessionUser actor, UUID targetUserId) {
+        requireAdmin(actor);
+        loadUserForUpdate(targetUserId);
+        Instant now = Instant.now();
+        jdbc.update("UPDATE dimension_tech.usuarios SET estado = 'INACTIVO' WHERE id = ?", targetUserId);
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET revocada_en = ?, motivo_revocacion = 'CUENTA_DESACTIVADA'
+                 WHERE usuario_id = ? AND revocada_en IS NULL
+                """, timestamp(now), targetUserId);
+        audit(actor.userId(), "CUENTA_DESACTIVADA", "SEGURIDAD", "usuarios", targetUserId, "EXITO", null);
+    }
+
+    private void requireAdmin(SessionUser actor) {
+        Integer count = jdbc.queryForObject("""
+                SELECT count(*)
+                  FROM dimension_tech.usuario_roles ur
+                  JOIN dimension_tech.roles r ON r.id = ur.rol_id
+                 WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
+                   AND r.activo = true AND r.codigo = 'ADMIN'
+                """, Integer.class, actor.userId());
+        if (count == null || count == 0) {
+            audit(actor.userId(), "ACCION_ADMIN_DENEGADA", "SEGURIDAD", "usuarios", actor.userId(), "DENEGADO", null);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Se requiere el rol ADMIN");
+        }
+    }
+
+    private UserRow loadUserForUpdate(UUID id) {
+        try {
+            return jdbc.queryForObject("""
+                    SELECT id, hash_credencial, estado, debe_cambiar_credencial,
+                           credencial_temporal_hasta, intentos_fallidos, bloqueado_hasta
+                      FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
+                    """, (rs, n) -> mapUser(rs), id);
+        } catch (EmptyResultDataAccessException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
+        }
+    }
+
+    private UserRow mapUser(ResultSet rs) throws SQLException {
+        Timestamp temporary = rs.getTimestamp("credencial_temporal_hasta");
+        Timestamp locked = rs.getTimestamp("bloqueado_hasta");
+        return new UserRow(rs.getObject("id", UUID.class), rs.getString("hash_credencial"),
+                rs.getString("estado"), rs.getBoolean("debe_cambiar_credencial"),
+                temporary == null ? null : temporary.toInstant(), rs.getInt("intentos_fallidos"),
+                locked == null ? null : locked.toInstant());
+    }
+
+    private void recordAttempt(byte[] loginHash, UUID userId, String result, Instant at) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.intentos_acceso
+                    (id, identificador_login_hash, usuario_id, resultado, ocurrido_en)
+                VALUES (?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), loginHash, userId, result, timestamp(at));
+    }
+
+    private void audit(UUID actor, String action, String module, String entity, UUID entityId,
+                       String result, String reason) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id,
+                     resultado, motivo, ocurrido_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())
+                """, UUID.randomUUID(), actor, action, module, entity, entityId, result, reason);
+    }
+
+    private String generateTemporaryCredential() {
+        char[] chars = new char[20];
+        for (int i = 0; i < chars.length; i++) chars[i] = TEMP_CHARS[random.nextInt(TEMP_CHARS.length)];
+        return new String(chars);
+    }
+
+    private void validateNewPassword(String password) {
+        if (password == null || password.length() < 12 || password.length() > 128
+                || password.chars().noneMatch(Character::isUpperCase)
+                || password.chars().noneMatch(Character::isLowerCase)
+                || password.chars().noneMatch(Character::isDigit)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La clave debe tener entre 12 y 128 caracteres, con mayúscula, minúscula y número");
+        }
+    }
+
+    private String normalizeEmail(String email) {
+        if (email == null || email.isBlank() || email.length() > 254 || !email.contains("@")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email de acceso inválido");
+        }
+        return email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private Timestamp timestamp(Instant value) { return value == null ? null : Timestamp.from(value); }
+    private ResponseStatusException unauthorized() {
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales inválidas o sesión no válida");
+    }
+
+    public record LoginResult(String accessToken, UUID sessionId, Instant expiresAt, boolean mustChangeCredential) {}
+    public record SessionUser(UUID sessionId, UUID userId, String email, boolean mustChangeCredential) {}
+    public record CreateUserCommand(UUID personId, UUID employeeId, String email, UUID roleId, UUID branchId) {}
+    public record CreatedUser(UUID userId, String email, String temporaryCredential, Instant temporaryCredentialExpiresAt) {}
+    public record ResetCredential(UUID userId, String temporaryCredential, Instant expiresAt) {}
+    private record UserRow(UUID id, String passwordHash, String state, boolean mustChange,
+                           Instant temporaryUntil, int failedAttempts, Instant lockedUntil) {}
+}
