@@ -16,6 +16,7 @@ class AuthServiceIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AuthService auth;
     @Autowired private CredentialEncoder encoder;
+    @Autowired private ar.com.dimensiontech.gestion.customers.CustomerService customers;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -29,7 +30,36 @@ class AuthServiceIntegrationTest {
         jdbc.execute("CREATE SCHEMA dimension_tech");
         jdbc.execute("""
                 CREATE TABLE dimension_tech.personas (
-                    id UUID PRIMARY KEY
+                    id UUID PRIMARY KEY,
+                    nombres VARCHAR(120),
+                    apellidos VARCHAR(120),
+                    tipo_documento VARCHAR(16),
+                    numero_documento VARCHAR(32),
+                    pais_documento CHAR(2),
+                    email_principal VARCHAR(254),
+                    telefono_principal VARCHAR(32),
+                    estado VARCHAR(16),
+                    creado_en TIMESTAMPTZ,
+                    actualizado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.clientes (
+                    id UUID PRIMARY KEY,
+                    persona_id UUID,
+                    organizacion_id UUID,
+                    codigo_cliente VARCHAR(24),
+                    origen_alta VARCHAR(24),
+                    categoria VARCHAR(24),
+                    limite_credito NUMERIC(18,2),
+                    moneda_credito CHAR(3),
+                    plazo_credito_dias SMALLINT,
+                    requiere_aprobacion_credito BOOLEAN,
+                    estado VARCHAR(16),
+                    motivo_estado TEXT,
+                    creado_en TIMESTAMPTZ,
+                    actualizado_en TIMESTAMPTZ,
+                    creado_por UUID
                 )
                 """);
         jdbc.execute("""
@@ -216,6 +246,27 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void customerCreationAndSearchRequireRolePermissions() {
+        UUID createPermission = UUID.randomUUID();
+        UUID viewPermission = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'clientes.crear', 'CLIENTES', 'CREAR', 'CLIENTE')",
+                createPermission);
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'clientes.ver', 'CLIENTES', 'VER', 'CLIENTE')",
+                viewPermission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                UUID.randomUUID(), adminRole, createPermission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                UUID.randomUUID(), adminRole, viewPermission);
+
+        var created = customers.create(adminSession, new ar.com.dimensiontech.gestion.customers.CustomerService.CreateCustomer(
+                "Ana", "Pérez", "DNI", "30111222", "AR", "ana@example.test", "1122334455"));
+        assertEquals("ACTIVO", created.status());
+        assertTrue(created.code().startsWith("CLI-"));
+        assertEquals(1, customers.list(adminSession, "Pérez", 20).size());
+        assertEquals(created.id(), customers.get(adminSession, created.id()).id());
     }
 
     @Test
