@@ -44,3 +44,15 @@ Se eliminó esa sustitución. El workflow ahora comprueba y aplica las migracion
 No marcar proveedores/cuentas por pagar como completos hasta que el CI aplique el DDL de la propia PR desde una base vacía y las pruebas cubran: alta, duplicados, validación, deuda pendiente, vencimientos, pago parcial, sobreaplicación, proveedor/moneda incorrectos, permisos, idempotencia, reversa y rollback.
 
 No habilita pagos reales, facturación productiva ni despliegue productivo.
+
+## Implementación y validación posterior (2026-11-13)
+
+Se implementó `SupplierService` y `SupplierController` con endpoints versionados para alta/consulta de proveedores, carga/consulta/validación de facturas, estado de cuenta por factura, solicitudes de pago, aprobación, confirmación de pagos ya ejecutados, aplicaciones parciales y reversas.
+
+Se agregó `db/migrations/0017_supplier_payables_integrity.sql`, con checks de importes y fechas, unicidad de códigos y comprobantes, claves idempotentes de facturas/pagos/aplicaciones, índices de consulta y vínculo entre subregistro de proveedor y aplicaciones de cuenta corriente general.
+
+Los pagos no se envían a bancos ni a pasarelas: el endpoint de confirmación registra un pago ya realizado y verificado por un administrador. Requiere cuenta bancaria activa, moneda coincidente y referencia externa. No habilita pagos reales automáticos.
+
+Pruebas confirmadas en commit `17850719f7b7da66cadea3941dcf1eb242a11d90`: backend CI #43525999657, 40 pruebas sin fallas/errores/omisiones; validación de esquema #43526000137, migraciones 0001–0017 aplicadas desde base vacía. El recorrido PostgreSQL de proveedor/factura/deuda/pago/aplicación/reversa pasó.
+
+Este módulo puede considerarse implementado y probado en el alcance indicado. La Etapa 3 completa sigue abierta: conciliación, medios de pago mixtos, devoluciones, tarifas, ARCA, Mercado Pago Point, outbox/inbox, OpenAPI completo, seguridad ampliada, pruebas E2E restantes y staging siguen pendientes.
