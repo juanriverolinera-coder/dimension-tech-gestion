@@ -142,6 +142,7 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public List<String> effectivePermissions(SessionUser actor, UUID branchId) {
+        ensureCredentialChanged(actor);
         return jdbc.query("""
                 SELECT p.codigo
                   FROM dimension_tech.permisos p
@@ -300,6 +301,7 @@ public class AuthService {
     }
 
     private void requireAdmin(SessionUser actor) {
+        ensureCredentialChanged(actor);
         Integer count = jdbc.queryForObject("""
                 SELECT count(*)
                   FROM dimension_tech.usuario_roles ur
@@ -310,6 +312,13 @@ public class AuthService {
         if (count == null || count == 0) {
             audit(actor.userId(), "ACCION_ADMIN_DENEGADA", "SEGURIDAD", "usuarios", actor.userId(), "DENEGADO", null);
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Se requiere el rol ADMIN");
+        }
+    }
+
+    private void ensureCredentialChanged(SessionUser actor) {
+        if (actor.mustChangeCredential()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Debés cambiar la credencial provisional antes de continuar");
         }
     }
 
