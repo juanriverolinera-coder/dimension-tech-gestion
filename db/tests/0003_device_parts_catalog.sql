@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Pruebas del catálogo inicial de marcas, modelos y equivalencias de repuestos.
 DO $$
 DECLARE
@@ -158,4 +160,36 @@ BEGIN
     RAISE EXCEPTION 'El stock agregado de la vista no coincide con las existencias';
   END IF;
 
-END $$;
+  -- Pruebas negativas de filtros: las vistas no deben exponer registros inactivos.
+  UPDATE dimension_tech.modelos
+     SET estado='inactivo'
+   WHERE marca_id=(SELECT id FROM dimension_tech.marcas WHERE nombre='Samsung')
+     AND nombre='Galaxy A04e';
+  IF EXISTS (
+    SELECT 1 FROM dimension_tech.vw_recepcion_selector_modelos
+    WHERE marca='Samsung' AND modelo='Galaxy A04e'
+  ) THEN
+    RAISE EXCEPTION 'El selector expone un modelo inactivo';
+  END IF;
+
+  UPDATE dimension_tech.marcas SET estado='inactivo' WHERE nombre='Samsung';
+  IF EXISTS (
+    SELECT 1 FROM dimension_tech.vw_recepcion_selector_modelos
+    WHERE marca='Samsung'
+  ) THEN
+    RAISE EXCEPTION 'El selector expone modelos de una marca inactiva';
+  END IF;
+
+  UPDATE dimension_tech.productos SET estado='inactivo'
+   WHERE sku='REP-MOD-SAM-A02S-A03-A03S';
+  IF EXISTS (
+    SELECT 1 FROM dimension_tech.vw_recepcion_repuestos_compatibles
+    WHERE sku='REP-MOD-SAM-A02S-A03-A03S'
+  ) THEN
+    RAISE EXCEPTION 'La vista de repuestos expone un producto inactivo';
+  END IF;
+
+END $;
+
+-- Todos los cambios de las pruebas negativas se descartan.
+ROLLBACK;
