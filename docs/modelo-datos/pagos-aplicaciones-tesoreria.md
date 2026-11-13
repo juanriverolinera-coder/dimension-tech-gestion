@@ -1,6 +1,6 @@
 # Modelo de datos — Pagos, aplicaciones y tesorería
 
-Estado: especificación funcional y relacional propuesta para revisión antes de generar migraciones SQL.
+Estado: especificación funcional acompañada por migración draft 0004 de índices de idempotencia/unicidad y test estructural SQL. La ejecución en PostgreSQL CI debe confirmarse; las reglas de saldo concurrente siguen requiriendo backend transaccional.
 
 ## 1. Objetivo y límites
 
@@ -28,25 +28,27 @@ La venta, la factura fiscal, el pago y el movimiento de fondos tienen estados in
 
 Una fila por cada operación financiera individual, no por carrito ni por orden completa.
 
-| Campo | Tipo PostgreSQL | Regla |
-|---|---|---|
-| id | UUID | PK |
-| tipo_operacion | VARCHAR(32) | cobro_cliente, pago_proveedor, devolucion_cliente, devolucion_proveedor, contracargo, transferencia_interna, ajuste |
-| estado | VARCHAR(24) | iniciada, pendiente, aprobada, rechazada, cancelada, expirada, reembolsada, contracargo, resultado_desconocido |
-| medio_pago_id | UUID | FK medios_pago; nullable solo para movimientos que no representan un medio de pago |
-| cuenta_tesoreria_id | UUID | FK tesoreria_cuentas; cuenta que recibe/entrega fondos, nullable mientras no se determine |
-| terminal_operacion_id | UUID | FK terminal_operaciones; nullable si no interviene terminal |
-| proveedor | VARCHAR(32) | mercado_pago, efectivo, transferencia_bancaria, otro |
-| cuenta_proveedor_ref | VARCHAR(128) | identificador no secreto de la cuenta del proveedor |
-| id_externo | VARCHAR(128) | ID de transacción externa; nullable antes de recibirlo |
-| referencia_interna | VARCHAR(64) | identificador interno único de correlación |
-| clave_idempotencia | VARCHAR(128) | obligatoria para solicitudes externas; única por proveedor/ambiente |
-| importe | NUMERIC(18,2) | mayor que cero |
-| moneda | CHAR(3) | código ISO 4217 |
-| iniciado_en | TIMESTAMPTZ | UTC |
-| confirmado_en | TIMESTAMPTZ | UTC; solo cuando el resultado queda confirmado |
-| creado_por | UUID | FK usuarios; nullable para webhook/proceso de sistema según auditoría |
-| created_at / updated_at | TIMESTAMPTZ | UTC |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| tipo_operacion | VARCHAR(32) | No | cobro_cliente, pago_proveedor, devolucion_cliente, devolucion_proveedor, contracargo, transferencia_interna, ajuste |
+| estado | VARCHAR(24) | No | iniciada, pendiente, aprobada, rechazada, cancelada, expirada, reembolsada, contracargo, resultado_desconocido |
+| medio_pago_id | UUID | Sí | FK medios_pago; nullable solo para movimientos que no representan un medio de pago |
+| cuenta_tesoreria_id | UUID | Sí | FK tesoreria_cuentas; cuenta que recibe/entrega fondos, nullable mientras no se determine |
+| terminal_operacion_id | UUID | Sí | FK terminal_operaciones; nullable si no interviene terminal |
+| proveedor | VARCHAR(32) | No | mercado_pago, efectivo, transferencia_bancaria, otro |
+| ambiente | VARCHAR(12) | No | prueba, produccion; obligatorio para integraciones externas, prueba por defecto en datos de homologación |
+| cuenta_proveedor_ref | VARCHAR(128) | Sí | identificador no secreto de la cuenta del proveedor |
+| id_externo | VARCHAR(128) | Sí | ID de transacción externa; nullable antes de recibirlo |
+| referencia_interna | VARCHAR(64) | No | identificador interno único de correlación |
+| clave_idempotencia | VARCHAR(128) | Sí | obligatoria para solicitudes externas; única por proveedor/ambiente |
+| importe | NUMERIC(18,2) | No | mayor que cero |
+| moneda | CHAR(3) | No | código ISO 4217 |
+| iniciado_en | TIMESTAMPTZ | No | UTC |
+| confirmado_en | TIMESTAMPTZ | Sí | UTC; solo cuando el resultado queda confirmado |
+| creado_por | UUID | Sí | FK usuarios; nullable para webhook/proceso de sistema según auditoría |
+| creado_en | TIMESTAMPTZ | No | UTC |
+| actualizado_en | TIMESTAMPTZ | No | UTC |
 
 Restricciones:
 - `importe > 0`.
@@ -60,45 +62,47 @@ Restricciones:
 
 Representa una obligación o crédito comercial abierto. No es un pago ni un movimiento de tesorería.
 
-| Campo | Tipo PostgreSQL | Regla |
-|---|---|---|
-| id | UUID | PK |
-| tipo | VARCHAR(24) | deuda_cliente, credito_cliente, deuda_proveedor, credito_proveedor |
-| cliente_id | UUID | FK clientes; según tipo |
-| proveedor_id | UUID | FK proveedores; según tipo |
-| venta_id | UUID | FK ventas; origen posible |
-| orden_id | UUID | FK ordenes; origen posible |
-| factura_proveedor_id | UUID | FK proveedor_facturas; origen posible |
-| documento_relacionado_id | UUID | FK a documento de cuenta corriente, para notas/ajustes relacionados |
-| fecha_emision | DATE | fecha civil |
-| fecha_vencimiento | DATE | nullable |
-| importe_original | NUMERIC(18,2) | mayor que cero |
-| moneda | CHAR(3) | ISO 4217 |
-| estado | VARCHAR(20) | abierto, parcialmente_cancelado, cancelado, vencido, anulado |
-| creado_en | TIMESTAMPTZ | UTC |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| tipo | VARCHAR(24) | No | deuda_cliente, credito_cliente, deuda_proveedor, credito_proveedor |
+| cliente_id | UUID | Sí | FK clientes; según tipo |
+| proveedor_id | UUID | Sí | FK proveedores; según tipo |
+| venta_id | UUID | Sí | FK ventas; origen posible |
+| orden_id | UUID | Sí | FK ordenes; origen posible |
+| proveedor_factura_id | UUID | Sí | FK proveedor_facturas; origen posible |
+| numero_documento | VARCHAR(32) | No | identificador único del documento dentro de su ámbito de numeración |
+| creado_por | UUID | Sí | FK usuarios; nullable para proceso de sistema auditado |
+| documento_relacionado_id | UUID | Sí | FK documentos_cuenta_corriente; autorreferencia para notas/ajustes relacionados |
+| fecha_emision | DATE | No | fecha civil |
+| fecha_vencimiento | DATE | Sí | nullable |
+| importe_original | NUMERIC(18,2) | No | mayor que cero |
+| moneda | CHAR(3) | No | ISO 4217 |
+| estado | VARCHAR(20) | No | abierto, parcialmente_cancelado, cancelado, vencido, anulado |
+| creado_en | TIMESTAMPTZ | No | UTC |
 
 Reglas:
 - Para cada fila debe existir exactamente un tercero válido y al menos un origen comercial tipado válido, conforme al tipo del documento. Implementar CHECKs y FKs específicos; no usar un par genérico `tipo_origen + origen_id` como relación crítica.
 - El saldo pendiente se calcula: importe original menos aplicaciones vigentes, más/minus ajustes documentales válidos. No mantener un saldo editable como fuente de verdad.
-- La factura fiscal se vincula al documento comercial/fiscal que corresponda, pero no se usa como sustituto de la obligación ni del pago.
+- La factura fiscal se vincula al documento comercial/fiscal que corresponda, pero no se usa como sustituto de la obligación ni del pago. El nombre canónico de la FK a proveedor es proveedor_factura_id.
 
 ### 3.3 `pagos_aplicaciones`
 
 Distribuye una operación de pago entre documentos de cuenta corriente. Permite pagos parciales y pagos que cubren varias obligaciones.
 
-| Campo | Tipo PostgreSQL | Regla |
-|---|---|---|
-| id | UUID | PK |
-| operacion_pago_id | UUID | FK operaciones_pago |
-| documento_cuenta_corriente_id | UUID | FK documentos_cuenta_corriente |
-| importe_aplicado_pago | NUMERIC(18,2) | importe consumido de la operación |
-| moneda_pago | CHAR(3) | ISO 4217 |
-| importe_aplicado_documento | NUMERIC(18,2) | importe cancelado en moneda del documento |
-| moneda_documento | CHAR(3) | ISO 4217 |
-| tipo_cambio_snapshot | NUMERIC(18,6) | obligatorio si las monedas difieren |
-| aplicado_en | TIMESTAMPTZ | UTC |
-| aplicado_por | UUID | FK usuarios |
-| reversa_de_id | UUID | FK pagos_aplicaciones; nullable |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| operacion_pago_id | UUID | No | FK operaciones_pago |
+| documento_cuenta_corriente_id | UUID | No | FK documentos_cuenta_corriente |
+| importe_aplicado_pago | NUMERIC(18,2) | No | importe consumido de la operación |
+| moneda_pago | CHAR(3) | No | ISO 4217 |
+| importe_aplicado_documento | NUMERIC(18,2) | No | importe cancelado en moneda del documento |
+| moneda_documento | CHAR(3) | No | ISO 4217 |
+| tipo_cambio_snapshot | NUMERIC(18,6) | Sí | obligatorio si las monedas difieren |
+| aplicado_en | TIMESTAMPTZ | No | UTC |
+| aplicado_por | UUID | No | FK usuarios |
+| reversa_de_id | UUID | Sí | FK pagos_aplicaciones; nullable |
 
 Reglas:
 - Si las monedas coinciden, ambos importes deben coincidir y el tipo de cambio debe ser 1.
@@ -111,21 +115,21 @@ Reglas:
 
 Libro financiero append-only de fondos por cuenta. Es la fuente de verdad para caja física, bancos y cuentas virtuales.
 
-| Campo | Tipo PostgreSQL | Regla |
-|---|---|---|
-| id | UUID | PK |
-| cuenta_tesoreria_id | UUID | FK tesoreria_cuentas |
-| operacion_pago_id | UUID | FK operaciones_pago; nullable para ajustes/transferencias internas según diseño |
-| transferencia_id | UUID | FK transferencia interna; nullable |
-| tipo_movimiento | VARCHAR(32) | ingreso_bruto, egreso, comision, retencion, devolucion, contracargo, transferencia_entrada, transferencia_salida, ajuste |
-| sentido | VARCHAR(8) | ingreso o egreso |
-| importe | NUMERIC(18,2) | mayor que cero |
-| moneda | CHAR(3) | ISO 4217 |
-| fecha_hora | TIMESTAMPTZ | UTC |
-| referencia_externa | VARCHAR(128) | nullable |
-| movimiento_reversa_id | UUID | FK tesoreria_movimientos; nullable |
-| creado_por | UUID | FK usuarios o actor de sistema auditado |
-| creado_en | TIMESTAMPTZ | UTC |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| cuenta_tesoreria_id | UUID | No | FK tesoreria_cuentas |
+| operacion_pago_id | UUID | Sí | FK operaciones_pago; nullable para ajustes/transferencias internas según diseño |
+| transferencia_id | UUID | Sí | FK transferencias_tesoreria; nullable |
+| tipo_movimiento | VARCHAR(32) | No | ingreso_bruto, egreso, comision, retencion, devolucion, contracargo, transferencia_entrada, transferencia_salida, ajuste |
+| sentido | VARCHAR(8) | No | ingreso o egreso |
+| importe | NUMERIC(18,2) | No | mayor que cero |
+| moneda | CHAR(3) | No | ISO 4217 |
+| fecha_hora | TIMESTAMPTZ | No | UTC |
+| referencia_externa | VARCHAR(128) | Sí | nullable |
+| movimiento_reversa_id | UUID | Sí | FK tesoreria_movimientos; nullable |
+| creado_por | UUID | No | FK usuarios o actor de sistema auditado |
+| creado_en | TIMESTAMPTZ | No | UTC |
 
 Reglas:
 - No editar ni borrar movimientos confirmados; correcciones mediante reversa/compensación.
@@ -138,23 +142,24 @@ Reglas:
 
 Representa la orden enviada a la terminal Point, incluso si no termina en cobro.
 
-| Campo | Tipo PostgreSQL | Regla |
-|---|---|---|
-| id | UUID | PK |
-| integracion_terminal_id | UUID | FK integraciones_terminales |
-| proveedor | VARCHAR(32) | mercado_pago |
-| ambiente | VARCHAR(12) | prueba o produccion |
-| orden_externa_id | VARCHAR(128) | ID de order de Mercado Pago |
-| terminal_id_externo | VARCHAR(128) | ID devuelto por terminals API |
-| referencia_externa | VARCHAR(64) | única por orden; sin datos personales |
-| clave_idempotencia | VARCHAR(128) | única por integración/ambiente |
-| importe | NUMERIC(18,2) | mayor que cero |
-| moneda | CHAR(3) | ISO 4217 |
-| estado | VARCHAR(24) | creada, en_terminal, procesada, cancelacion_pendiente, cancelada, fallida, expirada, reembolsada, desconocida |
-| expira_en | TIMESTAMPTZ | UTC |
-| solicitado_en | TIMESTAMPTZ | UTC |
-| actualizado_en | TIMESTAMPTZ | UTC |
-| request_saneado / response_saneada | JSONB | payload sin tokens ni secretos |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| integracion_terminal_id | UUID | No | FK integraciones_terminales |
+| proveedor | VARCHAR(32) | No | mercado_pago |
+| ambiente | VARCHAR(12) | No | prueba o produccion |
+| orden_externa_id | VARCHAR(128) | Sí | ID de order de Mercado Pago |
+| terminal_id_externo | VARCHAR(128) | Sí | ID devuelto por terminals API |
+| referencia_externa | VARCHAR(64) | No | única por orden; sin datos personales |
+| clave_idempotencia | VARCHAR(128) | No | única por integración/ambiente |
+| importe | NUMERIC(18,2) | No | mayor que cero |
+| moneda | CHAR(3) | No | ISO 4217 |
+| estado | VARCHAR(24) | No | creada, en_terminal, procesada, cancelacion_pendiente, cancelada, fallida, expirada, reembolsada, desconocida |
+| expira_en | TIMESTAMPTZ | Sí | UTC |
+| solicitado_en | TIMESTAMPTZ | No | UTC |
+| actualizado_en | TIMESTAMPTZ | No | UTC |
+| request_saneado | JSONB | No | Payload de solicitud saneado, sin tokens ni secretos |
+| response_saneada | JSONB | Sí | Payload de respuesta saneado, nullable hasta obtener respuesta |
 
 Restricciones:
 - `orden_externa_id` única por cuenta y ambiente cuando exista.
@@ -164,21 +169,21 @@ Restricciones:
 
 ### 3.6 `webhook_eventos`
 
-| Campo | Tipo PostgreSQL | Regla |
-|---|---|---|
-| id | UUID | PK |
-| proveedor | VARCHAR(32) | mercado_pago |
-| cuenta_proveedor_ref | VARCHAR(128) | no secreto |
-| id_evento_externo | VARCHAR(128) | identificador de evento/recurso según contrato |
-| tipo_evento | VARCHAR(64) | por ejemplo order.processed |
-| recurso_externo_id | VARCHAR(128) | order ID |
-| firma_valida | BOOLEAN | obligatorio |
-| recibido_en | TIMESTAMPTZ | UTC |
-| procesado_en | TIMESTAMPTZ | nullable |
-| estado_procesamiento | VARCHAR(20) | recibido, validado, procesando, procesado, error, descartado |
-| intentos | INTEGER | >= 0 |
-| error_saneado | TEXT | sin secretos ni datos sensibles |
-| payload_saneado | JSONB | datos necesarios, minimizados |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| proveedor | VARCHAR(32) | No | mercado_pago |
+| cuenta_proveedor_ref | VARCHAR(128) | Sí | no secreto |
+| id_evento_externo | VARCHAR(160) | No | identificador de evento/recurso según contrato |
+| tipo_evento | VARCHAR(80) | No | por ejemplo order.processed o eventos de mensajería |
+| recurso_externo_id | VARCHAR(160) | Sí | ID de order o recurso del proveedor |
+| firma_valida | BOOLEAN | No | obligatorio |
+| recibido_en | TIMESTAMPTZ | No | UTC |
+| procesado_en | TIMESTAMPTZ | Sí | nullable |
+| estado_procesamiento | VARCHAR(20) | No | recibido, validado, procesando, procesado, error, descartado |
+| intentos | INTEGER | No | >= 0 |
+| error_saneado | TEXT | Sí | sin secretos ni datos sensibles |
+| payload_saneado | JSONB | Sí | datos necesarios, minimizados |
 
 Reglas:
 - Validar la firma `x-signature` antes de procesar el evento.
@@ -190,14 +195,14 @@ Reglas:
 
 Libro operativo de movimientos de efectivo de una caja física.
 
-| Campo | Tipo PostgreSQL | Regla |
-|---|---|---|
-| id | UUID | PK |
-| caja_id | UUID | FK cajas |
-| caja_sesion_id | UUID | FK caja_sesiones |
-| tesoreria_movimiento_id | UUID | FK tesoreria_movimientos, UNIQUE |
-| tipo_movimiento | VARCHAR(32) | cobro, devolucion, gasto, retiro, ingreso, ajuste |
-| creado_en | TIMESTAMPTZ | UTC |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| caja_id | UUID | No | FK cajas |
+| caja_sesion_id | UUID | No | FK caja_sesiones |
+| tesoreria_movimiento_id | UUID | No | FK tesoreria_movimientos, UNIQUE |
+| tipo_movimiento | VARCHAR(32) | No | cobro, devolucion, gasto, retiro, ingreso, ajuste |
+| creado_en | TIMESTAMPTZ | No | UTC |
 
 Reglas:
 - No crear una segunda fila financiera independiente: debe referenciar el movimiento de tesorería correspondiente.
@@ -227,7 +232,13 @@ Reglas:
 - `caja_movimientos(tesoreria_movimiento_id)` UNIQUE.
 - Índices por fecha, estado, cuenta de tesorería, tercero y documento abierto para conciliación y consultas operativas.
 
-## 6. Decisiones pendientes antes de migraciones
+## 6. Integridad incorporada en la migración 0004
+
+Se agregaron índices únicos para referencia interna, ID externo e idempotencia de operaciones de pago; idempotencia y order externa de terminales; deduplicación de webhooks; reversas directas de aplicaciones/movimientos; y un único ingreso bruto principal por operación. También se agregaron índices de consulta para aplicaciones, tesorería, estados de pago y webhooks pendientes.
+
+Estos índices impiden duplicados, pero no reemplazan las validaciones transaccionales entre varias filas. El backend deberá bloquear o validar atómicamente el saldo disponible de la operación y el saldo pendiente del documento, y confirmar pago + movimiento de tesorería + aplicaciones en una misma transacción. Los webhooks deben verificarse criptográficamente y reconciliarse consultando el recurso al proveedor.
+
+## 7. Decisiones pendientes antes de migraciones
 
 - Confirmar el catálogo final de medios de pago y cuentas de tesorería.
 - Definir si cada tipo de documento de cuenta corriente tendrá tabla origen independiente o una tabla común con FKs tipadas y CHECKs.
@@ -235,4 +246,4 @@ Reglas:
 - Validar con contador el tratamiento de comisiones, retenciones, contracargos y conciliación de liquidaciones de Mercado Pago.
 - Cerrar nombres definitivos, enums/lookups, nulabilidad y reglas de borrado antes de generar SQL.
 
-No se incluyen credenciales, tokens ni datos reales de clientes.
+No se incluyen credenciales, tokens ni datos reales de clientes. La migración permanece en rama de desarrollo hasta superar CI, pruebas de integración y revisión.

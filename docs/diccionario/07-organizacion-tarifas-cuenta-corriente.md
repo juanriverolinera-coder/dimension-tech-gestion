@@ -69,34 +69,9 @@ Valores por tipo de reparación, modelo/segmento o servicio.
 
 CHECK según formula_tipo: importe fijo exige importe; porcentaje exige porcentaje; fórmula controlada requiere configuración validada. Se pueden tener detalles genéricos y específicos; la regla de precedencia debe ser determinista.
 
-## 4. `documentos_cuenta_corriente`
-Obligaciones y créditos comerciales para clientes/proveedores. Es la fuente del saldo abierto; no es un movimiento de tesorería.
+## 4. Documentos de cuenta corriente
 
-| Campo | Tipo | Nulo | Regla |
-|---|---|---:|---|
-| id | UUID | No | PK |
-| tipo | VARCHAR(24) | No | deuda_cliente, credito_cliente, deuda_proveedor, credito_proveedor |
-| cliente_id | UUID | Sí | FK clientes |
-| proveedor_id | UUID | Sí | FK proveedores |
-| venta_id | UUID | Sí | FK ventas |
-| orden_id | UUID | Sí | FK ordenes |
-| proveedor_factura_id | UUID | Sí | FK proveedor_facturas |
-| documento_relacionado_id | UUID | Sí | FK documentos_cuenta_corriente |
-| numero_documento | VARCHAR(32) | No | Único |
-| fecha_emision | DATE | No |  |
-| fecha_vencimiento | DATE | Sí |  |
-| importe_original | NUMERIC(18,2) | No | > 0 |
-| moneda | CHAR(3) | No | ISO 4217 |
-| estado | VARCHAR(20) | No | abierto, parcialmente_cancelado, cancelado, vencido, anulado |
-| creado_en | TIMESTAMPTZ | No | UTC |
-| creado_por | UUID | Sí | FK usuarios |
-
-Reglas de origen y tercero:
-- Debe existir exactamente un tercero: cliente_id XOR proveedor_id.
-- Para deuda/credito_cliente, el origen permitido es venta_id XOR orden_id o documento_relacionado_id según tipo documental; para deuda/credito_proveedor, el origen es proveedor_factura_id o documento_relacionado_id. Aplicar CHECKs por tipo.
-- Saldo pendiente = importe original menos aplicaciones vigentes y créditos/reversiones documentales. No almacenar saldo editable.
-- Las aplicaciones usan `pagos_aplicaciones`; pagos parciales y múltiples permitidos.
-- Si el origen es orden de reparación, registrar el documento comercial de la orden; no crear deuda duplicada por cada estado o presupuesto.
+La definición canónica de `documentos_cuenta_corriente`, sus campos, FKs, aplicaciones, reglas de saldo y restricciones se mantiene exclusivamente en [Pagos, aplicaciones y tesorería](../modelo-datos/pagos-aplicaciones-tesoreria.md). Este documento no duplica su estructura para evitar divergencias. Los documentos comerciales de clientes y proveedores se originan según las reglas tipadas definidas allí.
 
 ## 5. `transferencias_tesoreria`
 Agrupa los dos movimientos de una transferencia entre cuentas propias.

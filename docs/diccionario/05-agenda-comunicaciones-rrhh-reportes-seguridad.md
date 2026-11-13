@@ -70,10 +70,9 @@ Exigir exactamente un participante persona/empleado según modelo final; no dupl
 | estado | VARCHAR(20) | No | pendiente, asignada, en_curso, en_espera, para_revisar, completada, cancelada |
 | prioridad | VARCHAR(16) | No | baja, normal, alta, urgente |
 | vence_en | TIMESTAMPTZ | Sí | UTC |
-| origen_tipo | VARCHAR(24) | Sí | catálogo de módulo |
 | orden_id | UUID | Sí | FK ordenes |
 | venta_id | UUID | Sí | FK ventas |
-| compra_id | UUID | Sí | FK ordenes_compra |
+| orden_compra_id | UUID | Sí | FK ordenes_compra |
 | responsable_id | UUID | Sí | FK empleados |
 | creada_por | UUID | No | FK usuarios |
 | completada_en | TIMESTAMPTZ | Sí | UTC |
@@ -81,7 +80,7 @@ Exigir exactamente un participante persona/empleado según modelo final; no dupl
 | motivo_cancelacion | TEXT | Sí |  |
 | creado_en | TIMESTAMPTZ | No | UTC |
 
-CHECK: como máximo un origen tipado. La tarea no sustituye el estado del origen.
+CHECK: como máximo una entre orden_id, venta_id y orden_compra_id. La tarea no sustituye el estado del origen.
 
 ### `tarea_participantes`
 | Campo | Tipo | Nulo | Regla |
@@ -299,22 +298,8 @@ Un "sí" solo aprueba presupuesto si se identifica inequívocamente versión, cl
 | otorgado_en | TIMESTAMPTZ | Sí | UTC |
 | revocado_en | TIMESTAMPTZ | Sí | UTC |
 
-### `webhook_eventos`
-| Campo | Tipo | Nulo | Regla |
-|---|---|---:|---|
-| id | UUID | No | PK |
-| proveedor | VARCHAR(32) | No |  |
-| cuenta_proveedor_ref | VARCHAR(128) | Sí | No secreto |
-| id_evento_externo | VARCHAR(160) | No |  |
-| tipo_evento | VARCHAR(80) | No |  |
-| recurso_externo_id | VARCHAR(160) | Sí |  |
-| firma_valida | BOOLEAN | No |  |
-| payload_saneado | JSONB | Sí | Sin credenciales ni datos innecesarios |
-| estado_procesamiento | VARCHAR(20) | No | recibido, validado, procesando, procesado, error, descartado |
-| intentos | INTEGER | No | >= 0 |
-| recibido_en | TIMESTAMPTZ | No | UTC |
-| procesado_en | TIMESTAMPTZ | Sí | UTC |
-| error_saneado | TEXT | Sí |  |
+### Webhooks compartidos
+La definición canónica de `webhook_eventos` para Mercado Pago y canales de comunicación se encuentra en [Pagos, aplicaciones y tesorería](../modelo-datos/pagos-aplicaciones-tesoreria.md). Cada proveedor/cuenta conserva su identificador externo, firma, payload saneado y estado de procesamiento.
 
 ### `costos_mensajeria`
 | Campo | Tipo | Nulo | Regla |
@@ -553,7 +538,18 @@ RRHH no reemplaza liquidación formal de sueldos. Reglas laborales, licencias y 
 Unique (sucursal_id,fecha,metrica_codigo,dimension) mediante hash/normalización de dimensión. Agregados reconstruibles desde fuentes.
 
 ### `metricas_mensuales`
-Misma estructura de `metricas_diarias`, con `periodo DATE` al primer día del mes y unique por sucursal/periodo/métrica/dimensión.
+| Campo | Tipo | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| sucursal_id | UUID | No | FK sucursales |
+| periodo | DATE | No | Primer día del mes calendario |
+| metrica_codigo | VARCHAR(48) | No |  |
+| dimension | JSONB | No | Dimensiones acotadas |
+| valor | NUMERIC(20,4) | No |  |
+| moneda | CHAR(3) | Sí | Si métrica monetaria |
+| calculado_en | TIMESTAMPTZ | No | UTC |
+
+Unique (sucursal_id,periodo,metrica_codigo,dimension) mediante hash/normalización de dimensión. Agregados reconstruibles desde fuentes.
 
 ### `metas_comerciales`
 | Campo | Tipo | Nulo | Regla |
@@ -759,8 +755,14 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | severidad | VARCHAR(16) | No | info, advertencia, alta, critica |
 | titulo | VARCHAR(160) | No |  |
 | detalle | TEXT | Sí |  |
-| entidad | VARCHAR(80) | Sí |  |
-| entidad_id | UUID | Sí |  |
+| orden_id | UUID | Sí | FK ordenes |
+| venta_id | UUID | Sí | FK ventas |
+| tarea_id | UUID | Sí | FK tareas |
+| agenda_evento_id | UUID | Sí | FK agenda_eventos |
+| cliente_id | UUID | Sí | FK clientes |
+| producto_id | UUID | Sí | FK productos |
+| comprobante_fiscal_id | UUID | Sí | FK comprobantes_fiscales |
+| empleado_id | UUID | Sí | FK empleados |
 | estado | VARCHAR(16) | No | nueva, vista, asignada, resuelta, descartada |
 | asignada_a | UUID | Sí | FK usuarios |
 | creada_en | TIMESTAMPTZ | No | UTC |
@@ -774,8 +776,14 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | tipo | VARCHAR(40) | No |  |
 | titulo | VARCHAR(160) | No |  |
 | cuerpo | TEXT | Sí |  |
-| referencia_tipo | VARCHAR(40) | Sí |  |
-| referencia_id | UUID | Sí |  |
+| orden_id | UUID | Sí | FK ordenes |
+| venta_id | UUID | Sí | FK ventas |
+| tarea_id | UUID | Sí | FK tareas |
+| agenda_evento_id | UUID | Sí | FK agenda_eventos |
+| cliente_id | UUID | Sí | FK clientes |
+| producto_id | UUID | Sí | FK productos |
+| comprobante_fiscal_id | UUID | Sí | FK comprobantes_fiscales |
+| empleado_id | UUID | Sí | FK empleados |
 | leida_en | TIMESTAMPTZ | Sí | UTC |
 | creada_en | TIMESTAMPTZ | No | UTC |
 
@@ -807,8 +815,10 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | observaciones | TEXT | Sí |  |
 | ejecutada_por | UUID | No | FK usuarios |
 
+CHECK en alertas y notificaciones: como máximo una referencia tipada; las alertas de sistema pueden no tener entidad vinculada. La restricción SQL debe sumar los indicadores IS NOT NULL de las ocho FK y exigir un total <= 1.
+
 ## 7. Pendientes de revisión antes de SQL
-- Separar las relaciones polimórficas restantes (`origen_tipo/origen_id`, referencias genéricas de alertas/notificaciones) en FKs tipadas o tablas puente.
+- Los CHECKs de exclusión mutua de alertas y notificaciones ya están especificados; convertirlos en constraints SQL y probar los ocho vínculos.
 - Revisar minimización/retención de datos personales, médicos, laborales y de contacto con asesoramiento legal.
 - Definir multiempresa/multisucursal: alcance global, sucursal y aislamiento de datos.
 - Definir el motor de búsqueda de reportes: vistas controladas, no SQL arbitrario.

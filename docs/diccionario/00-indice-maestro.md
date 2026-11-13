@@ -11,6 +11,7 @@ Estado: consolidación de diccionarios por dominio. Esta documentación es la fu
 6. [Caja, fiscalidad, integraciones y archivos](06-caja-fiscal-integraciones-archivos.md)
 7. [Pagos, aplicaciones y tesorería](../modelo-datos/pagos-aplicaciones-tesoreria.md)
 8. [Organización, sucursales, tarifas y cuenta corriente](07-organizacion-tarifas-cuenta-corriente.md)
+9. [Auditoría transversal de integridad relacional](08-auditoria-integridad-relacional.md)
 
 ## Convenciones obligatorias
 - PostgreSQL; UUID PK; FKs tipadas; timestamps UTC.
@@ -48,3 +49,9 @@ Estado: consolidación de diccionarios por dominio. Esta documentación es la fu
 
 ## Regla de salida
 No se considera terminado por la cantidad de tablas. El diccionario queda aprobado cuando no hay FK genéricas críticas, todas las tablas tienen campos/tipos/nulabilidad/reglas/índices, los estados y permisos están cerrados, y el esquema SQL generado pasa validación automática.
+
+## Implementación y validación técnica
+- [Auditoría transversal de integridad relacional](08-auditoria-integridad-relacional.md)
+- [DDL PostgreSQL inicial](../../db/migrations/0001_initial_schema_draft.sql)
+- [Constraints estructurales iniciales](../../db/migrations/0002_integrity_constraints_draft.sql)
+- [Plan de pruebas de integración PostgreSQL](../pruebas/00-plan-pruebas-integracion-postgresql.md)

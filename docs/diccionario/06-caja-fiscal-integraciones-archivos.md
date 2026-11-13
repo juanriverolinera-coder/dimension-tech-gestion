@@ -71,8 +71,8 @@ No permitir dos sesiones abiertas en el mismo puesto/caja salvo configuración e
 
 Entrega requiere doble confirmación; diferencia genera alerta y ajuste autorizado, no se oculta.
 
-### `caja_movimientos`
-La estructura detallada se encuentra en `pagos-aplicaciones-tesoreria.md`. Requiere FK UNIQUE a `tesoreria_movimientos`; no duplica el importe financiero.
+### Relación del libro operativo de caja
+La definición canónica de `caja_movimientos` se encuentra en `pagos-aplicaciones-tesoreria.md`. Requiere FK UNIQUE a `tesoreria_movimientos`; no duplica el importe financiero.
 
 ### `caja_cierres`
 | Campo | Tipo | Nulo | Regla |
@@ -399,8 +399,7 @@ No almacenar access token en esta tabla. Confirmar el terminal ID mediante API a
 | subido_en | TIMESTAMPTZ | No | UTC |
 | eliminado_logico_en | TIMESTAMPTZ | Sí | UTC |
 
-### `archivos_relaciones`
-No usar polimorfismo sin integridad para adjuntos críticos. Crear relaciones tipadas por dominio (por ejemplo `orden_documentos`, `tarea_adjuntos`, `documentos_empleados`) y mantener `archivos` como objeto físico común. Esta tabla genérica se omite del esquema final salvo que exista FK tipada verificable.
+Relaciones de archivos: no se crea una tabla genérica `archivos_relaciones`. Los adjuntos se vinculan mediante relaciones tipadas por dominio (`orden_documentos`, `tarea_adjuntos`, `documentos_empleados`), mientras `archivos` conserva el objeto físico común.
 
 ### `outbox_eventos`
 | Campo | Tipo | Nulo | Regla |
@@ -409,8 +408,9 @@ No usar polimorfismo sin integridad para adjuntos críticos. Crear relaciones ti
 | dispositivo_id | UUID | No | FK dispositivos_acceso |
 | usuario_id | UUID | No | FK usuarios |
 | evento_tipo | VARCHAR(64) | No |  |
-| entidad_tipo | VARCHAR(64) | No |  |
-| entidad_id | UUID | No | UUID local; validar tipo por handler |
+| orden_id | UUID | Sí | FK ordenes; borrador de orden/recepción |
+| tarea_id | UUID | Sí | FK tareas; tarea operativa |
+| agenda_evento_id | UUID | Sí | FK agenda_eventos; evento de agenda |
 | clave_idempotencia | VARCHAR(128) | No | UNIQUE por dispositivo |
 | payload_saneado | JSONB | No | No operaciones financieras confirmadas offline |
 | creado_en | TIMESTAMPTZ | No | UTC |
@@ -418,7 +418,7 @@ No usar polimorfismo sin integridad para adjuntos críticos. Crear relaciones ti
 | estado | VARCHAR(16) | No | pendiente, sincronizado, conflicto, rechazado |
 | detalle_conflicto | TEXT | Sí |  |
 
-Offline: solo consultas cacheadas y borradores operativos autorizados; no confirmar cobros, caja, stock ni fiscalidad. UUID por evento, usuario, dispositivo, timestamp, deduplicación y resolución explícita de conflictos.
+CHECK: exactamente uno entre orden_id, tarea_id y agenda_evento_id. Offline: solo consultas cacheadas y borradores operativos autorizados; no confirmar cobros, caja, stock ni fiscalidad. UUID por evento, usuario, dispositivo, timestamp, deduplicación y resolución explícita de conflictos.
 
 ## 6. Pendientes antes de migraciones
 - Revisar tablas/campos con relación origen polimórfica; reemplazar por FK tipadas o quitar.

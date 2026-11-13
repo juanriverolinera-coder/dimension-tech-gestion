@@ -133,15 +133,18 @@ Libro append-only de todo cambio de cantidad física.
 | sentido | VARCHAR(8) | No | entrada, salida |
 | costo_unitario_snapshot | NUMERIC(18,2) | Sí | costo histórico al movimiento |
 | moneda_costo | CHAR(3) | Sí | ISO 4217 |
-| origen_tipo | VARCHAR(32) | No | catálogo controlado |
-| origen_id | UUID | No | ID del origen; acompañar con FK tipada en tablas puente o validación de dominio |
+| orden_id | UUID | Sí | FK ordenes; origen de consumo de reparación |
+| venta_detalle_id | UUID | Sí | FK ventas_detalles; origen de salida por venta |
+| compra_recepcion_detalle_id | UUID | Sí | FK compras_recepciones_detalles; origen de ingreso |
+| inventario_devolucion_id | UUID | Sí | FK inventario_devoluciones; origen de devolución |
+| motivo_ajuste | TEXT | Sí | Obligatorio para apertura, ajuste o baja sin documento comercial |
 | referencia | VARCHAR(100) | Sí |  |
 | movimiento_relacionado_id | UUID | Sí | FK inventario_movimientos |
 | confirmado_por | UUID | Sí | FK usuarios |
 | confirmado_en | TIMESTAMPTZ | No | UTC |
 | idempotencia | VARCHAR(128) | Sí | UNIQUE por origen/acción |
 
-No editar ni borrar. Corrección con movimiento compensatorio relacionado. No usar origen polimórfico sin integridad: cada tipo de origen debe quedar validado por servicio y/o tablas puente tipadas; pendiente cerrar alternativa relacional en migración.
+No editar ni borrar. Corrección con movimiento compensatorio relacionado. CHECK: como máximo un origen tipado; exigir el FK correspondiente para recepcion_compra, venta, consumo_reparacion y devoluciones. Transferencias/reversiones usan movimiento_relacionado_id. Apertura, ajuste y baja sin origen comercial exigen motivo_ajuste y autorización. UNIQUE parcial de idempotencia por operación/origen.
 
 ## 9. `inventario_reservas`
 Bloqueo de stock disponible sin reducir cantidad física.
@@ -152,8 +155,8 @@ Bloqueo de stock disponible sin reducir cantidad física.
 | producto_id | UUID | No | FK productos |
 | deposito_id | UUID | No | FK depositos |
 | cantidad | NUMERIC(18,4) | No | > 0 |
-| origen_tipo | VARCHAR(24) | No | orden_reparacion, venta, reserva_cliente |
-| origen_id | UUID | No | ID origen validado por dominio |
+| orden_id | UUID | Sí | FK ordenes |
+| venta_id | UUID | Sí | FK ventas |
 | estado | VARCHAR(16) | No | activa, consumida, liberada, vencida |
 | reservada_por | UUID | No | FK usuarios |
 | reservada_en | TIMESTAMPTZ | No | UTC |
@@ -161,7 +164,7 @@ Bloqueo de stock disponible sin reducir cantidad física.
 | liberada_en | TIMESTAMPTZ | Sí | UTC |
 | motivo_liberacion | TEXT | Sí |  |
 
-Una reserva activa resta disponible, no físico. Consumo convierte reserva en movimiento de salida; liberación no mueve stock físico.
+CHECK: exactamente uno entre orden_id y venta_id. Una reserva activa resta disponible, no físico. Consumo convierte reserva en movimiento de salida; liberación no mueve stock físico. No se modela reserva_cliente hasta que exista su entidad comercial y FK.
 
 ## 10. `proveedor_listas_precios`
 Cabecera de lista recibida de proveedor.
@@ -295,3 +298,32 @@ CHECK exige exactamente un origen según tipo. Producto devuelto entra primero e
 - Cerrar la integridad FK de los orígenes de `inventario_movimientos` y `inventario_reservas`; evitar polimorfismo sin FK.
 - Definir depósito inicial y catálogo de categorías/SKU.
 - Confirmar umbral de obsolescencia de lista de precios y moneda de referencia por producto.
+
+## 18. Catálogo inicial de equipos y equivalencias
+
+La migración `0005_device_parts_catalog_seed.sql` precarga marcas de teléfonos (Samsung, Motorola, Xiaomi, Apple, Huawei, TCL, ZTE, Infinix, Tecno, Nokia, LG y Sony), modelos con códigos de fabricante cuando la fuente los publica, y fichas iniciales de módulos y placas de carga.
+
+- `productos_compatibilidades` permite buscar repuestos desde el modelo seleccionado en recepción.
+- `productos_compatibilidades_fuentes` conserva proveedor, URL, texto de referencia y fecha de consulta para auditar de dónde salió cada sugerencia.
+- Todas las compatibilidades importadas comienzan con `validado=false`: son sugerencias, no una garantía. El técnico debe confirmar código exacto, variante 4G/5G, revisión de placa, flex, marco, tipo de conector y distribución de componentes.
+- No se carga stock físico, costo ni precio inventado. Las fichas quedan disponibles en el maestro de productos para completar posteriormente cantidades, costos, precios y depósito.
+- Las placas USB-C no se agrupan por cantidad de pines ni por forma del conector. La cantidad de pines por sí sola no acredita compatibilidad eléctrica o mecánica.
+- Los modelos A03, A03 Core y A03s se mantienen separados. La compatibilidad de módulo A02s/A03/A03s se precarga como sugerencia de catálogo, pero no se extiende a A03 Core ni A04e.
+
+Fuentes públicas consultadas para el primer lote: [Lalo Cell — módulos](https://lalocell.com.ar/), [Lalo Cell — placas de carga](https://lalocell.com.ar/placas-de-carga), [Wifix Argentina — placas de carga](https://www.wifixargentina.com.ar/placa-de-carga), [Cover Tec — catálogo](https://covertec.ar/cover-tec), [i2C Mayorista — repuestos](https://i2cmayorista.com.ar/repuestos/repuestos-100-originales-de-fabrica/), [Deixus — catálogo mayorista](https://deixuselectronica.com.ar/mayorista). Las listas comerciales cambian; antes de comprar, confirmar disponibilidad, revisión y código exacto con el proveedor.
+
+La ampliación del catálogo debe continuar por frecuencia real de ingreso al taller y evidencia de proveedores. Los modelos sin ficha confiable se pueden seleccionar como equipo, pero no deben mostrar equivalencias inventadas.
+
+
+La migración `0006_device_model_catalog_expansion.sql` amplía el selector con familias iPhone 8–17, más Samsung Galaxy A/M/S, Motorola E/G/Edge, Xiaomi Redmi/Note y modelos de Huawei, TCL, ZTE, Infinix y Tecno. La selección de un modelo no implica que ya exista una equivalencia de repuesto: el sistema solo sugerirá productos con una relación explícita cargada.
+
+
+La migración `0007_supplier_equivalences_expansion.sql` amplía el catálogo con referencias comerciales agrupadas de módulos Motorola Edge, Motorola G, Samsung A07, Realme, Infinix/Tecno y ZTE; agrega la batería Motorola PC50 para G14/G54 y las marcas Realme, OPPO, HONOR y Alcatel. Cada modelo recibe una relación propia con el producto compartido y su fuente. Ejemplos de agrupaciones publicadas: Realme C51/C53/Note 50; Infinix Hot 40/Hot 40 Pro/Tecno Spark 20 Pro; ZTE A52/A72 y A34/A54/A74; Motorola Edge 40/40 Neo/Edge 2024, Edge 50/50 Pro y Edge 60/60 Fusion/60s. Estas relaciones se importan como sugerencias no validadas, no como afirmación de intercambiabilidad garantizada.
+
+Fuentes adicionales consultadas: [Wifix Argentina — placas Samsung/Motorola por modelo y variante](https://www.wifixargentina.com.ar/placa-de-carga), [Comercial Antártica — catálogo de módulos](https://www.comercialantartica.com/shop), [Macrocell Mayorista — repuestos](https://www.macrocellmayorista.com.ar/repuestos), [Koyology — repuestos](https://koyology.com/), [i2C — pantallas y repuestos por modelo](https://www.i2cmayorista.com.ar/pantallas/), [Procel — búsqueda por modelo](https://www.procel.com.ar/buscar-por-modelo). La compatibilidad publicada por un comercio no sustituye el cotejo del código de pieza, revisión y forma física.
+
+
+La migración `0008_charge_board_revision_variants.sql` representa por separado las placas de carga Samsung A10s (M15/M16) y A20s (M12/M14), y las dos presentaciones comerciales publicadas para A52. La placa A10s genérica precargada previamente se marca inactiva para evitar que recepción elija una referencia ambigua. El selector puede mostrar varias opciones para el mismo teléfono, con la instrucción de cotejar la revisión impresa en la placa retirada.
+
+
+La migración `0009_reception_catalog_views.sql` incorpora las vistas `vw_recepcion_selector_modelos` y `vw_recepcion_repuestos_compatibles`. La primera entrega marca, modelo, código de fabricante y variante para el buscador de recepción. La segunda devuelve los repuestos asociados al modelo, categoría, notas de compatibilidad, estado de validación, fuentes comerciales y stock total disponible por producto. Solo expone marcas, modelos y productos activos; no crea ni modifica existencias. Las vistas usan `security_invoker` para respetar los permisos del usuario que consulta.
