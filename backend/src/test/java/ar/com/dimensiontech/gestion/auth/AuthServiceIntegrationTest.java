@@ -26,6 +26,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.purchases.PurchaseService purchases;
     @Autowired private ar.com.dimensiontech.gestion.cash.CashService cash;
     @Autowired private ar.com.dimensiontech.gestion.treasury.TreasuryService treasury;
+    @Autowired private ar.com.dimensiontech.gestion.treasury.BankReconciliationService reconciliations;
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesService sales;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
     @Autowired private ar.com.dimensiontech.gestion.suppliers.SupplierService suppliers;
@@ -205,6 +206,23 @@ class AuthServiceIntegrationTest {
                     estado VARCHAR(16), referencia VARCHAR(128), movimiento_salida_id UUID,
                     movimiento_entrada_id UUID, creada_por UUID, creada_en TIMESTAMPTZ,
                     confirmada_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.conciliaciones_bancarias (
+                    id UUID PRIMARY KEY, cuenta_tesoreria_id UUID, fecha_desde DATE, fecha_hasta DATE,
+                    moneda CHAR(3), saldo_inicial_extracto NUMERIC(18,2), saldo_final_extracto NUMERIC(18,2),
+                    saldo_final_libro NUMERIC(18,2), diferencia NUMERIC(18,2), referencia_extracto VARCHAR(128),
+                    estado VARCHAR(20), idempotencia VARCHAR(128), payload_hash CHAR(64),
+                    creado_por UUID, creado_en TIMESTAMPTZ, cerrado_por UUID, cerrado_en TIMESTAMPTZ,
+                    observaciones TEXT
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.conciliaciones_bancarias_detalles (
+                    id UUID PRIMARY KEY, conciliacion_id UUID, movimiento_tesoreria_id UUID,
+                    clave_externa VARCHAR(128), fecha_movimiento DATE, descripcion TEXT,
+                    importe NUMERIC(18,2), sentido VARCHAR(8), estado VARCHAR(20), creado_en TIMESTAMPTZ
                 )
                 """);
         jdbc.execute("""
@@ -1680,6 +1698,60 @@ class AuthServiceIntegrationTest {
         assertEquals("REVERSADA", jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.transferencias_tesoreria WHERE id = ?",
                 String.class, transfer.id()));
+    }
+
+    @Test
+    void bankReconciliationMatchesStatementLinesAndClosesOnlyBalancedStatements() {
+        UUID branch = UUID.randomUUID();
+        var bank = treasury.createBankAccount(adminSession,
+                new ar.com.dimensiontech.gestion.treasury.TreasuryService.CreateBankAccount(
+                        branch, "BANK-RECON-01", "Banco conciliación", "ARS", null, null));
+        UUID openingMovement = UUID.randomUUID();
+        UUID expenseMovement = UUID.randomUUID();
+        UUID incomeMovement = UUID.randomUUID();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_movimientos
+                    (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
+                     fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+                VALUES (?, ?, 'saldo_inicial', 'ingreso', 100.00, 'ARS', now(),
+                        'OPEN-RECON-01', ?, now(), 'recon-opening-01')
+                """, openingMovement, bank.id(), adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_movimientos
+                    (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
+                     fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+                VALUES (?, ?, 'transferencia_salida', 'egreso', 30.00, 'ARS', now(),
+                        'BANK-OUT-RECON-01', ?, now(), 'recon-out-01')
+                """, expenseMovement, bank.id(), adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_movimientos
+                    (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
+                     fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+                VALUES (?, ?, 'transferencia_entrada', 'ingreso', 30.00, 'ARS', now(),
+                        'BANK-IN-RECON-01', ?, now(), 'recon-in-01')
+                """, incomeMovement, bank.id(), adminUser);
+
+        var command = new ar.com.dimensiontech.gestion.treasury.BankReconciliationService.CreateCommand(
+                bank.id(), today, today, "ARS", new java.math.BigDecimal("0.00"),
+                new java.math.BigDecimal("100.00"), "EXTRACTO-001", "recon-key-001", null,
+                List.of(
+                    new ar.com.dimensiontech.gestion.treasury.BankReconciliationService.StatementLine(
+                        "OPEN-RECON-01", today, "Saldo inicial", new java.math.BigDecimal("100.00"), "ingreso"),
+                    new ar.com.dimensiontech.gestion.treasury.BankReconciliationService.StatementLine(
+                        "BANK-OUT-RECON-01", today, "Transferencia salida", new java.math.BigDecimal("30.00"), "egreso"),
+                    new ar.com.dimensiontech.gestion.treasury.BankReconciliationService.StatementLine(
+                        "BANK-IN-RECON-01", today, "Transferencia entrada", new java.math.BigDecimal("30.00"), "ingreso")));
+        var reconciliation = reconciliations.create(adminSession, command);
+        var replay = reconciliations.create(adminSession, command);
+        assertEquals(reconciliation.id(), replay.id());
+        assertEquals(3, reconciliation.matchedCount());
+        assertEquals(0, reconciliation.unmatchedCount());
+        assertEquals(new java.math.BigDecimal("0.00"), reconciliation.difference());
+
+        var closed = reconciliations.close(adminSession, reconciliation.id());
+        assertEquals("CONCILIADA", closed.state());
+        assertThrows(ResponseStatusException.class, () -> reconciliations.close(adminSession, reconciliation.id()));
     }
 
 }
