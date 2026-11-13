@@ -85,7 +85,7 @@ BEGIN
     (id, nombres, apellidos, tipo_documento, numero_documento, pais_documento,
      estado, creado_en, actualizado_en)
   VALUES
-    (v_persona, 'Fixture', 'Tarifas', 'DNI', 'TEST-' || replace(v_persona::text,'-',''),
+    (v_persona, 'Fixture', 'Tarifas', 'DNI', substr('T' || replace(v_persona::text,'-',''),1,32),
      'AR', 'ACTIVO', now(), now());
 
   INSERT INTO dimension_tech.usuarios
