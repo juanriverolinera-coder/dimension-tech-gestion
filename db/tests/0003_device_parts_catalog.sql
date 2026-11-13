@@ -57,6 +57,14 @@ BEGIN
       AND b.nombre='Motorola' AND m.nombre IN ('Moto G14','Moto G54')
   ) THEN RAISE EXCEPTION 'Falta equivalencia batería PC50 Motorola'; END IF;
 
+  IF (SELECT count(*) FROM dimension_tech.productos
+      WHERE sku IN ('REP-PIN-SAM-A10S-M15','REP-PIN-SAM-A10S-M16',
+                    'REP-PIN-SAM-A20S-M12','REP-PIN-SAM-A20S-M14')) <> 4
+  THEN RAISE EXCEPTION 'Las variantes M15/M16 y M12/M14 deben tener SKU separados'; END IF;
+
+  IF EXISTS (SELECT 1 FROM dimension_tech.productos WHERE sku='REP-PIN-SAM-A10S' AND estado='activo')
+  THEN RAISE EXCEPTION 'No debe quedar activa la placa A10s genérica que oculta las variantes M15/M16'; END IF;
+
   IF EXISTS (SELECT 1 FROM dimension_tech.productos_compatibilidades WHERE validado) THEN
     RAISE EXCEPTION 'Las compatibilidades importadas no deben marcarse como validadas automáticamente';
   END IF;
