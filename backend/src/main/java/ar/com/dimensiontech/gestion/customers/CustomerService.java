@@ -30,6 +30,14 @@ public class CustomerService {
         String country = command.documentCountry() == null ? "AR" : command.documentCountry().trim().toUpperCase(java.util.Locale.ROOT);
         String email = blankToNull(command.email());
         String phone = blankToNull(command.phone());
+        Integer duplicateDocument = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.personas
+                 WHERE upper(tipo_documento) = upper(?)
+                   AND numero_documento = ? AND pais_documento = ?
+                """, Integer.class, command.documentType().trim(), command.documentNumber().trim(), country);
+        if (duplicateDocument != null && duplicateDocument > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una persona con ese documento");
+        }
 
         jdbc.update("""
                 INSERT INTO dimension_tech.personas
