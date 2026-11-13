@@ -85,12 +85,29 @@ public class SupplierService {
                 || c.net().signum() < 0 || c.tax().signum() < 0 || c.total().signum() <= 0
                 || c.net().scale() > 2 || c.tax().scale() > 2 || c.total().scale() > 2
                 || c.total().compareTo(c.net().add(c.tax())) != 0
-                || (c.dueDate() != null && c.dueDate().isBefore(c.issueDate()))) {
+                || (c.dueDate() != null && c.dueDate().isBefore(c.issueDate()))
+                || blank(c.idempotencyKey()) || c.idempotencyKey().trim().length() > 128) {
             throw bad("Datos de factura inválidos: importes, moneda y fechas deben ser coherentes");
         }
         auth.requirePermission(actor, "compras.crear", null);
         ensureSupplier(supplierId);
         String currency = currency(c.currency());
+        String idempotencyKey = c.idempotencyKey().trim();
+        String requestHash = hash(supplierId + "|" + c.purchaseOrderId() + "|" + c.receiptId()
+                + "|" + c.type().trim().toUpperCase() + "|" + c.pointOfSale() + "|" + blankNull(c.number())
+                + "|" + c.issueDate() + "|" + c.dueDate() + "|" + currency + "|"
+                + c.net().toPlainString() + "|" + c.tax().toPlainString() + "|"
+                + c.total().toPlainString() + "|" + c.fileId());
+        lockKey(idempotencyKey);
+        List<UUID> replay = jdbc.query("""
+            SELECT id FROM dimension_tech.proveedor_facturas
+             WHERE idempotencia = ? AND payload_hash = ?
+            """, (rs,n) -> rs.getObject(1, UUID.class), idempotencyKey, requestHash);
+        if (!replay.isEmpty()) return getInvoiceInternal(replay.get(0));
+        Integer reusedKey = jdbc.queryForObject(
+            "SELECT count(*) FROM dimension_tech.proveedor_facturas WHERE idempotencia = ?",
+            Integer.class, idempotencyKey);
+        if (reusedKey != null && reusedKey > 0) throw conflict("La clave de idempotencia ya fue usada con otros datos");
         if (c.purchaseOrderId() != null) {
             PurchaseScope order = jdbc.query("""
                 SELECT proveedor_id, moneda FROM dimension_tech.ordenes_compra WHERE id = ?
@@ -116,11 +133,12 @@ public class SupplierService {
                 INSERT INTO dimension_tech.proveedor_facturas
                     (id, proveedor_id, orden_compra_id, recepcion_id, tipo_comprobante,
                      punto_venta, numero_comprobante, fecha_emision, fecha_vencimiento,
-                     moneda, neto, impuestos, total, archivo_id, estado_validacion, creado_en)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now())
+                     moneda, neto, impuestos, total, archivo_id, estado_validacion, creado_en,
+                     idempotencia, payload_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now(), ?, ?)
                 """, id, supplierId, c.purchaseOrderId(), c.receiptId(), c.type().trim().toUpperCase(),
                 c.pointOfSale(), blankNull(c.number()), c.issueDate(), c.dueDate(), currency,
-                c.net(), c.tax(), c.total(), c.fileId());
+                c.net(), c.tax(), c.total(), c.fileId(), idempotencyKey, requestHash);
         } catch (DuplicateKeyException ex) {
             throw conflict("El comprobante ya está registrado para este proveedor");
         }
@@ -196,17 +214,32 @@ public class SupplierService {
     @Transactional
     public SupplierPayment requestPayment(SessionUser actor, UUID supplierId, CreatePayment c) {
         if (c == null || c.amount() == null || c.amount().signum() <= 0 || c.amount().scale() > 2
-                || c.scheduledDate() == null || blank(c.currency()))
-            throw bad("Importe, moneda y fecha programada son obligatorios");
+                || c.scheduledDate() == null || blank(c.currency())
+                || blank(c.idempotencyKey()) || c.idempotencyKey().trim().length() > 128)
+            throw bad("Importe, moneda, fecha programada y clave idempotente son obligatorios");
         auth.requirePermission(actor, "compras.crear", null);
         ensureSupplier(supplierId);
+        String paymentCurrency = currency(c.currency());
+        String key = c.idempotencyKey().trim();
+        String requestHash = hash(supplierId + "|" + c.amount().toPlainString() + "|"
+                + paymentCurrency + "|" + c.scheduledDate() + "|" + blankNull(c.notes()));
+        lockKey(key);
+        List<UUID> replay = jdbc.query("""
+            SELECT id FROM dimension_tech.proveedor_pagos WHERE idempotencia = ? AND payload_hash = ?
+            """, (rs,n) -> rs.getObject(1, UUID.class), key, requestHash);
+        if (!replay.isEmpty()) return paymentInternal(replay.get(0));
+        Integer reusedKey = jdbc.queryForObject(
+            "SELECT count(*) FROM dimension_tech.proveedor_pagos WHERE idempotencia = ?",
+            Integer.class, key);
+        if (reusedKey != null && reusedKey > 0) throw conflict("La clave de idempotencia ya fue usada con otros datos");
         UUID id = UUID.randomUUID();
         jdbc.update("""
             INSERT INTO dimension_tech.proveedor_pagos
-                (id, proveedor_id, estado, importe, moneda, fecha_programada, solicitado_por, observaciones)
-            VALUES (?, ?, 'SOLICITADO', ?, ?, ?, ?, ?)
-            """, id, supplierId, c.amount(), currency(c.currency()), c.scheduledDate(),
-                actor.userId(), blankNull(c.notes()));
+                (id, proveedor_id, estado, importe, moneda, fecha_programada, solicitado_por,
+                 observaciones, idempotencia, payload_hash)
+            VALUES (?, ?, 'SOLICITADO', ?, ?, ?, ?, ?, ?, ?)
+            """, id, supplierId, c.amount(), paymentCurrency, c.scheduledDate(),
+                actor.userId(), blankNull(c.notes()), key, requestHash);
         audit(actor, "PAGO_PROVEEDOR_SOLICITADO", "proveedor_pagos", id);
         return paymentInternal(id);
     }
@@ -535,14 +568,15 @@ public class SupplierService {
                            String name, String paymentTerms, Integer paymentDays, String preferredCurrency) {}
     public record CreateInvoice(UUID purchaseOrderId, UUID receiptId, String type, Integer pointOfSale,
                                 String number, LocalDate issueDate, LocalDate dueDate, String currency,
-                                BigDecimal net, BigDecimal tax, BigDecimal total, UUID fileId) {}
+                                BigDecimal net, BigDecimal tax, BigDecimal total, UUID fileId,
+                                String idempotencyKey) {}
     public record Invoice(UUID id, UUID supplierId, UUID purchaseOrderId, UUID receiptId, String type,
                           Integer pointOfSale, String number, LocalDate issueDate, LocalDate dueDate,
                           String currency, BigDecimal net, BigDecimal tax, BigDecimal total, String validationState) {}
     public record PayableBalance(UUID invoiceId, String type, String number, LocalDate issueDate,
                                  LocalDate dueDate, String currency, BigDecimal total,
                                  BigDecimal paid, BigDecimal balance) {}
-    public record CreatePayment(BigDecimal amount, String currency, LocalDate scheduledDate, String notes) {}
+    public record CreatePayment(BigDecimal amount, String currency, LocalDate scheduledDate, String notes, String idempotencyKey) {}
     public record ConfirmPayment(UUID treasuryAccountId, String externalReference, String idempotencyKey) {}
     public record ApplyPayment(BigDecimal amount, String idempotencyKey) {}
     public record SupplierPayment(UUID id, UUID supplierId, String state, BigDecimal amount, String currency,
