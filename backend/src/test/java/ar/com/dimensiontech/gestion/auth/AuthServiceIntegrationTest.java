@@ -371,6 +371,8 @@ class AuthServiceIntegrationTest {
         assertEquals(1, first.sequence());
         assertEquals(2, second.sequence());
         assertTrue(first.number().startsWith("OT-"));
+        assertEquals(2, orders.list(adminSession, branch, null, 50).size());
+        assertEquals(2, orders.list(adminSession, branch, "RECIBIDA", 50).size());
 
         var otherBranch = orders.create(adminSession,
                 new ar.com.dimensiontech.gestion.orders.OrderService.CreateOrder(
