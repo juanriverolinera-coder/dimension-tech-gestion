@@ -184,6 +184,27 @@ public class AuthService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public void requireAdministrator(SessionUser actor) {
+        ensureCredentialChanged(actor);
+        Integer administrators = jdbc.queryForObject("""
+                SELECT count(*)
+                  FROM dimension_tech.usuario_roles ur
+                  JOIN dimension_tech.roles r ON r.id = ur.rol_id
+                 WHERE ur.usuario_id = ?
+                   AND ur.revocado_en IS NULL
+                   AND r.activo = true
+                   AND upper(r.codigo) IN (
+                       'ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                       'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
+                   )
+                """, Integer.class, actor.userId());
+        if (administrators == null || administrators == 0) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Esta operación está reservada a administradores");
+        }
+    }
+
     @Transactional
     public void logout(SessionUser actor) {
         jdbc.update("""
