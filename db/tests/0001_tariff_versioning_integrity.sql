@@ -65,3 +65,85 @@ BEGIN
     RAISE EXCEPTION 'Falta la unicidad de renglones por versión y ámbito';
   END IF;
 END $$;
+
+
+-- Pruebas de comportamiento con fixtures sintéticos, aisladas en una transacción.
+BEGIN;
+DO $$
+DECLARE
+  v_persona UUID := gen_random_uuid();
+  v_usuario UUID := gen_random_uuid();
+  v_tarifa UUID := gen_random_uuid();
+  v_version_1 UUID := gen_random_uuid();
+  v_version_2 UUID := gen_random_uuid();
+  v_inicio TIMESTAMPTZ := date_trunc('minute', now()) + interval '1 day';
+  v_fin TIMESTAMPTZ;
+BEGIN
+  v_fin := v_inicio + interval '1 hour';
+
+  INSERT INTO dimension_tech.personas
+    (id, nombres, apellidos, tipo_documento, numero_documento, pais_documento,
+     estado, creado_en, actualizado_en)
+  VALUES
+    (v_persona, 'Fixture', 'Tarifas', 'DNI', 'TEST-' || replace(v_persona::text,'-',''),
+     'AR', 'ACTIVO', now(), now());
+
+  INSERT INTO dimension_tech.usuarios
+    (id, persona_id, email_login, hash_credencial, estado, mfa_obligatorio,
+     credencial_actualizada_en, creado_en)
+  VALUES
+    (v_usuario, v_persona, v_usuario::text || '@fixture.invalid',
+     'NO-ES-UNA-CREDENCIAL-REAL', 'ACTIVO', false, now(), now());
+
+  INSERT INTO dimension_tech.tarifas
+    (id, codigo, nombre, descripcion, es_predeterminada, activa, creada_por, creada_en)
+  VALUES
+    (v_tarifa, 'FIX-' || substr(replace(v_tarifa::text,'-',''),1,12),
+     'Fixture de prueba', 'Registro sintético de CI', false, true, v_usuario, now());
+
+  INSERT INTO dimension_tech.tarifas_versiones
+    (id, tarifa_id, moneda, formula_tipo, formula_config,
+     vigente_desde, vigente_hasta, creada_por, creada_en, motivo)
+  VALUES
+    (v_version_1, v_tarifa, 'ARS', 'IMPORTE_DIRECTO', '{}'::jsonb,
+     v_inicio, v_fin, v_usuario, now(), 'Fixture CI — versión 1');
+
+  -- La contigüidad exacta está permitida: [inicio, fin) y [fin, fin+1h).
+  INSERT INTO dimension_tech.tarifas_versiones
+    (id, tarifa_id, moneda, formula_tipo, formula_config,
+     vigente_desde, vigente_hasta, creada_por, creada_en, motivo)
+  VALUES
+    (v_version_2, v_tarifa, 'ARS', 'IMPORTE_DIRECTO', '{}'::jsonb,
+     v_fin, v_fin + interval '1 hour', v_usuario, now(), 'Fixture CI — versión 2');
+
+  -- Una superposición real debe fallar por la exclusión temporal.
+  BEGIN
+    INSERT INTO dimension_tech.tarifas_versiones
+      (tarifa_id, moneda, formula_tipo, formula_config,
+       vigente_desde, vigente_hasta, creada_por, creada_en, motivo)
+    VALUES
+      (v_tarifa, 'ARS', 'IMPORTE_DIRECTO', '{}'::jsonb,
+       v_inicio + interval '30 minutes', v_fin + interval '30 minutes',
+       v_usuario, now(), 'Fixture CI — solapamiento inválido');
+    RAISE EXCEPTION 'Se aceptó una vigencia tarifaria superpuesta';
+  EXCEPTION WHEN exclusion_violation THEN
+    NULL;
+  END;
+
+  -- Dos renglones iguales dentro de una misma versión deben rechazarse.
+  INSERT INTO dimension_tech.tarifas_detalles
+    (id, tarifa_version_id, codigo_trabajo, descripcion, importe, activo)
+  VALUES
+    (gen_random_uuid(), v_version_1, 'CAMBIO_MODULO_FIX', 'Cambio de módulo fixture', 100.00, true);
+
+  BEGIN
+    INSERT INTO dimension_tech.tarifas_detalles
+      (id, tarifa_version_id, codigo_trabajo, descripcion, importe, activo)
+    VALUES
+      (gen_random_uuid(), v_version_1, 'CAMBIO_MODULO_FIX', 'Duplicado fixture', 100.00, true);
+    RAISE EXCEPTION 'Se aceptó un renglón tarifario duplicado';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
+END $$;
+ROLLBACK;
