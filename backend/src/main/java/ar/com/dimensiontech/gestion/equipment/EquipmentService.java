@@ -84,12 +84,16 @@ public class EquipmentService {
                     (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
                 VALUES (?, ?, 'EQUIPO_CREADO', 'EQUIPOS', 'equipos', ?, 'EXITO', now())
                 """, UUID.randomUUID(), actor.userId(), id);
-        return get(actor, id);
+        return findById(id);
     }
 
     @Transactional(readOnly = true)
     public Equipment get(SessionUser actor, UUID id) {
         auth.requirePermission(actor, "equipos.ver", null);
+        return findById(id);
+    }
+
+    private Equipment findById(UUID id) {
         List<Equipment> rows = jdbc.query("""
                 SELECT e.id, e.tipo_equipo_id, t.nombre AS tipo_nombre,
                        e.marca_id, b.nombre AS marca_nombre, e.modelo_id, m.nombre AS modelo_nombre,
