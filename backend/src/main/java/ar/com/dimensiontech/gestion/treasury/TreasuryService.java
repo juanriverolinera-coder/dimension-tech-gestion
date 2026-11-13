@@ -335,6 +335,15 @@ public class TreasuryService {
                 original.sourceId(), original.amount(), original.currency(), "CONFIRMADA", now);
     }
 
+    private UUID cashPaymentMethodId() {
+        return jdbc.query("""
+            SELECT id FROM dimension_tech.medios_pago
+             WHERE codigo = 'EFECTIVO' AND activo = true
+            """, (rs,n) -> rs.getObject(1, UUID.class)).stream().findFirst()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Falta configurar el medio de pago EFECTIVO"));
+    }
+
     private BigDecimal bankBalance(UUID accountId) {
         BigDecimal balance = jdbc.queryForObject("""
             SELECT COALESCE(SUM(CASE WHEN sentido = 'ingreso' THEN importe ELSE -importe END), 0)
