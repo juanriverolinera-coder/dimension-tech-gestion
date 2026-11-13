@@ -254,6 +254,18 @@ public class BudgetService {
         return rows.get(0);
     }
 
+    private OrderScope loadOrder(UUID orderId) {
+        List<OrderScope> rows = jdbc.query("""
+                SELECT o.sucursal_id, o.numero_orden, eo.es_final
+                  FROM dimension_tech.ordenes o
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE o.id = ?
+                """, (rs, row) -> new OrderScope(rs.getObject("sucursal_id", UUID.class),
+                rs.getString("numero_orden"), rs.getBoolean("es_final")), orderId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        return rows.get(0);
+    }
+
     private OrderScope lockOrder(UUID orderId) {
         List<OrderScope> rows = jdbc.query("""
                 SELECT o.sucursal_id, o.numero_orden, eo.es_final
@@ -293,7 +305,7 @@ public class BudgetService {
                 rs.getString("descripcion_snapshot"), rs.getBigDecimal("cantidad"),
                 rs.getBigDecimal("costo_unitario_snapshot"), rs.getBigDecimal("precio_unitario"),
                 rs.getBigDecimal("subtotal")), versionId);
-        return new Budget(h.id(), versionId, h.number(), h.status(), h.version(),
+        return new Budget(h.id(), versionId, h.number(), h.status(), h.version(), h.currency(),
                 h.parts(), h.labor(), h.discount(), h.taxes(), h.total(), h.validUntil(), h.conditions(), lines);
     }
 
