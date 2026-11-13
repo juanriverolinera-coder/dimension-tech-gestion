@@ -1,44 +1,66 @@
-# Backend central — Dimensión Tech
+# Dimensión Tech — Backend central
 
-API central en Java 21 + Spring Boot. La aplicación será el único punto de acceso de los clientes web y Android a PostgreSQL. Ningún cliente se conectará directamente a la base de datos.
+API REST central construida con Java 21, Spring Boot y PostgreSQL. Los clientes web y Android deben comunicarse con esta API; nunca deben conectarse directamente a PostgreSQL.
 
-## Estado de esta primera entrega
+## Estado de implementación
 
-- Proyecto Maven y estructura Spring Boot creados.
-- Configuración PostgreSQL por variables de entorno.
-- Endpoint de vida: `GET /api/v1/health`.
-- Endpoint de disponibilidad: `GET /api/v1/health/ready` (comprueba conexión con PostgreSQL).
-- Pruebas unitarias iniciales de salud y disponibilidad.
-- Se incorporó la base criptográfica de autenticación: hash Argon2id para credenciales y generación de tokens opacos con digest SHA-256 para almacenar en sesiones.
-- Pruebas unitarias de estas primitivas criptográficas agregadas al CI.
-- Todavía no hay flujo de login, gestión de sesiones, cambio de clave, blanqueo administrativo, RBAC ni endpoints de negocio. No exponer esta API a usuarios reales.
+### Base técnica
+- Proyecto Maven con Spring Boot 3.5.6.
+- Configuración PostgreSQL mediante variables de entorno.
+- `GET /api/v1/health`: liveness.
+- `GET /api/v1/health/ready`: readiness con consulta `SELECT 1`.
+- CI en GitHub Actions con PostgreSQL 16 para pruebas de integración.
 
-## Requisitos
+### Autenticación y cuentas de empleados
+- Inicio de sesión individual por email y contraseña.
+- Contraseñas almacenadas con Argon2id; nunca se guarda la contraseña en texto plano.
+- Tokens opacos de sesión; PostgreSQL guarda solamente el digest SHA-256.
+- Sesiones con vencimiento, cierre de sesión y revocación por blanqueo o desactivación.
+- Cinco intentos fallidos por defecto generan bloqueo temporal de 15 minutos. Ambos valores son configurables.
+- Credencial provisional con vencimiento de 24 horas y cambio obligatorio en el primer acceso.
+- Cambio de contraseña personal.
+- Alta de usuario por administrador, ligada a una persona y empleado vigentes, con rol y sucursal opcional.
+- Blanqueo administrativo: genera nueva clave provisional y revoca sesiones existentes.
+- Desactivación de usuario: impide nuevos accesos y revoca sesiones sin borrar el historial del empleado.
+- Permisos efectivos combinan permisos del rol y excepciones individuales; una denegación individual prevalece. Se admite alcance global o por sucursal.
+- Auditoría de accesos, cambios de credencial, altas, blanqueos, desactivaciones y denegaciones administrativas.
 
-- JDK 21
-- Maven 3.9+
-- PostgreSQL 16 con el esquema Dimensión Tech aplicado
+## Endpoints implementados
 
-## Configuración local
+| Método | Endpoint | Uso |
+|---|---|---|
+| GET | `/api/v1/health` | Estado del proceso |
+| GET | `/api/v1/health/ready` | Verificación de conexión a PostgreSQL |
+| POST | `/api/v1/auth/login` | Inicio de sesión |
+| POST | `/api/v1/auth/logout` | Revocar sesión actual |
+| POST | `/api/v1/auth/change-password` | Cambiar contraseña |
+| GET | `/api/v1/auth/me/permissions` | Consultar permisos efectivos; acepta `branchId` |
+| POST | `/api/v1/admin/users` | Crear cuenta de empleado (rol ADMIN) |
+| POST | `/api/v1/admin/users/{userId}/reset-credential` | Blanqueo de credencial (rol ADMIN) |
+| POST | `/api/v1/admin/users/{userId}/deactivate` | Desactivar cuenta (rol ADMIN) |
 
-1. Definir las variables de entorno indicadas en `.env.example`.
-2. No guardar contraseñas reales en Git ni compartirlas por chat.
-3. Ejecutar las migraciones aprobadas en una base local de desarrollo.
-4. Ejecutar:
+Las rutas autenticadas reciben `Authorization: Bearer <token>`. Las claves provisionales se devuelven una sola vez en la respuesta de alta/blanqueo; el administrador debe entregarlas al empleado por un canal seguro.
 
-```bash
-mvn -f backend/pom.xml test
-mvn -f backend/pom.xml spring-boot:run
-```
+## Políticas configurables
 
-## Próximos módulos obligatorios
+| Variable | Valor por defecto |
+|---|---:|
+| `AUTH_MAX_FAILED_ATTEMPTS` | 5 |
+| `AUTH_LOCK_MINUTES` | 15 |
+| `AUTH_SESSION_HOURS` | 8 |
+| `AUTH_TEMPORARY_CREDENTIAL_HOURS` | 24 |
 
-1. Completar autenticación individual por empleado: login, sesiones revocables, clave provisional, cambio obligatorio en primer acceso, blanqueo administrativo y desactivación sin borrar historial. La base Argon2id y el generador de tokens ya están creados; falta el servicio transaccional y sus pruebas PostgreSQL.
-2. Autorización RBAC por rol, permiso, sucursal y alcance; auditoría de operaciones y accesos sensibles.
-3. Clientes, personas y equipos.
-4. Recepción y órdenes de reparación.
-5. Inventario transaccional: reservar, consumir, liberar, ajustar y deduplicar con idempotencia.
-6. Presupuestos y tarifas versionadas.
-7. Compras, ventas, caja y tesorería.
+La nueva contraseña debe tener entre 12 y 128 caracteres e incluir mayúscula, minúscula y número.
 
-Las reglas comerciales pendientes se deben confirmar antes de codificarlas. Los cobros físicos, fiscalidad y servicios externos permanecerán deshabilitados hasta tener integración y pruebas específicas.
+## Pruebas
+El workflow `.github/workflows/backend-ci.yml` inicia PostgreSQL 16 y ejecuta las pruebas unitarias y de integración. La suite de integración recrea un esquema aislado de autenticación y comprueba alta, login, cambio de clave, blanqueo, revocación, desactivación, bloqueo por intentos fallidos y permisos por sucursal.
+
+## Preparación inicial pendiente antes de producción
+- Crear/provisionar de forma segura la primera cuenta con rol `ADMIN`; no existe una cuenta maestra ni contraseña predeterminada en el repositorio.
+- Definir la matriz definitiva de permisos/roles y cargar sus catálogos.
+- Confirmar políticas de MFA; las cuentas con `mfa_obligatorio` no deben considerarse listas para uso hasta implementar el segundo factor.
+- Integrar pruebas con el esquema completo y las migraciones versionadas del proyecto, no solamente el esquema aislado de pruebas.
+- Añadir límites de frecuencia por IP/origen, gestión de recuperación de credenciales y observabilidad/alertas de seguridad.
+- Implementar módulos y APIs de negocio (clientes, equipos, recepción, órdenes, presupuestos, inventario, compras, ventas, caja y tesorería).
+
+No desplegar ni habilitar para usuarios reales hasta completar estos puntos, revisar la matriz de permisos y ejecutar pruebas de seguridad e integración completas.
