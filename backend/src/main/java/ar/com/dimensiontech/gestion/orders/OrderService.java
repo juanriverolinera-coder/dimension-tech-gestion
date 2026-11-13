@@ -152,13 +152,18 @@ public class OrderService {
     }
 
     private void requireDeliveryConditions(UUID orderId) {
-        List<String> quality = jdbc.query("""
-                SELECT resultado_general FROM dimension_tech.controles_calidad
-                 WHERE orden_id = ? AND finalizado_en IS NOT NULL
-                 ORDER BY iniciado_en DESC LIMIT 1
-                """, (rs, row) -> rs.getString(1), orderId);
-        if (quality.isEmpty() || !List.of("APROBADO", "APROBADO_EXC").contains(quality.get(0))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "La entrega requiere un control de calidad aprobado");
+        Integer qualityApproved = jdbc.queryForObject("""
+                SELECT count(*) FROM (
+                    SELECT resultado_general, finalizado_en
+                      FROM dimension_tech.controles_calidad
+                     WHERE orden_id = ?
+                     ORDER BY iniciado_en DESC LIMIT 1
+                ) latest
+                 WHERE latest.finalizado_en IS NOT NULL
+                   AND latest.resultado_general IN ('APROBADO', 'APROBADO_EXC')
+                """, Integer.class, orderId);
+        if (qualityApproved == null || qualityApproved == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La entrega requiere que el control de calidad más reciente esté aprobado");
         }
         Integer authorizedBudget = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.presupuestos p
