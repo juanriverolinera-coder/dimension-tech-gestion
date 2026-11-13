@@ -1,0 +1,122 @@
+package ar.com.dimensiontech.gestion.suppliers;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/suppliers")
+public class SupplierController {
+    private final SupplierService suppliers;
+    private final AuthService auth;
+
+    public SupplierController(SupplierService suppliers, AuthService auth) {
+        this.suppliers = suppliers;
+        this.auth = auth;
+    }
+
+    @GetMapping
+    public List<SupplierService.Supplier> list(@RequestHeader(value="Authorization", required=false) String authorization) {
+        return suppliers.list(auth.authenticate(bearer(authorization)));
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.Supplier create(@RequestHeader(value="Authorization", required=false) String authorization,
+                                           @Valid @RequestBody CreateSupplierRequest r) {
+        return suppliers.create(auth.authenticate(bearer(authorization)),
+            new SupplierService.CreateSupplier(r.personId(), r.organizationId(), r.code(), r.paymentTerms(),
+                r.paymentDays(), r.preferredCurrency(), r.notes()));
+    }
+
+    @GetMapping("/{supplierId}")
+    public SupplierService.Supplier get(@RequestHeader(value="Authorization", required=false) String authorization,
+                                        @PathVariable UUID supplierId) {
+        return suppliers.get(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @PostMapping("/{supplierId}/invoices")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.Invoice createInvoice(@RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId, @Valid @RequestBody CreateInvoiceRequest r) {
+        return suppliers.createInvoice(auth.authenticate(bearer(authorization)), supplierId,
+            new SupplierService.CreateInvoice(r.purchaseOrderId(), r.receiptId(), r.type(), r.pointOfSale(),
+                r.number(), r.issueDate(), r.dueDate(), r.currency(), r.net(), r.tax(), r.total(), r.fileId()));
+    }
+
+    @GetMapping("/{supplierId}/invoices")
+    public List<SupplierService.Invoice> invoices(@RequestHeader(value="Authorization", required=false) String authorization,
+                                                   @PathVariable UUID supplierId) {
+        return suppliers.invoices(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @PostMapping("/invoices/{invoiceId}/validate")
+    public SupplierService.Invoice validateInvoice(@RequestHeader(value="Authorization", required=false) String authorization,
+                                                    @PathVariable UUID invoiceId) {
+        return suppliers.validateInvoice(auth.authenticate(bearer(authorization)), invoiceId);
+    }
+
+    @GetMapping("/{supplierId}/account")
+    public List<SupplierService.PayableBalance> account(@RequestHeader(value="Authorization", required=false) String authorization,
+                                                         @PathVariable UUID supplierId) {
+        return suppliers.account(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @PostMapping("/{supplierId}/payments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.SupplierPayment requestPayment(@RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId, @Valid @RequestBody CreatePaymentRequest r) {
+        return suppliers.requestPayment(auth.authenticate(bearer(authorization)), supplierId,
+            new SupplierService.CreatePayment(r.amount(), r.currency(), r.scheduledDate(), r.notes()));
+    }
+
+    @PostMapping("/payments/{paymentId}/approve")
+    public SupplierService.SupplierPayment approvePayment(@RequestHeader(value="Authorization", required=false) String authorization,
+                                                            @PathVariable UUID paymentId) {
+        return suppliers.approvePayment(auth.authenticate(bearer(authorization)), paymentId);
+    }
+
+    @PostMapping("/payments/{paymentId}/confirm")
+    public SupplierService.SupplierPayment confirmPayment(@RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID paymentId, @Valid @RequestBody ConfirmPaymentRequest r) {
+        return suppliers.confirmPayment(auth.authenticate(bearer(authorization)), paymentId,
+            new SupplierService.ConfirmPayment(r.treasuryAccountId(), r.externalReference(), r.idempotencyKey()));
+    }
+
+    @PostMapping("/payments/{paymentId}/invoices/{invoiceId}/applications")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.Allocation applyPayment(@RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID paymentId, @PathVariable UUID invoiceId, @Valid @RequestBody ApplyPaymentRequest r) {
+        return suppliers.applyPayment(auth.authenticate(bearer(authorization)), paymentId, invoiceId,
+            new SupplierService.ApplyPayment(r.amount(), r.idempotencyKey()));
+    }
+
+    private String bearer(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        return authorization.substring(7).trim();
+    }
+
+    public record CreateSupplierRequest(UUID personId, UUID organizationId,
+        @NotBlank @Size(max=24) String code, @Size(max=24) String paymentTerms,
+        @Min(0) @Max(3650) Integer paymentDays, @Pattern(regexp="[A-Za-z]{3}") String preferredCurrency,
+        @Size(max=2000) String notes) {}
+    public record CreateInvoiceRequest(UUID purchaseOrderId, UUID receiptId,
+        @NotBlank @Size(max=16) String type, @Min(0) @Max(99999) Integer pointOfSale,
+        @Size(max=32) String number, @NotNull LocalDate issueDate, LocalDate dueDate,
+        @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency,
+        @NotNull @DecimalMin("0.00") BigDecimal net, @NotNull @DecimalMin("0.00") BigDecimal tax,
+        @NotNull @DecimalMin(value="0.01") BigDecimal total, UUID fileId) {}
+    public record CreatePaymentRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
+        @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency, @NotNull LocalDate scheduledDate,
+        @Size(max=2000) String notes) {}
+    public record ConfirmPaymentRequest(@NotNull UUID treasuryAccountId,
+        @NotBlank @Size(max=128) String externalReference, @NotBlank @Size(max=128) String idempotencyKey) {}
+    public record ApplyPaymentRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
+        @NotBlank @Size(max=128) String idempotencyKey) {}
+}
