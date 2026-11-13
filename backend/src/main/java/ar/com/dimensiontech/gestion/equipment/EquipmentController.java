@@ -1,0 +1,55 @@
+package ar.com.dimensiontech.gestion.equipment;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/equipment")
+public class EquipmentController {
+    private final EquipmentService equipment;
+    private final AuthService auth;
+
+    public EquipmentController(EquipmentService equipment, AuthService auth) {
+        this.equipment = equipment;
+        this.auth = auth;
+    }
+
+    @GetMapping("/catalog")
+    public EquipmentService.Catalog catalog(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return equipment.catalog(auth.authenticate(bearer(authorization)));
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public EquipmentService.Equipment create(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody CreateEquipmentRequest request) {
+        return equipment.create(auth.authenticate(bearer(authorization)),
+                new EquipmentService.CreateEquipment(request.typeId(), request.brandId(), request.modelId(),
+                        request.manufacturerModel(), request.color(), request.capacity(),
+                        request.serialNumber(), request.notes()));
+    }
+
+    @GetMapping("/{equipmentId}")
+    public EquipmentService.Equipment get(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID equipmentId) {
+        return equipment.get(auth.authenticate(bearer(authorization)), equipmentId);
+    }
+
+    private String bearer(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        return authorization.substring(7).trim();
+    }
+
+    public record CreateEquipmentRequest(@NotNull UUID typeId, @NotNull UUID brandId, UUID modelId,
+                                         @Size(max = 160) String manufacturerModel,
+                                         @Size(max = 48) String color, @Size(max = 32) String capacity,
+                                         @Size(max = 100) String serialNumber, String notes) {}
+}
