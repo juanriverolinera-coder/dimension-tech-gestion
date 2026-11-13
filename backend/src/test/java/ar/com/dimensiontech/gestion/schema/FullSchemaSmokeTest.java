@@ -31,7 +31,7 @@ class FullSchemaSmokeTest {
                     "inventario_existencias", "inventario_reservas", "inventario_movimientos",
                     "presupuestos", "presupuesto_versiones", "ordenes_compra",
                     "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
-                    "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente")) {
+                    "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente",\n                    "proveedores", "proveedor_contactos", "proveedor_facturas",\n                    "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",\n                    "tesoreria_movimientos")) {
                 assertTrue(tableExists(connection, table), "Falta tabla dimension_tech." + table);
             }
 
@@ -43,9 +43,21 @@ class FullSchemaSmokeTest {
                     new String[]{"compras_recepciones", "payload_hash"},
                     new String[]{"tesoreria_movimientos", "idempotencia"},
                     new String[]{"ventas", "idempotencia"},
-                    new String[]{"ventas", "payload_hash"})) {
+                    new String[]{"ventas", "payload_hash"},\n                    new String[]{"proveedor_facturas", "estado_validacion"},\n                    new String[]{"proveedor_facturas", "fecha_vencimiento"},\n                    new String[]{"proveedor_pagos", "operacion_pago_id"},\n                    new String[]{"proveedor_pagos_aplicaciones", "importe_aplicado"})) {
                 assertTrue(columnExists(connection, column[0], column[1]),
                         "Falta columna dimension_tech." + column[0] + "." + column[1]);
+            }
+
+            for (String constraint : List.of(
+                    "fk_proveedor_facturas_proveedor_id_172",
+                    "fk_proveedor_facturas_orden_compra_id_173",
+                    "fk_proveedor_facturas_recepcion_id_174",
+                    "fk_proveedor_pagos_proveedor_id_177",
+                    "fk_proveedor_pagos_operacion_pago_id_178",
+                    "fk_proveedor_pagos_aplica_proveedor_pago_id_181",
+                    "fk_proveedor_pagos_aplica_proveedor_factura_id_182")) {
+                assertTrue(constraintExists(connection, constraint),
+                        "Falta constraint " + constraint);
             }
 
             for (String index : List.of(
@@ -83,6 +95,22 @@ class FullSchemaSmokeTest {
                 """)) {
             statement.setString(1, table);
             statement.setString(2, column);
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getBoolean(1);
+            }
+        }
+    }
+
+    private boolean constraintExists(Connection connection, String constraint) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_constraint c
+                    JOIN pg_namespace n ON n.oid = c.connamespace
+                     WHERE n.nspname = 'dimension_tech' AND c.conname = ?
+                )
+                """)) {
+            statement.setString(1, constraint);
             try (ResultSet result = statement.executeQuery()) {
                 result.next();
                 return result.getBoolean(1);
