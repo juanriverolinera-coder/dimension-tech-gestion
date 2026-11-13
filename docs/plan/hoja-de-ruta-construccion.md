@@ -94,3 +94,9 @@ Criterio de salida: autorización formal del responsable del negocio tras valida
 - Aprobación explícita antes de habilitar cobros reales, emitir comprobantes reales o fusionar cambios estructurales a la rama principal.
 
 No se requieren contraseñas, tokens ni códigos de verificación en el chat. Los secretos se configuran directamente en un gestor seguro.
+
+### G. Catálogo de equipos y equivalencias
+- Migración draft 0005 incorpora 12 marcas de teléfonos, modelos iniciales de Samsung/Motorola/Xiaomi y fichas de módulos/placas de carga.
+- Las equivalencias se enlazan al modelo exacto y conservan fuente de proveedor; todas ingresan pendientes de validación técnica.
+- Los productos se crean sin stock, costos ni precios. La carga de cantidades requiere depósito inicial y movimientos de apertura; no se inventa una existencia.
+- Pendiente ampliar modelos por demanda real y ejecutar CI PostgreSQL 16 para la migración 0005.
