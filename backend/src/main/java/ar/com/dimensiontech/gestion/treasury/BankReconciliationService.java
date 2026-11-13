@@ -112,6 +112,7 @@ public class BankReconciliationService {
     public Reconciliation matchLine(SessionUser actor, UUID reconciliationId, UUID detailId, UUID movementId) {
         auth.requireAdministrator(actor);
         ReconciliationScope scope = loadForUpdate(reconciliationId);
+        if (!"BORRADOR".equals(scope.state())) throw conflict("No se puede modificar una conciliación cerrada");
         StatementDetail detail = jdbc.query("""
             SELECT id, movimiento_tesoreria_id, fecha_movimiento, importe, sentido, estado
               FROM dimension_tech.conciliaciones_bancarias_detalles
