@@ -151,7 +151,9 @@ public class InterventionService {
                 SELECT u.empleado_id
                   FROM dimension_tech.usuarios u
                   JOIN dimension_tech.intervencion_participantes p ON p.empleado_id = u.empleado_id
-                 WHERE u.id = ? AND p.intervencion_id = ? AND p.desasignado_en IS NULL
+                  JOIN dimension_tech.empleados e ON e.id = u.empleado_id
+                 WHERE e.fecha_egreso IS NULL AND e.estado_laboral = 'ACTIVO'
+                   AND u.id = ? AND p.intervencion_id = ? AND p.desasignado_en IS NULL
                    AND u.estado = 'ACTIVO' AND u.empleado_id IS NOT NULL
                 """, (rs, row) -> rs.getObject(1, UUID.class), actor.userId(), interventionId);
         if (employees.isEmpty()) {
