@@ -28,6 +28,15 @@ public class QualityService {
         auth.requirePermission(actor, "calidad.crear", order.branchId());
         if (order.finalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede abrir un control de calidad sobre una orden finalizada");
         UUID reviewerEmployee = activeEmployee(actor.userId());
+        if (interventionId != null) {
+            Integer intervention = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.orden_intervenciones
+                     WHERE id = ? AND orden_id = ?
+                    """, Integer.class, interventionId, orderId);
+            if (intervention == null || intervention == 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La intervención no pertenece a esta orden");
+            }
+        }
         List<CatalogTest> tests = jdbc.query("""
                 SELECT id, obligatoria_por_defecto
                   FROM dimension_tech.catalogo_pruebas
