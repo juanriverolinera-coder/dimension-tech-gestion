@@ -200,14 +200,14 @@ public class TreasuryService {
 
     private ExistingTransfer findExisting(String outgoingKey) {
         List<ExistingTransfer> rows = jdbc.query("""
-                SELECT t.id AS transfer_id, out.id AS outgoing_id, incoming.id AS incoming_id,
+                SELECT t.id AS transfer_id, tm_out.id AS outgoing_id, tm_in.id AS incoming_id,
                        t.cuenta_origen_id, t.cuenta_destino_id, t.importe_origen, t.moneda_origen,
                        t.estado, t.referencia, t.confirmada_en
-                  FROM dimension_tech.tesoreria_movimientos out
-                  JOIN dimension_tech.transferencias_tesoreria t ON t.id = out.transferencia_id
-                  JOIN dimension_tech.tesoreria_movimientos incoming
-                    ON incoming.transferencia_id = t.id AND incoming.sentido = 'ingreso'
-                 WHERE out.idempotencia = ? AND out.sentido = 'egreso'
+                  FROM dimension_tech.tesoreria_movimientos tm_out
+                  JOIN dimension_tech.transferencias_tesoreria t ON t.id = tm_out.transferencia_id
+                  JOIN dimension_tech.tesoreria_movimientos tm_in
+                    ON tm_in.transferencia_id = t.id AND tm_in.sentido = 'ingreso'
+                 WHERE tm_out.idempotencia = ? AND tm_out.sentido = 'egreso'
                 """, (rs, row) -> new ExistingTransfer(
                 rs.getObject("transfer_id", UUID.class), rs.getObject("outgoing_id", UUID.class),
                 rs.getObject("incoming_id", UUID.class), rs.getObject("cuenta_origen_id", UUID.class),
