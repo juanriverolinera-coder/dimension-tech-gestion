@@ -37,15 +37,16 @@ Estado: diccionario relacional implementado en PostgreSQL y Etapa 2 cerrada. Est
 | Fiscalidad ARCA | Documento 06 + integración ARCA | Diseño y documentación; adaptador backend y homologación pendientes |
 | Integraciones/sincronización/archivos | Documento 06 + integración Point | Diseño y documentación; adaptadores, webhooks, outbox/inbox y sincronización pendientes |
 
-## Control de cambios y pendientes del backend
-1. Resolver todos los campos origen_tipo/origen_id y referencias polimórficas: deben reemplazarse por FK tipadas, tablas puente o un diseño con integridad real.
-2. Normalizar secuencias y numeración para órdenes, ventas, compras, recepciones, devoluciones, presupuestos y comprobantes.
-3. Consolidar pagos: operación externa, pago financiero, aplicación, tesorería y caja; verificar cardinalidades y restricciones de una sola fuente de fondos.
-4. Cerrar campos fiscales y redondeos con contador conforme a régimen y normativa vigente.
-5. Cerrar catálogo de estados, transiciones y permisos por acción/sucursal/campo sensible.
-6. Verificar que toda FK apunte a una tabla/campo existente y que no haya ciclos de creación irresolubles; agregar FK circulares después de crear tablas.
-7. Añadir índices únicos, parciales y de búsqueda; CHECKs, reglas de borrado y restricciones de concurrencia.
-8. Preparar migración PostgreSQL inicial y ejecutar validación automática de esquema contra el diccionario.
+## Pendientes de evolución del backend (no bloquean Etapa 2)
+
+1. Mantener todas las relaciones con FKs tipadas; cualquier nueva referencia polimórfica requiere revisión de diseño y alternativa con integridad real.
+2. Completar pruebas de numeración y concurrencia para ventas, compras, recepciones, devoluciones, presupuestos y comprobantes.
+3. Completar flujos de pago, aplicación, reversa, caja y tesorería sin duplicar movimientos ni permitir sobreaplicaciones.
+4. Validar con contador campos fiscales, reglas de redondeo y tratamiento de anticipos antes de homologación/producción.
+5. Cerrar catálogo de estados, transiciones y permisos por acción/sucursal/campo sensible en la API.
+6. Incorporar cambios de esquema solo mediante nuevas migraciones versionadas y pruebas de regresión.
+7. Mantener índices, CHECKs, restricciones de borrado y controles de concurrencia alineados con las reglas reales del negocio.
+8. Validar el esquema completo y los flujos del servicio en CI antes de aceptar cambios.
 
 ## Regla de salida de Etapa 2
 La Etapa 2 queda cerrada con 174 tablas, 16 migraciones, 11 pruebas SQL y CI PostgreSQL 16 exitoso. El detalle está en [cierre técnico de la base de datos](../plan/cierre-tecnico-base-datos.md). La cantidad de tablas no sustituye las pruebas funcionales del backend.
