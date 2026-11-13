@@ -1,6 +1,6 @@
 # Modelo de datos — Pagos, aplicaciones y tesorería
 
-Estado: especificación funcional y relacional propuesta para revisión antes de generar migraciones SQL.
+Estado: especificación funcional acompañada por migración draft 0004 de índices de idempotencia/unicidad y test estructural SQL. La ejecución en PostgreSQL CI debe confirmarse; las reglas de saldo concurrente siguen requiriendo backend transaccional.
 
 ## 1. Objetivo y límites
 
@@ -232,7 +232,13 @@ Reglas:
 - `caja_movimientos(tesoreria_movimiento_id)` UNIQUE.
 - Índices por fecha, estado, cuenta de tesorería, tercero y documento abierto para conciliación y consultas operativas.
 
-## 6. Decisiones pendientes antes de migraciones
+## 6. Integridad incorporada en la migración 0004
+
+Se agregaron índices únicos para referencia interna, ID externo e idempotencia de operaciones de pago; idempotencia y order externa de terminales; deduplicación de webhooks; reversas directas de aplicaciones/movimientos; y un único ingreso bruto principal por operación. También se agregaron índices de consulta para aplicaciones, tesorería, estados de pago y webhooks pendientes.
+
+Estos índices impiden duplicados, pero no reemplazan las validaciones transaccionales entre varias filas. El backend deberá bloquear o validar atómicamente el saldo disponible de la operación y el saldo pendiente del documento, y confirmar pago + movimiento de tesorería + aplicaciones en una misma transacción. Los webhooks deben verificarse criptográficamente y reconciliarse consultando el recurso al proveedor.
+
+## 7. Decisiones pendientes antes de migraciones
 
 - Confirmar el catálogo final de medios de pago y cuentas de tesorería.
 - Definir si cada tipo de documento de cuenta corriente tendrá tabla origen independiente o una tabla común con FKs tipadas y CHECKs.
@@ -240,4 +246,4 @@ Reglas:
 - Validar con contador el tratamiento de comisiones, retenciones, contracargos y conciliación de liquidaciones de Mercado Pago.
 - Cerrar nombres definitivos, enums/lookups, nulabilidad y reglas de borrado antes de generar SQL.
 
-No se incluyen credenciales, tokens ni datos reales de clientes.
+No se incluyen credenciales, tokens ni datos reales de clientes. La migración permanece en rama de desarrollo hasta superar CI, pruebas de integración y revisión.
