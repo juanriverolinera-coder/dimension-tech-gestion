@@ -46,10 +46,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Load latest database migrations
+      - name: Validate migrations from the pull request branch
         run: |
-          git fetch origin audit/integridad-relacional:refs/remotes/origin/audit/integridad-relacional
-          git checkout refs/remotes/origin/audit/integridad-relacional -- db/migrations
+          test -n "$(find db/migrations -maxdepth 1 -name '*.sql' -print -quit)"
+          echo "Validating migrations committed in ${GITHUB_SHA}"
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
