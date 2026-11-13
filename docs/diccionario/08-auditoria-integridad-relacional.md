@@ -99,7 +99,7 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 
 1. Verificar que las correcciones H-01 a H-08 se mantengan consistentes.
 2. Generar DDL PostgreSQL desde las 172 fichas: borrador creado en `db/migrations/0001_initial_schema_draft.sql` con tablas, columnas, 448 FKs y 29 índices únicos de campo.
-3. Ejecutar el borrador en PostgreSQL 16 desde una base vacía mediante GitHub Actions (`.github/workflows/validate-postgres-schema.yml`); la ejecución en PostgreSQL 16 desde base vacía terminó correctamente: 172 tablas creadas y el control automático de cantidad pasó. La primera ejecución había detectado que faltaba declarar PK en el DDL; se corrigió y la segunda pasó.
+3. Ejecutar el borrador en PostgreSQL 16 desde una base vacía mediante GitHub Actions (`.github/workflows/validate-postgres-schema.yml`); la ejecución en PostgreSQL 16 desde base vacía terminó correctamente: 172 tablas creadas, 172 PK, 448 FKs, 47 índices únicos y control automático de cantidad aprobado. La primera ejecución detectó que faltaba declarar PK en el DDL; se corrigió. Luego se agregó `0002_integrity_constraints_draft.sql` con 28 CHECKs estructurales y una FK compuesta para validar marca/modelo; ambas migraciones pasaron la ejecución limpia.
 4. Incorporar CHECKs de negocio, índices parciales/compuestos restantes y defaults; revisar los constraints que requieren triggers/transacciones.
 5. Probar con datos sintéticos: recepción, presupuesto, reparación, consumo de repuesto, venta, pago mixto, devolución, cierre de caja y comprobante fiscal de prueba.
 6. Iniciar backend y clientes Android/web contra contratos estables.
