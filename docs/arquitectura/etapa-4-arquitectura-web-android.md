@@ -1,6 +1,6 @@
 # Etapa 4 — Arquitectura de aplicaciones web y Android
 
-Estado: arquitectura funcional y técnica definida; implementación de clientes pendiente de completar y validar contra el backend aprobado.
+Estado: arquitectura funcional y técnica definida; scaffolds iniciales web y Android agregados en esta rama. Implementación funcional e integración contra backend pendientes.
 Rama de trabajo: `feature/stage4-web-android-architecture`.
 
 ## 1. Objetivo y límites
