@@ -1,8 +1,8 @@
 ### Verificación del módulo de proveedores y cuentas por pagar
 
-- Commit probado: `17850719f7b7da66cadea3941dcf1eb242a11d90`.
-- Backend CI: [GitHub Actions #43525999657](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43525999657).
-- Validación del esquema: [GitHub Actions #43526000137](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43526000137).
+- Commit probado: `493dce5b6158adb21aaa435e73c1efc13e5f0326`.
+- Backend CI: [GitHub Actions #43526215272](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43525999657).
+- Validación del esquema: [GitHub Actions #43526215292](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43526000137).
 - Entorno: Java 21, Maven y PostgreSQL 16.16.
 - Backend: **40 pruebas, 0 fallas, 0 errores, 0 omitidas; BUILD SUCCESS**.
 - Esquema: migraciones 0001–0017 aplicadas desde una base vacía y validaciones de integridad completadas.
