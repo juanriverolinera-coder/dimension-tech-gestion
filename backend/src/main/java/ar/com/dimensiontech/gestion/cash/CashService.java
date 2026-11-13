@@ -108,9 +108,10 @@ public class CashService {
                 actor.userId(), Timestamp.from(now), key);
         jdbc.update("""
                 INSERT INTO dimension_tech.caja_movimientos
-                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, UUID.randomUUID(), session.boxId(), sessionId, movementId, type, Timestamp.from(now));
+                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en, medio_pago_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), session.boxId(), sessionId, movementId, type, Timestamp.from(now),
+                cashPaymentMethodId());
         audit(actor.userId(), type, movementId);
         return new CashMovement(movementId, command.amount(), command.direction(),
                 session.currency(), command.reason().trim());
