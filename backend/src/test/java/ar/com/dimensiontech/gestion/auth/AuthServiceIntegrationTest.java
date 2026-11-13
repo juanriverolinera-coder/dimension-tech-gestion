@@ -22,6 +22,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.orders.OrderService orders;
     @Autowired private ar.com.dimensiontech.gestion.interventions.InterventionService interventions;
     @Autowired private ar.com.dimensiontech.gestion.inventory.InventoryService inventory;
+    @Autowired private ar.com.dimensiontech.gestion.budgets.BudgetService budgets;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -88,12 +89,67 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.tarifas (
+                    id UUID PRIMARY KEY, codigo VARCHAR(24), nombre VARCHAR(80),
+                    descripcion TEXT, es_predeterminada BOOLEAN, activa BOOLEAN,
+                    creada_por UUID, creada_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.tarifas_versiones (
+                    id UUID PRIMARY KEY, tarifa_id UUID, moneda CHAR(3), formula_tipo VARCHAR(24),
+                    formula_config JSONB, vigente_desde TIMESTAMPTZ, vigente_hasta TIMESTAMPTZ,
+                    creada_por UUID, creada_en TIMESTAMPTZ, motivo TEXT
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.tarifas_detalles (
+                    id UUID PRIMARY KEY, tarifa_version_id UUID, codigo_trabajo VARCHAR(48),
+                    descripcion VARCHAR(160), tipo_equipo_id UUID, marca_id UUID, modelo_id UUID,
+                    importe NUMERIC(18,2), porcentaje NUMERIC(8,4), minimo NUMERIC(18,2),
+                    maximo NUMERIC(18,2), activo BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.presupuestos (
+                    id UUID PRIMARY KEY, orden_id UUID, numero_presupuesto VARCHAR(24),
+                    estado VARCHAR(20), version_actual_id UUID, creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.presupuesto_versiones (
+                    id UUID PRIMARY KEY, presupuesto_id UUID, numero_version INTEGER,
+                    tarifa_version_id UUID, moneda CHAR(3), subtotal_repuestos NUMERIC(18,2),
+                    subtotal_mano_obra NUMERIC(18,2), descuentos NUMERIC(18,2), impuestos NUMERIC(18,2),
+                    total NUMERIC(18,2), vigencia_hasta TIMESTAMPTZ, condiciones TEXT,
+                    snapshot_costos_precios JSONB, creada_por UUID, creada_en TIMESTAMPTZ,
+                    UNIQUE(presupuesto_id, numero_version)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.presupuesto_detalles (
+                    id UUID PRIMARY KEY, presupuesto_version_id UUID, tipo_detalle VARCHAR(20),
+                    producto_id UUID, tarifa_detalle_id UUID, descripcion_snapshot VARCHAR(240),
+                    cantidad NUMERIC(18,4), costo_unitario_snapshot NUMERIC(18,2),
+                    precio_unitario NUMERIC(18,2), subtotal NUMERIC(18,2),
+                    garantia_dias SMALLINT, orden_visual SMALLINT
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.autorizaciones_presupuesto (
+                    id UUID PRIMARY KEY, presupuesto_version_id UUID, cliente_id UUID,
+                    persona_que_responde_id UUID, autorizacion_id UUID, resultado VARCHAR(16),
+                    canal VARCHAR(20), evidencia_archivo_id UUID, mensaje_externo_id UUID,
+                    respondido_en TIMESTAMPTZ, registrado_por UUID
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.productos (
                     id UUID PRIMARY KEY, sku VARCHAR(48), nombre VARCHAR(180), categoria_id UUID,
                     tipo_producto VARCHAR(24), unidad_medida VARCHAR(16), controla_stock BOOLEAN,
                     permite_stock_negativo BOOLEAN, requiere_numero_serie BOOLEAN,
                     costo_referencia_actual NUMERIC(18,2), moneda_costo_referencia CHAR(3),
-                    stock_minimo NUMERIC(18,4), estado VARCHAR(16), creado_en TIMESTAMPTZ,
+                    precio_venta_actual NUMERIC(18,2), moneda_precio_venta CHAR(3), stock_minimo NUMERIC(18,4), estado VARCHAR(16), creado_en TIMESTAMPTZ,
                     actualizado_en TIMESTAMPTZ
                 )
                 """);
@@ -388,6 +444,103 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void budgetVersionsSnapshotPricesAndAuthorizeOnlyTheCurrentVersion() {
+        UUID branch = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID customer = UUID.randomUUID();
+        UUID equipmentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        UUID person = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
+                     moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, 'CLI-BUDGET-1', 'MOSTRADOR', 'PARTICULAR', 0, 'ARS', 0, false, 'ACTIVO', now(), now())
+                """, customer, person);
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Samsung', 'ACTIVO', now())", brand);
+        jdbc.update("INSERT INTO dimension_tech.equipos(id, tipo_equipo_id, marca_id, creado_en, actualizado_en) VALUES (?, ?, ?, now(), now())",
+                equipmentId, type, brand);
+        jdbc.update("""
+                INSERT INTO dimension_tech.ordenes
+                    (id, numero_orden, secuencia_anual, anio, sucursal_id, cliente_id, equipo_id,
+                     estado_orden_id, prioridad, canal_ingreso, fecha_recepcion, creado_por, creado_en, actualizado_en)
+                VALUES (?, 'OT-BUDGET-1', 1, 2026, ?, ?, ?, ?, 'NORMAL', 'MOSTRADOR', now(), ?, now(), now())
+                """, orderId, branch, customer, equipmentId, status, adminUser);
+
+        String[] codes = {"presupuestos.crear", "presupuestos.ver", "presupuestos.autorizar"};
+        for (String code : codes) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'PRESUPUESTOS', 'GESTIONAR', 'PRESUPUESTO')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        UUID tariff = UUID.randomUUID();
+        UUID tariffVersion = UUID.randomUUID();
+        UUID laborDetail = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tarifas VALUES (?, 'TALLER', 'Taller', null, true, true, ?, now())",
+                tariff, adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tarifas_versiones
+                    (id, tarifa_id, moneda, formula_tipo, formula_config, vigente_desde, creada_por, creada_en)
+                VALUES (?, ?, 'ARS', 'FIJO', '{}'::jsonb, now() - interval '1 day', ?, now())
+                """, tariffVersion, tariff, adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tarifas_detalles
+                    (id, tarifa_version_id, codigo_trabajo, descripcion, importe, activo)
+                VALUES (?, ?, 'CAMBIO_MODULO', 'Cambio de módulo', 50000, true)
+                """, laborDetail, tariffVersion);
+        jdbc.update("""
+                INSERT INTO dimension_tech.productos
+                    (id, sku, nombre, categoria_id, tipo_producto, unidad_medida, controla_stock,
+                     permite_stock_negativo, requiere_numero_serie, costo_referencia_actual,
+                     moneda_costo_referencia, precio_venta_actual, moneda_precio_venta,
+                     stock_minimo, estado, creado_en, actualizado_en)
+                VALUES (?, 'MOD-001', 'Módulo de prueba', ?, 'REPUESTO', 'UNIDAD', true,
+                        false, false, 20000, 'ARS', 40000, 'ARS', 1, 'ACTIVO', now(), now())
+                """, product, UUID.randomUUID());
+
+        var command = new ar.com.dimensiontech.gestion.budgets.BudgetService.CreateBudget(
+                tariffVersion,
+                List.of(
+                        new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
+                                "REPUESTO", product, null, java.math.BigDecimal.valueOf(2)),
+                        new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
+                                "MANO_OBRA", null, laborDetail, java.math.BigDecimal.ONE)),
+                null, "Presupuesto de prueba");
+        var first = budgets.createVersion(adminSession, orderId, command);
+        assertEquals(1, first.version());
+        assertEquals(new java.math.BigDecimal("80000.00"), first.partsSubtotal());
+        assertEquals(new java.math.BigDecimal("50000.00"), first.laborSubtotal());
+        assertEquals(new java.math.BigDecimal("130000.00"), first.total());
+        assertEquals(2, first.lines().size());
+
+        budgets.authorizeVersion(adminSession, first.id(), first.versionId(), true, "MOSTRADOR");
+        assertEquals("AUTORIZADO", budgets.getCurrent(adminSession, orderId).status());
+
+        var second = budgets.createVersion(adminSession, orderId, command);
+        assertEquals(2, second.version());
+        assertEquals("PENDIENTE_AUTORIZACION", second.status());
+        assertThrows(ResponseStatusException.class,
+                () -> budgets.authorizeVersion(adminSession, second.id(), first.versionId(), true, "WHATSAPP"));
+        budgets.authorizeVersion(adminSession, second.id(), second.versionId(), false, "WHATSAPP");
+        assertEquals("RECHAZADO", budgets.getCurrent(adminSession, orderId).status());
+        Integer oldVersionLines = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.presupuesto_detalles WHERE presupuesto_version_id = ?",
+                Integer.class, first.versionId());
+        assertEquals(2, oldVersionLines);
     }
 
     @Test
