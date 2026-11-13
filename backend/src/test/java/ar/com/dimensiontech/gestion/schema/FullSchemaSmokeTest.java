@@ -1,0 +1,107 @@
+package ar.com.dimensiontech.gestion.schema;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.List;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Smoke test against a second database populated with the real ordered migrations.
+ * Business-service tests use an isolated schema; this test checks compatibility
+ * with the complete PostgreSQL schema without allowing test fixtures to drop it.
+ */
+class FullSchemaSmokeTest {
+
+    @Test
+    void completePostgresMigrationsExposeBackendTablesAndIntegrityControls() throws Exception {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank(),
+                "SCHEMA_TEST_DB_URL is configured by backend CI");
+        String user = System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres");
+        String password = System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres");
+
+        try (Connection connection = DriverManager.getConnection(url, user, password)) {
+            for (String table : List.of(
+                    "usuarios", "empleados", "ordenes", "clientes", "equipos",
+                    "inventario_existencias", "inventario_reservas", "inventario_movimientos",
+                    "presupuestos", "presupuesto_versiones", "ordenes_compra",
+                    "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
+                    "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente")) {
+                assertTrue(tableExists(connection, table), "Falta tabla dimension_tech." + table);
+            }
+
+            for (String[] column : List.of(
+                    new String[]{"usuarios", "debe_cambiar_credencial"},
+                    new String[]{"usuarios", "credencial_temporal_hasta"},
+                    new String[]{"inventario_reservas", "idempotencia"},
+                    new String[]{"compras_recepciones", "idempotencia"},
+                    new String[]{"compras_recepciones", "payload_hash"},
+                    new String[]{"tesoreria_movimientos", "idempotencia"},
+                    new String[]{"ventas", "idempotencia"},
+                    new String[]{"ventas", "payload_hash"})) {
+                assertTrue(columnExists(connection, column[0], column[1]),
+                        "Falta columna dimension_tech." + column[0] + "." + column[1]);
+            }
+
+            for (String index : List.of(
+                    "uq_inventario_movimientos_idempotencia",
+                    "uq_inventario_reservas_idempotencia",
+                    "uq_compras_recepciones_idempotencia",
+                    "uq_tesoreria_movimientos_idempotencia",
+                    "uq_ventas_idempotencia")) {
+                assertTrue(indexExists(connection, index), "Falta índice " + index);
+            }
+        }
+    }
+
+    private boolean tableExists(Connection connection, String table) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.tables
+                     WHERE table_schema = 'dimension_tech' AND table_name = ?
+                )
+                """)) {
+            statement.setString(1, table);
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getBoolean(1);
+            }
+        }
+    }
+
+    private boolean columnExists(Connection connection, String table, String column) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                     WHERE table_schema = 'dimension_tech' AND table_name = ? AND column_name = ?
+                )
+                """)) {
+            statement.setString(1, table);
+            statement.setString(2, column);
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getBoolean(1);
+            }
+        }
+    }
+
+    private boolean indexExists(Connection connection, String index) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_indexes
+                     WHERE schemaname = 'dimension_tech' AND indexname = ?
+                )
+                """)) {
+            statement.setString(1, index);
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getBoolean(1);
+            }
+        }
+    }
+}
