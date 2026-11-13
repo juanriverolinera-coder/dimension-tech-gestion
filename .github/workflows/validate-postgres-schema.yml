@@ -1,6 +1,12 @@
 name: Validate PostgreSQL schema draft
 
 on:
+  push:
+    branches:
+      - audit/integridad-relacional
+    paths:
+      - 'db/migrations/**'
+      - '.github/workflows/validate-postgres-schema.yml'
   pull_request:
     branches:
       - research/integraciones-arca-mercadopago
