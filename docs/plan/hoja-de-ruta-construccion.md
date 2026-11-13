@@ -108,3 +108,6 @@ No se requieren contraseñas, tokens ni códigos de verificación en el chat. Lo
 - CI pendiente: comprobar migraciones 0001–0007 y pruebas de compatibilidad en PostgreSQL 16.
 
 - Migración draft 0008 separa revisiones físicas M15/M16 para Samsung A10s y M12/M14 para A20s, además de dos variantes publicadas para A52. La ficha genérica A10s se inactiva para evitar una selección incorrecta.
+
+- Migración draft 0009 crea vistas de lectura para el selector de equipos y sugerencias de repuestos, con fuentes y stock disponible agregado. Las vistas son la base de la consulta del módulo de recepción; no reemplazan todavía el endpoint ni la pantalla.
+- Pendiente validar migraciones 0001–0009 y las pruebas de consulta de recepción en PostgreSQL 16.
