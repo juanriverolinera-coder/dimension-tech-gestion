@@ -474,7 +474,8 @@ public class TreasuryService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
-    public record BankTransfer(UUID sourceAccountId, UUID destinationAccountId, BigDecimal amount, String currency, String reference, String idempotencyKey) {}\n    public record CreateBankAccount(UUID branchId, String code, String name, String currency,
+    public record BankTransfer(UUID sourceAccountId, UUID destinationAccountId, BigDecimal amount, String currency, String reference, String idempotencyKey) {}
+    public record CreateBankAccount(UUID branchId, String code, String name, String currency,
                                     String externalReference, String secretReference) {}
     public record CashToBank(UUID cashSessionId, UUID bankAccountId, BigDecimal amount,
                              String currency, String idempotencyKey) {}
@@ -486,7 +487,9 @@ public class TreasuryService {
 
     private record CashScope(UUID sessionId, UUID boxId, UUID branchId, UUID cashAccountId,
                              String currency, String state, BigDecimal availableBalance) {}
-    private record BankAccount(UUID id, String currency) {}\n    private record BankAccountScope(UUID id, UUID branchId, String currency, boolean active, String type) {}\n    private record TransferScope(UUID id, UUID sourceId, UUID destinationId, BigDecimal amount, String currency, String state, UUID outgoingMovementId, UUID incomingMovementId) {}
+    private record BankAccount(UUID id, String currency) {}
+    private record BankAccountScope(UUID id, UUID branchId, String currency, boolean active, String type) {}
+    private record TransferScope(UUID id, UUID sourceId, UUID destinationId, BigDecimal amount, String currency, String state, UUID outgoingMovementId, UUID incomingMovementId) {}
     private record ExistingTransfer(UUID id, UUID outgoingId, UUID incomingId, UUID sourceId,
                                     UUID destinationId, BigDecimal amount, String currency,
                                     String state, String reference, Instant confirmedAt) {
