@@ -56,3 +56,12 @@ Los pagos no se envían a bancos ni a pasarelas: el endpoint de confirmación re
 Pruebas confirmadas en commit `17850719f7b7da66cadea3941dcf1eb242a11d90`: backend CI #43525999657, 40 pruebas sin fallas/errores/omisiones; validación de esquema #43526000137, migraciones 0001–0017 aplicadas desde base vacía. El recorrido PostgreSQL de proveedor/factura/deuda/pago/aplicación/reversa pasó.
 
 Este módulo puede considerarse implementado y probado en el alcance indicado. La Etapa 3 completa sigue abierta: conciliación, medios de pago mixtos, devoluciones, tarifas, ARCA, Mercado Pago Point, outbox/inbox, OpenAPI completo, seguridad ampliada, pruebas E2E restantes y staging siguen pendientes.
+## Tesorería — transferencias bancarias entre cuentas
+
+Se amplió `TreasuryService` con transferencias Banco → Banco y reversas compensatorias. El flujo exige administrador, bloquea ambas cuentas en orden estable, valida que estén activas y sean bancarias, comprueba moneda y saldo, registra dos movimientos vinculados y usa idempotencia. La reversa registra dos movimientos opuestos con `movimiento_reversa_id` y cambia el estado original a `REVERSADA` sin borrar asientos.
+
+Prueba de integración PostgreSQL: saldo inicial 100 ARS, transferencia de 30 ARS, replay idempotente, rechazo de la misma clave con otro importe, reversa, replay de reversa y comprobación final de saldos 100/0.
+
+Evidencia del head `f5b8751b37a261e8a1afcf181fc47f3e30b1a50f`: backend CI #43527045542, 41 pruebas sin fallas/errores/omisiones; validación de esquema #43527045544, SUCCESS.
+
+El módulo de conciliación de extractos bancarios todavía no está implementado. Tampoco se consideran terminados los pagos mixtos, devoluciones, ARCA, Point ni los demás pendientes de la Etapa 3.
