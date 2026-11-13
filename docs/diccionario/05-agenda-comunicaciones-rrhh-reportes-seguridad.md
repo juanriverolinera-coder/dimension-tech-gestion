@@ -70,10 +70,9 @@ Exigir exactamente un participante persona/empleado según modelo final; no dupl
 | estado | VARCHAR(20) | No | pendiente, asignada, en_curso, en_espera, para_revisar, completada, cancelada |
 | prioridad | VARCHAR(16) | No | baja, normal, alta, urgente |
 | vence_en | TIMESTAMPTZ | Sí | UTC |
-| origen_tipo | VARCHAR(24) | Sí | catálogo de módulo |
 | orden_id | UUID | Sí | FK ordenes |
 | venta_id | UUID | Sí | FK ventas |
-| compra_id | UUID | Sí | FK ordenes_compra |
+| orden_compra_id | UUID | Sí | FK ordenes_compra |
 | responsable_id | UUID | Sí | FK empleados |
 | creada_por | UUID | No | FK usuarios |
 | completada_en | TIMESTAMPTZ | Sí | UTC |
@@ -81,7 +80,7 @@ Exigir exactamente un participante persona/empleado según modelo final; no dupl
 | motivo_cancelacion | TEXT | Sí |  |
 | creado_en | TIMESTAMPTZ | No | UTC |
 
-CHECK: como máximo un origen tipado. La tarea no sustituye el estado del origen.
+CHECK: como máximo una entre orden_id, venta_id y orden_compra_id. La tarea no sustituye el estado del origen.
 
 ### `tarea_participantes`
 | Campo | Tipo | Nulo | Regla |
@@ -759,8 +758,14 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | severidad | VARCHAR(16) | No | info, advertencia, alta, critica |
 | titulo | VARCHAR(160) | No |  |
 | detalle | TEXT | Sí |  |
-| entidad | VARCHAR(80) | Sí |  |
-| entidad_id | UUID | Sí |  |
+| orden_id | UUID | Sí | FK ordenes |
+| venta_id | UUID | Sí | FK ventas |
+| tarea_id | UUID | Sí | FK tareas |
+| agenda_evento_id | UUID | Sí | FK agenda_eventos |
+| cliente_id | UUID | Sí | FK clientes |
+| producto_id | UUID | Sí | FK productos |
+| comprobante_fiscal_id | UUID | Sí | FK comprobantes_fiscales |
+| empleado_id | UUID | Sí | FK empleados |
 | estado | VARCHAR(16) | No | nueva, vista, asignada, resuelta, descartada |
 | asignada_a | UUID | Sí | FK usuarios |
 | creada_en | TIMESTAMPTZ | No | UTC |
@@ -774,8 +779,14 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | tipo | VARCHAR(40) | No |  |
 | titulo | VARCHAR(160) | No |  |
 | cuerpo | TEXT | Sí |  |
-| referencia_tipo | VARCHAR(40) | Sí |  |
-| referencia_id | UUID | Sí |  |
+| orden_id | UUID | Sí | FK ordenes |
+| venta_id | UUID | Sí | FK ventas |
+| tarea_id | UUID | Sí | FK tareas |
+| agenda_evento_id | UUID | Sí | FK agenda_eventos |
+| cliente_id | UUID | Sí | FK clientes |
+| producto_id | UUID | Sí | FK productos |
+| comprobante_fiscal_id | UUID | Sí | FK comprobantes_fiscales |
+| empleado_id | UUID | Sí | FK empleados |
 | leida_en | TIMESTAMPTZ | Sí | UTC |
 | creada_en | TIMESTAMPTZ | No | UTC |
 
@@ -807,8 +818,10 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | observaciones | TEXT | Sí |  |
 | ejecutada_por | UUID | No | FK usuarios |
 
+CHECK en alertas y notificaciones: como máximo una referencia tipada; las alertas de sistema pueden no tener entidad vinculada.
+
 ## 7. Pendientes de revisión antes de SQL
-- Separar las relaciones polimórficas restantes (`origen_tipo/origen_id`, referencias genéricas de alertas/notificaciones) en FKs tipadas o tablas puente.
+- Aplicar CHECKs de exclusión mutua a las referencias tipadas de alertas y notificaciones.
 - Revisar minimización/retención de datos personales, médicos, laborales y de contacto con asesoramiento legal.
 - Definir multiempresa/multisucursal: alcance global, sucursal y aislamiento de datos.
 - Definir el motor de búsqueda de reportes: vistas controladas, no SQL arbitrario.
