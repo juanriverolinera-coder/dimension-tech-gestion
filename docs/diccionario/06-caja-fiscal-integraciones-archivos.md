@@ -399,8 +399,7 @@ No almacenar access token en esta tabla. Confirmar el terminal ID mediante API a
 | subido_en | TIMESTAMPTZ | No | UTC |
 | eliminado_logico_en | TIMESTAMPTZ | Sí | UTC |
 
-### `archivos_relaciones`
-No usar polimorfismo sin integridad para adjuntos críticos. Crear relaciones tipadas por dominio (por ejemplo `orden_documentos`, `tarea_adjuntos`, `documentos_empleados`) y mantener `archivos` como objeto físico común. Esta tabla genérica se omite del esquema final salvo que exista FK tipada verificable.
+Relaciones de archivos: no se crea una tabla genérica `archivos_relaciones`. Los adjuntos se vinculan mediante relaciones tipadas por dominio (`orden_documentos`, `tarea_adjuntos`, `documentos_empleados`), mientras `archivos` conserva el objeto físico común.
 
 ### `outbox_eventos`
 | Campo | Tipo | Nulo | Regla |
