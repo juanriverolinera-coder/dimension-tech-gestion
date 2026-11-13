@@ -4,6 +4,8 @@ API REST central construida con Java 21, Spring Boot 3.5.6, Maven y PostgreSQL 1
 
 ## Estado de las etapas
 
+Documentación vigente: [cierre de Etapa 2](../docs/plan/cierre-tecnico-base-datos.md) y [hoja de ruta](../docs/plan/hoja-de-ruta-construccion.md).
+
 - **Etapa 2 — modelo de datos y PostgreSQL: CERRADA.** PR #2 y documentación asociada integradas en `main`. El esquema contiene 174 tablas, 16 migraciones y 11 archivos de pruebas SQL. CI aplica las migraciones desde una base vacía en PostgreSQL 16 y valida claves, restricciones y escenarios de integridad.
 - **Etapa 3 — backend: EN DESARROLLO.** La base Spring Boot y los módulos operativos iniciales están implementados. La etapa no se considera terminada hasta completar las capacidades pendientes, contratos API, controles de seguridad y pruebas de extremo a extremo.
 - **Etapa 4 — interfaces web y Android: NO INICIADA.** Comenzará una vez aceptado el backend.
