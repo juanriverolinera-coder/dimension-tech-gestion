@@ -252,9 +252,9 @@ public class SalesService {
 
     private PaymentMethod loadPaymentMethod(UUID id) {
         List<PaymentMethod> rows = jdbc.query("""
-                SELECT codigo, requiere_confirmacion, afecta_caja_fisica
+                SELECT id, codigo, requiere_confirmacion, afecta_caja_fisica
                   FROM dimension_tech.medios_pago WHERE id = ? AND activo = true
-                """, (rs, row) -> new PaymentMethod(rs.getString("codigo"),
+                """, (rs, row) -> new PaymentMethod(rs.getObject("id", UUID.class), rs.getString("codigo"),
                 rs.getBoolean("requiere_confirmacion"), rs.getBoolean("afecta_caja_fisica")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Medio de pago inexistente o inactivo");
         return rows.get(0);
@@ -363,7 +363,7 @@ public class SalesService {
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
     private record CashScope(UUID boxId, String state, String currency, UUID branchId) {}
-    private record PaymentMethod(String code, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
+    private record PaymentMethod(UUID id, String code, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
     private record Product(UUID id, String sku, String name, BigDecimal price, BigDecimal cost,
                            String currency, boolean controlsStock) {}
     private record PricedSaleLine(Product product, BigDecimal quantity, BigDecimal subtotal) {}
