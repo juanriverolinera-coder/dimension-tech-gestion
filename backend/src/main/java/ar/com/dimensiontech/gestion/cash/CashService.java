@@ -1,0 +1,283 @@
+package ar.com.dimensiontech.gestion.cash;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class CashService {
+    private final JdbcTemplate jdbc;
+    private final AuthService auth;
+
+    public CashService(JdbcTemplate jdbc, AuthService auth) {
+        this.jdbc = jdbc;
+        this.auth = auth;
+    }
+
+    @Transactional
+    public CashSession openSession(SessionUser actor, OpenSession command) {
+        if (command == null || command.boxId() == null || command.posId() == null
+                || command.initialFund() == null || command.initialFund().signum() < 0
+                || command.initialFund().scale() > 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Caja, puesto POS y fondo inicial válido son obligatorios");
+        }
+        Box box = loadBoxForUpdate(command.boxId());
+        auth.requirePermission(actor, "caja.abrir", box.branchId());
+        if (!"ACTIVA".equals(box.state())) throw new ResponseStatusException(HttpStatus.CONFLICT, "La caja está inactiva");
+        Integer posExists = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.puestos_pos
+                 WHERE id = ? AND caja_id = ? AND sucursal_id = ? AND activo = true
+                """, Integer.class, command.posId(), command.boxId(), box.branchId());
+        if (posExists == null || posExists == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El puesto POS no pertenece a la caja o está inactivo");
+        }
+        Integer open = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.caja_sesiones
+                 WHERE caja_id = ? AND estado = 'ABIERTA'
+                """, Integer.class, command.boxId());
+        if (open != null && open > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "La caja ya tiene una sesión abierta");
+
+        ensureCashAccount(box);
+        UUID sessionId = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.caja_sesiones
+                    (id, caja_id, puesto_pos_id, abierta_por, abierta_en,
+                     fondo_inicial, moneda, estado)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'ABIERTA')
+                """, sessionId, command.boxId(), command.posId(), actor.userId(),
+                Timestamp.from(now), command.initialFund(), box.currency());
+        audit(actor.userId(), "CAJA_ABIERTA", sessionId);
+        return getInternal(sessionId);
+    }
+
+    @Transactional
+    public CashMovement createManualMovement(SessionUser actor, UUID sessionId, ManualMovement command) {
+        if (command == null || command.amount() == null || command.amount().signum() <= 0
+                || command.amount().scale() > 2 || blank(command.direction()) || blank(command.reason())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Importe, sentido y motivo son obligatorios");
+        }
+        if (!"entrada".equals(command.direction()) && !"salida".equals(command.direction())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El sentido debe ser entrada o salida");
+        }
+        String key = normalizeKey(command.idempotencyKey());
+        SessionScope session = loadSessionForUpdate(sessionId);
+        auth.requirePermission(actor, "caja.movimiento", session.branchId());
+        if (!"ABIERTA".equals(session.state())) throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión de caja está cerrada");
+        lockIdempotencyKey(key);
+        List<ExistingCashMovement> existing = jdbc.query("""
+                SELECT tm.id, tm.importe, CASE WHEN tm.sentido = 'ingreso' THEN 'entrada' ELSE 'salida' END AS sentido, tm.moneda, tm.referencia_externa,
+                       cm.caja_sesion_id
+                  FROM dimension_tech.tesoreria_movimientos tm
+                  LEFT JOIN dimension_tech.caja_movimientos cm ON cm.tesoreria_movimiento_id = tm.id
+                 WHERE tm.idempotencia = ?
+                """, (rs, row) -> new ExistingCashMovement(rs.getObject("id", UUID.class),
+                rs.getBigDecimal("importe"), rs.getString("sentido"), rs.getString("moneda").trim(),
+                rs.getString("referencia_externa"), rs.getObject("caja_sesion_id", UUID.class)), key);
+        if (!existing.isEmpty()) {
+            ExistingCashMovement prior = existing.get(0);
+            if (!sessionId.equals(prior.sessionId())
+                    || prior.amount().compareTo(command.amount()) != 0
+                    || !prior.direction().equals(command.direction())
+                    || !prior.currency().equals(session.currency())
+                    || !java.util.Objects.equals(prior.description(), command.reason().trim())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
+            }
+            return new CashMovement(prior.id(), prior.amount(), prior.direction(), prior.currency(), prior.description());
+        }
+        UUID accountId = ensureCashAccount(session.boxId(), session.currency());
+        UUID movementId = UUID.randomUUID();
+        Instant now = Instant.now();
+        String type = "entrada".equals(command.direction()) ? "INGRESO_MANUAL" : "EGRESO_MANUAL";
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_movimientos
+                    (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
+                     fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, accountId, type, "entrada".equals(command.direction()) ? "ingreso" : "egreso", command.amount(),
+                session.currency(), Timestamp.from(now), command.reason().trim(),
+                actor.userId(), Timestamp.from(now), key);
+        jdbc.update("""
+                INSERT INTO dimension_tech.caja_movimientos
+                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), session.boxId(), sessionId, movementId, type, Timestamp.from(now));
+        audit(actor.userId(), type, movementId);
+        return new CashMovement(movementId, command.amount(), command.direction(),
+                session.currency(), command.reason().trim());
+    }
+
+    @Transactional
+    public CashSession closeSession(SessionUser actor, UUID sessionId, CloseSession command) {
+        if (command == null || command.countedCash() == null || command.countedCash().signum() < 0
+                || command.countedCash().scale() > 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El efectivo contado debe ser un importe válido");
+        }
+        SessionScope session = loadSessionForUpdate(sessionId);
+        auth.requirePermission(actor, "caja.cerrar", session.branchId());
+        if (!"ABIERTA".equals(session.state())) throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión ya está cerrada");
+        BigDecimal theoretical = theoreticalCash(sessionId, session.initialFund());
+        BigDecimal difference = command.countedCash().subtract(theoretical).setScale(2);
+        if (difference.signum() != 0 && blank(command.differenceReason())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debés indicar el motivo de la diferencia de caja");
+        }
+        List<UUID> cashMethods = jdbc.query("""
+                SELECT id FROM dimension_tech.medios_pago
+                 WHERE codigo = 'EFECTIVO' AND activo = true
+                """, (rs, row) -> rs.getObject(1, UUID.class));
+        if (cashMethods.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Falta configurar el medio de pago EFECTIVO");
+        }
+        UUID cashMethod = cashMethods.get(0);
+        UUID closureId = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.caja_cierres
+                    (id, caja_sesion_id, tipo_cierre, estado, saldo_teorico,
+                     saldo_contado, diferencia, cerrado_por, cerrado_en, motivo_diferencia)
+                VALUES (?, ?, 'CIERRE', 'CERRADO', ?, ?, ?, ?, ?, ?)
+                """, closureId, sessionId, theoretical, command.countedCash(), difference,
+                actor.userId(), Timestamp.from(now), blankToNull(command.differenceReason()));
+        jdbc.update("""
+                INSERT INTO dimension_tech.caja_cierres_detalles
+                    (id, cierre_id, moneda, medio_pago_id, saldo_teorico, saldo_contado, diferencia)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), closureId, session.currency(), cashMethod,
+                theoretical, command.countedCash(), difference);
+        jdbc.update("""
+                UPDATE dimension_tech.caja_sesiones
+                   SET estado = 'CERRADA', cerrada_en = ?, cierre_id = ?
+                 WHERE id = ?
+                """, Timestamp.from(now), closureId, sessionId);
+        audit(actor.userId(), "CAJA_CERRADA", closureId);
+        return getInternal(sessionId);
+    }
+
+    @Transactional(readOnly = true)
+    public CashSession getSession(SessionUser actor, UUID sessionId) {
+        SessionScope session = loadSession(sessionId);
+        auth.requirePermission(actor, "caja.ver", session.branchId());
+        return getInternal(sessionId);
+    }
+
+    private BigDecimal theoreticalCash(UUID sessionId, BigDecimal openingFund) {
+        BigDecimal movements = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(CASE WHEN tm.sentido = 'ingreso' THEN tm.importe ELSE -tm.importe END), 0)
+                  FROM dimension_tech.caja_movimientos cm
+                  JOIN dimension_tech.tesoreria_movimientos tm ON tm.id = cm.tesoreria_movimiento_id
+                 WHERE cm.caja_sesion_id = ?
+                """, BigDecimal.class, sessionId);
+        return openingFund.add(movements == null ? BigDecimal.ZERO : movements).setScale(2);
+    }
+
+    private CashSession getInternal(UUID sessionId) {
+        List<SessionData> rows = jdbc.query("""
+                SELECT s.id, s.caja_id, s.puesto_pos_id, s.estado, s.fondo_inicial,
+                       s.moneda, s.abierta_en, s.cerrada_en
+                  FROM dimension_tech.caja_sesiones s
+                 WHERE s.id = ?
+                """, (rs, row) -> new SessionData(rs.getObject("id", UUID.class),
+                rs.getObject("caja_id", UUID.class), rs.getObject("puesto_pos_id", UUID.class),
+                rs.getString("estado"), rs.getBigDecimal("fondo_inicial"),
+                rs.getString("moneda").trim(), rs.getTimestamp("abierta_en").toInstant(),
+                rs.getTimestamp("cerrada_en") == null ? null : rs.getTimestamp("cerrada_en").toInstant()), sessionId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesión de caja no encontrada");
+        SessionData s = rows.get(0);
+        return new CashSession(s.id(), s.boxId(), s.posId(), s.state(), s.initialFund(),
+                s.currency(), theoreticalCash(sessionId, s.initialFund()), s.openedAt(), s.closedAt());
+    }
+
+    private Box loadBoxForUpdate(UUID boxId) {
+        List<Box> rows = jdbc.query("""
+                SELECT id, sucursal_id, codigo, moneda_base, estado
+                  FROM dimension_tech.cajas WHERE id = ? FOR UPDATE
+                """, (rs, row) -> new Box(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getString("codigo"),
+                rs.getString("moneda_base").trim(), rs.getString("estado")), boxId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Caja no encontrada");
+        return rows.get(0);
+    }
+
+    private SessionScope loadSession(UUID sessionId) {
+        List<SessionScope> rows = jdbc.query("""
+                SELECT s.caja_id, s.estado, s.fondo_inicial, s.moneda, c.sucursal_id
+                  FROM dimension_tech.caja_sesiones s
+                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
+                 WHERE s.id = ?
+                """, (rs, row) -> new SessionScope(rs.getObject("caja_id", UUID.class),
+                rs.getString("estado"), rs.getBigDecimal("fondo_inicial"),
+                rs.getString("moneda").trim(), rs.getObject("sucursal_id", UUID.class)), sessionId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesión de caja no encontrada");
+        return rows.get(0);
+    }
+
+    private SessionScope loadSessionForUpdate(UUID sessionId) {
+        List<SessionScope> rows = jdbc.query("""
+                SELECT s.caja_id, s.estado, s.fondo_inicial, s.moneda, c.sucursal_id
+                  FROM dimension_tech.caja_sesiones s
+                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
+                 WHERE s.id = ? FOR UPDATE OF s
+                """, (rs, row) -> new SessionScope(rs.getObject("caja_id", UUID.class),
+                rs.getString("estado"), rs.getBigDecimal("fondo_inicial"),
+                rs.getString("moneda").trim(), rs.getObject("sucursal_id", UUID.class)), sessionId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesión de caja no encontrada");
+        return rows.get(0);
+    }
+
+    private void ensureCashAccount(Box box) { ensureCashAccount(box.id(), box.currency()); }
+    private UUID ensureCashAccount(UUID boxId, String currency) {
+        String code = jdbc.queryForObject("SELECT 'CAJA-' || codigo FROM dimension_tech.cajas WHERE id = ?",
+                String.class, boxId);
+        List<UUID> existing = jdbc.query("""
+                SELECT id FROM dimension_tech.tesoreria_cuentas
+                 WHERE codigo = ? AND moneda = ? AND activa = true
+                """, (rs, row) -> rs.getObject(1, UUID.class), code, currency);
+        if (!existing.isEmpty()) return existing.get(0);
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_cuentas
+                    (id, sucursal_id, codigo, nombre, tipo, moneda, activa)
+                SELECT ?, sucursal_id, ?, 'Caja física ' || codigo, 'CAJA', ?, true
+                  FROM dimension_tech.cajas WHERE id = ?
+                """, id, code, currency, boxId);
+        return id;
+    }
+
+    private void lockIdempotencyKey(String key) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
+    }
+    private String normalizeKey(String key) {
+        if (blank(key) || key.trim().length() > 128) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clave de idempotencia obligatoria (máximo 128 caracteres)");
+        return key.trim();
+    }
+    private void audit(UUID actor, String action, UUID entityId) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, ?, 'CAJA', 'caja', ?, 'EXITO', now())
+                """, UUID.randomUUID(), actor, action, entityId);
+    }
+    private boolean blank(String value) { return value == null || value.isBlank(); }
+    private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
+
+    private record Box(UUID id, UUID branchId, String code, String currency, String state) {}
+    private record ExistingCashMovement(UUID id, BigDecimal amount, String direction, String currency, String description, UUID sessionId) {}
+    private record SessionScope(UUID boxId, String state, BigDecimal initialFund, String currency, UUID branchId) {}
+    private record SessionData(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund, String currency, Instant openedAt, Instant closedAt) {}
+    public record OpenSession(UUID boxId, UUID posId, BigDecimal initialFund) {}
+    public record ManualMovement(BigDecimal amount, String direction, String reason, String idempotencyKey) {}
+    public record CloseSession(BigDecimal countedCash, String differenceReason) {}
+    public record CashMovement(UUID id, BigDecimal amount, String direction, String currency, String description) {}
+    public record CashSession(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund,
+                              String currency, BigDecimal theoreticalCash, Instant openedAt, Instant closedAt) {}
+}
