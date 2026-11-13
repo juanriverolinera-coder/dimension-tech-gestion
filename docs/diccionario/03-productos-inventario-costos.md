@@ -324,3 +324,6 @@ Fuentes adicionales consultadas: [Wifix Argentina — placas Samsung/Motorola po
 
 
 La migración `0008_charge_board_revision_variants.sql` representa por separado las placas de carga Samsung A10s (M15/M16) y A20s (M12/M14), y las dos presentaciones comerciales publicadas para A52. La placa A10s genérica precargada previamente se marca inactiva para evitar que recepción elija una referencia ambigua. El selector puede mostrar varias opciones para el mismo teléfono, con la instrucción de cotejar la revisión impresa en la placa retirada.
+
+
+La migración `0009_reception_catalog_views.sql` incorpora las vistas `vw_recepcion_selector_modelos` y `vw_recepcion_repuestos_compatibles`. La primera entrega marca, modelo, código de fabricante y variante para el buscador de recepción. La segunda devuelve los repuestos asociados al modelo, categoría, notas de compatibilidad, estado de validación, fuentes comerciales y stock total disponible por producto. Solo expone marcas, modelos y productos activos; no crea ni modifica existencias. Las vistas usan `security_invoker` para respetar los permisos del usuario que consulta.
