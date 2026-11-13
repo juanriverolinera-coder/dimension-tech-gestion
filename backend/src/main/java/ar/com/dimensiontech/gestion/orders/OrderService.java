@@ -104,6 +104,32 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
+    public List<Order> list(SessionUser actor, UUID branchId, String statusCode, int limit) {
+        if (branchId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La sucursal es obligatoria");
+        auth.requirePermission(actor, "ordenes.ver", branchId);
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        String status = blank(statusCode) ? null : statusCode.trim().toUpperCase(java.util.Locale.ROOT);
+        return jdbc.query("""
+                SELECT o.id, o.numero_orden, o.anio, o.secuencia_anual, o.sucursal_id,
+                       o.cliente_id, o.equipo_id, o.estado_orden_id, eo.codigo AS estado_codigo,
+                       o.prioridad, o.canal_ingreso, o.fecha_recepcion, o.fecha_prometida,
+                       o.observaciones_generales
+                  FROM dimension_tech.ordenes o
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE o.sucursal_id = ? AND (? IS NULL OR eo.codigo = ?)
+                 ORDER BY o.fecha_recepcion DESC, o.secuencia_anual DESC
+                 LIMIT ?
+                """, (rs, row) -> new Order(rs.getObject("id", UUID.class),
+                rs.getString("numero_orden"), rs.getInt("anio"), rs.getLong("secuencia_anual"),
+                rs.getObject("sucursal_id", UUID.class), rs.getObject("cliente_id", UUID.class),
+                rs.getObject("equipo_id", UUID.class), rs.getObject("estado_orden_id", UUID.class),
+                rs.getString("estado_codigo"), rs.getString("prioridad"), rs.getString("canal_ingreso"),
+                rs.getTimestamp("fecha_recepcion").toInstant(),
+                rs.getTimestamp("fecha_prometida") == null ? null : rs.getTimestamp("fecha_prometida").toInstant(),
+                rs.getString("observaciones_generales")), branchId, status, status, safeLimit);
+    }
+
+    @Transactional(readOnly = true)
     public Order get(SessionUser actor, UUID orderId) {
         List<UUID> branches = jdbc.query("SELECT sucursal_id FROM dimension_tech.ordenes WHERE id = ?",
                 (rs, row) -> rs.getObject(1, UUID.class), orderId);
