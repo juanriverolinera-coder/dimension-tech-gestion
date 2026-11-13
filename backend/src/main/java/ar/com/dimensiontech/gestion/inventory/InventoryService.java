@@ -39,6 +39,7 @@ public class InventoryService {
         UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
         auth.requirePermission(actor, "inventario.reservar", branchId);
         ensureOrderBranch(command.orderId(), branchId);
+        lockIdempotencyKey(key);
 
         List<Reservation> existing = findReservationByKey(key);
         if (!existing.isEmpty()) {
@@ -81,26 +82,23 @@ public class InventoryService {
     @Transactional
     public Movement consumeReservation(SessionUser actor, UUID reservationId, String idempotencyKey) {
         String key = normalizeKey(idempotencyKey);
+        ReservationRow reservation = loadReservationForUpdate(reservationId);
+        UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
+        auth.requirePermission(actor, "inventario.consumir", branchId);
+        lockIdempotencyKey(key);
         List<Movement> priorMovements = findMovementByKey(key);
         if (!priorMovements.isEmpty()) {
             Movement prior = priorMovements.get(0);
-            List<UUID> reservationIds = jdbc.query("""
-                    SELECT id FROM dimension_tech.inventario_reservas
-                     WHERE id = ? AND producto_id = ? AND deposito_id = ? AND orden_id = ?
-                    """, (rs, row) -> rs.getObject(1, UUID.class),
-                    reservationId, prior.productId(), prior.warehouseId(), prior.orderId());
-            if (reservationIds.isEmpty()) {
+            if (!reservation.productId().equals(prior.productId())
+                    || !reservation.warehouseId().equals(prior.warehouseId())
+                    || !reservation.orderId().equals(prior.orderId())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia pertenece a otro movimiento");
             }
             return prior;
         }
-
-        ReservationRow reservation = loadReservationForUpdate(reservationId);
         if (!"ACTIVA".equals(reservation.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva ya no está activa");
         }
-        UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
-        auth.requirePermission(actor, "inventario.consumir", branchId);
         Stock stock = loadStock(reservation.productId(), reservation.warehouseId(), true);
         if (stock.physical().compareTo(reservation.quantity()) < 0
                 || stock.reserved().compareTo(reservation.quantity()) < 0) {
@@ -138,12 +136,12 @@ public class InventoryService {
     @Transactional
     public void releaseReservation(SessionUser actor, UUID reservationId, String reason) {
         ReservationRow reservation = loadReservationForUpdate(reservationId);
+        UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
+        auth.requirePermission(actor, "inventario.liberar", branchId);
         if ("LIBERADA".equals(reservation.state())) return;
         if (!"ACTIVA".equals(reservation.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede liberar una reserva activa");
         }
-        UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
-        auth.requirePermission(actor, "inventario.liberar", branchId);
         Stock stock = loadStock(reservation.productId(), reservation.warehouseId(), true);
         if (stock.reserved().compareTo(reservation.quantity()) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La cantidad reservada no coincide con la existencia");
@@ -170,6 +168,7 @@ public class InventoryService {
         String key = normalizeKey(command.idempotencyKey());
         UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
         auth.requirePermission(actor, "inventario.ajustar", branchId);
+        lockIdempotencyKey(key);
 
         List<Movement> prior = findMovementByKey(key);
         if (!prior.isEmpty()) {
@@ -226,6 +225,11 @@ public class InventoryService {
                 """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId);
         if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto o depósito inexistente/inactivo o sin control de stock");
         return branches.get(0);
+    }
+
+    private void lockIdempotencyKey(String key) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
     }
 
     private void ensureOrderBranch(UUID orderId, UUID branchId) {
