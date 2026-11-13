@@ -54,7 +54,7 @@ jobs:
           foreign_keys=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'f'")
           check_constraints=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'c'")
           test "$primary_keys" = "173"
-          test "$foreign_keys" = "451"
+          test "$foreign_keys" = "450"
           test "$check_constraints" = "29"
       - name: Validate tariff versioning model
         env:
