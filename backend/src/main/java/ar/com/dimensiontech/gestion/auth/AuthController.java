@@ -21,6 +21,13 @@ public class AuthController {
         return auth.login(request.email(), request.password());
     }
 
+    @GetMapping("/auth/me/permissions")
+    public java.util.List<String> permissions(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(required = false) UUID branchId) {
+        return auth.effectivePermissions(auth.authenticate(bearer(authorization)), branchId);
+    }
+
     @PostMapping("/auth/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(@RequestHeader(value = "Authorization", required = false) String authorization) {
