@@ -89,10 +89,15 @@ public class InventoryService {
         List<Movement> priorMovements = findMovementByKey(key);
         if (!priorMovements.isEmpty()) {
             Movement prior = priorMovements.get(0);
-            if (!reservation.productId().equals(prior.productId())
+            Integer sameReservation = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_movimientos
+                     WHERE idempotencia = ? AND referencia = ?
+                    """, Integer.class, key, reservationId.toString());
+            if (sameReservation == null || sameReservation == 0
+                    || !reservation.productId().equals(prior.productId())
                     || !reservation.warehouseId().equals(prior.warehouseId())
                     || !reservation.orderId().equals(prior.orderId())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia pertenece a otro movimiento");
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia pertenece a otra reserva");
             }
             return prior;
         }
@@ -117,11 +122,11 @@ public class InventoryService {
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
                     (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
-                     costo_unitario_snapshot, moneda_costo, orden_id, confirmado_por,
+                     costo_unitario_snapshot, moneda_costo, orden_id, referencia, confirmado_por,
                      confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'CONSUMO_ORDEN', ?, 'salida', ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, 'CONSUMO_ORDEN', ?, 'salida', ?, ?, ?, ?, ?, ?, ?)
                 """, movementId, reservation.productId(), reservation.warehouseId(),
-                reservation.quantity(), cost.amount(), cost.currency(), reservation.orderId(),
+                reservation.quantity(), cost.amount(), cost.currency(), reservation.orderId(), reservationId.toString(),
                 actor.userId(), Timestamp.from(now), key);
         jdbc.update("""
                 UPDATE dimension_tech.inventario_reservas
