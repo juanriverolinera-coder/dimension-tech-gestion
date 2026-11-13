@@ -116,6 +116,24 @@ public class PurchaseService {
         }
         PurchaseScope scope = loadPurchaseForUpdate(purchaseOrderId);
         auth.requirePermission(actor, "compras.recibir", scope.branchId());
+        String key = normalizeKey(command.idempotencyKey());
+        String requestHash = payloadHash(command);
+        lockIdempotencyKey(key);
+        List<ReceiptHeader> existing = jdbc.query("""
+                SELECT id, numero_recepcion, orden_compra_id, deposito_id, payload_hash
+                  FROM dimension_tech.compras_recepciones WHERE idempotencia = ?
+                """, (rs, row) -> new ReceiptHeader(rs.getObject("id", UUID.class),
+                rs.getString("numero_recepcion"), rs.getObject("orden_compra_id", UUID.class),
+                rs.getObject("deposito_id", UUID.class), rs.getString("payload_hash")), key);
+        if (!existing.isEmpty()) {
+            ReceiptHeader prior = existing.get(0);
+            if (!prior.purchaseOrderId().equals(purchaseOrderId)
+                    || !prior.warehouseId().equals(command.warehouseId())
+                    || !requestHash.equals(prior.payloadHash())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
+            }
+            return new Receipt(prior.id(), prior.number(), purchaseOrderId, scope.state());
+        }
         if (!"APROBADA".equals(scope.state()) && !"PARCIAL".equals(scope.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La orden debe estar aprobada o parcialmente recibida");
         }
@@ -126,16 +144,17 @@ public class PurchaseService {
         jdbc.update("""
                 INSERT INTO dimension_tech.compras_recepciones
                     (id, orden_compra_id, numero_recepcion, deposito_id, remito_proveedor,
-                     recibido_por, estado, recibida_en, confirmada_en, observaciones)
-                VALUES (?, ?, ?, ?, ?, ?, 'CONFIRMADA', ?, ?, ?)
+                     recibido_por, estado, recibida_en, confirmada_en, observaciones,
+                     idempotencia, payload_hash)
+                VALUES (?, ?, ?, ?, ?, ?, 'CONFIRMADA', ?, ?, ?, ?, ?)
                 """, receiptId, purchaseOrderId, receiptNumber, command.warehouseId(),
                 blankToNull(command.supplierDeliveryNote()), actor.userId(),
-                Timestamp.from(now), Timestamp.from(now), blankToNull(command.notes()));
+                Timestamp.from(now), Timestamp.from(now), blankToNull(command.notes()), key, requestHash);
 
         for (ReceiveLineInput input : command.lines()) {
             if (input == null || input.purchaseLineId() == null || input.receivedQuantity() == null
                     || input.acceptedQuantity() == null || input.rejectedQuantity() == null
-                    || input.receivedQuantity().signum() < 0 || input.acceptedQuantity().signum() < 0
+                    || input.receivedQuantity().signum() <= 0 || input.acceptedQuantity().signum() < 0
                     || input.rejectedQuantity().signum() < 0
                     || input.receivedQuantity().scale() > 4 || input.acceptedQuantity().scale() > 4
                     || input.rejectedQuantity().scale() > 4
