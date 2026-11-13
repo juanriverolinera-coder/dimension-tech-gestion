@@ -173,9 +173,9 @@ Restricciones:
 | id | UUID | PK |
 | proveedor | VARCHAR(32) | mercado_pago |
 | cuenta_proveedor_ref | VARCHAR(128) | no secreto |
-| id_evento_externo | VARCHAR(128) | identificador de evento/recurso según contrato |
-| tipo_evento | VARCHAR(64) | por ejemplo order.processed |
-| recurso_externo_id | VARCHAR(128) | order ID |
+| id_evento_externo | VARCHAR(160) | identificador de evento/recurso según contrato |
+| tipo_evento | VARCHAR(80) | por ejemplo order.processed o eventos de mensajería |
+| recurso_externo_id | VARCHAR(160) | ID de order o recurso del proveedor |
 | firma_valida | BOOLEAN | obligatorio |
 | recibido_en | TIMESTAMPTZ | UTC |
 | procesado_en | TIMESTAMPTZ | nullable |
