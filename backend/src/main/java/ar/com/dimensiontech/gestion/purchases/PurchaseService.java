@@ -4,6 +4,9 @@ import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -46,19 +49,25 @@ public class PurchaseService {
         for (PurchaseLineInput input : command.lines()) {
             if (input == null || input.productId() == null || input.quantity() == null
                     || input.quantity().signum() <= 0 || input.quantity().scale() > 4
-                    || input.unitCost() == null || input.unitCost().signum() < 0) {
+                    || input.unitCost() == null || input.unitCost().signum() < 0 || input.unitCost().scale() > 2) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada renglón requiere producto, cantidad positiva y costo unitario no negativo");
             }
-            String productName = jdbc.queryForObject("""
-                    SELECT nombre FROM dimension_tech.productos
+            List<ProductForPurchase> productRows = jdbc.query("""
+                    SELECT nombre, controla_stock FROM dimension_tech.productos
                      WHERE id = ? AND estado = 'ACTIVO'
-                    """, String.class, input.productId());
+                    """, (rs, row) -> new ProductForPurchase(rs.getString("nombre"),
+                    rs.getBoolean("controla_stock")), input.productId());
+            if (productRows.isEmpty() || !productRows.get(0).controlsStock()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El producto no existe, está inactivo o no controla stock");
+            }
+            String productName = productRows.get(0).name();
             BigDecimal lineTotal = input.quantity().multiply(input.unitCost()).setScale(2, RoundingMode.HALF_UP);
             lines.add(new PurchaseLine(input.productId(), productName, input.quantity(), input.unitCost(), lineTotal));
             subtotal = subtotal.add(lineTotal);
         }
         BigDecimal taxes = BigDecimal.ZERO.setScale(2);
         BigDecimal shipping = command.shipping() == null ? BigDecimal.ZERO.setScale(2) : command.shipping();
+        if (shipping.scale() > 2) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El envío admite hasta 2 decimales");
         if (shipping.signum() < 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El costo de envío no puede ser negativo");
         BigDecimal total = subtotal.add(taxes).add(shipping).setScale(2, RoundingMode.HALF_UP);
         Instant now = Instant.now();
