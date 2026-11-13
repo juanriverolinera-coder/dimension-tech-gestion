@@ -73,7 +73,10 @@ class FullSchemaSmokeTest {
                     "uq_inventario_reservas_idempotencia",
                     "uq_compras_recepciones_idempotencia",
                     "uq_tesoreria_movimientos_idempotencia",
-                    "uq_ventas_idempotencia",\n                    "uq_proveedores_codigo",\n                    "uq_proveedor_factura_comprobante",\n                    "uq_proveedor_pago_aplicacion_idempotencia")) {
+                    "uq_ventas_idempotencia",
+                    "uq_proveedores_codigo",
+                    "uq_proveedor_factura_comprobante",
+                    "uq_proveedor_pago_aplicacion_idempotencia")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }
