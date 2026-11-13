@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - feature/backend-central-base
+      - feature/backend-central-stage3-sync
     paths:
       - 'backend/**'
       - 'db/**'
