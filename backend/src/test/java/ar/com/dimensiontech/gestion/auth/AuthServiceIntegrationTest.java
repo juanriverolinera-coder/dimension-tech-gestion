@@ -252,14 +252,15 @@ class AuthServiceIntegrationTest {
                     fecha_emision DATE, fecha_vencimiento DATE, moneda CHAR(3), neto NUMERIC(18,2),
                     impuestos NUMERIC(18,2), total NUMERIC(18,2), archivo_id UUID,
                     estado_validacion VARCHAR(20), validada_por UUID, validada_en TIMESTAMPTZ,
-                    creado_en TIMESTAMPTZ
+                    creado_en TIMESTAMPTZ, idempotencia VARCHAR(128), payload_hash CHAR(64)
                 )
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.proveedor_pagos (
                     id UUID PRIMARY KEY, proveedor_id UUID, operacion_pago_id UUID, estado VARCHAR(20),
                     importe NUMERIC(18,2), moneda CHAR(3), fecha_programada DATE, solicitado_por UUID,
-                    aprobado_por UUID, confirmado_en TIMESTAMPTZ, observaciones TEXT
+                    aprobado_por UUID, confirmado_en TIMESTAMPTZ, observaciones TEXT,
+                    idempotencia VARCHAR(128), payload_hash CHAR(64)
                 )
                 """);
         jdbc.execute("""
@@ -1566,14 +1567,14 @@ class AuthServiceIntegrationTest {
                         null, null, "FACTURA", 1, "00001234", java.time.LocalDate.now(),
                         java.time.LocalDate.now().plusDays(30), "ARS",
                         new java.math.BigDecimal("100.00"), new java.math.BigDecimal("21.00"),
-                        new java.math.BigDecimal("121.00"), null));
+                        new java.math.BigDecimal("121.00"), null, "supplier-invoice-001"));
         assertEquals("PENDIENTE", invoice.validationState());
         suppliers.validateInvoice(adminSession, invoice.id());
         assertEquals(new java.math.BigDecimal("121.00"), suppliers.account(adminSession, supplier.id()).get(0).balance());
 
         var payment = suppliers.requestPayment(adminSession, supplier.id(),
                 new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreatePayment(
-                        new java.math.BigDecimal("121.00"), "ARS", java.time.LocalDate.now(), "Pago de prueba"));
+                        new java.math.BigDecimal("121.00"), "ARS", java.time.LocalDate.now(), "Pago de prueba", "supplier-request-001"));
         suppliers.approvePayment(adminSession, payment.id());
         UUID bank = UUID.randomUUID();
         jdbc.update("""
