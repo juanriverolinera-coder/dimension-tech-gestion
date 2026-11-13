@@ -6,14 +6,43 @@ API REST central con Java 21, Spring Boot 3.5.6, Maven y PostgreSQL 16. Web y An
 
 **En desarrollo.** La base funcional inicial y el primer flujo de tesorería están implementados en esta rama de sincronización. No se declara cerrada la etapa hasta completar los flujos pendientes, pruebas de negocio y seguridad, contratos OpenAPI y staging.
 
-### Última verificación CI
+### Última verificación CI de la base anterior
 
-- Commit validado: `971a3cf518fd27ecfa0d8d1faff176cf5e3ef3f1`.
-- Ejecución: [GitHub Actions #43514568594](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43514568594).
+- Commit: `16b4785a8e7aef0da0a3ab0f9811f2de7cd1522c`.
+- Ejecución: [GitHub Actions #43523448283](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43523448283).
 - Entorno: Java 21, Maven y PostgreSQL 16.16.
 - Resultado: **34 pruebas, 0 fallas, 0 errores, 0 omitidas; BUILD SUCCESS**.
-- La suite incluye pruebas de integración de autenticación y Tesorería, además de smoke test del esquema completo.
-- Esta evidencia valida el head indicado; cada nuevo commit deberá volver a pasar CI.
+- Esta ejecución validó la corrección del workflow y el smoke test de las relaciones de proveedores. No valida los nuevos módulos agregados después de ese commit.
+
+### Módulo de proveedores y cuentas por pagar — en validación
+
+Se incorporó el primer flujo de gestión de proveedores, facturas y deuda a pagar. El nuevo código y la migración 0017 deben pasar CI en el head actual antes de considerarse aceptados.
+
+- Alta y consulta de proveedores vinculados a una persona o a una organización.
+- Alta de facturas con validación de importes, moneda, fechas y relación opcional con orden de compra/recepción.
+- Validación de factura y generación de documento de deuda en la cuenta corriente del proveedor.
+- Consulta de facturas y saldos pendientes.
+- Solicitud y aprobación administrativa de pagos.
+- Registro de pago ya ejecutado por un administrador en una cuenta bancaria; no inicia transferencias ni usa un proveedor de pagos externo.
+- Aplicaciones parciales de pagos, control transaccional del saldo de factura/pago, idempotencia y reversas compensatorias enlazadas al libro general de cuenta corriente.
+- Auditoría de acciones y protección de operaciones bancarias mediante AuthService.requireAdministrator.
+
+Endpoints agregados:
+
+| Método | Endpoint | Uso |
+|---|---|---|
+| GET/POST | /api/v1/suppliers | Consultar / crear proveedores |
+| GET | /api/v1/suppliers/{supplierId} | Ver proveedor |
+| GET/POST | /api/v1/suppliers/{supplierId}/invoices | Consultar / cargar facturas |
+| POST | /api/v1/suppliers/invoices/{invoiceId}/validate | Validar factura y generar deuda |
+| GET | /api/v1/suppliers/{supplierId}/account | Saldos por factura |
+| POST | /api/v1/suppliers/{supplierId}/payments | Solicitar pago |
+| POST | /api/v1/suppliers/payments/{paymentId}/approve | Aprobar pago (administrador) |
+| POST | /api/v1/suppliers/payments/{paymentId}/confirm | Registrar pago ya ejecutado (administrador) |
+| POST | /api/v1/suppliers/payments/{paymentId}/invoices/{invoiceId}/applications | Aplicar pago parcial |
+| POST | /api/v1/suppliers/applications/{allocationId}/reverse | Revertir aplicación (administrador, Idempotency-Key) |
+
+La migración `0017_supplier_payables_integrity.sql` añade controles de importes, unicidad de códigos/comprobantes, índices de vencimiento y aplicación idempotente. El smoke test de esquema y pruebas de política se ampliaron para cubrir estos objetos.
 
 ## Capacidades implementadas en la base actual
 
