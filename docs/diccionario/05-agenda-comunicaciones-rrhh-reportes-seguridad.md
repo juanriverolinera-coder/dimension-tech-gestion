@@ -538,7 +538,18 @@ RRHH no reemplaza liquidación formal de sueldos. Reglas laborales, licencias y 
 Unique (sucursal_id,fecha,metrica_codigo,dimension) mediante hash/normalización de dimensión. Agregados reconstruibles desde fuentes.
 
 ### `metricas_mensuales`
-Misma estructura de `metricas_diarias`, con `periodo DATE` al primer día del mes y unique por sucursal/periodo/métrica/dimensión.
+| Campo | Tipo | Nulo | Regla |
+|---|---|---:|---|
+| id | UUID | No | PK |
+| sucursal_id | UUID | No | FK sucursales |
+| periodo | DATE | No | Primer día del mes calendario |
+| metrica_codigo | VARCHAR(48) | No |  |
+| dimension | JSONB | No | Dimensiones acotadas |
+| valor | NUMERIC(20,4) | No |  |
+| moneda | CHAR(3) | Sí | Si métrica monetaria |
+| calculado_en | TIMESTAMPTZ | No | UTC |
+
+Unique (sucursal_id,periodo,metrica_codigo,dimension) mediante hash/normalización de dimensión. Agregados reconstruibles desde fuentes.
 
 ### `metas_comerciales`
 | Campo | Tipo | Nulo | Regla |
