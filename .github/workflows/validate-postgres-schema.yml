@@ -52,3 +52,15 @@ jobs:
           count=$(psql -h localhost -U postgres -d dimension_tech_test -Atc \
             "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'dimension_tech' AND table_type = 'BASE TABLE'")
           test "$count" = "172"
+          primary_keys=$(psql -h localhost -U postgres -d dimension_tech_test -Atc \
+            "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'p'")
+          foreign_keys=$(psql -h localhost -U postgres -d dimension_tech_test -Atc \
+            "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'f'")
+          check_constraints=$(psql -h localhost -U postgres -d dimension_tech_test -Atc \
+            "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'c'")
+          unique_indexes=$(psql -h localhost -U postgres -d dimension_tech_test -Atc \
+            "SELECT count(*) FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = 'dimension_tech' AND i.indisunique AND NOT i.indisprimary")
+          test "$primary_keys" = "172"
+          test "$foreign_keys" = "449"
+          test "$check_constraints" = "28"
+          test "$unique_indexes" = "48"
