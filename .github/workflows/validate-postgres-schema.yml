@@ -61,3 +61,8 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0001_tariff_versioning_integrity.sql
+      - name: Validate payment idempotency and ledger integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0002_payment_integrity.sql
