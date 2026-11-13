@@ -262,10 +262,10 @@ public class SupplierService {
         jdbc.update("""
             INSERT INTO dimension_tech.tesoreria_movimientos
                 (id, cuenta_tesoreria_id, operacion_pago_id, tipo_movimiento, sentido,
-                 importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en)
-            VALUES (?, ?, ?, 'pago_proveedor', 'egreso', ?, ?, ?, ?, ?, ?)
+                 importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+            VALUES (?, ?, ?, 'pago_proveedor', 'egreso', ?, ?, ?, ?, ?, ?, ?)
             """, movementId, account.id(), operationId, p.amount(), currency,
-                Timestamp.from(now), c.externalReference(), actor.userId(), Timestamp.from(now));
+                Timestamp.from(now), c.externalReference(), actor.userId(), Timestamp.from(now), "supplier-payment-" + paymentId);
         jdbc.update("""
             UPDATE dimension_tech.proveedor_pagos
                SET estado = 'CONFIRMADO', operacion_pago_id = ?, confirmado_en = now()
@@ -319,14 +319,17 @@ public class SupplierService {
              WHERE proveedor_factura_id = ?
             """, (rs,n) -> rs.getObject(1, UUID.class), invoiceId)
             .stream().findFirst().orElseThrow(() -> conflict("La factura no tiene documento de cuenta corriente"));
+        UUID ccAllocationId = UUID.randomUUID();
         jdbc.update("""
             INSERT INTO dimension_tech.pagos_aplicaciones
                 (id, operacion_pago_id, documento_cuenta_corriente_id,
                  importe_aplicado_pago, moneda_pago, importe_aplicado_documento,
                  moneda_documento, tipo_cambio_snapshot, aplicado_en, aplicado_por)
             VALUES (?, ?, ?, ?, ?, ?, ?, 1, now(), ?)
-            """, UUID.randomUUID(), p.operationId(), documentId, c.amount(), p.currency(),
+            """, ccAllocationId, p.operationId(), documentId, c.amount(), p.currency(),
                 c.amount(), p.currency(), actor.userId());
+        jdbc.update("UPDATE dimension_tech.proveedor_pagos_aplicaciones SET cuenta_corriente_aplicacion_id = ? WHERE id = ?",
+                ccAllocationId, allocationId);
         BigDecimal newBalance = invoiceBalance.subtract(c.amount());
         jdbc.update("""
             UPDATE dimension_tech.documentos_cuenta_corriente
@@ -336,11 +339,81 @@ public class SupplierService {
         return new Allocation(allocationId, paymentId, invoiceId, c.amount(), p.currency());
     }
 
+    @Transactional
+    public Allocation reverseAllocation(SessionUser actor, UUID allocationId, String idempotencyKey) {
+        auth.requireAdministrator(actor);
+        if (blank(idempotencyKey) || idempotencyKey.length() > 128)
+            throw bad("Clave de idempotencia obligatoria");
+        lockKey(idempotencyKey);
+        List<OriginalAllocation> rows = jdbc.query("""
+            SELECT a.id, a.proveedor_pago_id, a.proveedor_factura_id, a.importe_aplicado,
+                   a.moneda, a.cuenta_corriente_aplicacion_id, a.reversa_de_id
+              FROM dimension_tech.proveedor_pagos_aplicaciones a
+             WHERE a.id = ? FOR UPDATE
+            """, (rs,n) -> new OriginalAllocation(rs.getObject(1, UUID.class),
+                rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getBigDecimal(4),
+                rs.getString(5).trim(), rs.getObject(6, UUID.class), rs.getObject(7, UUID.class)), allocationId);
+        if (rows.isEmpty()) throw notFound("Aplicación no encontrada");
+        OriginalAllocation original = rows.get(0);
+        if (original.reversalOf() != null) throw conflict("No se puede revertir una reversa");
+        Integer reversed = jdbc.queryForObject(
+            "SELECT count(*) FROM dimension_tech.proveedor_pagos_aplicaciones WHERE reversa_de_id = ?",
+            Integer.class, allocationId);
+        if (reversed != null && reversed > 0) throw conflict("La aplicación ya fue revertida");
+        UUID ccDocumentId = jdbc.query("""
+            SELECT documento_cuenta_corriente_id FROM dimension_tech.pagos_aplicaciones WHERE id = ?
+            """, (rs,n) -> rs.getObject(1, UUID.class), original.ccAllocationId())
+            .stream().findFirst().orElseThrow(() -> conflict("No se encontró la aplicación contable vinculada"));
+        UUID ccReversalId = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO dimension_tech.pagos_aplicaciones
+                (id, operacion_pago_id, documento_cuenta_corriente_id,
+                 importe_aplicado_pago, moneda_pago, importe_aplicado_documento,
+                 moneda_documento, tipo_cambio_snapshot, aplicado_en, aplicado_por, reversa_de_id)
+            SELECT ?, operacion_pago_id, documento_cuenta_corriente_id,
+                   importe_aplicado_pago, moneda_pago, importe_aplicado_documento,
+                   moneda_documento, tipo_cambio_snapshot, now(), ?, id
+              FROM dimension_tech.pagos_aplicaciones WHERE id = ?
+            """, ccReversalId, actor.userId(), original.ccAllocationId());
+        UUID reversalId = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO dimension_tech.proveedor_pagos_aplicaciones
+                (id, proveedor_pago_id, proveedor_factura_id, importe_aplicado, moneda,
+                 aplicado_en, aplicado_por, reversa_de_id, idempotencia, payload_hash,
+                 cuenta_corriente_aplicacion_id)
+            VALUES (?, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?)
+            """, reversalId, original.paymentId(), original.invoiceId(), original.amount(),
+                original.currency(), actor.userId(), allocationId, idempotencyKey,
+                hash("REVERSA|" + allocationId), ccReversalId);
+        BigDecimal balance = jdbc.queryForObject("""
+            SELECT f.total - COALESCE((
+                SELECT SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                ELSE -o.importe_aplicado END)
+                  FROM dimension_tech.proveedor_pagos_aplicaciones a
+                  LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones o ON o.id = a.reversa_de_id
+                 WHERE a.proveedor_factura_id = f.id
+            ), 0)
+              FROM dimension_tech.proveedor_facturas f WHERE f.id = ?
+            """, BigDecimal.class, original.invoiceId());
+        jdbc.update("""
+            UPDATE dimension_tech.documentos_cuenta_corriente
+               SET estado = ? WHERE proveedor_factura_id = ?
+            """, balance.signum() == 0 ? "PAGADO" : "PARCIAL", original.invoiceId());
+        audit(actor, "APLICACION_PAGO_PROVEEDOR_REVERTIDA", "proveedor_pagos_aplicaciones", reversalId);
+        return new Allocation(reversalId, original.paymentId(), original.invoiceId(),
+                original.amount().negate(), original.currency());
+    }
+
     private BigDecimal sumApplications(String column, UUID id) {
         if (!"proveedor_factura_id".equals(column) && !"proveedor_pago_id".equals(column))
             throw new IllegalArgumentException("Columna no permitida");
-        return jdbc.queryForObject("SELECT COALESCE(SUM(importe_aplicado),0) FROM dimension_tech.proveedor_pagos_aplicaciones WHERE "
-                + column + " = ? AND reversa_de_id IS NULL", BigDecimal.class, id);
+        return jdbc.queryForObject("""
+            SELECT COALESCE(SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                     ELSE -original.importe_aplicado END), 0)
+              FROM dimension_tech.proveedor_pagos_aplicaciones a
+              LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones original ON original.id = a.reversa_de_id
+             WHERE a.%s = ?
+            """.formatted(column), BigDecimal.class, id);
     }
 
     private Supplier getInternal(UUID id) {
@@ -471,4 +544,6 @@ public class SupplierService {
     private record PaymentScope(UUID supplierId, String state, BigDecimal amount, String currency,
                                 UUID operationId) {}
     private record TreasuryAccount(UUID id, String currency) {}
+    private record OriginalAllocation(UUID id, UUID paymentId, UUID invoiceId, BigDecimal amount,
+                                      String currency, UUID ccAllocationId, UUID reversalOf) {}
 }
