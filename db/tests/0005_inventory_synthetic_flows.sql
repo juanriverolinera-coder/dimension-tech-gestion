@@ -16,7 +16,7 @@ DECLARE
   v_movement UUID := '10000000-0000-4000-8000-000000000007';
   v_duplicate_rejected BOOLEAN := FALSE;
   v_negative_rejected BOOLEAN := FALSE;
-  v_stock RECORD;
+  v_stock_row RECORD;
 BEGIN
   -- Fixtures mínimos con referencias reales, totalmente sintéticos.
   INSERT INTO dimension_tech.organizaciones (
@@ -123,12 +123,12 @@ BEGIN
    WHERE id = v_stock;
 
   SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada, cantidad_disponible
-    INTO v_stock
+    INTO v_stock_row
     FROM dimension_tech.inventario_existencias
    WHERE id = v_stock;
 
-  IF v_stock.cantidad_fisica <> 4 OR v_stock.cantidad_reservada <> 1
-     OR v_stock.cantidad_disponible <> 3 THEN
+  IF v_stock_row.cantidad_fisica <> 4 OR v_stock_row.cantidad_reservada <> 1
+     OR v_stock_row.cantidad_disponible <> 3 THEN
     RAISE EXCEPTION 'Saldo incorrecto luego del consumo parcial de reserva';
   END IF;
 
