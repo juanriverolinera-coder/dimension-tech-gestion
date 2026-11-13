@@ -1633,4 +1633,53 @@ class AuthServiceIntegrationTest {
         assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
     }
 
+    @Test
+    void bankToBankTransfersAreIdempotentAndReversibleWithCompensatingLedgerEntries() {
+        UUID branch = UUID.randomUUID();
+        var source = treasury.createBankAccount(adminSession,
+                new ar.com.dimensiontech.gestion.treasury.TreasuryService.CreateBankAccount(
+                        branch, "BANK-SOURCE-01", "Banco origen", "ARS", null, null));
+        var destination = treasury.createBankAccount(adminSession,
+                new ar.com.dimensiontech.gestion.treasury.TreasuryService.CreateBankAccount(
+                        branch, "BANK-DEST-01", "Banco destino", "ARS", null, null));
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_movimientos
+                    (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
+                     fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+                VALUES (?, ?, 'saldo_inicial', 'ingreso', 100.00, 'ARS', now(),
+                        'APERTURA-TEST', ?, now(), 'bank-opening-test')
+                """, UUID.randomUUID(), source.id(), adminUser);
+
+        var command = new ar.com.dimensiontech.gestion.treasury.TreasuryService.BankTransfer(
+                source.id(), destination.id(), new java.math.BigDecimal("30.00"),
+                "ARS", "TRANSFERENCIA-EXT-01", "bank-transfer-test-001");
+        var transfer = treasury.transferBetweenBanks(adminSession, command);
+        var replay = treasury.transferBetweenBanks(adminSession, command);
+        assertEquals(transfer.id(), replay.id());
+        assertThrows(ResponseStatusException.class, () -> treasury.transferBetweenBanks(adminSession,
+                new ar.com.dimensiontech.gestion.treasury.TreasuryService.BankTransfer(
+                        source.id(), destination.id(), new java.math.BigDecimal("31.00"),
+                        "ARS", "TRANSFERENCIA-EXT-01", "bank-transfer-test-001")));
+
+        assertEquals(new java.math.BigDecimal("70.00"),
+                jdbc.queryForObject("SELECT SUM(CASE WHEN sentido='ingreso' THEN importe ELSE -importe END) FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ?",
+                        java.math.BigDecimal.class, source.id()));
+        assertEquals(new java.math.BigDecimal("30.00"),
+                jdbc.queryForObject("SELECT SUM(CASE WHEN sentido='ingreso' THEN importe ELSE -importe END) FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ?",
+                        java.math.BigDecimal.class, destination.id()));
+
+        var reversal = treasury.reverseBankTransfer(adminSession, transfer.id(), "bank-transfer-reverse-001");
+        var reversalReplay = treasury.reverseBankTransfer(adminSession, transfer.id(), "bank-transfer-reverse-001");
+        assertEquals(reversal.id(), reversalReplay.id());
+        assertEquals(new java.math.BigDecimal("100.00"),
+                jdbc.queryForObject("SELECT SUM(CASE WHEN sentido='ingreso' THEN importe ELSE -importe END) FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ?",
+                        java.math.BigDecimal.class, source.id()));
+        assertEquals(new java.math.BigDecimal("0.00"),
+                jdbc.queryForObject("SELECT SUM(CASE WHEN sentido='ingreso' THEN importe ELSE -importe END) FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ?",
+                        java.math.BigDecimal.class, destination.id()));
+        assertEquals("REVERSADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.transferencias_tesoreria WHERE id = ?",
+                String.class, transfer.id()));
+    }
+
 }
