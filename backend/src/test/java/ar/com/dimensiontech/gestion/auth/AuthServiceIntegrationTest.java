@@ -27,7 +27,6 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.cash.CashService cash;
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesService sales;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
-    @Autowired private ar.com.dimensiontech.gestion.orders.OrderService orders;
 
     private UUID adminUser;
     private UUID adminPerson;
