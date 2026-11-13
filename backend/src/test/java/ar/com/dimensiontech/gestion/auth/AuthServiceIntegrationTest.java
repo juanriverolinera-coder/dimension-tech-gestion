@@ -267,6 +267,9 @@ class AuthServiceIntegrationTest {
         assertTrue(created.code().startsWith("CLI-"));
         assertEquals(1, customers.list(adminSession, "Pérez", 20).size());
         assertEquals(created.id(), customers.get(adminSession, created.id()).id());
+        assertThrows(ResponseStatusException.class, () -> customers.create(adminSession,
+                new ar.com.dimensiontech.gestion.customers.CustomerService.CreateCustomer(
+                        "Ana", "Duplicada", "DNI", "30111222", "AR", null, null)));
     }
 
     @Test
