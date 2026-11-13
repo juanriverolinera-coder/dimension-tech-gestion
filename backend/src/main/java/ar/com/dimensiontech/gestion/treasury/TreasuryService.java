@@ -170,7 +170,7 @@ public class TreasuryService {
         lockIdempotencyKey(key);
         String outKey = digest("BANK_TRANSFER|" + key + "|OUT");
         String inKey = digest("BANK_TRANSFER|" + key + "|IN");
-        String requested = bankFingerprint(command);
+        String requested = digest(bankFingerprint(command));
         List<TreasuryTransfer> replay = jdbc.query("""
             SELECT t.id, t.movimiento_salida_id, t.movimiento_entrada_id,
                    t.cuenta_origen_id, t.cuenta_destino_id, t.importe_origen,
