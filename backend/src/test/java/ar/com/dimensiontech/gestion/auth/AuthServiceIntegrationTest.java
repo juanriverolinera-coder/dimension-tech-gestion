@@ -20,6 +20,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.customers.CustomerService customers;
     @Autowired private ar.com.dimensiontech.gestion.equipment.EquipmentService equipment;
     @Autowired private ar.com.dimensiontech.gestion.orders.OrderService orders;
+    @Autowired private ar.com.dimensiontech.gestion.interventions.InterventionService interventions;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -86,6 +87,29 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_intervenciones (
+                    id UUID PRIMARY KEY, orden_id UUID NOT NULL, tipo_intervencion VARCHAR(32),
+                    descripcion TEXT, estado VARCHAR(20), prioridad VARCHAR(16),
+                    inicio_estimado TIMESTAMPTZ, fin_estimado TIMESTAMPTZ,
+                    iniciada_en TIMESTAMPTZ, completada_en TIMESTAMPTZ,
+                    creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.intervencion_participantes (
+                    id UUID PRIMARY KEY, intervencion_id UUID, empleado_id UUID,
+                    funcion VARCHAR(20), asignado_por UUID, asignado_en TIMESTAMPTZ,
+                    desasignado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.intervencion_periodos (
+                    id UUID PRIMARY KEY, intervencion_id UUID, empleado_id UUID,
+                    inicio_en TIMESTAMPTZ, fin_en TIMESTAMPTZ,
+                    tipo_periodo VARCHAR(20), motivo TEXT
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.orden_estados_historial (
                     id UUID PRIMARY KEY, orden_id UUID, estado_anterior_id UUID,
                     estado_nuevo_id UUID, actor_usuario_id UUID, motivo TEXT,
@@ -140,7 +164,8 @@ class AuthServiceIntegrationTest {
                 CREATE TABLE dimension_tech.empleados (
                     id UUID PRIMARY KEY,
                     persona_id UUID NOT NULL,
-                    fecha_egreso DATE
+                    fecha_egreso DATE,
+                    estado_laboral VARCHAR(20)
                 )
                 """);
         jdbc.execute("""
@@ -320,6 +345,61 @@ class AuthServiceIntegrationTest {
         assertEquals(5, attempts);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("admin@dimension.test", "AdminInicial-2026"));
+    }
+
+    @Test
+    void interventionLifecycleTracksAssignedTechnicianAndWorkPeriods() {
+        UUID branch = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID customer = UUID.randomUUID();
+        UUID equipmentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        UUID person = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
+                     moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, 'CLI-INTERV-1', 'MOSTRADOR', 'PARTICULAR', 0, 'ARS', 0, false, 'ACTIVO', now(), now())
+                """, customer, person);
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Xiaomi', 'ACTIVO', now())", brand);
+        jdbc.update("INSERT INTO dimension_tech.equipos(id, tipo_equipo_id, marca_id, creado_en, actualizado_en) VALUES (?, ?, ?, now(), now())",
+                equipmentId, type, brand);
+        jdbc.update("""
+                INSERT INTO dimension_tech.ordenes
+                    (id, numero_orden, secuencia_anual, anio, sucursal_id, cliente_id, equipo_id,
+                     estado_orden_id, prioridad, canal_ingreso, fecha_recepcion, creado_por, creado_en, actualizado_en)
+                VALUES (?, 'OT-TEST-2026-1', 1, 2026, ?, ?, ?, ?, 'NORMAL', 'MOSTRADOR', now(), ?, now(), now())
+                """, orderId, branch, customer, equipmentId, status, adminUser);
+
+        String[] codes = {"intervenciones.crear", "intervenciones.asignar", "intervenciones.trabajar", "intervenciones.ver"};
+        for (String code : codes) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'INTERVENCIONES', 'GESTIONAR', 'INTERVENCION')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        var created = interventions.create(adminSession, orderId,
+                new ar.com.dimensiontech.gestion.interventions.InterventionService.CreateIntervention(
+                        "DIAGNOSTICO", "Diagnóstico inicial", "NORMAL", null, null));
+        assertEquals("PENDIENTE", created.state());
+        interventions.assignParticipant(adminSession, created.id(), adminEmployee, "TECNICO");
+        assertEquals("EN_CURSO", interventions.start(adminSession, created.id()).state());
+        assertEquals("PAUSADA", interventions.pause(adminSession, created.id(), "Esperando repuesto").state());
+        assertEquals("EN_CURSO", interventions.start(adminSession, created.id()).state());
+        assertEquals("COMPLETADA", interventions.complete(adminSession, created.id(), "Pruebas finalizadas").state());
+        Integer periods = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.intervencion_periodos WHERE intervencion_id = ? AND fin_en IS NOT NULL",
+                Integer.class, created.id());
+        assertEquals(2, periods);
     }
 
     @Test
