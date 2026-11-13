@@ -100,3 +100,9 @@ No se requieren contraseñas, tokens ni códigos de verificación en el chat. Lo
 - Las equivalencias se enlazan al modelo exacto y conservan fuente de proveedor; todas ingresan pendientes de validación técnica.
 - Los productos se crean sin stock, costos ni precios. La carga de cantidades requiere depósito inicial y movimientos de apertura; no se inventa una existencia.
 - Pendiente ampliar equivalencias por demanda real y confirmar CI PostgreSQL 16 para las migraciones 0005–0006.
+
+### H. Ampliación de equivalencias por catálogos de proveedores
+- Migración draft 0007 incorpora agrupaciones de módulos y batería PC50 con referencias a Macrocell, Koyology y Comercial Antártica.
+- Se amplía el catálogo a Realme, OPPO, HONOR y Alcatel; cada sugerencia se mantiene no validada hasta revisión técnica.
+- Wifix publica modelos de placas de carga y variantes específicas (incluye revisiones de A10s/A20s y distintas versiones para modelos concretos); el próximo lote debe mapear esas variantes como SKU separados, no agruparlas por el nombre comercial general.
+- CI pendiente: comprobar migraciones 0001–0007 y pruebas de compatibilidad en PostgreSQL 16.
