@@ -97,6 +97,14 @@ public class SupplierController {
             new SupplierService.ApplyPayment(r.amount(), r.idempotencyKey()));
     }
 
+    @PostMapping("/applications/{allocationId}/reverse")
+    public SupplierService.Allocation reverseAllocation(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID allocationId,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max=128) String idempotencyKey) {
+        return suppliers.reverseAllocation(auth.authenticate(bearer(authorization)), allocationId, idempotencyKey);
+    }
+
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
         return authorization.substring(7).trim();
