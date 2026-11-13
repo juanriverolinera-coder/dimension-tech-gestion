@@ -103,6 +103,91 @@ public class OrderService {
         return getInternal(orderId);
     }
 
+    @Transactional
+    public Order changeStatus(SessionUser actor, UUID orderId, String targetCode, String reason) {
+        if (blank(targetCode) || blank(reason)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nuevo estado y el motivo son obligatorios");
+        }
+        List<OrderStatusScope> currentRows = jdbc.query("""
+                SELECT o.sucursal_id, o.estado_orden_id, eo.codigo, eo.es_final
+                  FROM dimension_tech.ordenes o
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE o.id = ? FOR UPDATE OF o
+                """, (rs, row) -> new OrderStatusScope(rs.getObject("sucursal_id", UUID.class),
+                rs.getObject("estado_orden_id", UUID.class), rs.getString("codigo"),
+                rs.getBoolean("es_final")), orderId);
+        if (currentRows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        OrderStatusScope current = currentRows.get(0);
+        auth.requirePermission(actor, "ordenes.cambiar_estado", current.branchId());
+        if (current.finalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "La orden ya está en un estado final");
+
+        List<TargetStatus> targets = jdbc.query("""
+                SELECT id, codigo, es_final FROM dimension_tech.estados_orden
+                 WHERE codigo = ? AND activo = true
+                """, (rs, row) -> new TargetStatus(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getBoolean("es_final")),
+                targetCode.trim().toUpperCase(java.util.Locale.ROOT));
+        if (targets.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado de orden inexistente o inactivo");
+        TargetStatus target = targets.get(0);
+        if (target.id().equals(current.statusId())) return getInternal(orderId);
+
+        if ("ENTREGADA".equals(target.code())) {
+            requireDeliveryConditions(orderId);
+        }
+        Instant now = Instant.now();
+        jdbc.update("UPDATE dimension_tech.ordenes SET estado_orden_id = ?, actualizado_en = ? WHERE id = ?",
+                target.id(), Timestamp.from(now), orderId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.orden_estados_historial
+                    (id, orden_id, estado_anterior_id, estado_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), orderId, current.statusId(), target.id(), actor.userId(),
+                reason.trim(), Timestamp.from(now));
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, motivo, ocurrido_en)
+                VALUES (?, ?, 'ORDEN_ESTADO_CAMBIADO', 'ORDENES', 'ordenes', ?, 'EXITO', ?, ?)
+                """, UUID.randomUUID(), actor.userId(), orderId, reason.trim(), Timestamp.from(now));
+        return getInternal(orderId);
+    }
+
+    private void requireDeliveryConditions(UUID orderId) {
+        List<String> quality = jdbc.query("""
+                SELECT resultado_general FROM dimension_tech.controles_calidad
+                 WHERE orden_id = ? AND finalizado_en IS NOT NULL
+                 ORDER BY iniciado_en DESC LIMIT 1
+                """, (rs, row) -> rs.getString(1), orderId);
+        if (quality.isEmpty() || !List.of("APROBADO", "APROBADO_EXC").contains(quality.get(0))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La entrega requiere un control de calidad aprobado");
+        }
+        Integer authorizedBudget = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.presupuestos p
+                 WHERE p.orden_id = ? AND p.estado = 'AUTORIZADO'
+                   AND EXISTS (
+                       SELECT 1 FROM dimension_tech.autorizaciones_presupuesto ap
+                        WHERE ap.presupuesto_version_id = p.version_actual_id
+                          AND ap.resultado = 'AUTORIZADO'
+                   )
+                """, Integer.class, orderId);
+        if (authorizedBudget == null || authorizedBudget == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La entrega requiere la autorización de la versión vigente del presupuesto");
+        }
+        Integer activeReservations = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_reservas
+                 WHERE orden_id = ? AND estado = 'ACTIVA'
+                """, Integer.class, orderId);
+        if (activeReservations != null && activeReservations > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La entrega no puede continuar con repuestos todavía reservados");
+        }
+        Integer openInterventions = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.orden_intervenciones
+                 WHERE orden_id = ? AND estado NOT IN ('COMPLETADA', 'CANCELADA')
+                """, Integer.class, orderId);
+        if (openInterventions != null && openInterventions > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La entrega requiere finalizar todas las intervenciones técnicas");
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<Order> list(SessionUser actor, UUID branchId, String statusCode, int limit) {
         if (branchId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La sucursal es obligatoria");
@@ -182,6 +267,8 @@ public class OrderService {
     private String defaultValue(String value, String fallback) { return blank(value) ? fallback : value.trim().toUpperCase(java.util.Locale.ROOT); }
 
     private record Branch(String code, String timeZone) {}
+    private record OrderStatusScope(UUID branchId, UUID statusId, String statusCode, boolean finalState) {}
+    private record TargetStatus(UUID id, String code, boolean finalState) {}
     public record CreateOrder(UUID branchId, UUID customerId, UUID equipmentId, UUID initialStatusId,
                               String priority, String intakeChannel, Instant promisedAt,
                               String declaredFault, String declaredHistory, String accessories,
