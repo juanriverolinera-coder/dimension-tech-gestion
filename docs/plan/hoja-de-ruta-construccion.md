@@ -96,7 +96,7 @@ Criterio de salida: autorización formal del responsable del negocio tras valida
 No se requieren contraseñas, tokens ni códigos de verificación en el chat. Los secretos se configuran directamente en un gestor seguro.
 
 ### G. Catálogo de equipos y equivalencias
-- Migración draft 0005 incorpora 12 marcas de teléfonos, modelos iniciales de Samsung/Motorola/Xiaomi y fichas de módulos/placas de carga.
+- Migraciones draft 0005–0006 incorporan 12 marcas de teléfonos, más de 120 modelos seleccionables y fichas iniciales de módulos/placas de carga. El selector de modelos no infiere compatibilidades sin relación explícita.
 - Las equivalencias se enlazan al modelo exacto y conservan fuente de proveedor; todas ingresan pendientes de validación técnica.
 - Los productos se crean sin stock, costos ni precios. La carga de cantidades requiere depósito inicial y movimientos de apertura; no se inventa una existencia.
-- Pendiente ampliar modelos por demanda real y ejecutar CI PostgreSQL 16 para la migración 0005.
+- Pendiente ampliar equivalencias por demanda real y confirmar CI PostgreSQL 16 para las migraciones 0005–0006.
