@@ -105,7 +105,10 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public Order get(SessionUser actor, UUID orderId) {
-        auth.requirePermission(actor, "ordenes.ver", null);
+        List<UUID> branches = jdbc.query("SELECT sucursal_id FROM dimension_tech.ordenes WHERE id = ?",
+                (rs, row) -> rs.getObject(1, UUID.class), orderId);
+        if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        auth.requirePermission(actor, "ordenes.ver", branches.get(0));
         return getInternal(orderId);
     }
 
