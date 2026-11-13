@@ -238,6 +238,39 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.proveedores (
+                    id UUID PRIMARY KEY, persona_id UUID, organizacion_id UUID,
+                    codigo_proveedor VARCHAR(24), estado VARCHAR(16), condicion_pago VARCHAR(24),
+                    plazo_pago_dias SMALLINT, moneda_preferida CHAR(3), cuit_validado_en TIMESTAMPTZ,
+                    observaciones TEXT, creado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.proveedor_facturas (
+                    id UUID PRIMARY KEY, proveedor_id UUID, orden_compra_id UUID, recepcion_id UUID,
+                    tipo_comprobante VARCHAR(16), punto_venta INTEGER, numero_comprobante VARCHAR(32),
+                    fecha_emision DATE, fecha_vencimiento DATE, moneda CHAR(3), neto NUMERIC(18,2),
+                    impuestos NUMERIC(18,2), total NUMERIC(18,2), archivo_id UUID,
+                    estado_validacion VARCHAR(20), validada_por UUID, validada_en TIMESTAMPTZ,
+                    creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.proveedor_pagos (
+                    id UUID PRIMARY KEY, proveedor_id UUID, operacion_pago_id UUID, estado VARCHAR(20),
+                    importe NUMERIC(18,2), moneda CHAR(3), fecha_programada DATE, solicitado_por UUID,
+                    aprobado_por UUID, confirmado_en TIMESTAMPTZ, observaciones TEXT
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.proveedor_pagos_aplicaciones (
+                    id UUID PRIMARY KEY, proveedor_pago_id UUID, proveedor_factura_id UUID,
+                    importe_aplicado NUMERIC(18,2), moneda CHAR(3), aplicado_en TIMESTAMPTZ,
+                    aplicado_por UUID, reversa_de_id UUID, idempotencia VARCHAR(128),
+                    payload_hash CHAR(64), cuenta_corriente_aplicacion_id UUID
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.ordenes_compra (
                     id UUID PRIMARY KEY, numero_orden_compra VARCHAR(24), proveedor_id UUID,
                     sucursal_id UUID, cotizacion_compra_id UUID, estado VARCHAR(20), moneda CHAR(3),
