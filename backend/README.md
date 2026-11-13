@@ -9,7 +9,9 @@ API central en Java 21 + Spring Boot. La aplicación será el único punto de ac
 - Endpoint de vida: `GET /api/v1/health`.
 - Endpoint de disponibilidad: `GET /api/v1/health/ready` (comprueba conexión con PostgreSQL).
 - Pruebas unitarias iniciales de salud y disponibilidad.
-- No hay todavía endpoints de negocio ni autenticación habilitada. No exponer esta API a usuarios reales hasta completar seguridad y autorización.
+- Se incorporó la base criptográfica de autenticación: hash Argon2id para credenciales y generación de tokens opacos con digest SHA-256 para almacenar en sesiones.
+- Pruebas unitarias de estas primitivas criptográficas agregadas al CI.
+- Todavía no hay flujo de login, gestión de sesiones, cambio de clave, blanqueo administrativo, RBAC ni endpoints de negocio. No exponer esta API a usuarios reales.
 
 ## Requisitos
 
@@ -31,7 +33,7 @@ mvn -f backend/pom.xml spring-boot:run
 
 ## Próximos módulos obligatorios
 
-1. Autenticación individual por empleado: usuario propio, clave provisional, cambio obligatorio en primer acceso, blanqueo administrativo y desactivación sin borrar historial.
+1. Completar autenticación individual por empleado: login, sesiones revocables, clave provisional, cambio obligatorio en primer acceso, blanqueo administrativo y desactivación sin borrar historial. La base Argon2id y el generador de tokens ya están creados; falta el servicio transaccional y sus pruebas PostgreSQL.
 2. Autorización RBAC por rol, permiso, sucursal y alcance; auditoría de operaciones y accesos sensibles.
 3. Clientes, personas y equipos.
 4. Recepción y órdenes de reparación.
