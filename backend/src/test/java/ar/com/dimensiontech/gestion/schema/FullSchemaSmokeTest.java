@@ -31,7 +31,9 @@ class FullSchemaSmokeTest {
                     "inventario_existencias", "inventario_reservas", "inventario_movimientos",
                     "presupuestos", "presupuesto_versiones", "ordenes_compra",
                     "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
-                    "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente",\n                    "proveedores", "proveedor_contactos", "proveedor_facturas",\n                    "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas")) {
+                    "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente",
+                    "proveedores", "proveedor_contactos", "proveedor_facturas",
+                    "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas")) {
                 assertTrue(tableExists(connection, table), "Falta tabla dimension_tech." + table);
             }
 
@@ -43,7 +45,11 @@ class FullSchemaSmokeTest {
                     new String[]{"compras_recepciones", "payload_hash"},
                     new String[]{"tesoreria_movimientos", "idempotencia"},
                     new String[]{"ventas", "idempotencia"},
-                    new String[]{"ventas", "payload_hash"},\n                    new String[]{"proveedor_facturas", "estado_validacion"},\n                    new String[]{"proveedor_facturas", "fecha_vencimiento"},\n                    new String[]{"proveedor_pagos", "operacion_pago_id"},\n                    new String[]{"proveedor_pagos_aplicaciones", "importe_aplicado"})) {
+                    new String[]{"ventas", "payload_hash"},
+                    new String[]{"proveedor_facturas", "estado_validacion"},
+                    new String[]{"proveedor_facturas", "fecha_vencimiento"},
+                    new String[]{"proveedor_pagos", "operacion_pago_id"},
+                    new String[]{"proveedor_pagos_aplicaciones", "importe_aplicado"})) {
                 assertTrue(columnExists(connection, column[0], column[1]),
                         "Falta columna dimension_tech." + column[0] + "." + column[1]);
             }
