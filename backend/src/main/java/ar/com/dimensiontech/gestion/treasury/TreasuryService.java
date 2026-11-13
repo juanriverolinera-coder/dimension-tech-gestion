@@ -162,6 +162,194 @@ public class TreasuryService {
                 bank.id(), command.amount(), cash.currency(), "CONFIRMADA", now);
     }
 
+    @Transactional
+    public TreasuryTransfer transferBetweenBanks(SessionUser actor, BankTransfer command) {
+        validateBankTransfer(command);
+        auth.requireAdministrator(actor);
+        String key = command.idempotencyKey().trim();
+        lockIdempotencyKey(key);
+        String outKey = digest(key + "|OUT");
+        String inKey = digest(key + "|IN");
+        String requested = bankFingerprint(command);
+        List<TreasuryTransfer> replay = jdbc.query("""
+            SELECT t.id, t.movimiento_salida_id, t.movimiento_entrada_id,
+                   t.cuenta_origen_id, t.cuenta_destino_id, t.importe_origen,
+                   t.moneda_origen, t.estado, t.confirmada_en, t.referencia
+              FROM dimension_tech.tesoreria_movimientos m
+              JOIN dimension_tech.transferencias_tesoreria t ON t.id = m.transferencia_id
+             WHERE m.idempotencia = ? AND m.sentido = 'egreso'
+            """, (rs,n) -> {
+                if (!requested.equals(rs.getString("referencia")))
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "La clave idempotente ya se utilizó con otros datos");
+                return new TreasuryTransfer(rs.getObject("id", UUID.class),
+                    rs.getObject("movimiento_salida_id", UUID.class),
+                    rs.getObject("movimiento_entrada_id", UUID.class),
+                    rs.getObject("cuenta_origen_id", UUID.class),
+                    rs.getObject("cuenta_destino_id", UUID.class), rs.getBigDecimal("importe_origen"),
+                    rs.getString("moneda_origen").trim(), rs.getString("estado"),
+                    rs.getTimestamp("confirmada_en") == null ? null : rs.getTimestamp("confirmada_en").toInstant());
+            }, outKey);
+        if (!replay.isEmpty()) return replay.get(0);
+
+        List<BankAccountScope> accounts = jdbc.query("""
+            SELECT id, sucursal_id, moneda, activa, tipo
+              FROM dimension_tech.tesoreria_cuentas
+             WHERE id IN (?, ?) ORDER BY id FOR UPDATE
+            """, (rs,n) -> new BankAccountScope(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getString("moneda").trim(),
+                rs.getBoolean("activa"), rs.getString("tipo").trim().toLowerCase()), 
+            command.sourceAccountId(), command.destinationAccountId());
+        if (accounts.size() != 2) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Una de las cuentas no existe");
+        BankAccountScope source = accounts.stream().filter(a -> a.id().equals(command.sourceAccountId())).findFirst().orElseThrow();
+        BankAccountScope destination = accounts.stream().filter(a -> a.id().equals(command.destinationAccountId())).findFirst().orElseThrow();
+        if (!source.active() || !destination.active() || !"banco".equals(source.type()) || !"banco".equals(destination.type()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ambas cuentas deben ser bancarias y estar activas");
+        String currency = command.currency().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!currency.equalsIgnoreCase(source.currency()) || !currency.equalsIgnoreCase(destination.currency()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Las dos cuentas y la transferencia deben usar la misma moneda");
+        BigDecimal balance = bankBalance(source.id());
+        if (command.amount().compareTo(balance) > 0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La transferencia supera el saldo bancario disponible");
+
+        UUID transferId = UUID.randomUUID();
+        UUID outId = UUID.randomUUID();
+        UUID inId = UUID.randomUUID();
+        Instant now = Instant.now();
+        Timestamp ts = Timestamp.from(now);
+        jdbc.update("""
+            INSERT INTO dimension_tech.transferencias_tesoreria
+                (id, cuenta_origen_id, cuenta_destino_id, importe_origen, moneda_origen,
+                 importe_destino, moneda_destino, estado, referencia, creada_por, creada_en,
+                 movimiento_salida_id, movimiento_entrada_id, confirmada_en)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'CONFIRMADA', ?, ?, ?, ?, ?, ?)
+            """, transferId, source.id(), destination.id(), command.amount(), currency,
+                command.amount(), currency, requested, actor.userId(), ts, outId, inId, ts);
+        jdbc.update("""
+            INSERT INTO dimension_tech.tesoreria_movimientos
+                (id, cuenta_tesoreria_id, transferencia_id, tipo_movimiento, sentido,
+                 importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+            VALUES (?, ?, ?, 'transferencia_salida', 'egreso', ?, ?, ?, ?, ?, ?, ?)
+            """, outId, source.id(), transferId, command.amount(), currency, ts,
+                blankToNull(command.reference()), actor.userId(), ts, outKey);
+        jdbc.update("""
+            INSERT INTO dimension_tech.tesoreria_movimientos
+                (id, cuenta_tesoreria_id, transferencia_id, tipo_movimiento, sentido,
+                 importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+            VALUES (?, ?, ?, 'transferencia_entrada', 'ingreso', ?, ?, ?, ?, ?, ?, ?)
+            """, inId, destination.id(), transferId, command.amount(), currency, ts,
+                blankToNull(command.reference()), actor.userId(), ts, inKey);
+        audit(actor.userId(), "TRANSFERENCIA_BANCARIA_CONFIRMADA", transferId);
+        return new TreasuryTransfer(transferId, outId, inId, source.id(), destination.id(),
+                command.amount(), currency, "CONFIRMADA", now);
+    }
+
+    @Transactional
+    public TreasuryTransfer reverseBankTransfer(SessionUser actor, UUID transferId, String idempotencyKey) {
+        auth.requireAdministrator(actor);
+        if (blank(idempotencyKey) || idempotencyKey.trim().length() > 128)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clave de idempotencia obligatoria");
+        String key = idempotencyKey.trim();
+        lockIdempotencyKey(key);
+        String outKey = digest(key + "|OUT");
+        List<TreasuryTransfer> replay = jdbc.query("""
+            SELECT t.id, t.movimiento_salida_id, t.movimiento_entrada_id,
+                   t.cuenta_origen_id, t.cuenta_destino_id, t.importe_origen,
+                   t.moneda_origen, t.estado, t.confirmada_en
+              FROM dimension_tech.tesoreria_movimientos m
+              JOIN dimension_tech.transferencias_tesoreria t ON t.id = m.transferencia_id
+             WHERE m.idempotencia = ? AND m.sentido = 'egreso'
+            """, (rs,n) -> new TreasuryTransfer(rs.getObject("id", UUID.class),
+                rs.getObject("movimiento_salida_id", UUID.class), rs.getObject("movimiento_entrada_id", UUID.class),
+                rs.getObject("cuenta_origen_id", UUID.class), rs.getObject("cuenta_destino_id", UUID.class),
+                rs.getBigDecimal("importe_origen"), rs.getString("moneda_origen").trim(),
+                rs.getString("estado"), rs.getTimestamp("confirmada_en") == null ? null :
+                rs.getTimestamp("confirmada_en").toInstant()), outKey);
+        if (!replay.isEmpty()) return replay.get(0);
+
+        TransferScope original = jdbc.query("""
+            SELECT id, cuenta_origen_id, cuenta_destino_id, importe_origen, moneda_origen,
+                   estado, movimiento_salida_id, movimiento_entrada_id
+              FROM dimension_tech.transferencias_tesoreria WHERE id = ? FOR UPDATE
+            """, (rs,n) -> new TransferScope(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getObject(3, UUID.class), rs.getBigDecimal(4), rs.getString(5).trim(),
+                rs.getString(6), rs.getObject(7, UUID.class), rs.getObject(8, UUID.class)),
+            transferId).stream().findFirst().orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Transferencia no encontrada"));
+        if (!"CONFIRMADA".equals(original.state()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede revertir una transferencia confirmada");
+        List<BankAccountScope> accounts = jdbc.query("""
+            SELECT id, sucursal_id, moneda, activa, tipo
+              FROM dimension_tech.tesoreria_cuentas
+             WHERE id IN (?, ?) ORDER BY id FOR UPDATE
+            """, (rs,n) -> new BankAccountScope(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getString("moneda").trim(),
+                rs.getBoolean("activa"), rs.getString("tipo").trim().toLowerCase()),
+            original.sourceId(), original.destinationId());
+        if (accounts.size() != 2) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pueden bloquear ambas cuentas para la reversa");
+        if (bankBalance(original.destinationId()).compareTo(original.amount()) < 0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La cuenta destino no tiene saldo suficiente para revertir la transferencia");
+        UUID reversalId = UUID.randomUUID();
+        UUID outId = UUID.randomUUID();
+        UUID inId = UUID.randomUUID();
+        Instant now = Instant.now();
+        Timestamp ts = Timestamp.from(now);
+        jdbc.update("""
+            INSERT INTO dimension_tech.transferencias_tesoreria
+                (id, cuenta_origen_id, cuenta_destino_id, importe_origen, moneda_origen,
+                 importe_destino, moneda_destino, estado, referencia, creada_por, creada_en,
+                 movimiento_salida_id, movimiento_entrada_id, confirmada_en)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'CONFIRMADA', ?, ?, ?, ?, ?, ?)
+            """, reversalId, original.destinationId(), original.sourceId(), original.amount(),
+                original.currency(), original.amount(), original.currency(), "REVERSA:" + transferId,
+                actor.userId(), ts, outId, inId, ts);
+        jdbc.update("""
+            INSERT INTO dimension_tech.tesoreria_movimientos
+                (id, cuenta_tesoreria_id, transferencia_id, tipo_movimiento, sentido,
+                 importe, moneda, fecha_hora, referencia_externa, movimiento_reversa_id,
+                 creado_por, creado_en, idempotencia)
+            VALUES (?, ?, ?, 'transferencia_reversa_salida', 'egreso', ?, ?, ?, ?, ?, ?, ?, ?)
+            """, outId, original.destinationId(), reversalId, original.amount(), original.currency(),
+                ts, "REVERSA:" + transferId, original.incomingMovementId(), actor.userId(), ts, outKey);
+        jdbc.update("""
+            INSERT INTO dimension_tech.tesoreria_movimientos
+                (id, cuenta_tesoreria_id, transferencia_id, tipo_movimiento, sentido,
+                 importe, moneda, fecha_hora, referencia_externa, movimiento_reversa_id,
+                 creado_por, creado_en, idempotencia)
+            VALUES (?, ?, ?, 'transferencia_reversa_entrada', 'ingreso', ?, ?, ?, ?, ?, ?, ?, ?)
+            """, inId, original.sourceId(), reversalId, original.amount(), original.currency(),
+                ts, "REVERSA:" + transferId, original.outgoingMovementId(), actor.userId(), ts, digest(key + "|IN"));
+        jdbc.update("UPDATE dimension_tech.transferencias_tesoreria SET estado = 'REVERSADA' WHERE id = ?", transferId);
+        audit(actor.userId(), "TRANSFERENCIA_BANCARIA_REVERTIDA", transferId);
+        return new TreasuryTransfer(reversalId, outId, inId, original.destinationId(),
+                original.sourceId(), original.amount(), original.currency(), "CONFIRMADA", now);
+    }
+
+    private BigDecimal bankBalance(UUID accountId) {
+        BigDecimal balance = jdbc.queryForObject("""
+            SELECT COALESCE(SUM(CASE WHEN sentido = 'ingreso' THEN importe ELSE -importe END), 0)
+              FROM dimension_tech.tesoreria_movimientos
+             WHERE cuenta_tesoreria_id = ?
+            """, BigDecimal.class, accountId);
+        return balance == null ? BigDecimal.ZERO : balance;
+    }
+
+    private String bankFingerprint(BankTransfer c) {
+        return "ORIGEN:" + c.sourceAccountId() + "|DESTINO:" + c.destinationAccountId()
+                + "|IMPORTE:" + c.amount().setScale(2).toPlainString()
+                + "|MONEDA:" + c.currency().trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private void validateBankTransfer(BankTransfer c) {
+        if (c == null || c.sourceAccountId() == null || c.destinationAccountId() == null
+                || c.sourceAccountId().equals(c.destinationAccountId())
+                || c.amount() == null || c.amount().signum() <= 0 || c.amount().scale() > 2
+                || blank(c.currency()) || !c.currency().trim().matches("[A-Za-z]{3}")
+                || blank(c.idempotencyKey()) || c.idempotencyKey().trim().length() > 128
+                || (c.reference() != null && c.reference().length() > 128))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Datos de transferencia bancaria inválidos");
+    }
+
     private CashScope loadOpenCashSession(UUID sessionId) {
         List<CashScope> rows = jdbc.query("""
                 SELECT s.id, s.caja_id, s.moneda, s.estado, c.sucursal_id, c.codigo,
@@ -276,7 +464,7 @@ public class TreasuryService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
-    public record CreateBankAccount(UUID branchId, String code, String name, String currency,
+    public record BankTransfer(UUID sourceAccountId, UUID destinationAccountId, BigDecimal amount, String currency, String reference, String idempotencyKey) {}\n    public record CreateBankAccount(UUID branchId, String code, String name, String currency,
                                     String externalReference, String secretReference) {}
     public record CashToBank(UUID cashSessionId, UUID bankAccountId, BigDecimal amount,
                              String currency, String idempotencyKey) {}
@@ -288,7 +476,7 @@ public class TreasuryService {
 
     private record CashScope(UUID sessionId, UUID boxId, UUID branchId, UUID cashAccountId,
                              String currency, String state, BigDecimal availableBalance) {}
-    private record BankAccount(UUID id, String currency) {}
+    private record BankAccount(UUID id, String currency) {}\n    private record BankAccountScope(UUID id, UUID branchId, String currency, boolean active, String type) {}\n    private record TransferScope(UUID id, UUID sourceId, UUID destinationId, BigDecimal amount, String currency, String state, UUID outgoingMovementId, UUID incomingMovementId) {}
     private record ExistingTransfer(UUID id, UUID outgoingId, UUID incomingId, UUID sourceId,
                                     UUID destinationId, BigDecimal amount, String currency,
                                     String state, String reference, Instant confirmedAt) {
