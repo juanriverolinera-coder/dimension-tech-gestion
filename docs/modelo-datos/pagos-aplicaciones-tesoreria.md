@@ -28,7 +28,7 @@ La venta, la factura fiscal, el pago y el movimiento de fondos tienen estados in
 
 Una fila por cada operación financiera individual, no por carrito ni por orden completa.
 
-| Campo | Tipo PostgreSQL | Regla |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
 |---|---|---|
 | id | UUID | PK |
 | tipo_operacion | VARCHAR(32) | cobro_cliente, pago_proveedor, devolucion_cliente, devolucion_proveedor, contracargo, transferencia_interna, ajuste |
@@ -62,7 +62,7 @@ Restricciones:
 
 Representa una obligación o crédito comercial abierto. No es un pago ni un movimiento de tesorería.
 
-| Campo | Tipo PostgreSQL | Regla |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
 |---|---|---|
 | id | UUID | PK |
 | tipo | VARCHAR(24) | deuda_cliente, credito_cliente, deuda_proveedor, credito_proveedor |
@@ -90,7 +90,7 @@ Reglas:
 
 Distribuye una operación de pago entre documentos de cuenta corriente. Permite pagos parciales y pagos que cubren varias obligaciones.
 
-| Campo | Tipo PostgreSQL | Regla |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
 |---|---|---|
 | id | UUID | PK |
 | operacion_pago_id | UUID | FK operaciones_pago |
@@ -115,7 +115,7 @@ Reglas:
 
 Libro financiero append-only de fondos por cuenta. Es la fuente de verdad para caja física, bancos y cuentas virtuales.
 
-| Campo | Tipo PostgreSQL | Regla |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
 |---|---|---|
 | id | UUID | PK |
 | cuenta_tesoreria_id | UUID | FK tesoreria_cuentas |
@@ -142,7 +142,7 @@ Reglas:
 
 Representa la orden enviada a la terminal Point, incluso si no termina en cobro.
 
-| Campo | Tipo PostgreSQL | Regla |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
 |---|---|---|
 | id | UUID | PK |
 | integracion_terminal_id | UUID | FK integraciones_terminales |
@@ -168,7 +168,7 @@ Restricciones:
 
 ### 3.6 `webhook_eventos`
 
-| Campo | Tipo PostgreSQL | Regla |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
 |---|---|---|
 | id | UUID | PK |
 | proveedor | VARCHAR(32) | mercado_pago |
@@ -194,7 +194,7 @@ Reglas:
 
 Libro operativo de movimientos de efectivo de una caja física.
 
-| Campo | Tipo PostgreSQL | Regla |
+| Campo | Tipo PostgreSQL | Nulo | Regla |
 |---|---|---|
 | id | UUID | PK |
 | caja_id | UUID | FK cajas |
