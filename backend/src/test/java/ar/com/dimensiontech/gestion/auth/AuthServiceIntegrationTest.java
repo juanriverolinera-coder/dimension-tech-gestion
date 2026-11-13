@@ -1754,4 +1754,73 @@ class AuthServiceIntegrationTest {
         assertThrows(ResponseStatusException.class, () -> reconciliations.close(adminSession, reconciliation.id()));
     }
 
+    @Test
+    void cashClosureReconcilesEachPaymentMethodSeparately() {
+        UUID branch = UUID.randomUUID();
+        UUID box = UUID.randomUUID();
+        UUID pos = UUID.randomUUID();
+        UUID cashMethod = UUID.randomUUID();
+        UUID transferMethod = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.cajas
+                    (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
+                VALUES (?, ?, 'CAJA-MEDIO', 'Caja por medio', 'ARS', 'ACTIVA', true, now())
+                """, box, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puestos_pos
+                    (id, sucursal_id, caja_id, codigo, nombre, activo)
+                VALUES (?, ?, ?, 'POS-MEDIO', 'POS por medio', true)
+                """, pos, branch, box);
+        jdbc.update("INSERT INTO dimension_tech.medios_pago VALUES (?, 'EFECTIVO', 'Efectivo', null, false, true, true)", cashMethod);
+        jdbc.update("INSERT INTO dimension_tech.medios_pago VALUES (?, 'TRANSFERENCIA', 'Transferencia', null, true, false, true)", transferMethod);
+        for (String code : List.of("caja.abrir", "caja.movimiento", "caja.cerrar", "caja.ver")) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'CAJA', 'GESTIONAR', 'CAJA')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+        var session = cash.openSession(adminSession,
+                new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
+                        box, pos, new java.math.BigDecimal("100.00")));
+        cash.createManualMovement(adminSession, session.id(),
+                new ar.com.dimensiontech.gestion.cash.CashService.ManualMovement(
+                        new java.math.BigDecimal("50.00"), "entrada", "Ingreso efectivo", "cash-method-01"));
+        UUID cashAccount = jdbc.queryForObject(
+                "SELECT id FROM dimension_tech.tesoreria_cuentas WHERE caja_id = ?",
+                UUID.class, box);
+        UUID movementId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_movimientos
+                    (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
+                     fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+                VALUES (?, ?, 'COBRO_TRANSFERENCIA', 'ingreso', 200.00, 'ARS',
+                        now(), 'TRANSF-MEDIO-01', ?, now(), 'cash-transfer-method-01')
+                """, movementId, cashAccount, adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.caja_movimientos
+                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en, medio_pago_id)
+                VALUES (?, ?, ?, ?, 'VENTA_TRANSFERENCIA', now(), ?)
+                """, UUID.randomUUID(), box, session.id(), movementId, transferMethod);
+
+        var closed = cash.closeSession(adminSession, session.id(),
+                new ar.com.dimensiontech.gestion.cash.CashService.CloseSession(null, null, List.of(
+                        new ar.com.dimensiontech.gestion.cash.CashService.PaymentCount(
+                                cashMethod, new java.math.BigDecimal("150.00")),
+                        new ar.com.dimensiontech.gestion.cash.CashService.PaymentCount(
+                                transferMethod, new java.math.BigDecimal("200.00")))));
+        assertEquals("CERRADA", closed.state());
+        assertEquals(new java.math.BigDecimal("350.00"), closed.theoreticalCash());
+        UUID closureId = jdbc.queryForObject(
+                "SELECT cierre_id FROM dimension_tech.caja_sesiones WHERE id = ?",
+                UUID.class, session.id());
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.caja_cierres_detalles WHERE cierre_id = ?",
+                Integer.class, closureId));
+        assertEquals(new java.math.BigDecimal("0.00"), jdbc.queryForObject(
+                "SELECT SUM(diferencia) FROM dimension_tech.caja_cierres_detalles WHERE cierre_id = ?",
+                java.math.BigDecimal.class, closureId));
+    }
+
 }
