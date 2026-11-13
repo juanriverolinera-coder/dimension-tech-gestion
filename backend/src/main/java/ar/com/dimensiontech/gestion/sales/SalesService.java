@@ -137,7 +137,7 @@ public class SalesService {
                 INSERT INTO dimension_tech.documentos_cuenta_corriente
                     (id, tipo, cliente_id, venta_id, numero_documento, creado_por,
                      fecha_emision, importe_original, moneda, estado, creado_en)
-                VALUES (?, 'VENTA', ?, ?, ?, ?, ?, ?, ?, 'PAGADO', ?)
+                VALUES (?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pagado', ?)
                 """, documentId, command.customerId(), saleId, number, actor.userId(),
                 LocalDate.now(), total, cash.currency(), Timestamp.from(now));
 
