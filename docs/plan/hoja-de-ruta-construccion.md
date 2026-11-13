@@ -12,7 +12,7 @@ Construir un sistema modular, seguro, auditable y mantenible que cubra taller y 
 - Diccionario de 172 tablas de origen; la migración agrega `tarifas_versiones`.
 - Migraciones draft 0001–0003 y CI para PostgreSQL 16 desde una base vacía.
 - El versionado tarifario ya tiene catálogo estable, vigencias temporales sin superposición, detalle por versión y referencias exactas desde presupuestos.
-- Falta confirmar ejecución verde del CI y ampliar pruebas estructurales a pruebas funcionales con datos sintéticos.
+- Se incorporaron comprobaciones estructurales y fixtures SQL para vigencias contiguas, rechazo de superposiciones y unicidad de renglones; falta confirmar ejecución verde del CI y ampliar cobertura a snapshots de presupuestos.
 - Falta cerrar cardinalidades, constraints y reglas transaccionales de los módulos de pagos, stock, caja, compras, fiscal y sincronización offline.
 - Falta documentar estrategia formal de migraciones y recuperación forward-fix.
 
