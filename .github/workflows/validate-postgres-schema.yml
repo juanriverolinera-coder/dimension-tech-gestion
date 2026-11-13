@@ -49,13 +49,13 @@ jobs:
           PGPASSWORD: postgres
         run: |
           count=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'dimension_tech' AND table_type = 'BASE TABLE'")
-          test "$count" = "173"
+          test "$count" = "174"
           primary_keys=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'p'")
           foreign_keys=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'f'")
           check_constraints=$(psql -h localhost -U postgres -d dimension_tech_test -Atc "SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'dimension_tech' AND c.contype = 'c'")
-          test "$primary_keys" = "173"
-          test "$foreign_keys" = "450"
-          test "$check_constraints" = "29"
+          test "$primary_keys" = "174"
+          test "$foreign_keys" = "451"
+          test "$check_constraints" = "30"
       - name: Validate tariff versioning model
         env:
           PGPASSWORD: postgres
@@ -66,3 +66,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0002_payment_integrity.sql
+
+      - name: Validate seeded device and spare-parts catalog
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0003_device_parts_catalog.sql
