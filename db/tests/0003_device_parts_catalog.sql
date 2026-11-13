@@ -114,4 +114,48 @@ BEGIN
     SELECT 1 FROM dimension_tech.vw_recepcion_selector_modelos
     WHERE marca='Samsung' AND modelo='Galaxy A04e' AND codigo_fabricante='SM-A042'
   ) THEN RAISE EXCEPTION 'El selector de recepción no encuentra el código de modelo Samsung'; END IF;
+  -- Las vistas de recepción deben respetar permisos del usuario invocante.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='dimension_tech'
+      AND c.relname='vw_recepcion_selector_modelos'
+      AND c.reloptions @> ARRAY['security_invoker=true']
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='dimension_tech'
+      AND c.relname='vw_recepcion_repuestos_compatibles'
+      AND c.reloptions @> ARRAY['security_invoker=true']
+  ) THEN
+    RAISE EXCEPTION 'Las vistas de recepción deben usar security_invoker=true';
+  END IF;
+
+  -- Índices de consulta para selector, equivalencias y existencias.
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='dimension_tech' AND indexname='ix_productos_compatibilidades_modelo_producto')
+     OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='dimension_tech' AND indexname='ix_inventario_existencias_producto') THEN
+    RAISE EXCEPTION 'Faltan índices para consultas de recepción e inventario';
+  END IF;
+
+  -- El selector debe incluir todos los modelos activos de marcas activas, sin perder variantes.
+  IF (SELECT count(*) FROM dimension_tech.vw_recepcion_selector_modelos) <>
+     (SELECT count(*) FROM dimension_tech.modelos m
+      JOIN dimension_tech.marcas b ON b.id=m.marca_id
+      WHERE m.estado='activo' AND b.estado='activo') THEN
+    RAISE EXCEPTION 'El selector no devuelve exactamente los modelos activos';
+  END IF;
+
+  -- La existencia mostrada debe coincidir con el saldo agregado del inventario.
+  IF EXISTS (
+    SELECT 1
+    FROM dimension_tech.vw_recepcion_repuestos_compatibles v
+    WHERE v.stock_disponible_total <> COALESCE((
+      SELECT sum(ie.cantidad_disponible)
+      FROM dimension_tech.inventario_existencias ie
+      WHERE ie.producto_id=v.producto_id
+    ),0)::NUMERIC(18,4)
+  ) THEN
+    RAISE EXCEPTION 'El stock agregado de la vista no coincide con las existencias';
+  END IF;
+
 END $$;
