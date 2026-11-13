@@ -1343,6 +1343,24 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
+    void bankAdministrationGuardAllowsOnlyAdministratorRoles() {
+        assertDoesNotThrow(() -> auth.requireAdministrator(adminSession));
+
+        UUID operatorRole = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'CAJERO', true)", operatorRole);
+        jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id = ?", adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, ?, now())
+                """, UUID.randomUUID(), adminUser, operatorRole, adminUser);
+
+        ResponseStatusException denied = assertThrows(ResponseStatusException.class,
+                () -> auth.requireAdministrator(adminSession));
+        assertEquals(403, denied.getStatusCode().value());
+    }
+
+    @Test
     void nonAdminCannotCreateAccounts() {
         UUID person = UUID.randomUUID();
         UUID employee = UUID.randomUUID();
