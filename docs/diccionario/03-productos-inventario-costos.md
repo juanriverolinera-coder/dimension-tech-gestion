@@ -133,15 +133,18 @@ Libro append-only de todo cambio de cantidad física.
 | sentido | VARCHAR(8) | No | entrada, salida |
 | costo_unitario_snapshot | NUMERIC(18,2) | Sí | costo histórico al movimiento |
 | moneda_costo | CHAR(3) | Sí | ISO 4217 |
-| origen_tipo | VARCHAR(32) | No | catálogo controlado |
-| origen_id | UUID | No | ID del origen; acompañar con FK tipada en tablas puente o validación de dominio |
+| orden_id | UUID | Sí | FK ordenes; origen de consumo de reparación |
+| venta_detalle_id | UUID | Sí | FK ventas_detalles; origen de salida por venta |
+| compra_recepcion_detalle_id | UUID | Sí | FK compras_recepciones_detalles; origen de ingreso |
+| inventario_devolucion_id | UUID | Sí | FK inventario_devoluciones; origen de devolución |
+| motivo_ajuste | TEXT | Sí | Obligatorio para apertura, ajuste o baja sin documento comercial |
 | referencia | VARCHAR(100) | Sí |  |
 | movimiento_relacionado_id | UUID | Sí | FK inventario_movimientos |
 | confirmado_por | UUID | Sí | FK usuarios |
 | confirmado_en | TIMESTAMPTZ | No | UTC |
 | idempotencia | VARCHAR(128) | Sí | UNIQUE por origen/acción |
 
-No editar ni borrar. Corrección con movimiento compensatorio relacionado. No usar origen polimórfico sin integridad: cada tipo de origen debe quedar validado por servicio y/o tablas puente tipadas; pendiente cerrar alternativa relacional en migración.
+No editar ni borrar. Corrección con movimiento compensatorio relacionado. CHECK: como máximo un origen tipado; exigir el FK correspondiente para recepcion_compra, venta, consumo_reparacion y devoluciones. Transferencias/reversiones usan movimiento_relacionado_id. Apertura, ajuste y baja sin origen comercial exigen motivo_ajuste y autorización. UNIQUE parcial de idempotencia por operación/origen.
 
 ## 9. `inventario_reservas`
 Bloqueo de stock disponible sin reducir cantidad física.
@@ -152,8 +155,8 @@ Bloqueo de stock disponible sin reducir cantidad física.
 | producto_id | UUID | No | FK productos |
 | deposito_id | UUID | No | FK depositos |
 | cantidad | NUMERIC(18,4) | No | > 0 |
-| origen_tipo | VARCHAR(24) | No | orden_reparacion, venta, reserva_cliente |
-| origen_id | UUID | No | ID origen validado por dominio |
+| orden_id | UUID | Sí | FK ordenes |
+| venta_id | UUID | Sí | FK ventas |
 | estado | VARCHAR(16) | No | activa, consumida, liberada, vencida |
 | reservada_por | UUID | No | FK usuarios |
 | reservada_en | TIMESTAMPTZ | No | UTC |
@@ -161,7 +164,7 @@ Bloqueo de stock disponible sin reducir cantidad física.
 | liberada_en | TIMESTAMPTZ | Sí | UTC |
 | motivo_liberacion | TEXT | Sí |  |
 
-Una reserva activa resta disponible, no físico. Consumo convierte reserva en movimiento de salida; liberación no mueve stock físico.
+CHECK: exactamente uno entre orden_id y venta_id. Una reserva activa resta disponible, no físico. Consumo convierte reserva en movimiento de salida; liberación no mueve stock físico. No se modela reserva_cliente hasta que exista su entidad comercial y FK.
 
 ## 10. `proveedor_listas_precios`
 Cabecera de lista recibida de proveedor.
