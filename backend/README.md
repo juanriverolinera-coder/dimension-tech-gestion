@@ -135,3 +135,28 @@ No cerrar Etapa 3 hasta que cada flujo crítico tenga pruebas de éxito, rechazo
 - No almacenar claves, tokens, certificados ni contraseñas en Git, frontend o logs.
 - No activar cobros reales, facturación productiva ni despliegue productivo sin autorización expresa.
 - No confirmar caja, bancos, pagos, stock definitivo o facturación offline.
+
+### Conciliación bancaria — API incorporada
+
+La conciliación bancaria ya tiene servicio, endpoints y una prueba de integración PostgreSQL:
+
+| Método | Endpoint | Función |
+|---|---|---|
+| POST | `/api/v1/treasury/reconciliations` | Crear conciliación desde extracto y autoemparejar coincidencias exactas |
+| GET | `/api/v1/treasury/reconciliations/{id}` | Consultar cabecera, renglones y pendientes |
+| POST | `/api/v1/treasury/reconciliations/{id}/details/{detailId}/match` | Asociar manualmente un renglón a un movimiento |
+| POST | `/api/v1/treasury/reconciliations/{id}/close` | Cerrar si no quedan renglones pendientes y el saldo coincide |
+
+Las operaciones exigen ADMIN en el backend. Se registran auditoría, claves idempotentes, coincidencias por importe/fecha/sentido/referencia y cierre bloqueado si existen diferencias o renglones sin conciliar. La prueba de integración cubre creación, repetición idempotente, autoemparejamiento y cierre.
+
+**Limitación conocida:** la carga actual recibe los renglones del extracto como JSON; todavía no incluye importadores de archivos bancarios CSV/OFX ni conectores automáticos con bancos. El arqueo por cuenta de caja/medio y los flujos de tarjetas/MP/ARCA se mantienen como tareas separadas y no deben considerarse terminados por la conciliación bancaria.
+
+### Estado de aceptación de PR #8
+
+- Proveedores/cuentas por pagar: servicio y pruebas de integración incorporados.
+- Transferencias Banco → Banco y reversas: servicio y pruebas de integración incorporados.
+- Conciliación bancaria: servicio, API y prueba de integración incorporados.
+- Validación de esquema PostgreSQL 16 en head `98f5ae5e7592adcf54c81bd76462b762147a13d6`: SUCCESS.
+- En ese head el backend CI detectó un error de sintaxis en `BankReconciliationService`; corregido en commit `ef2cd5c0f5cc36cca460f515038f0eb2f6cd0ff8`. La nueva ejecución debe pasar antes de aceptar el head.
+- La etapa no está cerrada: faltan pruebas y módulos de medios de pago mixtos, devoluciones/anulaciones, adaptadores ARCA WSFEv1 y Mercado Pago Point, webhooks/outbox/inbox, OpenAPI, hardening de seguridad/MFA completo, pruebas E2E de concurrencia y guía de despliegue/backup/restore.
+- Las integraciones productivas requieren credenciales/certificados del titular y homologación; no se almacenan secretos en el repositorio ni se activan operaciones reales en esta etapa.
