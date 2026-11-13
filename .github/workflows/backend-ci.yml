@@ -15,6 +15,24 @@ on:
 jobs:
   test-backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: dimension_tech_test
+          POSTGRES_USER: dimension_test
+          POSTGRES_PASSWORD: dimension_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dimension_test -d dimension_tech_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/dimension_tech_test
+      DB_USER: dimension_test
+      DB_PASSWORD: dimension_test_password
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,5 +43,5 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: backend/pom.xml
-      - name: Run backend tests
+      - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
