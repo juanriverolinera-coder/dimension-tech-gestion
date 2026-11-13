@@ -17,3 +17,6 @@ Inicio de sesión, órdenes asignadas, recepción, detalle e historial, diagnós
 - Room se limita a caché y borradores autorizados.
 - Caja, pagos, bancos, stock definitivo, ventas confirmadas y facturación requieren conexión y confirmación del servidor.
 - Resolver conflictos de sincronización explícitamente; no usar última escritura gana en datos financieros o inventario.
+
+## CI
+El workflow `.github/workflows/android-ci.yml` instala la plataforma Android SDK 35 y Build Tools 35.0.0 con `sdkmanager`, ejecuta las pruebas unitarias y compila el APK de depuración. La ejecución debe quedar verde antes de aceptar esta base.
