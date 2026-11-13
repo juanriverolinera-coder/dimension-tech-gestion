@@ -49,7 +49,9 @@ class FullSchemaSmokeTest {
                     new String[]{"proveedor_facturas", "estado_validacion"},
                     new String[]{"proveedor_facturas", "fecha_vencimiento"},
                     new String[]{"proveedor_pagos", "operacion_pago_id"},
-                    new String[]{"proveedor_pagos_aplicaciones", "importe_aplicado"})) {
+                    new String[]{"proveedor_pagos_aplicaciones", "importe_aplicado"},
+                    new String[]{"proveedor_pagos_aplicaciones", "idempotencia"},
+                    new String[]{"proveedor_pagos_aplicaciones", "payload_hash"})) {
                 assertTrue(columnExists(connection, column[0], column[1]),
                         "Falta columna dimension_tech." + column[0] + "." + column[1]);
             }
@@ -71,7 +73,7 @@ class FullSchemaSmokeTest {
                     "uq_inventario_reservas_idempotencia",
                     "uq_compras_recepciones_idempotencia",
                     "uq_tesoreria_movimientos_idempotencia",
-                    "uq_ventas_idempotencia")) {
+                    "uq_ventas_idempotencia",\n                    "uq_proveedores_codigo",\n                    "uq_proveedor_factura_comprobante",\n                    "uq_proveedor_pago_aplicacion_idempotencia")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }
