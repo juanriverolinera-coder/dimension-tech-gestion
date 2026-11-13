@@ -228,7 +228,7 @@ class AuthServiceIntegrationTest {
         jdbc.execute("""
                 CREATE TABLE dimension_tech.caja_movimientos (
                     id UUID PRIMARY KEY, caja_id UUID, caja_sesion_id UUID,
-                    tesoreria_movimiento_id UUID, tipo_movimiento VARCHAR(32), creado_en TIMESTAMPTZ
+                    tesoreria_movimiento_id UUID, tipo_movimiento VARCHAR(32), creado_en TIMESTAMPTZ, medio_pago_id UUID
                 )
                 """);
         jdbc.execute("""
