@@ -50,6 +50,23 @@ CREATE UNIQUE INDEX uq_proveedor_pago_aplicacion_idempotencia
   ON dimension_tech.proveedor_pagos_aplicaciones (idempotencia)
   WHERE idempotencia IS NOT NULL;
 
+ALTER TABLE dimension_tech.proveedor_pagos_aplicaciones
+  ADD COLUMN cuenta_corriente_aplicacion_id UUID;
+
+ALTER TABLE dimension_tech.proveedor_pagos_aplicaciones
+  ADD CONSTRAINT fk_proveedor_pago_aplicacion_cc
+  FOREIGN KEY (cuenta_corriente_aplicacion_id)
+  REFERENCES dimension_tech.pagos_aplicaciones (id)
+  ON UPDATE RESTRICT ON DELETE RESTRICT;
+
+CREATE UNIQUE INDEX uq_proveedor_pago_aplicacion_cc
+  ON dimension_tech.proveedor_pagos_aplicaciones (cuenta_corriente_aplicacion_id)
+  WHERE cuenta_corriente_aplicacion_id IS NOT NULL;
+
+CREATE UNIQUE INDEX uq_proveedor_pago_aplicacion_reversa
+  ON dimension_tech.proveedor_pagos_aplicaciones (reversa_de_id)
+  WHERE reversa_de_id IS NOT NULL;
+
 CREATE INDEX ix_proveedor_pago_aplicaciones_factura
   ON dimension_tech.proveedor_pagos_aplicaciones (proveedor_factura_id)
   WHERE reversa_de_id IS NULL;
