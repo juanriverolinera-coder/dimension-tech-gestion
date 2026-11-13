@@ -644,7 +644,7 @@ class AuthServiceIntegrationTest {
                 VALUES (?, ?, ?, 5, 0, 0, 5, now(), 0)
                 """, UUID.randomUUID(), product, warehouse);
 
-        String[] codes = {"caja.abrir", "ventas.crear", "ventas.ver", "inventario.ver"};
+        String[] codes = {"caja.abrir", "caja.ver", "ventas.crear", "ventas.ver", "inventario.ver"};
         for (String code : codes) {
             UUID permission = UUID.randomUUID();
             jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'VENTAS', 'GESTIONAR', 'VENTA')",
