@@ -34,6 +34,14 @@ public class OrderController {
                         request.dataConsent(), request.conditionsVersion(), request.generalNotes()));
     }
 
+    @PatchMapping("/{orderId}/status")
+    public OrderService.Order changeStatus(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId, @Valid @RequestBody ChangeStatusRequest request) {
+        return orders.changeStatus(auth.authenticate(bearer(authorization)), orderId,
+                request.statusCode(), request.reason());
+    }
+
     @GetMapping
     public java.util.List<OrderService.Order> list(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -55,6 +63,8 @@ public class OrderController {
         return authorization.substring(7).trim();
     }
 
+    public record ChangeStatusRequest(@NotBlank @Size(max = 32) String statusCode,
+                                      @NotBlank String reason) {}
     public record CreateOrderRequest(@NotNull UUID branchId, @NotNull UUID customerId,
                                      @NotNull UUID equipmentId, @NotNull UUID initialStatusId,
                                      @Size(max = 16) String priority, @Size(max = 20) String intakeChannel,
