@@ -1,3 +1,10 @@
+
+### Última ejecución consolidada de Etapa 3 (en progreso)
+
+- Commit con código probado: `c3ed8824c16dbb9d9243be1c59cf3440365ba000`.
+- Backend CI: [#43528156114](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43528156114) — 42 pruebas, 0 fallas/errores/omisiones.
+- PostgreSQL schema: [#43528156084](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43528156084) — SUCCESS; migraciones 0001–0018 desde base vacía.
+- Pruebas de integración añadidas: ciclo completo de proveedores/cuentas por pagar, transferencias Banco → Banco con reversa, conciliación de extracto y cierre.
 ### Transferencias bancarias generales
 
 Además del depósito Caja → Banco, se incorporaron transferencias Banco → Banco y reversas compensatorias:
@@ -156,7 +163,8 @@ Las operaciones exigen ADMIN en el backend. Se registran auditoría, claves idem
 - Proveedores/cuentas por pagar: servicio y pruebas de integración incorporados.
 - Transferencias Banco → Banco y reversas: servicio y pruebas de integración incorporados.
 - Conciliación bancaria: servicio, API y prueba de integración incorporados.
-- Validación de esquema PostgreSQL 16 en head `98f5ae5e7592adcf54c81bd76462b762147a13d6`: SUCCESS.
-- En ese head el backend CI detectó un error de sintaxis en `BankReconciliationService`; corregido en commit `ef2cd5c0f5cc36cca460f515038f0eb2f6cd0ff8`. La nueva ejecución debe pasar antes de aceptar el head.
+- Head validado: `c3ed8824c16dbb9d9243be1c59cf3440365ba000`.
+- Backend CI [#43528156114](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43528156114): **42 pruebas, 0 fallas, 0 errores, 0 omitidas; BUILD SUCCESS**.
+- Esquema PostgreSQL [#43528156084](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43528156084): SUCCESS, migraciones 0001–0018 aplicadas y validaciones completas.
 - La etapa no está cerrada: faltan pruebas y módulos de medios de pago mixtos, devoluciones/anulaciones, adaptadores ARCA WSFEv1 y Mercado Pago Point, webhooks/outbox/inbox, OpenAPI, hardening de seguridad/MFA completo, pruebas E2E de concurrencia y guía de despliegue/backup/restore.
 - Las integraciones productivas requieren credenciales/certificados del titular y homologación; no se almacenan secretos en el repositorio ni se activan operaciones reales en esta etapa.
