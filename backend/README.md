@@ -54,11 +54,13 @@ API REST central construida con Java 21, Spring Boot 3.5.6, Maven y PostgreSQL 1
 | GET | `/api/v1/auth/me/permissions` |
 | POST | `/api/v1/admin/users`, `/api/v1/admin/users/{userId}/reset-credential`, `/api/v1/admin/users/{userId}/deactivate` |
 | POST / GET | `/api/v1/customers`, `/api/v1/customers/{customerId}` |
-| GET / POST | `/api/v1/equipment/catalog`, `/api/v1/equipment`, `/api/v1/equipment/{equipmentId}` |
+| GET | `/api/v1/equipment/catalog`, `/api/v1/equipment/{equipmentId}` |
+| POST | `/api/v1/equipment` |
 | POST / GET / PATCH | `/api/v1/orders`, `/api/v1/orders/{orderId}`, `/api/v1/orders/{orderId}/status` |
 | POST / GET | `/api/v1/orders/{orderId}/interventions`, `/api/v1/interventions/{interventionId}/participants`, `/api/v1/interventions/{interventionId}` |
 | POST | `/api/v1/interventions/{interventionId}/start`, `/pause`, `/complete` |
-| GET / POST | `/api/v1/inventory/stock`, `/api/v1/inventory/reservations`, `/api/v1/inventory/reservations/{reservationId}/consume`, `/release`, `/api/v1/inventory/adjustments` |
+| GET | `/api/v1/inventory/stock` |
+| POST | `/api/v1/inventory/reservations`, `/api/v1/inventory/reservations/{reservationId}/consume`, `/api/v1/inventory/reservations/{reservationId}/release`, `/api/v1/inventory/adjustments` |
 | POST / GET | `/api/v1/orders/{orderId}/budgets/versions`, `/api/v1/budgets/{budgetId}/versions/{versionId}/authorization`, `/api/v1/orders/{orderId}/budget` |
 | POST / GET | `/api/v1/purchases`, `/api/v1/purchases/{purchaseOrderId}/approve`, `/api/v1/purchases/{purchaseOrderId}/receipts`, `/api/v1/purchases/{purchaseOrderId}` |
 | POST / GET | `/api/v1/cash/sessions`, `/api/v1/cash/sessions/{sessionId}/movements`, `/api/v1/cash/sessions/{sessionId}/close`, `/api/v1/cash/sessions/{sessionId}` |
