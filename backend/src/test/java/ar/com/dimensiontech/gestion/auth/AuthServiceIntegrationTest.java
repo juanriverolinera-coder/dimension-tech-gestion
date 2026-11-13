@@ -27,6 +27,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.cash.CashService cash;
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesService sales;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
+    @Autowired private ar.com.dimensiontech.gestion.orders.OrderService orders;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -649,7 +650,9 @@ class AuthServiceIntegrationTest {
                 VALUES (?, 'OT-QUALITY-1', 1, 2026, ?, ?, ?, ?, 'NORMAL', 'MOSTRADOR', now(), ?, now(), now())
                 """, orderId, branch, customer, equipmentId, status, adminUser);
 
-        String[] codes = {"calidad.crear", "calidad.registrar", "calidad.finalizar", "calidad.excepcion", "calidad.ver"};
+        UUID deliveredStatus = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'ENTREGADA', 'Entregada', 99, true, true)", deliveredStatus);
+        String[] codes = {"calidad.crear", "calidad.registrar", "calidad.finalizar", "calidad.excepcion", "calidad.ver", "ordenes.cambiar_estado"};
         for (String code : codes) {
             UUID permission = UUID.randomUUID();
             jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'CALIDAD', 'GESTIONAR', 'CONTROL')",
@@ -670,6 +673,30 @@ class AuthServiceIntegrationTest {
                 new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Prueba correcta"));
         var approved = quality.finalizeControl(adminSession, first.id());
         assertEquals("APROBADO", approved.result());
+        assertThrows(ResponseStatusException.class,
+                () -> orders.changeStatus(adminSession, orderId, "ENTREGADA", "Entrega sin presupuesto"));
+
+        UUID budgetId = UUID.randomUUID();
+        UUID budgetVersionId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.presupuestos
+                    (id, orden_id, numero_presupuesto, estado, version_actual_id, creado_por, creado_en)
+                VALUES (?, ?, 'P-OT-QUALITY-1', 'AUTORIZADO', ?, ?, now())
+                """, budgetId, orderId, budgetVersionId, adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.presupuesto_versiones
+                    (id, presupuesto_id, numero_version, moneda, subtotal_repuestos,
+                     subtotal_mano_obra, descuentos, impuestos, total, snapshot_costos_precios,
+                     creada_por, creada_en)
+                VALUES (?, ?, 1, 'ARS', 0, 0, 0, 0, 1000, '{}'::jsonb, ?, now())
+                """, budgetVersionId, budgetId, adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.autorizaciones_presupuesto
+                    (id, presupuesto_version_id, cliente_id, resultado, canal, respondido_en, registrado_por)
+                VALUES (?, ?, ?, 'AUTORIZADO', 'MOSTRADOR', now(), ?)
+                """, UUID.randomUUID(), budgetVersionId, customer, adminUser);
+        var delivered = orders.changeStatus(adminSession, orderId, "ENTREGADA", "Control de calidad y presupuesto aprobados");
+        assertEquals("ENTREGADA", delivered.statusCode());
 
         var second = quality.create(adminSession, orderId, null);
         var mandatorySecond = second.results().stream().filter(r -> r.catalogTestId().equals(mandatoryTest)).findFirst().orElseThrow();
