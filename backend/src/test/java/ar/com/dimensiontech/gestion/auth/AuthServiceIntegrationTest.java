@@ -651,6 +651,8 @@ class AuthServiceIntegrationTest {
                     (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
                 VALUES (?, ?, '01', 'Caja principal', 'ARS', 'ACTIVA', true, now())
                 """, boxId, branchId);
+        jdbc.update("INSERT INTO dimension_tech.medios_pago VALUES (?, 'EFECTIVO', 'Efectivo', null, false, true, true)",
+                UUID.randomUUID());
         jdbc.update("""
                 INSERT INTO dimension_tech.caja_sesiones
                     (id, caja_id, puesto_pos_id, abierta_por, abierta_en, fondo_inicial, moneda, estado)
@@ -1788,8 +1790,8 @@ class AuthServiceIntegrationTest {
                 new ar.com.dimensiontech.gestion.cash.CashService.ManualMovement(
                         new java.math.BigDecimal("50.00"), "entrada", "Ingreso efectivo", "cash-method-01"));
         UUID cashAccount = jdbc.queryForObject(
-                "SELECT id FROM dimension_tech.tesoreria_cuentas WHERE caja_id = ?",
-                UUID.class, box);
+                "SELECT id FROM dimension_tech.tesoreria_cuentas WHERE codigo = 'CAJA-CAJA-MEDIO' AND moneda = 'ARS'",
+                UUID.class);
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.tesoreria_movimientos
