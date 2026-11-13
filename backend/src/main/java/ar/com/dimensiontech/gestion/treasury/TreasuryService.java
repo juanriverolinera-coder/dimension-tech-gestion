@@ -147,9 +147,10 @@ public class TreasuryService {
 
         jdbc.update("""
                 INSERT INTO dimension_tech.caja_movimientos
-                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en)
-                VALUES (?, ?, ?, ?, 'RETIRO', ?)
-                """, UUID.randomUUID(), cash.boxId(), command.cashSessionId(), outgoingId, timestamp);
+                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en, medio_pago_id)
+                VALUES (?, ?, ?, ?, 'RETIRO', ?, ?)
+                """, UUID.randomUUID(), cash.boxId(), command.cashSessionId(), outgoingId, timestamp,
+                cashPaymentMethodId());
 
         jdbc.update("""
                 UPDATE dimension_tech.transferencias_tesoreria
