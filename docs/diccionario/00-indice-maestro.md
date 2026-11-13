@@ -1,6 +1,6 @@
 # Diccionario maestro — Dimensión Tech
 
-Estado: consolidación de diccionarios por dominio. Esta documentación es la fuente de revisión previa al esquema PostgreSQL; no implica que existan migraciones ni una aplicación ejecutable.
+Estado: diccionario relacional implementado en PostgreSQL y Etapa 2 cerrada. Este índice sigue siendo la referencia funcional y de trazabilidad; los cambios de estructura posteriores requieren migraciones nuevas y pruebas de regresión. La existencia del esquema no significa que todos los flujos del backend estén terminados.
 
 ## Documentos
 1. [Identidad, organizaciones y dispositivos](01-identidad-organizaciones-dispositivos.md)
@@ -27,17 +27,17 @@ Estado: consolidación de diccionarios por dominio. Esta documentación es la fu
 
 | Dominio | Diccionario de campos | Estado |
 |---|---|---|
-| Identidad/clientes/proveedores/dispositivos | Documento 01 | Primera especificación completa; revisión de integridad pendiente |
-| Recepción/reparación/garantía | Documento 02 | Primera especificación completa; revisión de integridad pendiente |
-| Productos/inventario/costos | Documento 03 | Primera especificación completa; orígenes FK pendientes |
-| Compras/ventas/devoluciones | Documento 04 | Primera especificación completa; secuencias e impuestos pendientes |
-| Agenda/tareas/comunicaciones | Documento 05 | Primera especificación completa; vínculos tipados pendientes |
-| RRHH/reportes/seguridad | Documento 05 | Primera especificación completa; privacidad/permisos pendientes |
-| Caja/tesorería/pagos | Documentos 06 y pagos-aplicaciones | Primera especificación; conciliación de cardinalidades pendiente |
-| Fiscalidad ARCA | Documento 06 + integración ARCA | Primera especificación; revisión contable/normativa y homologación pendientes |
-| Integraciones/sincronización/archivos | Documento 06 + integración Point | Primera especificación; contratos externos y seguridad pendientes |
+| Identidad/clientes/proveedores/dispositivos | Documento 01 | Modelado en esquema PostgreSQL; servicios de backend en desarrollo |
+| Recepción/reparación/garantía | Documento 02 | Modelado en esquema PostgreSQL; recepción/intervenciones/calidad implementadas parcialmente; garantías pendientes |
+| Productos/inventario/costos | Documento 03 | Modelado en esquema PostgreSQL; inventario transaccional inicial implementado; costos/conciliación ampliada pendiente |
+| Compras/ventas/devoluciones | Documento 04 | Compras parciales y POS efectivo implementados; facturas proveedor, pagos, devoluciones y anulaciones pendientes |
+| Agenda/tareas/comunicaciones | Documento 05 | Especificación y tablas en PostgreSQL; servicios backend pendientes |
+| RRHH/reportes/seguridad | Documento 05 | Autenticación y permisos iniciales implementados; RRHH, reportes y auditoría integral pendientes |
+| Caja/tesorería/pagos | Documentos 06 y pagos-aplicaciones | Caja y pago efectivo POS implementados; tesorería integral, bancos, pagos mixtos y conciliación pendientes |
+| Fiscalidad ARCA | Documento 06 + integración ARCA | Diseño y documentación; adaptador backend y homologación pendientes |
+| Integraciones/sincronización/archivos | Documento 06 + integración Point | Diseño y documentación; adaptadores, webhooks, outbox/inbox y sincronización pendientes |
 
-## Bloqueantes para declarar el diccionario cerrado
+## Control de cambios y pendientes del backend
 1. Resolver todos los campos origen_tipo/origen_id y referencias polimórficas: deben reemplazarse por FK tipadas, tablas puente o un diseño con integridad real.
 2. Normalizar secuencias y numeración para órdenes, ventas, compras, recepciones, devoluciones, presupuestos y comprobantes.
 3. Consolidar pagos: operación externa, pago financiero, aplicación, tesorería y caja; verificar cardinalidades y restricciones de una sola fuente de fondos.
@@ -47,8 +47,8 @@ Estado: consolidación de diccionarios por dominio. Esta documentación es la fu
 7. Añadir índices únicos, parciales y de búsqueda; CHECKs, reglas de borrado y restricciones de concurrencia.
 8. Preparar migración PostgreSQL inicial y ejecutar validación automática de esquema contra el diccionario.
 
-## Regla de salida
-No se considera terminado por la cantidad de tablas. El diccionario queda aprobado cuando no hay FK genéricas críticas, todas las tablas tienen campos/tipos/nulabilidad/reglas/índices, los estados y permisos están cerrados, y el esquema SQL generado pasa validación automática.
+## Regla de salida de Etapa 2
+La Etapa 2 queda cerrada con 174 tablas, 16 migraciones, 11 pruebas SQL y CI PostgreSQL 16 exitoso. El detalle está en [cierre técnico de la base de datos](../plan/cierre-tecnico-base-datos.md). La cantidad de tablas no sustituye las pruebas funcionales del backend.
 
 ## Implementación y validación técnica
 - [Auditoría transversal de integridad relacional](08-auditoria-integridad-relacional.md)
