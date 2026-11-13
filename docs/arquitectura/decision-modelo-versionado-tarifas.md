@@ -1,6 +1,6 @@
 # Auditoría de tarifas y decisión de modelado
 
-Estado: diseño implementado en la migración `0003_tariff_versioning.sql`; la validación automática de PostgreSQL queda pendiente de resultado CI. No se cargan importes comerciales reales porque la planilla original no está disponible en este tramo.
+Estado: diseño implementado en la migración `0003_tariff_versioning.sql`; se incorporaron pruebas estructurales y fixtures funcionales SQL; su ejecución CI todavía debe confirmarse. No se cargan importes comerciales reales porque la planilla original no está disponible en este tramo.
 
 ## Modelo aplicado
 
@@ -24,7 +24,7 @@ La migración conserva registros tarifarios existentes si los hubiera, interpret
 ## Límites pendientes antes de darlo por cerrado
 
 1. Obtener resultado verde de CI; no se declara validado hasta que GitHub Actions confirme la ejecución.
-2. Agregar pruebas funcionales con fixtures para no-superposición, transición exacta entre versiones, versión futura y preservación de snapshots.
+2. Confirmar CI verde para los fixtures ya incorporados: no-superposición, transición exacta entre versiones y rechazo de renglones duplicados. Ampliar luego a snapshots de presupuestos.
 3. Confirmar si existen datos persistidos fuera del repositorio draft antes de aplicar la migración en cualquier entorno con datos.
 4. Recuperar la planilla original para cargar las cuatro modalidades y sus importes exactos, moneda y correspondencia de trabajos.
 5. Implementar en el backend la selección transaccional de la versión vigente y la inmutabilidad de presupuestos autorizados; las FK por sí solas no garantizan esas reglas.
