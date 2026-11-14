@@ -4,7 +4,7 @@ Estado: arquitectura seleccionada; homologación y validación contable pendient
 
 ## 1. Servicio y alcance
 
-Para la operación inicial de Dimensión Tech se selecciona **WSFEv1** para comprobantes electrónicos del mercado interno con CAE. La documentación oficial de ARCA identifica WSFEv1 como el servicio para comprobantes A, B, C y M sin detalle de ítems; WSMTXCA se reserva para comprobantes A/B con detalle de artículos.
+Para la operación inicial de la instalación se selecciona **WSFEv1** para comprobantes electrónicos del mercado interno con CAE. La documentación oficial de ARCA identifica WSFEv1 como el servicio para comprobantes A, B, C y M sin detalle de ítems; WSMTXCA se reserva para comprobantes A/B con detalle de artículos.
 
 Documentación oficial:
 - https://www.arca.gob.ar/ws/documentacion/ws-factura-electronica.asp
@@ -18,7 +18,7 @@ La documentación de homologación publicada por ARCA muestra WSFEv1 versión 4.
 
 La condición frente al IVA del receptor debe formar parte del snapshot fiscal de cada comprobante. La RG 5616/2024 incorporó adecuaciones al intercambio por web service; la condición de IVA del receptor es obligatoria para las emisiones alcanzadas desde el 1 de septiembre de 2026 según el calendario normativo publicado.
 
-Regla de diseño: el backend debe obtener y validar la condición fiscal del receptor, conservar la fuente y la fecha de consulta, y permitir corrección autorizada. No usar inferencias automáticas por letra de comprobante como dato definitivo. El SDK comunitario incorpora un fallback por clase de comprobante; Dimensión Tech debe enviar el valor explícito y no depender de ese fallback.
+Regla de diseño: el backend debe obtener y validar la condición fiscal del receptor, conservar la fuente y la fecha de consulta, y permitir corrección autorizada. No usar inferencias automáticas por letra de comprobante como dato definitivo. El SDK comunitario incorpora un fallback por clase de comprobante; la instalación debe enviar el valor explícito y no depender de ese fallback.
 
 Fuente normativa: https://www.argentina.gob.ar/normativa/nacional/norma-407369/texto
 
@@ -118,12 +118,6 @@ El estado fiscal y el estado de cobro son independientes. No marcar como pagada 
 - Probar catálogo, último número, emisión C, consulta, rechazo, timeout y recuperación sin duplicar comprobantes.
 - Revisar el manual oficial vigente y sus cambios normativos antes de pasar a producción.
 
-## 8. Operatoria actual de Dimensión Tech (confirmación del titular, 2026-11-14)
+## 8. Neutralidad de instalación
 
-- El titular informa que actualmente factura tanto desde el portal web de ARCA como desde una aplicación de contaduría mediante suscripción.
-- Esta confirmación indica que ya existe una operatoria de facturación electrónica, pero **no identifica por sí sola** el punto de venta, el servicio delegado, el proveedor de la aplicación ni el mecanismo técnico utilizado por esa aplicación.
-- La integración propia de Dimensión Tech se diseñará de forma independiente de la aplicación contable contratada. No se presupone que dicha aplicación exponga API, exportación automática ni acceso a sus credenciales.
-- Durante la transición, el sistema debe permitir registrar una referencia externa del comprobante emitido fuera de Dimensión Tech, incluyendo tipo, punto de venta, número, fecha, importe, CAE y estado de conciliación, evitando volver a emitir la misma operación.
-- Debe existir una política configurable para asignar puntos de venta y evitar que dos sistemas emitan concurrentemente con el mismo punto de venta. No habilitar emisión propia hasta verificar la configuración ARCA y acordar con el contador cómo se distribuirá la emisión entre los sistemas.
-- No se solicitarán CUIT, claves fiscales, certificados, claves privadas ni tokens por chat. Esos datos se incorporarán únicamente mediante un mecanismo seguro del entorno cuando corresponda.
-- El nombre de la aplicación contable y el punto de venta actual pueden relevarse más adelante, cuando sea necesario definir la convivencia y la migración. No bloquean el diseño desacoplado ni las pruebas locales del adaptador.
+La instalación no contiene datos identificatorios ni fiscales precargados. El régimen, CUIT, punto de venta, delegación, certificados y credenciales se configuran únicamente durante la instalación, mediante un canal seguro. Los ejemplos de desarrollo son sintéticos y no se utilizan para emitir comprobantes reales. La integración permanece desactivada hasta completar la configuración y autorización del administrador.
