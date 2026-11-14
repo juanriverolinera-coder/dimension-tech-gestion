@@ -22,7 +22,7 @@ BEGIN
   INSERT INTO dimension_tech.organizaciones (
     id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en
   ) VALUES (
-    v_org, 'Organización CI Dimensión Tech', 'empresa', 'AR', 'activa', now(), now()
+    v_org, 'Organización sintética CI', 'empresa', 'AR', 'activa', now(), now()
   );
 
   INSERT INTO dimension_tech.sucursales (
@@ -64,20 +64,20 @@ BEGIN
   -- El ledger acepta un movimiento confirmado con clave idempotente.
   INSERT INTO dimension_tech.inventario_movimientos (
     id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
-    referencia, confirmado_en, idempotencia
+    motivo_ajuste, referencia, confirmado_en, idempotencia
   ) VALUES (
-    v_movement, v_product, v_depot, 'ajuste_entrada', 5, 'entrada',
-    'Fixture sintético CI', now(), 'ci-inventario-idempotencia-001'
+    v_movement, v_product, v_depot, 'ajuste', 5, 'entrada',
+    'Apertura sintética CI', 'Fixture sintético CI', now(), 'ci-inventario-idempotencia-001'
   );
 
   -- La misma clave no puede confirmar un segundo movimiento.
   BEGIN
     INSERT INTO dimension_tech.inventario_movimientos (
       producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
-      referencia, confirmado_en, idempotencia
+      motivo_ajuste, referencia, confirmado_en, idempotencia
     ) VALUES (
-      v_product, v_depot, 'ajuste_entrada', 1, 'entrada',
-      'Reintento duplicado CI', now(), 'ci-inventario-idempotencia-001'
+      v_product, v_depot, 'ajuste', 1, 'entrada',
+      'Apertura duplicada CI', 'Reintento duplicado CI', now(), 'ci-inventario-idempotencia-001'
     );
   EXCEPTION WHEN unique_violation THEN
     v_duplicate_rejected := TRUE;
@@ -90,10 +90,10 @@ BEGIN
   -- Dos movimientos sin clave idempotente son válidos (índice parcial).
   INSERT INTO dimension_tech.inventario_movimientos (
     producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
-    referencia, confirmado_en, idempotencia
+    motivo_ajuste, referencia, confirmado_en, idempotencia
   ) VALUES
-    (v_product, v_depot, 'ajuste_entrada', 1, 'entrada', 'Sin clave CI A', now(), NULL),
-    (v_product, v_depot, 'ajuste_entrada', 1, 'entrada', 'Sin clave CI B', now(), NULL);
+    (v_product, v_depot, 'ajuste', 1, 'entrada', 'Ajuste sin clave CI A', 'Sin clave CI A', now(), NULL),
+    (v_product, v_depot, 'ajuste', 1, 'entrada', 'Ajuste sin clave CI B', 'Sin clave CI B', now(), NULL);
 
   -- La restricción rechaza existencias negativas o saldos incoherentes.
   BEGIN
@@ -111,9 +111,8 @@ BEGIN
     RAISE EXCEPTION 'Se aceptó una existencia negativa';
   END IF;
 
-  -- Verifica la aritmética de reservar, consumir parcialmente y liberar.
-  -- Son actualizaciones directas para probar el CHECK; el backend deberá
-  -- implementar estas operaciones como transacciones atómicas con bloqueo.
+  -- Verifica solo la aritmética de la proyección con un snapshot sintético.
+  -- El ciclo con una fila real de reserva y consumo vinculado se prueba en 0012.
   UPDATE dimension_tech.inventario_existencias
      SET cantidad_fisica = 4,
          cantidad_reservada = 1,
