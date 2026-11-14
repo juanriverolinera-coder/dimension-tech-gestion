@@ -1,17 +1,17 @@
 # Mercado Pago — terminal Point integrado
 
-Estado: API oficial seleccionada; terminal física terminal Point terminal compatible y asociación a la sucursal/caja confirmadas por el usuario; modo operativo vía API y credenciales aún no verificados.
+Estado: API oficial seleccionada para evaluación; modelo de terminal, vinculación con cuenta y sucursal/caja, modo operativo y credenciales quedan sin configurar hasta la instalación.
 
 ## 1. Compatibilidad oficial
 
-La documentación de Mercado Pago Argentina describe la integración Point para terminales terminales compatibles. El modo PDV permite iniciar el cobro desde el sistema de gestión. Requiere terminal, cuenta vendedora, aplicación de integración y configuración de notificaciones.
+La documentación de Mercado Pago Argentina describe la integración Point para terminales compatibles. El modo PDV permite iniciar el cobro desde el sistema de gestión. Requiere terminal, cuenta vendedora, aplicación de integración y configuración de notificaciones.
 
 Fuentes oficiales:
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/overview
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/payment-processing
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/notifications
 
-Antes de desarrollar hay que verificar que la terminal concreta del negocio sea uno de los modelos admitidos, esté actualizada y figure vinculada a la aplicación/cuenta.
+Antes de habilitar la integración, el administrador deberá verificar que la terminal instalada sea un modelo admitido, esté actualizada y figure vinculada a la aplicación/cuenta configurada.
 
 ## 2. Flujo recomendado
 
