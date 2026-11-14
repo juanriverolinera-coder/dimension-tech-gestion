@@ -15,7 +15,6 @@ secrets/
 **/secrets/
 
 # Local databases, backups and exports
-*.sql
 *.dump
 *.backup
 *.bak
