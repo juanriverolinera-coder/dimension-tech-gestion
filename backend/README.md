@@ -35,7 +35,7 @@ Validación: head `f5b8751b37a261e8a1afcf181fc47f3e30b1a50f`; backend CI [#43527
 - La prueba de integración cubre alta de proveedor, factura, deuda, solicitud y aprobación de pago, registro de pago bancario ya ejecutado, aplicaciones parciales, rechazo de sobreaplicación, reversa y repetición idempotente.
 - La creación de facturas, solicitudes de pago y reversas requiere `Idempotency-Key`; la migración 0017 agrega las claves e índices necesarios.
 
-# Dimensión Tech — Backend central
+# Sistema de gestión de taller — Backend central
 
 API REST central con Java 21, Spring Boot 3.5.6, Maven y PostgreSQL 16. Web y Android consumen exclusivamente esta API; nunca acceden directamente a PostgreSQL.
 
