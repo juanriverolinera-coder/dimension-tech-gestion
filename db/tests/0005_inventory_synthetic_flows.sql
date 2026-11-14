@@ -22,7 +22,7 @@ BEGIN
   INSERT INTO dimension_tech.organizaciones (
     id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en
   ) VALUES (
-    v_org, 'Organización CI Dimensión Tech', 'empresa', 'AR', 'activa', now(), now()
+    v_org, 'Organización sintética CI', 'empresa', 'AR', 'activa', now(), now()
   );
 
   INSERT INTO dimension_tech.sucursales (
@@ -111,9 +111,8 @@ BEGIN
     RAISE EXCEPTION 'Se aceptó una existencia negativa';
   END IF;
 
-  -- Verifica la aritmética de reservar, consumir parcialmente y liberar.
-  -- Son actualizaciones directas para probar el CHECK; el backend deberá
-  -- implementar estas operaciones como transacciones atómicas con bloqueo.
+  -- Verifica solo la aritmética de la proyección con un snapshot sintético.
+  -- El ciclo con una fila real de reserva y consumo vinculado se prueba en 0012.
   UPDATE dimension_tech.inventario_existencias
      SET cantidad_fisica = 4,
          cantidad_reservada = 1,

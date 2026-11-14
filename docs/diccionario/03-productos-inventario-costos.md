@@ -142,7 +142,8 @@ Libro append-only de todo cambio de cantidad física.
 | movimiento_relacionado_id | UUID | Sí | FK inventario_movimientos |
 | confirmado_por | UUID | Sí | FK usuarios |
 | confirmado_en | TIMESTAMPTZ | No | UTC |
-| idempotencia | VARCHAR(128) | Sí | UNIQUE por origen/acción |
+| idempotencia | VARCHAR(128) | Sí | UNIQUE parcial cuando no es NULL |
+| reserva_id | UUID | Sí | FK inventario_reservas; vincula el consumo parcial a la reserva concreta |
 
 No editar, borrar ni truncar; la migración 0017 bloquea esas operaciones y exige correcciones mediante movimiento compensatorio. CHECK: alinear tipo, sentido y origen; exigir el FK correspondiente para recepcion_compra, venta, consumo_reparacion y devoluciones. Transferencias/reversiones usan movimiento_relacionado_id. Apertura, ajuste y baja sin origen comercial exigen motivo_ajuste; la autorización del actor se verifica en el servicio. El campo reserva_id permite auditar consumos parciales y el trigger valida producto, depósito, origen, estado y cantidad acumulada. UNIQUE parcial de idempotencia.
 
@@ -162,9 +163,10 @@ Bloqueo de stock disponible sin reducir cantidad física.
 | reservada_en | TIMESTAMPTZ | No | UTC |
 | vence_en | TIMESTAMPTZ | Sí | UTC |
 | liberada_en | TIMESTAMPTZ | Sí | UTC |
-| motivo_liberacion | TEXT | Sí |  |
+| motivo_liberacion | TEXT | Sí | Obligatorio junto con liberada_en cuando estado=liberada |
+| idempotencia | VARCHAR(128) | Sí | UNIQUE parcial cuando no es NULL |
 
-CHECK: exactamente uno entre orden_id y venta_id. Una reserva activa resta disponible, no físico. Consumo convierte reserva en movimiento de salida; liberación no mueve stock físico. No se modela reserva_cliente hasta que exista su entidad comercial y FK.
+CHECK: exactamente uno entre orden_id y venta_id; estado en activa, consumida, liberada o vencida. Una reserva activa resta disponible, no físico. La cantidad conserva el total originalmente reservado; el consumo parcial se registra en inventario_movimientos.reserva_id y el remanente activo se calcula restando los consumos vinculados. La liberación no mueve stock físico y exige fecha y motivo. No se modela reserva_cliente hasta que exista su entidad comercial y FK.
 
 ## 10. `proveedor_listas_precios`
 Cabecera de lista recibida de proveedor.
