@@ -1,4 +1,4 @@
-# Hoja de ruta de construcción — Dimensión Tech
+# Hoja de ruta de construcción — la instalación
 
 Última actualización: 2026-11-13
 
@@ -13,6 +13,10 @@
 | Etapa 5 | Aceptación de negocio, despliegue gradual y operación productiva | Pendiente |
 
 La Etapa 2 está cerrada e integrada en `main`. La Etapa 3 ya tiene una base backend ejecutable y módulos operativos iniciales, pero aún no está terminada. No iniciar la construcción completa de interfaces de Etapa 4 antes de congelar los contratos API y superar las pruebas de aceptación del backend.
+
+## Privacidad, neutralidad y datos de instalación
+
+Aplicar obligatoriamente la [Política de privacidad, datos de instalación y secretos](../seguridad/politica-privacidad-y-secretos.md). El repositorio no debe incluir identidad del negocio, datos fiscales, cuentas, equipos ni identificadores de integraciones. Todo dato propio se carga durante la instalación; las integraciones externas comienzan desactivadas y sin vincular.
 
 ## Principios de arquitectura obligatorios
 
@@ -105,7 +109,7 @@ Criterio de salida: flujos completos por rol contra el backend aprobado, sin acc
 
 ## Decisiones del negocio que deben respetarse
 
-- Dimensión Tech opera como taller con recepción coordinada en Caseros, Buenos Aires.
+- la instalación opera como taller con recepción coordinada en Caseros, Buenos Aires.
 - La prioridad funcional es reparación de celulares, con venta de accesorios y repuestos.
 - Roles funcionales definidos: administrador principal/secundario, recepción, técnico, cajero y personal autorizado.
 - Solo administrador puede operar bancos; empleados no tienen acceso bancario.
