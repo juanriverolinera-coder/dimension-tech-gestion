@@ -1,6 +1,6 @@
 # Diccionario de datos — Productos, inventario y costos
 
-Estado: especificación relacional detallada para revisión. PostgreSQL; UUID PK; importes NUMERIC(18,2); cantidades NUMERIC(18,4); instantes TIMESTAMPTZ UTC.
+Estado: especificación relacional detallada. La migración 0017 materializa controles adicionales de reservas, movimientos, devoluciones y catálogo; los servicios transaccionales y su concurrencia siguen pendientes del backend. PostgreSQL; UUID PK; importes NUMERIC(18,2); cantidades NUMERIC(18,4); instantes TIMESTAMPTZ UTC.
 
 ## 1. `categorias_productos`
 Catálogo jerárquico de categorías.
@@ -144,7 +144,7 @@ Libro append-only de todo cambio de cantidad física.
 | confirmado_en | TIMESTAMPTZ | No | UTC |
 | idempotencia | VARCHAR(128) | Sí | UNIQUE por origen/acción |
 
-No editar ni borrar. Corrección con movimiento compensatorio relacionado. CHECK: como máximo un origen tipado; exigir el FK correspondiente para recepcion_compra, venta, consumo_reparacion y devoluciones. Transferencias/reversiones usan movimiento_relacionado_id. Apertura, ajuste y baja sin origen comercial exigen motivo_ajuste y autorización. UNIQUE parcial de idempotencia por operación/origen.
+No editar, borrar ni truncar; la migración 0017 bloquea esas operaciones y exige correcciones mediante movimiento compensatorio. CHECK: alinear tipo, sentido y origen; exigir el FK correspondiente para recepcion_compra, venta, consumo_reparacion y devoluciones. Transferencias/reversiones usan movimiento_relacionado_id. Apertura, ajuste y baja sin origen comercial exigen motivo_ajuste; la autorización del actor se verifica en el servicio. El campo reserva_id permite auditar consumos parciales y el trigger valida producto, depósito, origen, estado y cantidad acumulada. UNIQUE parcial de idempotencia.
 
 ## 9. `inventario_reservas`
 Bloqueo de stock disponible sin reducir cantidad física.
@@ -327,3 +327,22 @@ La migración `0008_charge_board_revision_variants.sql` representa por separado 
 
 
 La migración `0009_reception_catalog_views.sql` incorpora las vistas `vw_recepcion_selector_modelos` y `vw_recepcion_repuestos_compatibles`. La primera entrega marca, modelo, código de fabricante y variante para el buscador de recepción. La segunda devuelve los repuestos asociados al modelo, categoría, notas de compatibilidad, estado de validación, fuentes comerciales y stock total disponible por producto. Solo expone marcas, modelos y productos activos; no crea ni modifica existencias. Las vistas usan `security_invoker` para respetar los permisos del usuario que consulta.
+
+
+## 19. Criterios de integridad materializados en la migración 0017
+
+- La reserva conserva la cantidad original; cada consumo parcial queda vinculado por `inventario_movimientos.reserva_id`. El saldo pendiente de una reserva activa es su cantidad original menos los consumos vinculados.
+- El trigger de consumo bloquea la fila de reserva, comprueba el mismo producto, depósito y origen, y rechaza consumos acumulados superiores a la reserva. Esto protege el límite de la reserva; el servicio todavía debe actualizar la proyección de existencias dentro de la misma transacción.
+- Una reserva liberada exige fecha y motivo. No se permite consumirla después de liberarla.
+- Los movimientos confirmados son append-only: UPDATE, DELETE y TRUNCATE quedan rechazados.
+- Las devoluciones deben tener origen tipado según sean de cliente o proveedor. Las cantidades de devolución deben ser positivas.
+- Stock mínimo/objetivo, costos y precios de producto no aceptan valores negativos; una compatibilidad marcada como validada requiere actor y fecha.
+
+## 20. Reglas técnicas que continúan en el servicio backend
+
+- Reservar, consumir, liberar y actualizar `inventario_existencias` deben ejecutarse en una sola transacción; bloquear la fila de existencia y actualizar `version` evita carreras entre solicitudes concurrentes.
+- La disponibilidad se calcula como físico - reservado - bloqueado. El backend debe mantener esa proyección alineada con reservas y movimientos y ofrecer una reconciliación contra el ledger.
+- La expiración de reservas se procesa mediante un servicio; `vence_en` no cambia el estado automáticamente.
+- La autorización administrativa de ajustes/aperturas/bajas se valida por permisos y se registra en auditoría; la base conserva motivo y actor.
+- La cuarentena y la aprobación de devoluciones deben controlar el depósito y el momento en que la unidad vuelve a estar disponible.
+- Los ciclos de `categorias_productos` requieren validación transaccional; no se resuelven con un CHECK de fila.

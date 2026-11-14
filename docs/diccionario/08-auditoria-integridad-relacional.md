@@ -1,109 +1,76 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-Estado: primera auditoría estructural automatizada y revisión manual. No equivale a validación SQL ejecutada ni habilita migraciones productivas.
+Fecha de revisión: 2026-11-14.
 
-## Conclusiones
+## Estado comprobado del repositorio
 
-- Se identificaron 172 tablas únicas y 1.697 campos documentados en los ocho documentos revisados. La pasada automatizada encontró cero nombres de tabla duplicados, cero tablas sin ficha de campos, cero tablas sin PK `id` y cero columnas repetidas dentro de una misma tabla. Las 172 fichas incluyen columna explícita de nulabilidad y todas las filas de campos pasaron una comprobación de formato.
-- Las referencias FK explícitas apuntan, en general, a tablas definidas en el conjunto documental. La comprobación es preliminar: todavía deben convertirse en constraints SQL reales y validar dependencias circulares y columnas destino.
-- Se detectaron relaciones polimórficas críticas, una duplicación de la definición de `documentos_cuenta_corriente` y un campo `ambiente` usado en restricciones de pago pero ausente en la tabla.
-- El diccionario no está cerrado. No se generó ni ejecutó todavía un esquema PostgreSQL.
+- La rama `audit/integridad-relacional` estaba exactamente en `db5e0809115eace616488c1bc995e571bc2771aa`; se confirmó con comparación de commits.
+- PR #2 ya estaba **cerrada y fusionada**. Su destino era `research/integraciones-arca-mercadopago`; no se modificó ni se intentó revertir.
+- La rama de auditoría estaba 5 commits detrás de `main`. Se adelantó por fast-forward, sin reescritura, hasta `1d8b98bf7859f324afa4c1871b0a8929ba40c80d`.
+- El commit `db5e0809115eace616488c1bc995e571bc2771aa` tiene ejecución GitHub Actions 43499656682 **success**: PostgreSQL 16 desde base vacía, 16 pasos de validación completados. Esta evidencia corresponde a ese SHA, no a commits posteriores.
+- El commit actual de `main` era documental; no tenía una ejecución de CI asociada. La siguiente PR debe generar una nueva ejecución verificable.
 
-## Hallazgos y correcciones aplicadas en esta rama
+## Hallazgo H-09 — Ciclo de reservas y consumo parcial
 
-### H-01. Inventario: orígenes polimórficos — aplicado en diccionario
+La prueba anterior 0005 actualizaba directamente la proyección de stock y no insertaba una reserva real. La prueba 0008 comprobaba el índice con una tabla temporal, no con `inventario_reservas`. Tampoco existía un FK desde el movimiento de consumo a la reserva concreta.
 
-`inventario_movimientos` usa `origen_tipo/origen_id`; `inventario_reservas` usa otro par equivalente. Un UUID no puede tener FK declarativa a varias tablas según el valor de un texto.
+Corrección propuesta en esta rama:
+- Migración 0017 agrega `inventario_movimientos.reserva_id`, FK y validación transaccional del consumo parcial.
+- La cantidad de la reserva conserva el total original; los movimientos vinculados permiten calcular el remanente.
+- Se refuerzan estados y liberación, coherencia tipo/sentido/origen y append-only del ledger.
+- La prueba 0012 crea organización, sucursal, cliente, usuario, equipo, orden, producto, depósito, existencia, reserva y movimiento sintéticos dentro de BEGIN/ROLLBACK.
 
-- En movimientos, reemplazar por FKs tipadas a orden/intervención, detalle de venta, detalle de recepción de compra y devolución de inventario; conservar `movimiento_relacionado_id` para transferencias/reversiones.
-- Los movimientos de apertura/ajuste pueden carecer de documento origen, pero deben exigir motivo y autorización.
-- En reservas, reemplazar por `orden_id` y `venta_id`; exigir exactamente uno. El origen `reserva_cliente` queda fuera hasta que exista una entidad comercial propia.
-- CHECKs deben alinear tipo, sentido y origen. El ledger confirmado permanece append-only.
+## Reglas del diccionario revisadas
 
-### H-02. Tareas: discriminador redundante — aplicado en diccionario
+### Materializadas en SQL
 
-`tareas` contiene `origen_tipo` además de FKs `orden_id`, `venta_id` y `compra_id`.
+- Existencias no negativas y disponibilidad igual a físico menos reservado menos bloqueado.
+- Cantidad positiva y sentido válido de movimiento.
+- Origen tipado y coherencia de tipo/sentido para movimientos de inventario.
+- Idempotencia parcial de movimientos y reservas.
+- Consumo parcial vinculado a la reserva; no supera la cantidad original y exige reserva activa.
+- Reserva con origen exclusivo, estado válido y liberación con fecha/motivo.
+- Devolución de cliente/proveedor con su origen tipado y cantidad positiva.
+- Stock mínimo/objetivo y precios/costos de producto no negativos.
+- Compatibilidad validada con actor y fecha.
+- Ledger de movimientos inmutable mediante trigger.
 
-- Eliminar `origen_tipo`.
-- Renombrar `compra_id` a `orden_compra_id`.
-- CHECK: como máximo una referencia de origen; tareas sin origen operativo siguen permitidas.
+### Reglas que requieren backend o una decisión funcional
 
-### H-03. Alertas y notificaciones — aplicado en diccionario
+1. Bloqueo de la fila de existencia y actualización atómica de reserva, movimiento y proyección.
+2. Reconciliación periódica de `inventario_existencias` contra el ledger.
+3. Vencimiento automático de reservas y política de liberación de reservas expiradas.
+4. Permisos para ajustes, aperturas, bajas, cuarentena y aprobación de devoluciones.
+5. Prevención de ciclos en categorías.
+6. Reglas de inventario para productos con `controla_stock=false` y la eventual excepción futura de `permite_stock_negativo`; hasta definirla, la base no permite saldo disponible negativo.
+7. Pruebas concurrentes de consumo, reserva, liberación y movimientos desde el servicio.
 
-`alertas(entidad, entidad_id)` y `notificaciones(referencia_tipo, referencia_id)` carecen de FK real.
+### Otros pendientes transversales del diccionario
 
-- Sustituir por FKs tipadas a los objetos de primera versión: orden, venta, tarea, evento de agenda, cliente, producto, comprobante fiscal y empleado, según corresponda.
-- Permitir alertas del sistema sin entidad vinculada.
-- CHECK para permitir cero o una referencia tipada por registro.
+- Aplicaciones de pagos: impedir sobreaplicación concurrente y validar saldos con bloqueo transaccional.
+- Caja/tesorería: garantizar un único movimiento financiero principal y conciliación sin duplicaciones.
+- Calidad/entrega: bloquear entrega ante pruebas obligatorias fallidas y auditar excepciones.
+- Secuencias: ampliar numeración por sucursal/año a documentos que todavía no tengan regla definitiva.
+- Offline: impedir confirmaciones de caja, pagos, stock y fiscalidad desde la cola offline.
+- Seguridad: matriz de permisos por acción/sucursal/dato sensible, baja lógica de cuentas y conservación del historial.
+- Datos fiscales y redondeos: validar con contador antes de homologación.
 
-### H-04. Outbox offline — aplicado en diccionario
+## Decisiones comerciales/contables que no se deben inventar
 
-`outbox_eventos(entidad_tipo, entidad_id)` no garantiza que el objeto exista.
-
-- Usar FKs tipadas solo para borradores offline permitidos: orden, tarea y evento de agenda.
-- Rechazar eventos offline de cobros, caja, movimientos confirmados de stock y emisión fiscal.
-- Mantener idempotencia por dispositivo y UUID de evento.
-
-### H-05. Definición duplicada de cuenta corriente — aplicado en diccionario
-
-`documentos_cuenta_corriente` está descrita en el documento 07 y en el modelo de pagos con diferencias:
-
-- `proveedor_factura_id` frente a `factura_proveedor_id`.
-- El modelo de pagos omite `numero_documento` y `creado_por`, presentes en el documento 07.
-- Nulabilidad y reglas de origen no están expresadas igual.
-
-Corrección: mantener una única definición canónica en `pagos-aplicaciones-tesoreria.md`; normalizar el campo como `proveedor_factura_id`; incorporar número documental y actor de creación; aplicar XOR de tercero y FKs/CHECKs por tipo. En el documento 07 dejar referencia a la definición canónica.
-
-### H-06. Ambiente de operaciones de pago — aplicado en diccionario
-
-Las restricciones únicas de `operaciones_pago` mencionan ambiente, pero la tabla no declara el campo.
-
-Corrección: agregar `ambiente` (prueba/produccion) y usarlo en índices únicos de identificadores externos e idempotencia. Normalizar timestamps a `creado_en/actualizado_en`.
-
-### H-07. Definiciones duplicadas — aplicado en diccionario
-Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos` y `caja_movimientos`. Se consolidó `webhook_eventos` en el modelo de pagos para todos los proveedores y se dejó una única definición de `caja_movimientos` en el mismo documento.
-
-### H-08. Auditoría y archivos
-
-- `auditoria_eventos(entidad, entidad_id)` puede mantenerse como puntero histórico deliberadamente no FK: el log debe sobrevivir a cambios de módulos. Debe quedar explícito que no es una relación operacional.
-- Se omite `archivos_relaciones` genérica; se conservan vínculos tipados como `orden_documentos`, `tarea_adjuntos` y `documentos_empleados`.
-
-## Reglas transversales pendientes de materializar en constraints SQL
-
-1. XOR de persona/organización en perfiles cliente/proveedor y XOR del tercero en cuenta corriente.
-2. Integridad marca/modelo/equipo y consistencia de `marca_id` con el modelo.
-3. Secuencias por sucursal/año con bloqueo transaccional; prohibido MAX()+1.
-4. La autorización refiere a una versión inmutable del presupuesto.
-5. Aplicaciones vigentes no superan el importe disponible del pago ni el saldo del documento; validar con bloqueo transaccional.
-6. Un ingreso bruto principal por cobro confirmado/cuenta de fondos; comisiones, retenciones y devoluciones como movimientos separados.
-7. `caja_movimientos.tesoreria_movimiento_id` UNIQUE; no duplicar el libro financiero.
-8. Existencias no negativas por defecto; reservas afectan disponibilidad, no cantidad física.
-9. No entregar si falla una prueba obligatoria de calidad; excepción administrativa auditada.
-10. No confirmar fiscalidad, caja, pagos ni stock desde sincronización offline.
-11. Unicidad parcial para IDs externos, idempotencia y documentos no anulados.
-12. No borrar físicamente operaciones confirmadas; usar reversas/compensaciones.
-
-## Decisiones todavía abiertas
-
-- Catálogo exacto de orígenes de inventario y referencias tipadas de alertas/notificaciones.
-- Numeración central por sucursal/año para todos los documentos.
-- Anticipos, saldos a favor, notas de crédito y devoluciones parciales.
-- Valores faltantes de tarifas Comisión/Gremio y redondeo/base de fórmula de módulos.
-- Reglas fiscales y redondeos con contador antes de emisión ARCA.
+- Valores reales de tarifas, especialmente modalidades Comisión/Gremio, y reglas de redondeo.
+- Tratamiento de anticipos, saldos a favor, notas de crédito, devoluciones parciales y pagos mixtos.
 - Catálogo final de medios de pago y cuentas de tesorería.
-- Matriz de permisos por acción/sucursal/dato sensible.
-- Retención y cifrado de datos personales, identificadores, credenciales temporales y documentos laborales.
-- Orden de creación y constraints para FKs circulares.
+- Reglas fiscales por régimen y comprobante.
+- Umbral de obsolescencia de listas de proveedor y moneda de referencia.
+- Política exacta de reserva vencida, excepción de stock negativo y depósito de cuarentena.
 
-## Próximo proceso técnico
+## Privacidad y configuración de instalación
 
-1. Verificar que las correcciones H-01 a H-08 se mantengan consistentes.
-2. Generar DDL PostgreSQL desde las 172 fichas: borrador creado en `db/migrations/0001_initial_schema_draft.sql` con tablas, columnas, 448 FKs y 29 índices únicos de campo.
-3. Ejecutar el borrador en PostgreSQL 16 desde una base vacía mediante GitHub Actions (`.github/workflows/validate-postgres-schema.yml`); la ejecución en PostgreSQL 16 desde base vacía terminó correctamente: 172 tablas creadas, 172 PK, 448 FKs, 47 índices únicos y control automático de cantidad aprobado. La primera ejecución detectó que faltaba declarar PK en el DDL; se corrigió. Luego se agregó `0002_integrity_constraints_draft.sql` con 28 CHECKs estructurales y una FK compuesta para validar marca/modelo; ambas migraciones pasaron la ejecución limpia.
-4. Incorporar CHECKs de negocio, índices parciales/compuestos restantes y defaults; revisar los constraints que requieren triggers/transacciones.
-5. Probar con datos sintéticos: recepción, presupuesto, reparación, consumo de repuesto, venta, pago mixto, devolución, cierre de caja y comprobante fiscal de prueba.
-6. Iniciar backend y clientes Android/web contra contratos estables.
+- No se incorporan nombre comercial, sucursales reales, CUIT, domicilios, teléfonos, cuentas, identificadores de equipos, IMEI ni credenciales de integraciones en el código o fixtures.
+- ARCA, Mercado Pago/Point y cualquier proveedor externo se mantienen sin cuentas, certificados, tokens ni datos de facturación reales.
+- Los datos de organización y sucursales se completarán en la configuración de instalación. Los secretos se cargarán en un mecanismo seguro fuera del repositorio.
+- Los tests usan exclusivamente identificadores y datos sintéticos reservados para CI.
 
-## Criterio de cierre
+## Criterio para iniciar Backend central
 
-El diccionario se declara cerrado solo cuando desaparecen las FK genéricas críticas, las relaciones quedan tipadas, cada tabla tiene definición completa y el DDL puede crearse desde una base vacía y pasar pruebas automatizadas. Las decisiones comerciales o contables no se inventan: se registran como pendientes hasta su confirmación.
+No iniciar los servicios hasta que la nueva migración y la suite SQL pasen en GitHub Actions desde una base vacía, los hallazgos de inventario estén resueltos y las reglas que dependen de transacciones estén documentadas como contratos del backend. No fusionar ni desplegar sin aprobación explícita.
