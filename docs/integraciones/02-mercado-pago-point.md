@@ -1,10 +1,10 @@
-# Mercado Pago — Point Smart integrado
+# Mercado Pago — terminal Point integrado
 
-Estado: API oficial seleccionada; terminal física Point Smart N950 y asociación a la sucursal/caja confirmadas por el usuario; modo operativo vía API y credenciales aún no verificados.
+Estado: API oficial seleccionada; terminal física terminal Point terminal compatible y asociación a la sucursal/caja confirmadas por el usuario; modo operativo vía API y credenciales aún no verificados.
 
 ## 1. Compatibilidad oficial
 
-La documentación de Mercado Pago Argentina describe la integración Point para terminales Point Smart 1 y Point Smart 2. El modo PDV permite iniciar el cobro desde el sistema de gestión. Requiere terminal, cuenta vendedora, aplicación de integración y configuración de notificaciones.
+La documentación de Mercado Pago Argentina describe la integración Point para terminales terminales compatibles. El modo PDV permite iniciar el cobro desde el sistema de gestión. Requiere terminal, cuenta vendedora, aplicación de integración y configuración de notificaciones.
 
 Fuentes oficiales:
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/overview
@@ -61,7 +61,7 @@ Fuente:
 
 ### Decisión
 
-Usar el SDK oficial para endpoints que cubra completamente. Para Point Smart, encapsular la API de órdenes en un adaptador REST propio, con DTOs tipados y contratos basados en la documentación oficial. No asumir que un SDK de Checkout online cubre automáticamente todos los campos de la integración física Point. Esto evita una dependencia incorrecta y limita el código específico a una capa pequeña.
+Usar el SDK oficial para endpoints que cubra completamente. Para terminal Point, encapsular la API de órdenes en un adaptador REST propio, con DTOs tipados y contratos basados en la documentación oficial. No asumir que un SDK de Checkout online cubre automáticamente todos los campos de la integración física Point. Esto evita una dependencia incorrecta y limita el código específico a una capa pequeña.
 
 ## 5. Modelo de datos requerido
 
@@ -101,34 +101,6 @@ La factura ARCA se emite por la operación comercial según la regla fiscal vali
 - Dos cajas/usuarios intentando cobrar el mismo saldo: impedir doble cobro o requerir control de saldo pendiente.
 
 
-## 8. Validación específica del proyecto Dimensión Tech (2026-11-13)
+## 8. Neutralidad de instalación
 
-### Estado confirmado por el usuario
-- Terminal física: Point Smart N950.
-- Aplicación de Developers creada para el producto `mercadopagopoint`.
-- Declaración inicial: una marca, un país (Argentina), una cuenta de Mercado Pago.
-- Sucursal `Dimensión Tech` y caja `QR_AU` seleccionadas en el panel.
-- El panel mostró la terminal como `Vinculado`.
-- Versión informada por el usuario: PDV App / `my app` 1.14.7; firmware 2.3.00.
-- No se consultó aún `GET /terminals/v1/list`; por lo tanto, no está confirmado el `terminal_id`, `pos_id`, `store_id` ni `operating_mode` devuelto por la API.
-- No se ejecutó todavía ninguna llamada API, orden, pago, webhook ni prueba de producción.
-
-### Secuencia oficial para continuar
-1. Consultar `GET /terminals/v1/list` con credenciales del ambiente que corresponda. Verificar que el sufijo del `terminals.id` coincida con el serial físico del N950 y confirmar `pos_id`, `store_id` y `operating_mode`.
-2. Para la operatoria presencial del taller, el modo objetivo es `PDV`. No ejecutar `PATCH /terminals/v1/setup` sin haber identificado inequívocamente el equipo y el ambiente. La documentación indica reiniciar el lector después del cambio y verificar el modo en el dispositivo.
-3. Implementar la creación de órdenes mediante `POST /v1/orders`, con `type=point`, `external_reference` no personal, `transactions.payments.amount`, `config.point.terminal_id` y `X-Idempotency-Key` único. Guardar el `order.id` y el ID de `transactions.payments`.
-4. Configurar el webhook HTTPS para el evento `Order (Mercado Pago)`, validar `x-signature`, deduplicar eventos y consultar la orden para confirmar su estado antes de registrar el cobro.
-5. Ejecutar escenarios de prueba con credenciales de prueba y simular estados por API. El dispositivo virtual estándar `NEWLAND_N950__SBX0000001` sirve para pruebas funcionales, pero no para medición de calidad.
-6. Medir la calidad siguiendo la documentación específica de **Mercado Pago Point**.
-
-### Aclaración crítica sobre medición de calidad
-La documentación específica de Mercado Pago Point indica que la medición manual requiere el ID de una order **productiva**, procesada en una terminal física, con credenciales de producción y dentro de los últimos 7 días. No acepta orders de prueba ni el dispositivo virtual estándar. Por lo tanto, el texto genérico de medición de Checkout API/Orders que menciona credenciales de prueba no debe aplicarse a esta integración Point.
-
-No realizar una compra real ni activar producción sin autorización explícita del titular y sin haber completado y probado primero el flujo de integración.
-
-Fuentes oficiales vigentes consultadas el 2026-11-13:
-- https://www.mercadopago.com.ar/developers/es/docs/mp-point/configure-terminal
-- https://www.mercadopago.com.ar/developers/es/docs/mp-point/payment-processing
-- https://www.mercadopago.com.ar/developers/es/docs/mp-point/notifications
-- https://www.mercadopago.com.ar/developers/es/docs/mp-point/integration-test
-- https://www.mercadopago.com.ar/developers/es/docs/mp-point/integration-quality
+No se guardan en el repositorio cuentas, vendedores, terminales, seriales, tiendas, sucursales, cajas, identificadores externos, tokens ni secretos webhook reales. La integración se instala desactivada y sin vincular. El administrador configura esos parámetros mediante el asistente de instalación y el almacén seguro del ambiente. Las pruebas usan exclusivamente cuentas y dispositivos de sandbox documentados como ficticios; nunca se reutilizan datos de una instalación real.
