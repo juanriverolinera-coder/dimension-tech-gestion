@@ -117,3 +117,13 @@ El estado fiscal y el estado de cobro son independientes. No marcar como pagada 
 - Obtener certificado de homologación y CUIT de prueba.
 - Probar catálogo, último número, emisión C, consulta, rechazo, timeout y recuperación sin duplicar comprobantes.
 - Revisar el manual oficial vigente y sus cambios normativos antes de pasar a producción.
+
+## 8. Operatoria actual de Dimensión Tech (confirmación del titular, 2026-11-14)
+
+- El titular informa que actualmente factura tanto desde el portal web de ARCA como desde una aplicación de contaduría mediante suscripción.
+- Esta confirmación indica que ya existe una operatoria de facturación electrónica, pero **no identifica por sí sola** el punto de venta, el servicio delegado, el proveedor de la aplicación ni el mecanismo técnico utilizado por esa aplicación.
+- La integración propia de Dimensión Tech se diseñará de forma independiente de la aplicación contable contratada. No se presupone que dicha aplicación exponga API, exportación automática ni acceso a sus credenciales.
+- Durante la transición, el sistema debe permitir registrar una referencia externa del comprobante emitido fuera de Dimensión Tech, incluyendo tipo, punto de venta, número, fecha, importe, CAE y estado de conciliación, evitando volver a emitir la misma operación.
+- Debe existir una política configurable para asignar puntos de venta y evitar que dos sistemas emitan concurrentemente con el mismo punto de venta. No habilitar emisión propia hasta verificar la configuración ARCA y acordar con el contador cómo se distribuirá la emisión entre los sistemas.
+- No se solicitarán CUIT, claves fiscales, certificados, claves privadas ni tokens por chat. Esos datos se incorporarán únicamente mediante un mecanismo seguro del entorno cuando corresponda.
+- El nombre de la aplicación contable y el punto de venta actual pueden relevarse más adelante, cuando sea necesario definir la convivencia y la migración. No bloquean el diseño desacoplado ni las pruebas locales del adaptador.
