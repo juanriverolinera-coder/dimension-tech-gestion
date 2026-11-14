@@ -296,8 +296,8 @@ CHECK exige exactamente un origen según tipo. Producto devuelto entra primero e
 - Producto defectuoso permanece bloqueado/en cuarentena hasta resolución aprobada.
 
 ## 17. Pendientes para cierre
+- La migración 0017 completa el vínculo FK entre movimientos y reservas y refuerza los orígenes tipados de movimientos y devoluciones; queda pendiente probar la actualización atómica de la proyección desde los servicios y su concurrencia.
 - Definir si códigos de barras secundarios se modelan en tabla separada `productos_codigos_barras`.
-- Cerrar la integridad FK de los orígenes de `inventario_movimientos` y `inventario_reservas`; evitar polimorfismo sin FK.
 - Definir depósito inicial y catálogo de categorías/SKU.
 - Confirmar umbral de obsolescencia de lista de precios y moneda de referencia por producto.
 
