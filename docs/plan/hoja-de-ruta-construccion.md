@@ -109,7 +109,7 @@ Criterio de salida: flujos completos por rol contra el backend aprobado, sin acc
 
 ## Decisiones del negocio que deben respetarse
 
-- la instalación opera como taller con recepción coordinada en Caseros, Buenos Aires.
+- La instalación opera como taller con recepción coordinada; su ubicación se define durante la configuración inicial.
 - La prioridad funcional es reparación de celulares, con venta de accesorios y repuestos.
 - Roles funcionales definidos: administrador principal/secundario, recepción, técnico, cajero y personal autorizado.
 - Solo administrador puede operar bancos; empleados no tienen acceso bancario.
