@@ -1,8 +1,8 @@
 spring:
   application:
-    name: dimension-tech-backend
+    name: workshop-management-backend
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/dimension_tech}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/workshop_app}
     username: ${DB_USER:postgres}
     password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
@@ -10,7 +10,7 @@ spring:
       maximum-pool-size: ${DB_POOL_MAX:10}
       minimum-idle: ${DB_POOL_MIN:2}
       connection-timeout: 5000
-      pool-name: dimension-tech-pool
+      pool-name: workshop-management-pool
 
 server:
   port: ${SERVER_PORT:8080}
