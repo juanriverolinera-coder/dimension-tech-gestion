@@ -107,3 +107,8 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 ## Criterio de cierre
 
 El diccionario se declara cerrado solo cuando desaparecen las FK genéricas críticas, las relaciones quedan tipadas, cada tabla tiene definición completa y el DDL puede crearse desde una base vacía y pasar pruebas automatizadas. Las decisiones comerciales o contables no se inventan: se registran como pendientes hasta su confirmación.
+
+
+## Integración de integridad de inventario en Etapa 3
+
+La migración de ciclo de reservas se incorpora como `0020_inventory_lifecycle_integrity.sql`, después de las migraciones `0017` a `0019` ya asignadas a proveedores, conciliación bancaria y cierre de medios de pago. Su suite de aceptación se ejecuta como `0013_inventory_reservation_lifecycle.sql`, separada de `0012_bank_reconciliation_integrity.sql`. Las pruebas `0005` y `0008` verifican proyección sintética e índice parcial real; la suite `0013` cubre el ciclo de reserva, consumo parcial, liberación e inmutabilidad del ledger con fixtures y rollback.
