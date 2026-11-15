@@ -4,7 +4,7 @@ Estado: consolidación funcional previa al cierre del diccionario de datos. No r
 
 ## 1. Alcance del producto
 
-Sistema de gestión web y Android para el taller de reparación de celulares Dimensión Tech, con arquitectura preparada para más sucursales y empresas. El sistema centraliza la operación comercial, técnica, administrativa y financiera. PostgreSQL será la fuente central de verdad; las aplicaciones consumen una API backend y no acceden directamente a la base.
+Sistema de gestión web y Android para el taller de reparación de celulares, con arquitectura preparada para más sucursales y empresas. El sistema centraliza la operación comercial, técnica, administrativa y financiera. PostgreSQL será la fuente central de verdad; las aplicaciones consumen una API backend y no acceden directamente a la base.
 
 ## 2. Mapa de módulos y límites de responsabilidad
 
