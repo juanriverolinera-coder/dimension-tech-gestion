@@ -234,8 +234,8 @@ public class QualityService {
         List<UUID> employees = jdbc.query("""
                 SELECT e.id FROM dimension_tech.usuarios u
                   JOIN dimension_tech.empleados e ON e.id = u.empleado_id
-                 WHERE u.id = ? AND u.estado = 'ACTIVO'
-                   AND e.estado_laboral = 'ACTIVO' AND e.fecha_egreso IS NULL
+                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO'
+                   AND upper(e.estado_laboral) = 'ACTIVO' AND e.fecha_egreso IS NULL
                 """, (rs, row) -> rs.getObject(1, UUID.class), userId);
         if (employees.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El revisor debe ser un empleado vigente");
         return employees.get(0);
