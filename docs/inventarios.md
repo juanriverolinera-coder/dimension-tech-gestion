@@ -1,4 +1,4 @@
-# Inventarios de Dimensión Tech
+# Inventarios de la empresa
 
 ## Objetivo
 
