@@ -37,7 +37,7 @@ public class OrderService {
         auth.requirePermission(actor, "ordenes.crear", command.branchId());
 
         Branch branch = findBranch(command.branchId());
-        ensureExists("SELECT count(*) FROM dimension_tech.clientes WHERE id = ? AND estado = 'ACTIVO'",
+        ensureExists("SELECT count(*) FROM dimension_tech.clientes WHERE id = ? AND upper(estado) = 'ACTIVO'",
                 command.customerId(), "Cliente inexistente o inactivo");
         ensureExists("SELECT count(*) FROM dimension_tech.equipos WHERE id = ?",
                 command.equipmentId(), "Equipo inexistente");
@@ -179,7 +179,7 @@ public class OrderService {
         }
         Integer activeReservations = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.inventario_reservas
-                 WHERE orden_id = ? AND estado = 'ACTIVA'
+                 WHERE orden_id = ? AND lower(estado) = 'activa'
                 """, Integer.class, orderId);
         if (activeReservations != null && activeReservations > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La entrega no puede continuar con repuestos todavía reservados");
@@ -252,7 +252,7 @@ public class OrderService {
     private Branch findBranch(UUID id) {
         List<Branch> rows = jdbc.query("""
                 SELECT codigo, zona_horaria FROM dimension_tech.sucursales
-                 WHERE id = ? AND estado = 'ACTIVO'
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
                 """, (rs, row) -> new Branch(rs.getString("codigo"), rs.getString("zona_horaria")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sucursal inexistente o inactiva");
         try {
