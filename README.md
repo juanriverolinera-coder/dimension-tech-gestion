@@ -1,6 +1,6 @@
 # Dimensión Tech — Gestión
 
-Sistema web para organizar la recepción, diagnóstico, reparación y entrega de dispositivos en Dimensión Tech.
+Sistema web para organizar la recepción, diagnóstico, reparación y entrega de dispositivos en un local de reparación de celulares y venta de accesorios.
 
 ## Objetivo
 
