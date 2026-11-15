@@ -37,7 +37,7 @@ public class PurchaseService {
         auth.requirePermission(actor, "compras.crear", command.branchId());
         ensureCount("SELECT count(*) FROM dimension_tech.proveedores WHERE id = ? AND upper(estado) = 'ACTIVO'",
                 command.supplierId(), "Proveedor inexistente o inactivo");
-        ensureCount("SELECT count(*) FROM dimension_tech.sucursales WHERE id = ? AND upper(estado) = 'ACTIVO'",
+        ensureCount("SELECT count(*) FROM dimension_tech.sucursales WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')",
                 command.branchId(), "Sucursal inexistente o inactiva");
         String currency = command.currency().trim().toUpperCase(java.util.Locale.ROOT);
         if (currency.length() != 3) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La moneda debe usar código ISO de tres letras");
