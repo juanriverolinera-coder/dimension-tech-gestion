@@ -35,9 +35,9 @@ public class PurchaseService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Proveedor, sucursal, moneda y renglones son obligatorios");
         }
         auth.requirePermission(actor, "compras.crear", command.branchId());
-        ensureCount("SELECT count(*) FROM dimension_tech.proveedores WHERE id = ? AND estado = 'ACTIVO'",
+        ensureCount("SELECT count(*) FROM dimension_tech.proveedores WHERE id = ? AND upper(estado) = 'ACTIVO'",
                 command.supplierId(), "Proveedor inexistente o inactivo");
-        ensureCount("SELECT count(*) FROM dimension_tech.sucursales WHERE id = ? AND estado = 'ACTIVO'",
+        ensureCount("SELECT count(*) FROM dimension_tech.sucursales WHERE id = ? AND upper(estado) = 'ACTIVO'",
                 command.branchId(), "Sucursal inexistente o inactiva");
         String currency = command.currency().trim().toUpperCase(java.util.Locale.ROOT);
         if (currency.length() != 3) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La moneda debe usar código ISO de tres letras");
@@ -54,7 +54,7 @@ public class PurchaseService {
             }
             List<ProductForPurchase> productRows = jdbc.query("""
                     SELECT nombre, controla_stock FROM dimension_tech.productos
-                     WHERE id = ? AND estado = 'ACTIVO'
+                     WHERE id = ? AND upper(estado) = 'ACTIVO'
                     """, (rs, row) -> new ProductForPurchase(rs.getString("nombre"),
                     rs.getBoolean("controla_stock")), input.productId());
             if (productRows.isEmpty() || !productRows.get(0).controlsStock()) {
@@ -212,7 +212,7 @@ public class PurchaseService {
 
     private void addAcceptedStock(SessionUser actor, UUID warehouseId, UUID receiptDetailId,
                                   PurchaseLineRow line, BigDecimal quantity, String currency) {
-        ensureCount("SELECT count(*) FROM dimension_tech.productos WHERE id = ? AND estado = 'ACTIVO' AND controla_stock = true",
+        ensureCount("SELECT count(*) FROM dimension_tech.productos WHERE id = ? AND upper(estado) = 'ACTIVO' AND controla_stock = true",
                 line.productId(), "El producto ya no está activo o no controla stock");
         ensureStockRow(line.productId(), warehouseId);
         Stock stock = loadStockForUpdate(line.productId(), warehouseId);
@@ -231,7 +231,7 @@ public class PurchaseService {
                     (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, compra_recepcion_detalle_id,
                      referencia, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'ENTRADA_COMPRA', ?, 'entrada', ?, ?, ?, ?, ?, now(), ?)
+                VALUES (?, ?, ?, 'recepcion_compra', ?, 'entrada', ?, ?, ?, ?, ?, now(), ?)
                 """, movementId, line.productId(), warehouseId, quantity, line.unitCost(),
                 currency, receiptDetailId, receiptDetailId.toString(), actor.userId(),
                 "purchase-receipt-" + receiptDetailId);
