@@ -42,6 +42,7 @@ class FullSchemaSmokeTest {
                     new String[]{"usuarios", "debe_cambiar_credencial"},
                     new String[]{"usuarios", "credencial_temporal_hasta"},
                     new String[]{"inventario_reservas", "idempotencia"},
+                    new String[]{"inventario_movimientos", "reserva_id"},
                     new String[]{"compras_recepciones", "idempotencia"},
                     new String[]{"compras_recepciones", "payload_hash"},
                     new String[]{"tesoreria_movimientos", "idempotencia"},
@@ -84,7 +85,12 @@ class FullSchemaSmokeTest {
                     "conciliaciones_bancarias_cuenta_tesoreria_id_fkey",
                     "conciliaciones_bancarias_detalles_conciliacion_id_fkey",
                     "conciliaciones_bancarias_detalles_movimiento_tesoreria_id_fkey",
-                    "fk_caja_movimientos_medio_pago")) {
+                    "fk_caja_movimientos_medio_pago",
+                    "fk_inventario_movimientos_reserva_id",
+                    "ck_movimiento_inventario_tipo_sentido_origen",
+                    "ck_reserva_inventario_estado",
+                    "ck_reserva_inventario_liberacion",
+                    "ck_inventario_devoluciones_tipo_origen")) {
                 assertTrue(constraintExists(connection, constraint),
                         "Falta constraint " + constraint);
             }
