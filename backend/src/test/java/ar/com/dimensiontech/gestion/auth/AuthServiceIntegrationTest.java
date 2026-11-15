@@ -417,7 +417,8 @@ class AuthServiceIntegrationTest {
                     moneda_costo CHAR(3), orden_id UUID, venta_detalle_id UUID,
                     compra_recepcion_detalle_id UUID, inventario_devolucion_id UUID,
                     motivo_ajuste TEXT, referencia VARCHAR(100), movimiento_relacionado_id UUID,
-                    confirmado_por UUID, confirmado_en TIMESTAMPTZ, idempotencia VARCHAR(128) UNIQUE
+                    confirmado_por UUID, confirmado_en TIMESTAMPTZ, idempotencia VARCHAR(128) UNIQUE,
+                    reserva_id UUID
                 )
                 """);
         jdbc.execute("""
