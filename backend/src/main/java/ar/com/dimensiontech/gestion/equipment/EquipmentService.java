@@ -26,17 +26,17 @@ public class EquipmentService {
         List<EquipmentType> types = jdbc.query("""
                 SELECT id, codigo, nombre, requiere_imei
                   FROM dimension_tech.tipos_equipo
-                 WHERE estado = 'ACTIVO' ORDER BY nombre
+                 WHERE upper(estado) IN ('ACTIVO', 'ACTIVA') ORDER BY nombre
                 """, (rs, row) -> new EquipmentType(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre"), rs.getBoolean("requiere_imei")));
         List<Brand> brands = jdbc.query("""
                 SELECT id, nombre FROM dimension_tech.marcas
-                 WHERE estado = 'ACTIVO' ORDER BY nombre
+                 WHERE upper(estado) IN ('ACTIVO', 'ACTIVA') ORDER BY nombre
                 """, (rs, row) -> new Brand(rs.getObject("id", UUID.class), rs.getString("nombre")));
         List<Model> models = jdbc.query("""
                 SELECT id, marca_id, nombre, codigo_fabricante, variante
                   FROM dimension_tech.modelos
-                 WHERE estado = 'ACTIVO' ORDER BY nombre
+                 WHERE upper(estado) IN ('ACTIVO', 'ACTIVA') ORDER BY nombre
                 """, (rs, row) -> new Model(rs.getObject("id", UUID.class),
                 rs.getObject("marca_id", UUID.class), rs.getString("nombre"),
                 rs.getString("codigo_fabricante"), rs.getString("variante")));
@@ -51,11 +51,11 @@ public class EquipmentService {
         }
         Integer typeExists = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.tipos_equipo
-                 WHERE id = ? AND estado = 'ACTIVO'
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
                 """, Integer.class, command.typeId());
         Integer brandExists = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.marcas
-                 WHERE id = ? AND estado = 'ACTIVO'
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
                 """, Integer.class, command.brandId());
         if (typeExists == null || typeExists == 0 || brandExists == null || brandExists == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El tipo o la marca no existe o está inactivo");
@@ -63,7 +63,7 @@ public class EquipmentService {
         if (command.modelId() != null) {
             Integer modelMatches = jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.modelos
-                     WHERE id = ? AND marca_id = ? AND estado = 'ACTIVO'
+                     WHERE id = ? AND marca_id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
                     """, Integer.class, command.modelId(), command.brandId());
             if (modelMatches == null || modelMatches == 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El modelo no corresponde a la marca seleccionada");
