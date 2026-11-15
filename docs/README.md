@@ -1,6 +1,6 @@
 # Documentación
 
-En esta carpeta vamos a definir cómo trabaja Dimensión Tech antes de programar.
+En esta carpeta vamos a definir cómo trabaja la empresa antes de programar.
 
 Documentos previstos:
 - Flujo de recepción y entrega.
