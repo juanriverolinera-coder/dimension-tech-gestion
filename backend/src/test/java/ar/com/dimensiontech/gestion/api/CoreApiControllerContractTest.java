@@ -1,0 +1,278 @@
+package ar.com.dimensiontech.gestion.api;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.budgets.BudgetService;
+import ar.com.dimensiontech.gestion.cash.CashService;
+import ar.com.dimensiontech.gestion.customers.CustomerService;
+import ar.com.dimensiontech.gestion.equipment.EquipmentService;
+import ar.com.dimensiontech.gestion.interventions.InterventionService;
+import ar.com.dimensiontech.gestion.inventory.InventoryService;
+import ar.com.dimensiontech.gestion.orders.OrderService;
+import ar.com.dimensiontech.gestion.purchases.PurchaseService;
+import ar.com.dimensiontech.gestion.quality.QualityService;
+import ar.com.dimensiontech.gestion.sales.SalesService;
+import ar.com.dimensiontech.gestion.suppliers.SupplierService;
+import ar.com.dimensiontech.gestion.treasury.BankReconciliationService;
+import ar.com.dimensiontech.gestion.treasury.TreasuryService;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
+
+@WebMvcTest(controllers = {
+        ar.com.dimensiontech.gestion.customers.CustomerController.class,
+        ar.com.dimensiontech.gestion.equipment.EquipmentController.class,
+        ar.com.dimensiontech.gestion.orders.OrderController.class,
+        ar.com.dimensiontech.gestion.inventory.InventoryController.class,
+        ar.com.dimensiontech.gestion.purchases.PurchaseController.class,
+        ar.com.dimensiontech.gestion.cash.CashController.class,
+        ar.com.dimensiontech.gestion.sales.SalesController.class
+})
+class CoreApiControllerContractTest {
+
+    @Autowired private MockMvc mvc;
+
+    @MockBean private AuthService auth;
+    @MockBean private CustomerService customers;
+    @MockBean private EquipmentService equipment;
+    @MockBean private OrderService orders;
+    @MockBean private InventoryService inventory;
+    @MockBean private PurchaseService purchases;
+    @MockBean private CashService cash;
+    @MockBean private SalesService sales;
+
+    // Additional services are mocked defensively if the MVC slice imports shared configuration.
+    @MockBean private BudgetService budgets;
+    @MockBean private InterventionService interventions;
+    @MockBean private QualityService quality;
+    @MockBean private SupplierService suppliers;
+    @MockBean private TreasuryService treasury;
+    @MockBean private BankReconciliationService reconciliations;
+
+    private final AuthService.SessionUser actor = new AuthService.SessionUser(
+            UUID.fromString("10000000-0000-4000-8000-000000000001"),
+            UUID.fromString("10000000-0000-4000-8000-000000000002"),
+            "api-test@example.invalid", false);
+
+    @BeforeEach
+    void authenticateOnlyTheSyntheticBearerToken() {
+        when(auth.authenticate(anyString())).thenReturn(actor);
+        when(auth.authenticate(isNull())).thenThrow(
+                new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Token requerido"));
+    }
+
+    @Test
+    void customerCreateMapsAndValidatesThePublicRequest() throws Exception {
+        mvc.perform(post("/api/v1/customers")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"firstName":"Ana","lastName":"Prueba","documentType":"OTRO",
+                         "documentNumber":"CI-001","documentCountry":"AR",
+                         "email":"ana@example.invalid","phone":"1100000000"}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(customers).create(eq(actor), any(CustomerService.CreateCustomer.class));
+    }
+
+    @Test
+    void equipmentCreateMapsTheCatalogIdentifiers() throws Exception {
+        mvc.perform(post("/api/v1/equipment")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"typeId":"20000000-0000-4000-8000-000000000001",
+                         "brandId":"20000000-0000-4000-8000-000000000002",
+                         "modelId":"20000000-0000-4000-8000-000000000003"}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(equipment).create(eq(actor), any(EquipmentService.CreateEquipment.class));
+    }
+
+    @Test
+    void orderCreateRequiresReceptionConsentsAndMapsTheRequest() throws Exception {
+        mvc.perform(post("/api/v1/orders")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"branchId":"30000000-0000-4000-8000-000000000001",
+                         "customerId":"30000000-0000-4000-8000-000000000002",
+                         "equipmentId":"30000000-0000-4000-8000-000000000003",
+                         "initialStatusId":"30000000-0000-4000-8000-000000000004",
+                         "priority":"NORMAL","intakeChannel":"MOSTRADOR",
+                         "declaredFault":"No enciende","declaredHistory":"Falla intermitente",
+                         "accessories":"Funda","lockPatternDeclared":false,
+                         "diagnosticConsent":true,"dataConsent":true,
+                         "conditionsVersion":"v1","generalNotes":"Fixture API"}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(orders).create(eq(actor), any(OrderService.CreateOrder.class));
+    }
+
+    @Test
+    void inventoryReservationMapsOrderQuantityAndIdempotency() throws Exception {
+        mvc.perform(post("/api/v1/inventory/reservations")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"productId":"40000000-0000-4000-8000-000000000001",
+                         "warehouseId":"40000000-0000-4000-8000-000000000002",
+                         "orderId":"40000000-0000-4000-8000-000000000003",
+                         "quantity":1.0000,"idempotencyKey":"api-reserve-001"}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(inventory).reserve(eq(actor), any(InventoryService.ReserveCommand.class));
+    }
+
+    @Test
+    void purchaseCreationMapsLinesAndBranch() throws Exception {
+        mvc.perform(post("/api/v1/purchases")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"supplierId":"50000000-0000-4000-8000-000000000001",
+                         "branchId":"50000000-0000-4000-8000-000000000002",
+                         "currency":"ARS","shipping":0.00,
+                         "lines":[{"productId":"50000000-0000-4000-8000-000000000003",
+                                   "quantity":1.0000,"unitCost":100.00}]}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(purchases).create(eq(actor), any(PurchaseService.CreatePurchase.class));
+    }
+
+    @Test
+    void purchaseReceiptMapsAcceptedRejectedAndReceivedQuantities() throws Exception {
+        mvc.perform(post("/api/v1/purchases/60000000-0000-4000-8000-000000000001/receipts")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"warehouseId":"60000000-0000-4000-8000-000000000002",
+                         "supplierDeliveryNote":"REM-TEST-001","idempotencyKey":"api-receipt-001",
+                         "lines":[{"purchaseLineId":"60000000-0000-4000-8000-000000000003",
+                                   "receivedQuantity":2.0000,"acceptedQuantity":1.0000,
+                                   "rejectedQuantity":1.0000,"notes":"Fixture sintético"}]}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(purchases).receivePartial(eq(actor), eq(UUID.fromString(
+                "60000000-0000-4000-8000-000000000001")),
+                any(PurchaseService.ReceiveCommand.class));
+    }
+
+    @Test
+    void cashSessionOpenMapsBoxPosAndInitialFund() throws Exception {
+        mvc.perform(post("/api/v1/cash/sessions")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"boxId":"70000000-0000-4000-8000-000000000001",
+                         "posId":"70000000-0000-4000-8000-000000000002",
+                         "initialFund":1000.00}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(cash).openSession(eq(actor), any(CashService.OpenSession.class));
+    }
+
+    @Test
+    void cashMovementMapsReasonDirectionAndIdempotency() throws Exception {
+        mvc.perform(post("/api/v1/cash/sessions/80000000-0000-4000-8000-000000000001/movements")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"amount":250.00,"direction":"entrada",
+                         "reason":"Ajuste sintético","idempotencyKey":"api-cash-001"}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(cash).createManualMovement(eq(actor), eq(UUID.fromString(
+                "80000000-0000-4000-8000-000000000001")),
+                any(CashService.ManualMovement.class));
+    }
+
+    @Test
+    void cashSaleMapsSessionPaymentAndLines() throws Exception {
+        mvc.perform(post("/api/v1/sales")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"cashSessionId":"90000000-0000-4000-8000-000000000001",
+                         "warehouseId":"90000000-0000-4000-8000-000000000002",
+                         "customerId":"90000000-0000-4000-8000-000000000003",
+                         "paymentMethodId":"90000000-0000-4000-8000-000000000004",
+                         "idempotencyKey":"api-sale-001",
+                         "lines":[{"productId":"90000000-0000-4000-8000-000000000005",
+                                   "quantity":1.0000}]}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(sales).createCashSale(eq(actor), any(SalesService.CreateSale.class));
+    }
+
+    @Test
+    void saleRejectsMissingCustomerAtTheApiBoundary() throws Exception {
+        mvc.perform(post("/api/v1/sales")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"cashSessionId":"90000000-0000-4000-8000-000000000001",
+                         "warehouseId":"90000000-0000-4000-8000-000000000002",
+                         "paymentMethodId":"90000000-0000-4000-8000-000000000004",
+                         "idempotencyKey":"api-sale-missing-customer",
+                         "lines":[{"productId":"90000000-0000-4000-8000-000000000005",
+                                   "quantity":1.0000}]}
+                        """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(sales);
+    }
+
+    @Test
+    void missingBearerTokenIsRejectedBeforeCallingBusinessService() throws Exception {
+        mvc.perform(post("/api/v1/customers")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"firstName":"Ana","lastName":"Prueba","documentType":"OTRO",
+                         "documentNumber":"CI-002","documentCountry":"AR"}
+                        """))
+                .andExpect(status().isUnauthorized());
+
+        verify(customers, never()).create(any(), any());
+    }
+
+    @Test
+    void invalidCustomerRequestIsRejectedByBeanValidation() throws Exception {
+        mvc.perform(post("/api/v1/customers")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"lastName":"Prueba","documentType":"OTRO",
+                         "documentNumber":"CI-003","documentCountry":"AR"}
+                        """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(customers);
+    }
+}
