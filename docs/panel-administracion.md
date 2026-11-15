@@ -1,7 +1,7 @@
 # Panel de administración
 
 ## Objetivo
-El panel debe ofrecer una vista rápida del funcionamiento de Dimensión Tech y permitir detectar tareas pendientes, necesidades de reposición y tendencias de consumo y venta.
+El panel debe ofrecer una vista rápida del funcionamiento de la empresa y permitir detectar tareas pendientes, necesidades de reposición y tendencias de consumo y venta.
 
 ## Indicadores de inventario y movimiento
 
