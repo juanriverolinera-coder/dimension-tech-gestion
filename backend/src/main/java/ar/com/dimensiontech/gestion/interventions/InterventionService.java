@@ -52,7 +52,7 @@ public class InterventionService {
         auth.requirePermission(actor, "intervenciones.asignar", scope.branchId());
         Integer employeeExists = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.empleados
-                 WHERE id = ? AND fecha_egreso IS NULL AND estado_laboral = 'ACTIVO'
+                 WHERE id = ? AND fecha_egreso IS NULL AND upper(estado_laboral) = 'ACTIVO'
                 """, Integer.class, employeeId);
         if (employeeExists == null || employeeExists == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El empleado no está vigente");
@@ -152,9 +152,9 @@ public class InterventionService {
                   FROM dimension_tech.usuarios u
                   JOIN dimension_tech.intervencion_participantes p ON p.empleado_id = u.empleado_id
                   JOIN dimension_tech.empleados e ON e.id = u.empleado_id
-                 WHERE e.fecha_egreso IS NULL AND e.estado_laboral = 'ACTIVO'
+                 WHERE e.fecha_egreso IS NULL AND upper(e.estado_laboral) = 'ACTIVO'
                    AND u.id = ? AND p.intervencion_id = ? AND p.desasignado_en IS NULL
-                   AND u.estado = 'ACTIVO' AND u.empleado_id IS NOT NULL
+                   AND upper(u.estado) = 'ACTIVO' AND u.empleado_id IS NOT NULL
                 """, (rs, row) -> rs.getObject(1, UUID.class), actor.userId(), interventionId);
         if (employees.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo un técnico asignado puede trabajar en esta intervención");
