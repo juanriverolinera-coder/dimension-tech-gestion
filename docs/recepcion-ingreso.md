@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Registrar de forma ordenada el ingreso de cada dispositivo a Dimensión Tech y dejar constancia del estado físico en el que lo entrega el cliente.
+Registrar de forma ordenada el ingreso de cada dispositivo a la empresa y dejar constancia del estado físico en el que lo entrega el cliente.
 
 ## 1. Recepción del cliente
 
