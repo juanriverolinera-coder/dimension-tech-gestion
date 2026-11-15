@@ -67,7 +67,7 @@ public class AuthService {
         }
 
         UserRow user = rows.get(0);
-        if (!ACTIVE.equals(user.state)) {
+        if (!ACTIVE.equalsIgnoreCase(user.state)) {
             recordAttempt(loginHash, user.id, "CUENTA_INACTIVA", now);
             throw unauthorized();
         }
@@ -130,7 +130,7 @@ public class AuthService {
                   FROM dimension_tech.sesiones s
                   JOIN dimension_tech.usuarios u ON u.id = s.usuario_id
                  WHERE s.token_hash = ? AND s.revocada_en IS NULL
-                   AND s.expira_en > now() AND u.estado = 'ACTIVO'
+                   AND s.expira_en > now() AND upper(u.estado) = 'ACTIVO'
                 """, (rs, n) -> new SessionUser(
                     rs.getObject("session_id", UUID.class),
                     rs.getObject("user_id", UUID.class),
@@ -284,7 +284,7 @@ public class AuthService {
     public ResetCredential resetEmployeeCredential(SessionUser actor, UUID targetUserId) {
         requireAdmin(actor);
         UserRow target = loadUserForUpdate(targetUserId);
-        if (!ACTIVE.equals(target.state)) {
+        if (!ACTIVE.equalsIgnoreCase(target.state)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede blanquear una cuenta inactiva");
         }
         String temporary = generateTemporaryCredential();
