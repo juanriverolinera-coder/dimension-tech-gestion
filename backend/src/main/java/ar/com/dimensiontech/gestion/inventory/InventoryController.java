@@ -45,7 +45,7 @@ public class InventoryController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable UUID reservationId, @Valid @RequestBody IdempotencyRequest request) {
         return inventory.consumeReservation(auth.authenticate(bearer(authorization)),
-                reservationId, request.idempotencyKey());
+                reservationId, request.quantity(), request.idempotencyKey());
     }
 
     @PostMapping("/reservations/{reservationId}/release")
@@ -74,7 +74,10 @@ public class InventoryController {
     public record ReserveRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
                                  @NotNull UUID orderId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
                                  Instant expiresAt, @NotBlank @Size(max = 128) String idempotencyKey) {}
-    public record IdempotencyRequest(@NotBlank @Size(max = 128) String idempotencyKey) {}
+    public record IdempotencyRequest(@DecimalMin(value = "0.0001") BigDecimal quantity,
+                                     @NotBlank @Size(max = 128) String idempotencyKey) {
+        public IdempotencyRequest(String idempotencyKey) { this(null, idempotencyKey); }
+    }
     public record ReleaseRequest(String reason) {}
     public record AdjustmentRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
                                     @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
