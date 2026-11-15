@@ -73,7 +73,7 @@ public class SalesService {
         UUID employeeId = loadActiveEmployee(actor.userId());
         if (command.customerId() != null) {
             Integer customer = jdbc.queryForObject("""
-                    SELECT count(*) FROM dimension_tech.clientes WHERE id = ? AND estado = 'ACTIVO'
+                    SELECT count(*) FROM dimension_tech.clientes WHERE id = ? AND upper(estado) = 'ACTIVO'
                     """, Integer.class, command.customerId());
             if (customer == null || customer == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cliente inexistente o inactivo");
         }
@@ -215,7 +215,7 @@ public class SalesService {
                     (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, venta_detalle_id, referencia,
                      confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'VENTA', ?, 'salida', ?, ?, ?, ?, ?, now(), ?)
+                VALUES (?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, now(), ?)
                 """, movementId, line.product().id(), warehouseId, line.quantity(),
                 line.product().cost(), line.product().currency(), detailId, saleId.toString(),
                 actor.userId(), "sale-stock-" + detailId);
@@ -228,7 +228,7 @@ public class SalesService {
                 SELECT id, sku, nombre, precio_venta_actual, costo_referencia_actual,
                        moneda_precio_venta, controla_stock
                   FROM dimension_tech.productos
-                 WHERE id = ? AND estado = 'ACTIVO'
+                 WHERE id = ? AND upper(estado) = 'ACTIVO'
                 """, (rs, row) -> new Product(rs.getObject("id", UUID.class), rs.getString("sku"),
                 rs.getString("nombre"), rs.getBigDecimal("precio_venta_actual"),
                 rs.getBigDecimal("costo_referencia_actual"),
@@ -265,8 +265,8 @@ public class SalesService {
         List<UUID> rows = jdbc.query("""
                 SELECT e.id FROM dimension_tech.usuarios u
                   JOIN dimension_tech.empleados e ON e.id = u.empleado_id
-                 WHERE u.id = ? AND u.estado = 'ACTIVO'
-                   AND e.fecha_egreso IS NULL AND e.estado_laboral = 'ACTIVO'
+                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO'
+                   AND e.fecha_egreso IS NULL AND upper(e.estado_laboral) = 'ACTIVO'
                 """, (rs, row) -> rs.getObject(1, UUID.class), userId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El vendedor debe ser un empleado vigente");
         return rows.get(0);
