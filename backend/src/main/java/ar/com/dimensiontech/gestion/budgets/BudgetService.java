@@ -202,7 +202,7 @@ public class BudgetService {
                     SELECT nombre, precio_venta_actual, costo_referencia_actual,
                            moneda_precio_venta
                       FROM dimension_tech.productos
-                     WHERE id = ? AND estado = 'ACTIVO'
+                     WHERE id = ? AND upper(estado) = 'ACTIVO'
                     """, (rs, row) -> new ProductPrice(rs.getString("nombre"),
                     rs.getBigDecimal("precio_venta_actual"), rs.getBigDecimal("costo_referencia_actual"),
                     rs.getString("moneda_precio_venta")), line.productId());
