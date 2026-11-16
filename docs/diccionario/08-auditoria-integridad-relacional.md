@@ -2,13 +2,15 @@
 
 Fecha de revisión: 2026-11-16.
 
-## Estado comprobado del repositorio
+## Estado comprobado del repositorio — 2026-11-16
 
-- Repositorio privado; rama principal: `main`.
-- PR #2 está cerrada y fusionada en `research/integraciones-arca-mercadopago`. No se reabrió ni se alteró.
-- Al comenzar esta revisión, `audit/integridad-relacional` apuntaba a `8ddac4328a7e249258741e984e69182415cd0c49`; PR #9 estaba abierta/en borrador y apuntaba a esa misma rama.
-- Ese SHA no tenía ejecución CI asociada. La ejecución PostgreSQL más reciente de la rama de auditoría era 43598070872, sobre `d564bdfda1e3885e003a194196220f5bfc990fd1`; por tanto, no se considera evidencia para el head posterior.
-- `main` apuntaba a `11428d695e3168a482b7edf39654b1053493902a`. La rama de auditoría estaba divergida respecto de `main` (6 commits propios y 9 commits de diferencia en el otro sentido). No se rebasó ni se fusionó automáticamente; los cambios documentales de `main` requieren revisión antes de actualizar la base de PR #9.
+- Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
+- PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago; esa rama apunta actualmente a 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa. No se reabrió ni se modificó PR #2.
+- audit/integridad-relacional apunta a c815022813661c998e0d925650a16059c5aa4f2e. PR #9 está abierta, en borrador y basada en main.
+- PostgreSQL CI de PR #9: run 43870696474, SUCCESS sobre el SHA exacto c815022813661c998e0d925650a16059c5aa4f2e. El job validate-postgres completó la creación desde una base vacía y todos los pasos, incluidas las pruebas SQL 0001–0012 y el ciclo de reservas.
+- La secuencia consolidada de PR #8 está en feature/backend-central-stage3-sync, SHA e1a7076765703fec3af52f5621a9936e745546fa. PR #8 está abierta y en borrador. PostgreSQL CI run 43870805857 y Backend CI run 43870805865 terminaron SUCCESS para ese SHA; la secuencia consolidada incluye migraciones 0001–0022 y pruebas SQL 0001–0013.
+- PR #10 y PR #11 continúan abiertas, en borrador y basadas en una base anterior (ef59d18555787afcc1d850ee1624c1cd737d5f44); requieren actualización/rebase antes de integrarse.
+- Esta revisión no fusionó PR, no desplegó y no modificó producción. La CI valida los commits indicados, no una aceptación funcional completa.
 
 ## Hallazgo H-09 — Ciclo de reservas y consumo parcial
 
@@ -26,7 +28,7 @@ La revisión del DDL encontró dos brechas:
 - Un movimiento `consumo_reparacion` podía insertarse sin `reserva_id`, aunque el modelo exige auditar cada consumo contra su reserva.
 - Una reserva podía marcarse `consumida` antes de agotar su cantidad o reabrirse después de consumida/liberada.
 
-Corrección propuesta en migración 0018:
+Corrección aplicada en migración 0018:
 - Exigir `reserva_id` para `consumo_reparacion`.
 - Permitir `estado='consumida'` solo cuando la suma de movimientos de consumo vinculados coincide exactamente con la cantidad original.
 - Impedir reabrir reservas consumidas o liberadas.
@@ -34,7 +36,7 @@ Corrección propuesta en migración 0018:
 - Migración 0019: una reserva nueva debe comenzar activa; no se admite insertar directamente una reserva consumida, liberada o vencida.
 - No se define la transición automática a `vencida`; la política de expiración continúa pendiente.
 
-La prueba SQL 0012 agrega escenarios de rechazo y un caso válido de consumo total. Todos los fixtures permanecen dentro de BEGIN/ROLLBACK.
+La prueba SQL 0012 agrega escenarios de rechazo para consumo sin reserva, sobreconsumo, cierre prematuro, reapertura y estados iniciales consumida/liberada/vencida, además de un caso válido de consumo total. Todos los fixtures permanecen dentro de BEGIN/ROLLBACK.
 
 ## Reglas materializadas en SQL
 
@@ -87,6 +89,10 @@ La prueba SQL 0012 agrega escenarios de rechazo y un caso válido de consumo tot
 - Los datos de organización y sucursales se completarán en la configuración de instalación. Los secretos se cargarán en un mecanismo seguro fuera del repositorio.
 - Los tests usan exclusivamente identificadores y datos sintéticos reservados para CI.
 
-## Criterio para iniciar Backend central
+## Criterio de cierre de integridad y avance del Backend central
 
-No iniciar ni ampliar los servicios hasta que las migraciones 0018–0019 y la suite SQL pasen en GitHub Actions desde una base vacía, la integridad de inventario esté resuelta y las reglas que dependen de transacciones estén documentadas como contratos del backend. No fusionar ni desplegar sin aprobación explícita.
+La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0019 y pruebas SQL 0001–0012 pasaron en el commit c815022813661c998e0d925650a16059c5aa4f2e (run 43870696474). La secuencia consolidada que acompaña al Backend también pasó desde una base vacía hasta 0022 y pruebas 0013 en el commit e1a7076765703fec3af52f5621a9936e745546fa (run 43870805857).
+
+Esto valida la estructura SQL y los escenarios declarados, pero no cierra por sí solo las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. Antes de declarar cerrada la base deben quedar clasificadas y verificadas las restricciones que corresponden al motor SQL; las reglas que requieren bloqueo, autorización o coordinación entre módulos deben quedar documentadas como contratos backend, sin inventar políticas.
+
+El Backend central ya existe como trabajo en curso en PR #8. Su CI aprobada no significa que la etapa esté completa. No ampliar ni aceptar funcionalidad adicional hasta cerrar el gate de integridad y resolver las reglas pendientes aplicables. Mantener PR #8 y PR #9 abiertas; no fusionar ni desplegar sin aprobación explícita.
