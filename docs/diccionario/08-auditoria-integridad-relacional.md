@@ -1,13 +1,23 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-Estado: primera auditoría estructural automatizada y revisión manual. No equivale a validación SQL ejecutada ni habilita migraciones productivas.
+Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
 
-## Conclusiones
+## Estado verificado del repositorio
 
-- Se identificaron 172 tablas únicas y 1.697 campos documentados en los ocho documentos revisados. La pasada automatizada encontró cero nombres de tabla duplicados, cero tablas sin ficha de campos, cero tablas sin PK `id` y cero columnas repetidas dentro de una misma tabla. Las 172 fichas incluyen columna explícita de nulabilidad y todas las filas de campos pasaron una comprobación de formato.
-- Las referencias FK explícitas apuntan, en general, a tablas definidas en el conjunto documental. La comprobación es preliminar: todavía deben convertirse en constraints SQL reales y validar dependencias circulares y columnas destino.
-- Se detectaron relaciones polimórficas críticas, una duplicación de la definición de `documentos_cuenta_corriente` y un campo `ambiente` usado en restricciones de pago pero ausente en la tabla.
-- El diccionario no está cerrado. No se generó ni ejecutó todavía un esquema PostgreSQL.
+- Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
+- PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago, actualmente en 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa.
+- La rama de auditoría audit/integridad-relacional está en c815022813661c998e0d925650a16059c5aa4f2e; PR #9 permanece abierta/en borrador. PostgreSQL CI run 43870696474 terminó SUCCESS para ese SHA.
+- La rama consolidada feature/backend-central-stage3-sync está en e1a7076765703fec3af52f5621a9936e745546fa; PR #8 permanece abierta/en borrador. PostgreSQL CI run 43870805857 y Backend CI run 43870805865 terminaron SUCCESS para ese SHA.
+- La secuencia consolidada de PR #8 aplica migraciones 0001–0022 desde base vacía y ejecuta pruebas SQL 0001–0013. Backend CI ejecuta Maven y la integración de inventario contra PostgreSQL; el resultado registrado para ese SHA fue 44 pruebas, sin fallas ni errores.
+- PR #10 y #11 continúan abiertas/en borrador y basadas en ef59d18555787afcc1d850ee1624c1cd737d5f44; no se consideran integradas.
+- PR #2 no se reabrió; no se fusionó ninguna PR ni se desplegó o alteró producción en esta revisión.
+
+## Conclusiones actualizadas
+
+- El DDL ya no es solo un borrador documental: la secuencia PostgreSQL se aplica desde una base vacía en CI.
+- La secuencia auditada y la consolidada contienen las correcciones del ciclo de reservas; la consolidada usa migraciones 0020–0022 y prueba 0013.
+- Los resultados CI anteriores validan exactamente los SHA y ejecuciones indicados. No equivalen a concurrencia completa de servicios, aceptación comercial ni despliegue.
+- Los hallazgos H-01 a H-08 se mantienen como historial de decisiones de modelado. La clasificación actual de lo materializado y lo pendiente está en las secciones siguientes.
 
 ## Hallazgos y correcciones aplicadas en esta rama
 
@@ -68,50 +78,56 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 - `auditoria_eventos(entidad, entidad_id)` puede mantenerse como puntero histórico deliberadamente no FK: el log debe sobrevivir a cambios de módulos. Debe quedar explícito que no es una relación operacional.
 - Se omite `archivos_relaciones` genérica; se conservan vínculos tipados como `orden_documentos`, `tarea_adjuntos` y `documentos_empleados`.
 
-## Reglas transversales pendientes de materializar en constraints SQL
+## Reglas estructurales materializadas en SQL y cubiertas por CI
 
-1. XOR de persona/organización en perfiles cliente/proveedor y XOR del tercero en cuenta corriente.
-2. Integridad marca/modelo/equipo y consistencia de `marca_id` con el modelo.
-3. Secuencias por sucursal/año con bloqueo transaccional; prohibido MAX()+1.
-4. La autorización refiere a una versión inmutable del presupuesto.
-5. Aplicaciones vigentes no superan el importe disponible del pago ni el saldo del documento; validar con bloqueo transaccional.
-6. Un ingreso bruto principal por cobro confirmado/cuenta de fondos; comisiones, retenciones y devoluciones como movimientos separados.
-7. `caja_movimientos.tesoreria_movimiento_id` UNIQUE; no duplicar el libro financiero.
-8. Existencias no negativas por defecto; reservas afectan disponibilidad, no cantidad física.
-9. No entregar si falla una prueba obligatoria de calidad; excepción administrativa auditada.
-10. No confirmar fiscalidad, caja, pagos ni stock desde sincronización offline.
-11. Unicidad parcial para IDs externos, idempotencia y documentos no anulados.
-12. No borrar físicamente operaciones confirmadas; usar reversas/compensaciones.
+- XOR persona/organización en clientes y proveedores; XOR de titular en autorizaciones/personas vinculadas; coherencia de tercero y origen en cuenta corriente (migración 0002).
+- Consistencia entre modelo y marca del equipo mediante FK compuesta (0002).
+- Orígenes tipados y cardinalidad máxima de origen en tareas, alertas, notificaciones y outbox (0002). La política de qué eventos se pueden confirmar offline sigue siendo un contrato de servicio.
+- Existencias no negativas y disponibilidad igual a físico menos reservado menos bloqueado (0002); ciclo de reserva, consumo parcial, liberación, estados terminales, ledger append-only y reserva inicial activa (0020–0022).
+- Numeración única de órdenes por sucursal/año (0012). La asignación concurrente de la siguiente secuencia debe usar bloqueo/contador transaccional en el servicio; no usar MAX()+1.
+- Importes positivos, coherencia de monedas y tipos/sentidos en varias entidades de pagos/tesorería (0002 y migraciones posteriores). Los índices de idempotencia para pagos, inventario, recepciones, tesorería, ventas y conciliación tienen pruebas SQL específicas.
+- Conciliación bancaria con idempotencia, claves externas únicas por conciliación y vínculo único de movimiento conciliado (0018).
+- Movimientos de inventario confirmados inmutables; las correcciones deben registrarse como movimientos compensatorios (0020).
 
-## Decisiones todavía abiertas
+## Reglas que siguen dependiendo del backend o de verificación específica
 
-- Catálogo exacto de orígenes de inventario y referencias tipadas de alertas/notificaciones.
-- Numeración central por sucursal/año para todos los documentos.
-- Anticipos, saldos a favor, notas de crédito y devoluciones parciales.
-- Valores faltantes de tarifas Comisión/Gremio y redondeo/base de fórmula de módulos.
-- Reglas fiscales y redondeos con contador antes de emisión ARCA.
-- Catálogo final de medios de pago y cuentas de tesorería.
-- Matriz de permisos por acción/sucursal/dato sensible.
-- Retención y cifrado de datos personales, identificadores, credenciales temporales y documentos laborales.
-- Orden de creación y constraints para FKs circulares.
+1. Bloqueo transaccional para impedir sobreaplicación concurrente de pagos contra saldo del pago/documento.
+2. Un único movimiento financiero principal por cobro/cuenta de fondos, con comisiones, retenciones y devoluciones separados; verificar además la unicidad de la relación entre caja y tesorería.
+3. Referencia de autorizaciones a la versión inmutable exacta del presupuesto.
+4. Asignación de secuencias por sucursal/año mediante contador/bloqueo, además del índice único ya existente.
+5. Bloqueo de entrega ante pruebas obligatorias de calidad fallidas y auditoría de excepciones.
+6. Rechazo de confirmaciones de caja, pagos, stock definitivo y fiscalidad desde sincronización offline.
+7. Replay idempotente desde el servicio: devolver la operación original, no limitarse a rechazar una clave UNIQUE duplicada.
+8. Matriz efectiva de permisos por acción, sucursal y dato sensible; alcance global o limitado de administradores secundarios.
+9. Reconciliación periódica de existencias contra el ledger y pruebas concurrentes reales de reserva/consumo/liberación.
+
+## Decisiones comerciales/contables y de operación todavía abiertas
+
+- Anticipos, saldos a favor, notas de crédito, devoluciones parciales y pagos mixtos.
+- Catálogo definitivo de medios de pago y cuentas de tesorería.
+- Valores de tarifas Comisión/Gremio, base de cálculo y redondeos.
+- Reglas fiscales por régimen y comprobante, a validar con contador antes de homologación ARCA.
+- Política de vencimiento y liberación automática de reservas; excepción de stock negativo y depósito de cuarentena.
+- Umbral de obsolescencia de listas de proveedor y moneda de referencia.
+- Alcance por sucursal de los administradores secundarios.
+- Retención/cifrado de datos personales, identificadores, credenciales temporales y documentos laborales.
+- Numeración para documentos distintos de órdenes cuando todavía no exista una regla confirmada.
 
 ## Próximo proceso técnico
 
-1. Verificar que las correcciones H-01 a H-08 se mantengan consistentes.
-2. Generar DDL PostgreSQL desde las 172 fichas: borrador creado en `db/migrations/0001_initial_schema_draft.sql` con tablas, columnas, 448 FKs y 29 índices únicos de campo.
-3. Ejecutar el borrador en PostgreSQL 16 desde una base vacía mediante GitHub Actions (`.github/workflows/validate-postgres-schema.yml`); la ejecución en PostgreSQL 16 desde base vacía terminó correctamente: 172 tablas creadas, 172 PK, 448 FKs, 47 índices únicos y control automático de cantidad aprobado. La primera ejecución detectó que faltaba declarar PK en el DDL; se corrigió. Luego se agregó `0002_integrity_constraints_draft.sql` con 28 CHECKs estructurales y una FK compuesta para validar marca/modelo; ambas migraciones pasaron la ejecución limpia.
-4. Incorporar CHECKs de negocio, índices parciales/compuestos restantes y defaults; revisar los constraints que requieren triggers/transacciones.
-5. Probar con datos sintéticos: recepción, presupuesto, reparación, consumo de repuesto, venta, pago mixto, devolución, cierre de caja y comprobante fiscal de prueba.
-6. Iniciar backend y clientes Android/web contra contratos estables.
+1. Mantener la secuencia PostgreSQL consolidada y la rama de auditoría sincronizadas en las reglas de inventario; no duplicar PR #9 y PR #8.
+2. Añadir únicamente constraints SQL respaldados por reglas inequívocas del diccionario, con fixtures sintéticos, casos de rechazo y ROLLBACK.
+3. Cerrar la revisión de constraints pendientes; clasificar explícitamente lo que requiere bloqueo transaccional o decisión comercial.
+4. Después del cierre de integridad, completar pruebas de concurrencia y transacciones del Backend central para inventario, pagos, caja, ventas y devoluciones.
+5. Completar contratos OpenAPI, pruebas E2E, seguridad y staging antes de cualquier aceptación. Las integraciones ARCA, Mercado Pago/Point y bancos permanecen sin conexión productiva.
 
 ## Criterio de cierre
 
-El diccionario se declara cerrado solo cuando desaparecen las FK genéricas críticas, las relaciones quedan tipadas, cada tabla tiene definición completa y el DDL puede crearse desde una base vacía y pasar pruebas automatizadas. Las decisiones comerciales o contables no se inventan: se registran como pendientes hasta su confirmación.
-
+La integridad de base de datos se considera cerrada cuando el esquema se crea desde una base vacía, todas las migraciones y pruebas SQL relevantes pasan en CI para el head exacto, las relaciones críticas tienen FKs/constraints tipados y no quedan brechas estructurales conocidas sin clasificar. Las reglas de concurrencia y coordinación entre módulos deben estar especificadas como contratos backend; las decisiones comerciales/contables permanecen pendientes hasta confirmación y no se codifican por inferencia.
 
 ## Integración de integridad de inventario en Etapa 3
 
-La migración de ciclo de reservas se incorpora como `0020_inventory_lifecycle_integrity.sql`, después de las migraciones `0017` a `0019` ya asignadas a proveedores, conciliación bancaria y cierre de medios de pago. Su suite de aceptación se ejecuta como `0013_inventory_reservation_lifecycle.sql`, separada de `0012_bank_reconciliation_integrity.sql`. Las pruebas `0005` y `0008` verifican proyección sintética e índice parcial real; la suite `0013` cubre el ciclo de reserva, consumo parcial, liberación e inmutabilidad del ledger con fixtures y rollback.
+La integridad del ciclo de reservas se incorpora en la secuencia consolidada como `0020_inventory_lifecycle_integrity.sql`, `0021_inventory_reservation_state_integrity.sql` y `0022_inventory_reservation_initial_state.sql`. Su suite es `0013_inventory_reservation_lifecycle.sql`, separada de `0012_bank_reconciliation_integrity.sql`. Las pruebas `0005` y `0008` cubren escenarios sintéticos e idempotencia; la suite `0013` cubre reserva, consumo parcial/total, liberación, disponibilidad, stock no negativo, idempotencia, estados iniciales inválidos e inmutabilidad del ledger con fixtures y ROLLBACK.
 
 
 ## Hallazgo H-10 — Integridad de consumo y estados terminales
@@ -127,4 +143,4 @@ No se define la transición automática a `vencida`; la política de expiración
 
 ## Hallazgo H-11 — Estado inicial de las reservas
 
-La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 incluye rechazos para inserciones iniciales no activas. La política de vencimiento y su transición automática siguen pendientes.
+La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 verifica explícitamente el rechazo de los tres estados iniciales no activos. La política de vencimiento y su transición automática siguen pendientes.
