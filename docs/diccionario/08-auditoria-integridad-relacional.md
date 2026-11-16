@@ -52,6 +52,8 @@ La prueba SQL 0012 agrega escenarios de rechazo para consumo sin reserva, sobrec
 - Stock mínimo/objetivo y precios/costos de producto no negativos.
 - Compatibilidad validada con actor y fecha.
 - Ledger de movimientos inmutable mediante trigger.
+- Jerarquía de categorías acíclica: la migración 0020 serializa mutaciones con advisory lock y rechaza auto-referencias/ciclos; prueba 0013 con fixtures y ROLLBACK.
+- Vínculo caja/tesorería sin duplicación: caja_movimientos.tesoreria_movimiento_id tiene índice UNIQUE en el DDL inicial.
 
 ## Reglas que requieren backend o una decisión funcional
 
@@ -59,14 +61,13 @@ La prueba SQL 0012 agrega escenarios de rechazo para consumo sin reserva, sobrec
 2. Reconciliación periódica de `inventario_existencias` contra el ledger.
 3. Vencimiento automático de reservas y política de liberación de reservas expiradas.
 4. Permisos para ajustes, aperturas, bajas, cuarentena y aprobación de devoluciones.
-5. Prevención de ciclos en categorías.
-6. Reglas de inventario para productos con `controla_stock=false` y la eventual excepción futura de `permite_stock_negativo`; hasta definirla, la base no permite saldo disponible negativo.
-7. Pruebas concurrentes de consumo, reserva, liberación y movimientos desde el servicio.
+5. Reglas de inventario para productos con `controla_stock=false` y la eventual excepción futura de `permite_stock_negativo`; hasta definirla, la base no permite saldo disponible negativo.
+6. Pruebas concurrentes de consumo, reserva, liberación y movimientos desde el servicio.
 
 ### Otros pendientes transversales del diccionario
 
 - Aplicaciones de pagos: impedir sobreaplicación concurrente y validar saldos con bloqueo transaccional.
-- Caja/tesorería: garantizar un único movimiento financiero principal y conciliación sin duplicaciones.
+- Caja/tesorería: garantizar un único movimiento financiero principal y conciliación sin duplicaciones; la relación caja_movimientos→tesoreria_movimientos ya tiene UNIQUE en SQL.
 - Calidad/entrega: bloquear entrega ante pruebas obligatorias fallidas y auditar excepciones.
 - Secuencias: ampliar numeración por sucursal/año a documentos que todavía no tengan regla definitiva.
 - Offline: impedir confirmaciones de caja, pagos, stock y fiscalidad desde la cola offline.
@@ -91,7 +92,7 @@ La prueba SQL 0012 agrega escenarios de rechazo para consumo sin reserva, sobrec
 
 ## Criterio de cierre de integridad y avance del Backend central
 
-La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0019 y pruebas SQL 0001–0012 pasaron en el commit c815022813661c998e0d925650a16059c5aa4f2e (run 43870696474). La secuencia consolidada que acompaña al Backend también pasó desde una base vacía hasta 0022 y pruebas 0013 en el commit e1a7076765703fec3af52f5621a9936e745546fa (run 43870805857).
+La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0020 y pruebas SQL 0001–0013 pasaron en el commit 8c7bb029c3257c5a860c87843ad47f145cc9b57e (run 43875828293). La secuencia consolidada que acompaña al Backend incluye migraciones 0001–0023 y pruebas 0001–0014; su validación PostgreSQL está registrada en el run 43875852108. La CI Java de la secuencia consolidada debe revisarse por separado.
 
 Esto valida la estructura SQL y los escenarios declarados, pero no cierra por sí solo las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. Antes de declarar cerrada la base deben quedar clasificadas y verificadas las restricciones que corresponden al motor SQL; las reglas que requieren bloqueo, autorización o coordinación entre módulos deben quedar documentadas como contratos backend, sin inventar políticas.
 
