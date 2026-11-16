@@ -6,9 +6,8 @@ Fecha de revisión: 2026-11-16.
 
 - Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
 - PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago; esa rama apunta actualmente a 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa. No se reabrió ni se modificó PR #2.
-- audit/integridad-relacional apunta a c815022813661c998e0d925650a16059c5aa4f2e. PR #9 está abierta, en borrador y basada en main.
-- PostgreSQL CI de PR #9: run 43870696474, SUCCESS sobre el SHA exacto c815022813661c998e0d925650a16059c5aa4f2e. El job validate-postgres completó la creación desde una base vacía y todos los pasos, incluidas las pruebas SQL 0001–0012 y el ciclo de reservas.
-- La secuencia consolidada de PR #8 está en feature/backend-central-stage3-sync, SHA e1a7076765703fec3af52f5621a9936e745546fa. PR #8 está abierta y en borrador. PostgreSQL CI run 43870805857 y Backend CI run 43870805865 terminaron SUCCESS para ese SHA; la secuencia consolidada incluye migraciones 0001–0022 y pruebas SQL 0001–0013.
+- audit/integridad-relacional apunta a 21b1cf63adf36b95c0dc7ffc56121c97c8d75354. PR #9 está abierta, en borrador y basada en main. PostgreSQL CI run 43876195226 terminó SUCCESS sobre ese SHA; el job creó el esquema desde una base vacía y ejecutó las pruebas SQL 0001–0013, incluida la jerarquía de categorías.
+- La secuencia consolidada de PR #8 está en feature/backend-central-stage3-sync, SHA cc6bfc1793e357f36f2481326760419919c53ec0. PR #8 está abierta y en borrador. PostgreSQL CI run 43876372999 y Backend CI run 43876373057 terminaron SUCCESS sobre ese SHA; la secuencia incluye migraciones 0001–0023 y pruebas SQL 0001–0014. Maven: 44 pruebas, cero fallas, cero errores y cero omitidas; la integración InventoryServiceFullSchemaIntegrationTest pasó contra PostgreSQL.
 - PR #10 y PR #11 continúan abiertas, en borrador y basadas en una base anterior (ef59d18555787afcc1d850ee1624c1cd737d5f44); requieren actualización/rebase antes de integrarse.
 - Esta revisión no fusionó PR, no desplegó y no modificó producción. La CI valida los commits indicados, no una aceptación funcional completa.
 
@@ -92,7 +91,7 @@ La prueba SQL 0012 agrega escenarios de rechazo para consumo sin reserva, sobrec
 
 ## Criterio de cierre de integridad y avance del Backend central
 
-La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0020 y pruebas SQL 0001–0013 pasaron en el commit 8c7bb029c3257c5a860c87843ad47f145cc9b57e (run 43875828293). La secuencia consolidada que acompaña al Backend incluye migraciones 0001–0023 y pruebas 0001–0014; su validación PostgreSQL está registrada en el run 43875852108. La CI Java de la secuencia consolidada debe revisarse por separado.
+La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0020 y pruebas SQL 0001–0013 pasaron en el head 21b1cf63adf36b95c0dc7ffc56121c97c8d75354 (run 43876195226). La secuencia consolidada que acompaña al Backend tiene migraciones 0001–0023 y pruebas 0001–0014 verificadas en el head cc6bfc1793e357f36f2481326760419919c53ec0: PostgreSQL run 43876372999 y Backend run 43876373057, ambos SUCCESS.
 
 Esto valida la estructura SQL y los escenarios declarados, pero no cierra por sí solo las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. Antes de declarar cerrada la base deben quedar clasificadas y verificadas las restricciones que corresponden al motor SQL; las reglas que requieren bloqueo, autorización o coordinación entre módulos deben quedar documentadas como contratos backend, sin inventar políticas.
 
