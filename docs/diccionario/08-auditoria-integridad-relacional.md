@@ -30,6 +30,8 @@ Corrección propuesta en migración 0018:
 - Exigir `reserva_id` para `consumo_reparacion`.
 - Permitir `estado='consumida'` solo cuando la suma de movimientos de consumo vinculados coincide exactamente con la cantidad original.
 - Impedir reabrir reservas consumidas o liberadas.
+
+- Migración 0019: una reserva nueva debe comenzar activa; no se admite insertar directamente una reserva consumida, liberada o vencida.
 - No se define la transición automática a `vencida`; la política de expiración continúa pendiente.
 
 La prueba SQL 0012 agrega escenarios de rechazo y un caso válido de consumo total. Todos los fixtures permanecen dentro de BEGIN/ROLLBACK.
@@ -87,4 +89,4 @@ La prueba SQL 0012 agrega escenarios de rechazo y un caso válido de consumo tot
 
 ## Criterio para iniciar Backend central
 
-No iniciar ni ampliar los servicios hasta que la migración 0018 y la suite SQL pasen en GitHub Actions desde una base vacía, la integridad de inventario esté resuelta y las reglas que dependen de transacciones estén documentadas como contratos del backend. No fusionar ni desplegar sin aprobación explícita.
+No iniciar ni ampliar los servicios hasta que las migraciones 0018–0019 y la suite SQL pasen en GitHub Actions desde una base vacía, la integridad de inventario esté resuelta y las reglas que dependen de transacciones estén documentadas como contratos del backend. No fusionar ni desplegar sin aprobación explícita.
