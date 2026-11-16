@@ -40,6 +40,12 @@ DECLARE
   v_bad_compatibility_rejected BOOLEAN := FALSE;
   v_update_rejected BOOLEAN := FALSE;
   v_delete_rejected BOOLEAN := FALSE;
+  v_missing_reservation_rejected BOOLEAN := FALSE;
+  v_premature_consumed_rejected BOOLEAN := FALSE;
+  v_released_reservation_reopen_rejected BOOLEAN := FALSE;
+  v_consumed_reservation_reopen_rejected BOOLEAN := FALSE;
+  v_full_reservation UUID := '20000000-0000-4000-8000-000000000020';
+  v_full_movement UUID := '20000000-0000-4000-8000-000000000021';
   v_remaining NUMERIC(18,4);
   v_stock_row RECORD;
 BEGIN
@@ -186,6 +192,23 @@ BEGIN
     RAISE EXCEPTION 'La tabla real aceptó una clave de reserva duplicada';
   END IF;
 
+  -- El consumo de reparación no puede quedar huérfano de su reserva concreta.
+  BEGIN
+    INSERT INTO dimension_tech.inventario_movimientos (
+      producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+      orden_id, referencia, confirmado_por, confirmado_en, idempotencia
+    ) VALUES (
+      v_product, v_depot, 'consumo_reparacion', 1, 'salida',
+      v_order, 'Consumo sin reserva CI', v_user, now(), 'ci-consumo-sin-reserva-001'
+    );
+  EXCEPTION WHEN check_violation THEN
+    v_missing_reservation_rejected := TRUE;
+  END;
+
+  IF NOT v_missing_reservation_rejected THEN
+    RAISE EXCEPTION 'Se aceptó un consumo de reparación sin reserva_id';
+  END IF;
+
   UPDATE dimension_tech.inventario_existencias
      SET cantidad_reservada = 3,
          cantidad_disponible = 2,
@@ -285,6 +308,18 @@ BEGIN
     RAISE EXCEPTION 'El remanente reservado luego del consumo parcial debería ser 2 y fue %', v_remaining;
   END IF;
 
+  BEGIN
+    UPDATE dimension_tech.inventario_reservas
+       SET estado = 'consumida'
+     WHERE id = v_reservation;
+  EXCEPTION WHEN check_violation THEN
+    v_premature_consumed_rejected := TRUE;
+  END;
+
+  IF NOT v_premature_consumed_rejected THEN
+    RAISE EXCEPTION 'Se permitió marcar consumida una reserva con remanente pendiente';
+  END IF;
+
   SELECT cantidad_fisica, cantidad_reservada, cantidad_disponible
     INTO v_stock_row
     FROM dimension_tech.inventario_existencias
@@ -322,6 +357,18 @@ BEGIN
   END IF;
 
   BEGIN
+    UPDATE dimension_tech.inventario_reservas
+       SET estado = 'activa', liberada_en = NULL, motivo_liberacion = NULL
+     WHERE id = v_reservation;
+  EXCEPTION WHEN check_violation THEN
+    v_released_reservation_reopen_rejected := TRUE;
+  END;
+
+  IF NOT v_released_reservation_reopen_rejected THEN
+    RAISE EXCEPTION 'Se permitió reactivar una reserva liberada';
+  END IF;
+
+  BEGIN
     INSERT INTO dimension_tech.inventario_movimientos (
       producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
       orden_id, reserva_id, referencia, confirmado_por, confirmado_en, idempotencia
@@ -336,6 +383,57 @@ BEGIN
 
   IF NOT v_release_consumption_rejected THEN
     RAISE EXCEPTION 'Se permitió consumir una reserva ya liberada';
+  END IF;
+
+  -- Una reserva nueva puede pasar a consumida únicamente al consumir el total.
+  INSERT INTO dimension_tech.inventario_reservas (
+    id, producto_id, deposito_id, cantidad, orden_id, estado,
+    reservada_por, reservada_en, idempotencia
+  ) VALUES (
+    v_full_reservation, v_product, v_depot, 1, v_order, 'activa',
+    v_user, now(), 'ci-reserva-consumo-total-001'
+  );
+
+  UPDATE dimension_tech.inventario_existencias
+     SET cantidad_reservada = 1, cantidad_disponible = 3,
+         actualizado_en = now(), version = version + 1
+   WHERE id = v_stock;
+
+  INSERT INTO dimension_tech.inventario_movimientos (
+    id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+    orden_id, reserva_id, referencia, confirmado_por, confirmado_en, idempotencia
+  ) VALUES (
+    v_full_movement, v_product, v_depot, 'consumo_reparacion', 1, 'salida',
+    v_order, v_full_reservation, 'Consumo total sintético CI',
+    v_user, now(), 'ci-consumo-total-001'
+  );
+
+  UPDATE dimension_tech.inventario_existencias
+     SET cantidad_fisica = 3, cantidad_reservada = 0, cantidad_disponible = 3,
+         actualizado_en = now(), version = version + 1
+   WHERE id = v_stock;
+
+  UPDATE dimension_tech.inventario_reservas
+     SET estado = 'consumida'
+   WHERE id = v_full_reservation;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM dimension_tech.inventario_reservas
+     WHERE id = v_full_reservation AND estado = 'consumida'
+  ) THEN
+    RAISE EXCEPTION 'No se pudo cerrar como consumida una reserva totalmente consumida';
+  END IF;
+
+  BEGIN
+    UPDATE dimension_tech.inventario_reservas
+       SET estado = 'activa'
+     WHERE id = v_full_reservation;
+  EXCEPTION WHEN check_violation THEN
+    v_consumed_reservation_reopen_rejected := TRUE;
+  END;
+
+  IF NOT v_consumed_reservation_reopen_rejected THEN
+    RAISE EXCEPTION 'Se permitió reactivar una reserva consumida';
   END IF;
 
   -- 4) La existencia disponible nunca puede ser negativa.

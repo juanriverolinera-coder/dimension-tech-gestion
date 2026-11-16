@@ -112,3 +112,14 @@ El diccionario se declara cerrado solo cuando desaparecen las FK genéricas crí
 ## Integración de integridad de inventario en Etapa 3
 
 La migración de ciclo de reservas se incorpora como `0020_inventory_lifecycle_integrity.sql`, después de las migraciones `0017` a `0019` ya asignadas a proveedores, conciliación bancaria y cierre de medios de pago. Su suite de aceptación se ejecuta como `0013_inventory_reservation_lifecycle.sql`, separada de `0012_bank_reconciliation_integrity.sql`. Las pruebas `0005` y `0008` verifican proyección sintética e índice parcial real; la suite `0013` cubre el ciclo de reserva, consumo parcial, liberación e inmutabilidad del ledger con fixtures y rollback.
+
+
+## Hallazgo H-10 — Integridad de consumo y estados terminales
+
+La migración 0021 de la secuencia consolidada aplica la misma corrección validada en la rama de auditoría:
+- Todo movimiento `consumo_reparacion` exige `reserva_id`.
+- Una reserva solo puede pasar a `consumida` cuando el ledger suma exactamente la cantidad original.
+- Las reservas consumidas/liberadas no pueden reabrirse.
+- La prueba SQL 0013 incluye fixtures sintéticos, rechazos y consumo total válido dentro de la suite que termina en `ROLLBACK`.
+
+No se define la transición automática a `vencida`; la política de expiración continúa pendiente.
