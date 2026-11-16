@@ -123,3 +123,8 @@ La migración 0021 de la secuencia consolidada aplica la misma corrección valid
 - La prueba SQL 0013 incluye fixtures sintéticos, rechazos y consumo total válido dentro de la suite que termina en `ROLLBACK`.
 
 No se define la transición automática a `vencida`; la política de expiración continúa pendiente.
+
+
+## Hallazgo H-11 — Estado inicial de las reservas
+
+La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 incluye rechazos para inserciones iniciales no activas. La política de vencimiento y su transición automática siguen pendientes.

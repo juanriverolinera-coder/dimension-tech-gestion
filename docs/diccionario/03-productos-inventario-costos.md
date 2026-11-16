@@ -166,7 +166,7 @@ Bloqueo de stock disponible sin reducir cantidad física.
 | motivo_liberacion | TEXT | Sí | Obligatorio junto con liberada_en cuando estado=liberada |
 | idempotencia | VARCHAR(128) | Sí | UNIQUE parcial cuando no es NULL |
 
-CHECK: exactamente uno entre orden_id y venta_id; estado en activa, consumida, liberada o vencida. Una reserva activa resta disponible, no físico. La cantidad conserva el total originalmente reservado; el consumo parcial se registra en inventario_movimientos.reserva_id y el remanente activo se calcula restando los consumos vinculados. La migración 0021 solo permite estado `consumida` cuando el ledger suma exactamente la cantidad original y evita reabrir reservas consumidas/liberadas. La liberación no mueve stock físico y exige fecha y motivo. No se modela reserva_cliente hasta que exista su entidad comercial y FK.
+CHECK: exactamente uno entre orden_id y venta_id; estado en activa, consumida, liberada o vencida. Una reserva activa resta disponible, no físico. La cantidad conserva el total originalmente reservado; el consumo parcial se registra en inventario_movimientos.reserva_id y el remanente activo se calcula restando los consumos vinculados. La migración 0021 solo permite estado `consumida` cuando el ledger suma exactamente la cantidad original y evita reabrir reservas consumidas/liberadas. La migración 0022 exige que toda reserva nueva se cree en estado `activa`. La liberación no mueve stock físico y exige fecha y motivo. No se modela reserva_cliente hasta que exista su entidad comercial y FK.
 
 ## 10. `proveedor_listas_precios`
 Cabecera de lista recibida de proveedor.
