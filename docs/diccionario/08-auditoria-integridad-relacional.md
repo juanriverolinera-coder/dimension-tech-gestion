@@ -6,16 +6,16 @@ Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se c
 
 - Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
 - PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago, actualmente en 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa.
-- La rama de auditoría audit/integridad-relacional está en c815022813661c998e0d925650a16059c5aa4f2e; PR #9 permanece abierta/en borrador. PostgreSQL CI run 43870696474 terminó SUCCESS para ese SHA.
-- La rama consolidada feature/backend-central-stage3-sync está en e1a7076765703fec3af52f5621a9936e745546fa; PR #8 permanece abierta/en borrador. PostgreSQL CI run 43870805857 y Backend CI run 43870805865 terminaron SUCCESS para ese SHA.
-- La secuencia consolidada de PR #8 aplica migraciones 0001–0022 desde base vacía y ejecuta pruebas SQL 0001–0013. Backend CI ejecuta Maven y la integración de inventario contra PostgreSQL; el resultado registrado para ese SHA fue 44 pruebas, sin fallas ni errores.
+- La rama de auditoría audit/integridad-relacional recibió la migración 0020 y la prueba SQL 0013; PostgreSQL CI run 43875828293 terminó SUCCESS sobre el commit de código 8c7bb029c3257c5a860c87843ad47f145cc9b57e. PR #9 permanece abierta/en borrador.
+- La rama consolidada feature/backend-central-stage3-sync incorporó la migración 0023 y la prueba SQL 0014; su PostgreSQL CI run 43875852108 terminó SUCCESS sobre el commit de código 4561580040e989bc12954ac23c0e79b683aaddbd. El Backend CI run 43875852115 estaba en ejecución al redactar esta actualización. PR #8 permanece abierta/en borrador.
+- La secuencia consolidada de PR #8 aplica migraciones 0001–0023 desde base vacía y ejecuta pruebas SQL 0001–0014. Backend CI ejecuta Maven y la integración de inventario contra PostgreSQL; el resultado registrado para ese SHA fue 44 pruebas, sin fallas ni errores.
 - PR #10 y #11 continúan abiertas/en borrador y basadas en ef59d18555787afcc1d850ee1624c1cd737d5f44; no se consideran integradas.
 - PR #2 no se reabrió; no se fusionó ninguna PR ni se desplegó o alteró producción en esta revisión.
 
 ## Conclusiones actualizadas
 
 - El DDL ya no es solo un borrador documental: la secuencia PostgreSQL se aplica desde una base vacía en CI.
-- La secuencia auditada y la consolidada contienen las correcciones del ciclo de reservas; la consolidada usa migraciones 0020–0022 y prueba 0013.
+- La secuencia auditada y la consolidada contienen las correcciones del ciclo de reservas y la protección contra ciclos de categorías; la consolidada usa migraciones 0020–0023 y pruebas 0013–0014.
 - Los resultados CI anteriores validan exactamente los SHA y ejecuciones indicados. No equivalen a concurrencia completa de servicios, aceptación comercial ni despliegue.
 - Los hallazgos H-01 a H-08 se mantienen como historial de decisiones de modelado. La clasificación actual de lo materializado y lo pendiente está en las secciones siguientes.
 
@@ -88,11 +88,13 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 - Importes positivos, coherencia de monedas y tipos/sentidos en varias entidades de pagos/tesorería (0002 y migraciones posteriores). Los índices de idempotencia para pagos, inventario, recepciones, tesorería, ventas y conciliación tienen pruebas SQL específicas.
 - Conciliación bancaria con idempotencia, claves externas únicas por conciliación y vínculo único de movimiento conciliado (0018).
 - Movimientos de inventario confirmados inmutables; las correcciones deben registrarse como movimientos compensatorios (0020).
+- Jerarquía de categorías acíclica, protegida por trigger recursivo y advisory lock transaccional (0023).
+- Vínculo caja/tesorería sin duplicación mediante índice UNIQUE sobre caja_movimientos.tesoreria_movimiento_id (DDL 0001).
 
 ## Reglas que siguen dependiendo del backend o de verificación específica
 
 1. Bloqueo transaccional para impedir sobreaplicación concurrente de pagos contra saldo del pago/documento.
-2. Un único movimiento financiero principal por cobro/cuenta de fondos, con comisiones, retenciones y devoluciones separados; verificar además la unicidad de la relación entre caja y tesorería.
+2. Un único movimiento financiero principal por cobro/cuenta de fondos, con comisiones, retenciones y devoluciones separados; la relación caja/tesorería ya está protegida por UNIQUE en SQL.
 3. Referencia de autorizaciones a la versión inmutable exacta del presupuesto.
 4. Asignación de secuencias por sucursal/año mediante contador/bloqueo, además del índice único ya existente.
 5. Bloqueo de entrega ante pruebas obligatorias de calidad fallidas y auditoría de excepciones.
@@ -127,7 +129,7 @@ La integridad de base de datos se considera cerrada cuando el esquema se crea de
 
 ## Integración de integridad de inventario en Etapa 3
 
-La integridad del ciclo de reservas se incorpora en la secuencia consolidada como `0020_inventory_lifecycle_integrity.sql`, `0021_inventory_reservation_state_integrity.sql` y `0022_inventory_reservation_initial_state.sql`. Su suite es `0013_inventory_reservation_lifecycle.sql`, separada de `0012_bank_reconciliation_integrity.sql`. Las pruebas `0005` y `0008` cubren escenarios sintéticos e idempotencia; la suite `0013` cubre reserva, consumo parcial/total, liberación, disponibilidad, stock no negativo, idempotencia, estados iniciales inválidos e inmutabilidad del ledger con fixtures y ROLLBACK.
+La integridad del ciclo de reservas se incorpora en la secuencia consolidada como 0020_inventory_lifecycle_integrity.sql, 0021_inventory_reservation_state_integrity.sql y 0022_inventory_reservation_initial_state.sql. Su suite es 0013_inventory_reservation_lifecycle.sql, separada de 0012_bank_reconciliation_integrity.sql. La jerarquía de categorías se protege con 0023_product_category_hierarchy_integrity.sql y se prueba en 0014_product_category_hierarchy_integrity.sql. Las pruebas 0005 y 0008 cubren escenarios sintéticos e idempotencia; las suites 0013–0014 cubren reserva, consumo parcial/total, liberación, disponibilidad, stock no negativo, idempotencia, estados iniciales inválidos, rechazo de ciclos/auto-referencias e inmutabilidad del ledger, con fixtures y ROLLBACK.
 
 
 ## Hallazgo H-10 — Integridad de consumo y estados terminales
