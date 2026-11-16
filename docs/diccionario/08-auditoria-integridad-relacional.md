@@ -6,8 +6,8 @@ Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se c
 
 - Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
 - PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago, actualmente en 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa.
-- La rama de auditoría audit/integridad-relacional recibió la migración 0020 y la prueba SQL 0013; PostgreSQL CI run 43875828293 terminó SUCCESS sobre el commit de código 8c7bb029c3257c5a860c87843ad47f145cc9b57e. PR #9 permanece abierta/en borrador.
-- La rama consolidada feature/backend-central-stage3-sync incorporó la migración 0023 y la prueba SQL 0014; su PostgreSQL CI run 43875852108 terminó SUCCESS sobre el commit de código 4561580040e989bc12954ac23c0e79b683aaddbd. El Backend CI run 43875852115 estaba en ejecución al redactar esta actualización. PR #8 permanece abierta/en borrador.
+- La rama de auditoría audit/integridad-relacional apunta a 21b1cf63adf36b95c0dc7ffc56121c97c8d75354; PostgreSQL CI run 43876195226 terminó SUCCESS para ese head. PR #9 permanece abierta/en borrador.
+- La rama consolidada feature/backend-central-stage3-sync apunta a cc6bfc1793e357f36f2481326760419919c53ec0; PostgreSQL CI run 43876372999 y Backend CI run 43876373057 terminaron SUCCESS para ese head. Maven registró 44 pruebas, sin fallas, errores ni omisiones. PR #8 permanece abierta/en borrador.
 - La secuencia consolidada de PR #8 aplica migraciones 0001–0023 desde base vacía y ejecuta pruebas SQL 0001–0014. Backend CI ejecuta Maven y la integración de inventario contra PostgreSQL; el resultado registrado para ese SHA fue 44 pruebas, sin fallas ni errores.
 - PR #10 y #11 continúan abiertas/en borrador y basadas en ef59d18555787afcc1d850ee1624c1cd737d5f44; no se consideran integradas.
 - PR #2 no se reabrió; no se fusionó ninguna PR ni se desplegó o alteró producción en esta revisión.
@@ -95,7 +95,7 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 
 1. Bloqueo transaccional para impedir sobreaplicación concurrente de pagos contra saldo del pago/documento.
 2. Un único movimiento financiero principal por cobro/cuenta de fondos, con comisiones, retenciones y devoluciones separados; la relación caja/tesorería ya está protegida por UNIQUE en SQL.
-3. Referencia de autorizaciones a la versión inmutable exacta del presupuesto.
+3. Impedir modificaciones de una versión de presupuesto una vez vinculada a una autorización/aceptación; la FK a presupuesto_versiones ya identifica la versión exacta.
 4. Asignación de secuencias por sucursal/año mediante contador/bloqueo, además del índice único ya existente.
 5. Bloqueo de entrega ante pruebas obligatorias de calidad fallidas y auditoría de excepciones.
 6. Rechazo de confirmaciones de caja, pagos, stock definitivo y fiscalidad desde sincronización offline.
