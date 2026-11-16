@@ -1,6 +1,6 @@
 # Diccionario de datos — Productos, inventario y costos
 
-Estado: especificación relacional detallada. La migración 0017 materializa controles adicionales de reservas, movimientos, devoluciones y catálogo; los servicios transaccionales y su concurrencia siguen pendientes del backend. PostgreSQL; UUID PK; importes NUMERIC(18,2); cantidades NUMERIC(18,4); instantes TIMESTAMPTZ UTC.
+Estado: especificación relacional detallada. Las migraciones 0017–0019 materializan controles adicionales de reservas, movimientos, devoluciones y catálogo; la prueba SQL 0012 usa fixtures sintéticos y ROLLBACK. Los servicios transaccionales, la concurrencia real y la reconciliación periódica siguen pendientes del backend. PostgreSQL; UUID PK; importes NUMERIC(18,2); cantidades NUMERIC(18,4); instantes TIMESTAMPTZ UTC.
 
 ## 1. `categorias_productos`
 Catálogo jerárquico de categorías.
