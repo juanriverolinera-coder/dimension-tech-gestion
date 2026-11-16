@@ -46,6 +46,7 @@ DECLARE
   v_consumed_reservation_reopen_rejected BOOLEAN := FALSE;
   v_insert_consumed_rejected BOOLEAN := FALSE;
   v_insert_released_rejected BOOLEAN := FALSE;
+  v_insert_expired_rejected BOOLEAN := FALSE;
   v_full_reservation UUID := '20000000-0000-4000-8000-000000000020';
   v_full_movement UUID := '20000000-0000-4000-8000-000000000021';
   v_remaining NUMERIC(18,4);
@@ -206,6 +207,21 @@ BEGIN
 
   IF NOT v_insert_released_rejected THEN
     RAISE EXCEPTION 'Se permitió insertar una reserva directamente como liberada';
+  END IF;
+
+  BEGIN
+    INSERT INTO dimension_tech.inventario_reservas (
+      producto_id, deposito_id, cantidad, orden_id, estado,
+      reservada_por, reservada_en
+    ) VALUES (
+      v_product, v_depot, 1, v_order, 'vencida', v_user, now()
+    );
+  EXCEPTION WHEN check_violation THEN
+    v_insert_expired_rejected := TRUE;
+  END;
+
+  IF NOT v_insert_expired_rejected THEN
+    RAISE EXCEPTION 'Se permitió insertar una reserva directamente como vencida';
   END IF;
 
   BEGIN
