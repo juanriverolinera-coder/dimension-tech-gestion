@@ -37,5 +37,5 @@ dimension-tech:
   auth:
     max-failed-attempts: ${AUTH_MAX_FAILED_ATTEMPTS:5}
     lock-minutes: ${AUTH_LOCK_MINUTES:15}
-    session-hours: ${AUTH_SESSION_HOURS:8}
+    session-max-hours: ${AUTH_SESSION_MAX_HOURS:12}\n    session-idle-minutes: ${AUTH_SESSION_IDLE_MINUTES:60}
     temporary-credential-hours: ${AUTH_TEMPORARY_CREDENTIAL_HOURS:24}
