@@ -640,7 +640,7 @@ class AuthServiceIntegrationTest {
                 login.sessionId());
         java.time.Instant before = jdbc.queryForObject(
                 "SELECT ultima_actividad_en FROM dimension_tech.sesiones WHERE id = ?",
-                java.time.Instant.class, login.sessionId());
+                java.sql.Timestamp.class, login.sessionId()).toInstant();
         assertDoesNotThrow(() -> auth.authenticate(login.accessToken()));
         java.time.Instant after = jdbc.queryForObject(
                 "SELECT ultima_actividad_en FROM dimension_tech.sesiones WHERE id = ?",
