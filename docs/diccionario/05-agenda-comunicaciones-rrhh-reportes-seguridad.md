@@ -815,10 +815,10 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | observaciones | TEXT | Sí |  |
 | ejecutada_por | UUID | No | FK usuarios |
 
-CHECK en alertas y notificaciones: como máximo una referencia tipada; las alertas de sistema pueden no tener entidad vinculada. La restricción SQL debe sumar los indicadores IS NOT NULL de las ocho FK y exigir un total <= 1.
+Integridad materializada en migración 0021 y prueba SQL 0014: `alertas` y `notificaciones` admiten cero o una de sus ocho referencias tipadas; `outbox_eventos` exige exactamente una entre orden, tarea y evento de agenda. Las FK individuales se conservan y el test verifica su presencia, la definición de los CHECK y los casos válidos/rechazados.
 
 ## 7. Pendientes de revisión antes de SQL
-- Los CHECKs de exclusión mutua de alertas y notificaciones ya están especificados; convertirlos en constraints SQL y probar los ocho vínculos.
+
 - Revisar minimización/retención de datos personales, médicos, laborales y de contacto con asesoramiento legal.
 - Definir multiempresa/multisucursal: alcance global, sucursal y aislamiento de datos.
 - Definir el motor de búsqueda de reportes: vistas controladas, no SQL arbitrario.
