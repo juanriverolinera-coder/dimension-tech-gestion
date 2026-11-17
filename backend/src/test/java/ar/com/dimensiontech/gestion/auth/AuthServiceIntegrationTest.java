@@ -658,6 +658,10 @@ class AuthServiceIntegrationTest {
         assertEquals("INACTIVIDAD", jdbc.queryForObject(
                 "SELECT motivo_revocacion FROM dimension_tech.sesiones WHERE id = ?",
                 String.class, login.sessionId()));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.auditoria_eventos
+                 WHERE accion = 'SESION_EXPIRADA' AND entidad_id = ? AND motivo = 'INACTIVIDAD'
+                """, Integer.class, login.sessionId()));
     }
 
     @Test
