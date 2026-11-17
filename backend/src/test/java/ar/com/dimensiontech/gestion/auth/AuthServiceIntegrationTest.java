@@ -578,6 +578,7 @@ class AuthServiceIntegrationTest {
                     dispositivo_id UUID,
                     creada_en TIMESTAMPTZ NOT NULL,
                     expira_en TIMESTAMPTZ NOT NULL,
+                    ultima_actividad_en TIMESTAMPTZ NOT NULL,
                     revocada_en TIMESTAMPTZ,
                     ip_hash BYTEA,
                     motivo_revocacion VARCHAR(32)
