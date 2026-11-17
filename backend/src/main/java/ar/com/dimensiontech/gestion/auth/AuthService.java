@@ -22,7 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthService {
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final Duration LOCK_DURATION = Duration.ofMinutes(15);
-    private static final Duration SESSION_DURATION = Duration.ofHours(8);
+    private static final long MAX_SESSION_HOURS = 12;\n    private static final long MAX_IDLE_MINUTES = 60;
     private static final Duration TEMPORARY_CREDENTIAL_DURATION = Duration.ofHours(24);
     private static final String ACTIVE = "ACTIVO";
     private static final String INACTIVE = "INACTIVO";
@@ -110,7 +110,7 @@ public class AuthService {
                 """, timestamp(now), user.id);
         String rawToken = tokens.generate();
         UUID sessionId = UUID.randomUUID();
-        Instant expiresAt = now.plus(Duration.ofHours(sessionHours));
+        Instant expiresAt = now.plus(Duration.ofHours(Math.min(Math.max(sessionMaxHours, 1), MAX_SESSION_HOURS)));
         jdbc.update("""
                 INSERT INTO dimension_tech.sesiones
                     (id, usuario_id, token_hash, creada_en, expira_en)
@@ -121,22 +121,57 @@ public class AuthService {
         return new LoginResult(rawToken, sessionId, expiresAt, user.mustChange);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public SessionUser authenticate(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) throw unauthorized();
+        byte[] tokenHash = tokens.digest(rawToken);
+        long idleMinutes = Math.min(Math.max(sessionIdleMinutes, 1), MAX_IDLE_MINUTES);
+        long maximumHours = Math.min(Math.max(sessionMaxHours, 1), MAX_SESSION_HOURS);
         List<SessionUser> rows = jdbc.query("""
-                SELECT s.id AS session_id, u.id AS user_id, u.email_login,
-                       u.debe_cambiar_credencial
-                  FROM dimension_tech.sesiones s
-                  JOIN dimension_tech.usuarios u ON u.id = s.usuario_id
-                 WHERE s.token_hash = ? AND s.revocada_en IS NULL
-                   AND s.expira_en > now() AND upper(u.estado) = 'ACTIVO'
+                UPDATE dimension_tech.sesiones s
+                   SET ultima_actividad_en = now()
+                  FROM dimension_tech.usuarios u
+                 WHERE u.id = s.usuario_id
+                   AND s.token_hash = ?
+                   AND s.revocada_en IS NULL
+                   AND s.expira_en > now()
+                   AND s.creada_en > now() - (? * INTERVAL '1 hour')
+                   AND s.ultima_actividad_en > now() - (? * INTERVAL '1 minute')
+                   AND upper(u.estado) = 'ACTIVO'
+                RETURNING s.id AS session_id, u.id AS user_id, u.email_login,
+                          u.debe_cambiar_credencial
                 """, (rs, n) -> new SessionUser(
                     rs.getObject("session_id", UUID.class),
                     rs.getObject("user_id", UUID.class),
                     rs.getString("email_login"),
-                    rs.getBoolean("debe_cambiar_credencial")), tokens.digest(rawToken));
-        if (rows.isEmpty()) throw unauthorized();
+                    rs.getBoolean("debe_cambiar_credencial")),
+                tokenHash, maximumHours, idleMinutes);
+        if (rows.isEmpty()) {
+            List<ExpiredSession> expired = jdbc.query("""
+                    UPDATE dimension_tech.sesiones
+                       SET revocada_en = now(),
+                           motivo_revocacion = CASE
+                               WHEN creada_en <= now() - (? * INTERVAL '1 hour')
+                                 OR expira_en <= now() THEN 'DURACION_MAXIMA'
+                               ELSE 'INACTIVIDAD'
+                           END
+                     WHERE token_hash = ?
+                       AND revocada_en IS NULL
+                       AND (creada_en <= now() - (? * INTERVAL '1 hour')
+                            OR expira_en <= now()
+                            OR ultima_actividad_en <= now() - (? * INTERVAL '1 minute'))
+                    RETURNING id, usuario_id, motivo_revocacion
+                    """, (rs, n) -> new ExpiredSession(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("usuario_id", UUID.class),
+                        rs.getString("motivo_revocacion")),
+                    maximumHours, tokenHash, maximumHours, idleMinutes);
+            for (ExpiredSession session : expired) {
+                audit(session.userId(), "SESION_EXPIRADA", "SEGURIDAD", "sesiones",
+                        session.sessionId(), "EXITO", session.reason());
+            }
+            throw unauthorized();
+        }
         return rows.get(0);
     }
 
@@ -409,6 +444,7 @@ public class AuthService {
 
     public record LoginResult(String accessToken, UUID sessionId, Instant expiresAt, boolean mustChangeCredential) {}
     public record SessionUser(UUID sessionId, UUID userId, String email, boolean mustChangeCredential) {}
+    private record ExpiredSession(UUID sessionId, UUID userId, String reason) {}
     public record CreateUserCommand(UUID personId, UUID employeeId, String email, UUID roleId, UUID branchId) {}
     public record CreatedUser(UUID userId, String email, String temporaryCredential, Instant temporaryCredentialExpiresAt) {}
     public record ResetCredential(UUID userId, String temporaryCredential, Instant expiresAt) {}
