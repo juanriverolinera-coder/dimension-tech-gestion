@@ -304,12 +304,15 @@ La venta confirmada reduce stock incluso si queda saldo a cobrar. Carrito suspen
 - Venta confirmada tiene detalle y snapshots de SKU, descripción, costo, precio, impuestos y moneda.
 - Descuentos manuales requieren permiso y motivo; los límites son configurables por rol.
 - Devolución no borra venta; genera operación inversa, ajuste de cuenta corriente y movimiento de stock solo cuando el producto vuelve físicamente.
+- `inventario_devoluciones` conserva FK tipadas hacia `ventas_detalles` o `compras_recepciones_detalles`; la migración 0017 valida que el origen coincida con el tipo de devolución y la prueba 0012 cubre combinaciones inválidas.
 - Producto devuelto entra en cuarentena hasta inspección.
 - Promociones deben tener vigencia, reglas validadas en backend y auditoría; no ejecutar fórmulas arbitrarias de JSONB.
 - Venta, pago, factura y stock conservan estados independientes y se concilian por referencias.
 
+La migración 0021 materializa los límites numéricos explícitos de cantidades e importes en compras, recepciones, ventas, devoluciones, caja y fiscalidad. Los topes entre documentos (por ejemplo, no recibir ni devolver más de lo pendiente) siguen siendo transaccionales y requieren bloqueo/validación en backend.
+
 ## D. Pendientes antes de migraciones
 - Definir tratamiento exacto de impuestos por renglón y redondeos junto al módulo fiscal/contador.
 - Cerrar numeración de ventas, compras, recepciones y devoluciones por sucursal/año.
-- Resolver integridad FK de devoluciones de inventario hacia venta/recepción con relaciones tipadas.
+
 - Definir si consumidor final se representa como cliente genérico canónico o cliente_id NULL según flujo fiscal; evitar crear múltiples identidades ficticias.
