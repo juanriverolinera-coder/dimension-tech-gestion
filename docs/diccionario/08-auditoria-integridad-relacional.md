@@ -1,15 +1,16 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-Fecha de revisión: 2026-11-16.
+Fecha de revisión: 2026-11-17.
 
-## Estado comprobado del repositorio — 2026-11-16
+## Estado comprobado del repositorio — 2026-11-17
 
-- Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
-- PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago; esa rama apunta actualmente a 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa. No se reabrió ni se modificó PR #2.
-- audit/integridad-relacional apunta a 21b1cf63adf36b95c0dc7ffc56121c97c8d75354. PR #9 está abierta, en borrador y basada en main. PostgreSQL CI run 43876195226 terminó SUCCESS sobre ese SHA; el job creó el esquema desde una base vacía y ejecutó las pruebas SQL 0001–0013, incluida la jerarquía de categorías.
-- La secuencia consolidada de PR #8 está en feature/backend-central-stage3-sync, SHA cc6bfc1793e357f36f2481326760419919c53ec0. PR #8 está abierta y en borrador. PostgreSQL CI run 43876372999 y Backend CI run 43876373057 terminaron SUCCESS sobre ese SHA; la secuencia incluye migraciones 0001–0023 y pruebas SQL 0001–0014. Maven: 44 pruebas, cero fallas, cero errores y cero omitidas; la integración InventoryServiceFullSchemaIntegrationTest pasó contra PostgreSQL.
-- PR #10 y PR #11 continúan abiertas, en borrador y basadas en una base anterior (ef59d18555787afcc1d850ee1624c1cd737d5f44); requieren actualización/rebase antes de integrarse.
-- Esta revisión no fusionó PR, no desplegó y no modificó producción. La CI valida los commits indicados, no una aceptación funcional completa.
+- Repositorio privado; `main` apunta a `11428d695e3168a482b7edf39654b1053493902a`.
+- PR #2 está cerrada y fusionada desde el 2026-11-13 en `research/integraciones-arca-mercadopago`; no se reabrió ni se modificó. La continuidad de esta auditoría se realiza en `audit/integridad-relacional` y PR #9.
+- `audit/integridad-relacional` apunta a `7cd3ee82cfe8362f59909a234573e85c4ee3f391`. PR #9 está abierta, en borrador y apunta a `main`. GitHub Actions PostgreSQL 16 terminó SUCCESS para ese SHA en los runs [44086986927 (pull request)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44086986927) y [44086977195 (push)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44086977195). Ambos aplicaron migraciones 0001–0021 desde una base vacía y ejecutaron pruebas SQL 0001–0014; todos los pasos del job terminaron SUCCESS.
+- PR #9 está 18 commits por delante y 9 por detrás del `main` actual. La base común registrada al abrir la PR es `1d8b98bf7859f324afa4c1871b0a8929ba40c80d`; antes de una revisión final debe reconciliarse con los cambios recientes de `main`. No se hizo rebase ni actualización automática en esta ejecución.
+- PR #8 sigue abierta y en borrador en `feature/backend-central-stage3-sync`, SHA `be709d7fbae22f51b2e9062d0b0c8ce18111e811`. PostgreSQL CI run [43877476759](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43877476759) y Backend CI run [43877476663](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43877476663) terminaron SUCCESS en ese SHA. Esto valida esa revisión de código y sus pruebas, no declara completo el Backend central.
+- PR #10 y PR #11 siguen abiertas y en borrador, basadas en la rama backend; requieren reconciliar su base antes de integrarse.
+- Esta ejecución no fusionó PR, no desplegó y no modificó producción. La CI valida los commits indicados, no una aceptación funcional completa.
 
 ## Hallazgo H-09 — Ciclo de reservas y consumo parcial
 
@@ -37,7 +38,20 @@ Corrección aplicada en migración 0018:
 
 La prueba SQL 0012 agrega escenarios de rechazo para consumo sin reserva, sobreconsumo, cierre prematuro, reapertura y estados iniciales consumida/liberada/vencida, además de un caso válido de consumo total. Todos los fixtures permanecen dentro de BEGIN/ROLLBACK.
 
+## Hallazgo H-11 — Cardinalidad de referencias tipadas y cola offline
+
+La revisión de los diccionarios 05 y 06 encontró reglas explícitas que todavía no estaban materializadas:
+- Una alerta puede tener cero o una entidad relacionada, pero no varias.
+- Una notificación puede tener cero o una entidad relacionada, pero no varias.
+- Cada evento de la cola offline debe referir exactamente una orden, tarea o evento de agenda.
+
+Corrección:
+- Migración 0021 agrega CHECKs con `num_nonnulls` para las ocho FK tipadas de `alertas` y `notificaciones`, y exige exactamente una de las tres referencias en `outbox_eventos`.
+- Prueba SQL 0014 usa fixtures sintéticos y ROLLBACK; verifica que se conserven las ocho FK de cada tabla, que las definiciones cubran las columnas previstas, que se acepten cero/una referencia donde corresponde y que se rechacen múltiples referencias o ausencia de origen en outbox.
+- La autorización de eventos offline y la prohibición de confirmar pagos, caja, stock o fiscalidad offline siguen siendo reglas del backend; el CHECK solo valida la cardinalidad del origen.
+
 ## Reglas materializadas en SQL
+- Referencias tipadas: alertas y notificaciones admiten como máximo una de ocho FK; outbox exige exactamente una entre orden, tarea y agenda (migración 0021, prueba 0014).
 
 - Existencias no negativas y disponibilidad igual a físico menos reservado menos bloqueado.
 - Cantidad positiva y sentido válido de movimiento.
@@ -91,8 +105,8 @@ La prueba SQL 0012 agrega escenarios de rechazo para consumo sin reserva, sobrec
 
 ## Criterio de cierre de integridad y avance del Backend central
 
-La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0020 y pruebas SQL 0001–0013 pasaron en el head 21b1cf63adf36b95c0dc7ffc56121c97c8d75354 (run 43876195226). La secuencia consolidada que acompaña al Backend tiene migraciones 0001–0023 y pruebas 0001–0014 verificadas en el head cc6bfc1793e357f36f2481326760419919c53ec0: PostgreSQL run 43876372999 y Backend run 43876373057, ambos SUCCESS.
+La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0021 y pruebas SQL 0001–0014 pasaron en el commit `7cd3ee82cfe8362f59909a234573e85c4ee3f391`, con SUCCESS en los runs 44086986927 (pull request) y 44086977195 (push). Los jobs aplicaron todas las migraciones y ejecutaron todas las pruebas declaradas, incluida la nueva cardinalidad de referencias tipadas.
 
-Esto valida la estructura SQL y los escenarios declarados, pero no cierra por sí solo las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. Antes de declarar cerrada la base deben quedar clasificadas y verificadas las restricciones que corresponden al motor SQL; las reglas que requieren bloqueo, autorización o coordinación entre módulos deben quedar documentadas como contratos backend, sin inventar políticas.
+La CI confirma las restricciones estructurales incluidas en estas migraciones. No cierra por sí sola las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. Antes de declarar cerrada la base deben quedar clasificadas y verificadas todas las restricciones que corresponden al motor SQL; las reglas que requieren bloqueo, autorización o coordinación entre módulos deben quedar documentadas como contratos backend, sin inventar políticas. La PR #9 también debe reconciliar sus nueve commits de atraso respecto del `main` actual antes de la revisión final.
 
-El Backend central ya existe como trabajo en curso en PR #8. Su CI aprobada no significa que la etapa esté completa. No ampliar ni aceptar funcionalidad adicional hasta cerrar el gate de integridad y resolver las reglas pendientes aplicables. Mantener PR #8 y PR #9 abiertas; no fusionar ni desplegar sin aprobación explícita.
+El Backend central continúa como trabajo en curso en PR #8 y PR #3. La CI aprobada de PR #8 no significa que la etapa esté completa ni que sus integraciones externas estén conectadas. No ampliar ni aceptar funcionalidad adicional hasta cerrar el gate de integridad y resolver las reglas pendientes aplicables. Mantener las PR abiertas; no fusionar ni desplegar sin aprobación explícita.
