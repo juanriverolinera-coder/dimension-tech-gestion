@@ -55,7 +55,7 @@ ALTER TABLE dimension_tech.promociones
   CHECK (
     valor >= 0
     AND (usos_maximos IS NULL OR usos_maximos >= 1)
-    AND (tipo <> 'importe_fijo' OR moneda IS NOT NULL)
+    AND (tipo <> 'importe_fijo' OR NULLIF(btrim(moneda), '') IS NOT NULL)
   );
 
 ALTER TABLE dimension_tech.ventas_devoluciones_detalles
@@ -120,5 +120,9 @@ ALTER TABLE dimension_tech.pruebas_restauracion
     (rto_minutos IS NULL OR rto_minutos >= 0)
     AND (rpo_minutos IS NULL OR rpo_minutos >= 0)
   );
+
+ALTER TABLE dimension_tech.ventas_descuentos
+  ADD CONSTRAINT ck_ventas_descuentos_importe_motivo
+  CHECK (importe >= 0 AND (tipo <> 'manual' OR NULLIF(btrim(motivo), '') IS NOT NULL));
 
 COMMIT;

@@ -309,7 +309,7 @@ La venta confirmada reduce stock incluso si queda saldo a cobrar. Carrito suspen
 - Promociones deben tener vigencia, reglas validadas en backend y auditoría; no ejecutar fórmulas arbitrarias de JSONB.
 - Venta, pago, factura y stock conservan estados independientes y se concilian por referencias.
 
-La migración 0021 materializa los límites numéricos explícitos de cantidades e importes en compras, recepciones, ventas, devoluciones, caja y fiscalidad. Los topes entre documentos (por ejemplo, no recibir ni devolver más de lo pendiente) siguen siendo transaccionales y requieren bloqueo/validación en backend.
+La migración 0021 materializa los límites numéricos explícitos de cantidades e importes en compras, recepciones, ventas, descuentos manuales, devoluciones, caja y fiscalidad. Los topes entre documentos (por ejemplo, no recibir ni devolver más de lo pendiente) siguen siendo transaccionales y requieren bloqueo/validación en backend.
 
 ## D. Pendientes antes de migraciones
 - Definir tratamiento exacto de impuestos por renglón y redondeos junto al módulo fiscal/contador.

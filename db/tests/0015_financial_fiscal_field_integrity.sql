@@ -19,6 +19,7 @@ BEGIN
       ('dimension_tech.ventas'::regclass, 'ck_ventas_importes_no_negativos', ARRAY['subtotal','descuentos','impuestos','total']::text[]),
       ('dimension_tech.ventas_detalles'::regclass, 'ck_ventas_detalles_importes_cantidades', ARRAY['cantidad','costo_unitario_snapshot','precio_unitario','descuento_unitario','impuesto_unitario','subtotal']::text[]),
       ('dimension_tech.promociones'::regclass, 'ck_promociones_valor_usos_moneda', ARRAY['valor','usos_maximos','importe_fijo','moneda']::text[]),
+      ('dimension_tech.ventas_descuentos'::regclass, 'ck_ventas_descuentos_importe_motivo', ARRAY['importe','manual','motivo']::text[]),
       ('dimension_tech.ventas_devoluciones_detalles'::regclass, 'ck_ventas_devoluciones_detalles_cantidad_importe', ARRAY['cantidad','importe_reintegrado']::text[]),
       ('dimension_tech.caja_sesiones'::regclass, 'ck_caja_sesiones_fondo_inicial_no_negativo', ARRAY['fondo_inicial']::text[]),
       ('dimension_tech.caja_cierres'::regclass, 'ck_caja_cierres_diferencia_requiere_motivo', ARRAY['diferencia','motivo_diferencia']::text[]),
