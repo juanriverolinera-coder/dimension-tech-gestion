@@ -815,7 +815,7 @@ Append-only. Auditar lecturas/exportaciones sensibles y denegaciones; nunca regi
 | observaciones | TEXT | Sí |  |
 | ejecutada_por | UUID | No | FK usuarios |
 
-Integridad materializada en migración 0021 y prueba SQL 0014: `alertas` y `notificaciones` admiten cero o una de sus ocho referencias tipadas; `outbox_eventos` exige exactamente una entre orden, tarea y evento de agenda. Las FK individuales se conservan y el test verifica su presencia, la definición de los CHECK y los casos válidos/rechazados.
+Integridad materializada en migración 0002 y verificada por la prueba SQL 0014: `alertas` y `notificaciones` admiten cero o una de sus ocho referencias tipadas; `outbox_eventos` exige exactamente una entre orden, tarea y evento de agenda. Las FK individuales se conservan y el test verifica su presencia, la definición de los CHECK y los casos válidos/rechazados.
 
 ## 7. Pendientes de revisión antes de SQL
 

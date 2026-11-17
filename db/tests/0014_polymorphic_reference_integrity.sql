@@ -54,7 +54,7 @@ BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_definition
     FROM pg_constraint
    WHERE conrelid = 'dimension_tech.alertas'::regclass
-     AND conname = 'ck_alertas_referencia_tipada_max_una';
+     AND conname = 'ck_alerta_max_un_referente';
   IF v_definition IS NULL OR position('num_nonnulls' IN lower(v_definition)) = 0 THEN
     RAISE EXCEPTION 'Falta el CHECK de referencias tipadas de alertas';
   END IF;
@@ -67,7 +67,7 @@ BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_definition
     FROM pg_constraint
    WHERE conrelid = 'dimension_tech.notificaciones'::regclass
-     AND conname = 'ck_notificaciones_referencia_tipada_max_una';
+     AND conname = 'ck_notificacion_max_un_referente';
   IF v_definition IS NULL OR position('num_nonnulls' IN lower(v_definition)) = 0 THEN
     RAISE EXCEPTION 'Falta el CHECK de referencias tipadas de notificaciones';
   END IF;
@@ -80,7 +80,7 @@ BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_definition
     FROM pg_constraint
    WHERE conrelid = 'dimension_tech.outbox_eventos'::regclass
-     AND conname = 'ck_outbox_eventos_referencia_tipada_exactamente_una';
+     AND conname = 'ck_outbox_un_origen';
   IF v_definition IS NULL
      OR position('orden_id' IN lower(v_definition)) = 0
      OR position('tarea_id' IN lower(v_definition)) = 0

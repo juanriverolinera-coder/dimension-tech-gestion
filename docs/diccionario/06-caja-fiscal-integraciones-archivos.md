@@ -418,10 +418,10 @@ Relaciones de archivos: no se crea una tabla genérica `archivos_relaciones`. Lo
 | estado | VARCHAR(16) | No | pendiente, sincronizado, conflicto, rechazado |
 | detalle_conflicto | TEXT | Sí |  |
 
-La migración 0021 materializa `CHECK (num_nonnulls(orden_id, tarea_id, agenda_evento_id) = 1)` y la prueba SQL 0014 valida el caso válido y los rechazos de cero o múltiples referencias. Offline: solo consultas cacheadas y borradores operativos autorizados; no confirmar cobros, caja, stock ni fiscalidad. La autorización, el contenido permitido, UUID por evento/usuario/dispositivo, timestamp, deduplicación y resolución explícita de conflictos quedan en el contrato backend.
+La migración 0002 materializa `CHECK (num_nonnulls(orden_id, tarea_id, agenda_evento_id) = 1)` y la prueba SQL 0014 valida el caso válido y los rechazos de cero o múltiples referencias. Offline: solo consultas cacheadas y borradores operativos autorizados; no confirmar cobros, caja, stock ni fiscalidad. La autorización, el contenido permitido, UUID por evento/usuario/dispositivo, timestamp, deduplicación y resolución explícita de conflictos quedan en el contrato backend.
 
 ## 6. Pendientes antes de migraciones
-- Revisar las demás tablas/campos con relación origen polimórfica; `alertas`, `notificaciones` y `outbox_eventos` ya conservan FK tipadas y cardinalidad validada por migración 0021.
+- Revisar las demás tablas/campos con relación origen polimórfica; `alertas`, `notificaciones` y `outbox_eventos` ya conservan FK tipadas y cardinalidad validada por migración 0002.
 - Completar modelo de secuencias por documento y sucursal.
 - Definir retención y cifrado de snapshots fiscales, documentos laborales y archivos de identidad.
 - Verificar contratos API vigentes para ARCA, Point y WhatsApp antes de codificar adaptadores.

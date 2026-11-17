@@ -1,6 +1,6 @@
 # Diccionario de datos — Productos, inventario y costos
 
-Estado: especificación relacional detallada. Las migraciones 0017–0021 materializan controles adicionales de reservas, movimientos, devoluciones, catálogo, jerarquía acíclica y referencias tipadas; las pruebas SQL 0012–0014 usan fixtures sintéticos y ROLLBACK. Los servicios transaccionales, la concurrencia real y la reconciliación periódica siguen pendientes del backend. PostgreSQL; UUID PK; importes NUMERIC(18,2); cantidades NUMERIC(18,4); instantes TIMESTAMPTZ UTC.
+Estado: especificación relacional detallada. Las migraciones 0017–0020 materializan controles adicionales de reservas, movimientos, devoluciones, catálogo y jerarquía acíclica; las pruebas SQL 0012–0014 usan fixtures sintéticos y ROLLBACK. Los servicios transaccionales, la concurrencia real y la reconciliación periódica siguen pendientes del backend. PostgreSQL; UUID PK; importes NUMERIC(18,2); cantidades NUMERIC(18,4); instantes TIMESTAMPTZ UTC.
 
 ## 1. `categorias_productos`
 Catálogo jerárquico de categorías.
