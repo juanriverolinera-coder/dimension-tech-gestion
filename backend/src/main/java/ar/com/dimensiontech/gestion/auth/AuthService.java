@@ -110,12 +110,12 @@ public class AuthService {
                 """, timestamp(now), user.id);
         String rawToken = tokens.generate();
         UUID sessionId = UUID.randomUUID();
-        Instant expiresAt = now.plus(Duration.ofHours(Math.min(Math.max(sessionMaxHours, 1), MAX_SESSION_HOURS)));
+        Instant expiresAt = now.plus(sessionMaximumDuration(sessionMaxHours));
         jdbc.update("""
                 INSERT INTO dimension_tech.sesiones
-                    (id, usuario_id, token_hash, creada_en, expira_en)
-                VALUES (?, ?, ?, ?, ?)
-                """, sessionId, user.id, tokens.digest(rawToken), timestamp(now), timestamp(expiresAt));
+                    (id, usuario_id, token_hash, creada_en, expira_en, ultima_actividad_en)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, sessionId, user.id, tokens.digest(rawToken), timestamp(now), timestamp(expiresAt), timestamp(now));
         recordAttempt(loginHash, user.id, "EXITO", now);
         audit(user.id, "LOGIN_EXITOSO", "SEGURIDAD", "sesiones", sessionId, "EXITO", null);
         return new LoginResult(rawToken, sessionId, expiresAt, user.mustChange);
@@ -125,8 +125,8 @@ public class AuthService {
     public SessionUser authenticate(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) throw unauthorized();
         byte[] tokenHash = tokens.digest(rawToken);
-        long idleMinutes = Math.min(Math.max(sessionIdleMinutes, 1), MAX_IDLE_MINUTES);
-        long maximumHours = Math.min(Math.max(sessionMaxHours, 1), MAX_SESSION_HOURS);
+        long idleMinutes = idleTimeout(sessionIdleMinutes).toMinutes();
+        long maximumHours = sessionMaximumDuration(sessionMaxHours).toHours();
         List<SessionUser> rows = jdbc.query("""
                 UPDATE dimension_tech.sesiones s
                    SET ultima_actividad_en = now()
@@ -435,6 +435,14 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email de acceso inválido");
         }
         return email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    static Duration sessionMaximumDuration(long configuredHours) {
+        return Duration.ofHours(Math.min(Math.max(configuredHours, 1), MAX_SESSION_HOURS));
+    }
+
+    static Duration idleTimeout(long configuredMinutes) {
+        return Duration.ofMinutes(Math.min(Math.max(configuredMinutes, 1), MAX_IDLE_MINUTES));
     }
 
     private Timestamp timestamp(Instant value) { return value == null ? null : Timestamp.from(value); }
