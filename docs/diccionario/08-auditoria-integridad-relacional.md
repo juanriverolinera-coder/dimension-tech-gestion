@@ -6,10 +6,10 @@ Fecha de revisión: 2026-11-17.
 
 - Repositorio privado; `main` apunta a `11428d695e3168a482b7edf39654b1053493902a`.
 - PR #2 está cerrada y fusionada desde el 2026-11-13 en `research/integraciones-arca-mercadopago`; no se reabrió ni se modificó. La continuidad de esta auditoría se realiza en `audit/integridad-relacional` y PR #9.
-- `audit/integridad-relacional` apunta a `7cd3ee82cfe8362f59909a234573e85c4ee3f391`. PR #9 está abierta, en borrador y apunta a `main`. GitHub Actions PostgreSQL 16 terminó SUCCESS para ese SHA en los runs [44086986927 (pull request)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44086986927) y [44086977195 (push)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44086977195). Ambos aplicaron migraciones 0001–0021 desde una base vacía y ejecutaron pruebas SQL 0001–0014; todos los pasos del job terminaron SUCCESS.
-- PR #9 está 18 commits por delante y 9 por detrás del `main` actual. La base común registrada al abrir la PR es `1d8b98bf7859f324afa4c1871b0a8929ba40c80d`; antes de una revisión final debe reconciliarse con los cambios recientes de `main`. No se hizo rebase ni actualización automática en esta ejecución.
-- PR #8 sigue abierta y en borrador en `feature/backend-central-stage3-sync`, SHA `be709d7fbae22f51b2e9062d0b0c8ce18111e811`. PostgreSQL CI run [43877476759](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43877476759) y Backend CI run [43877476663](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43877476663) terminaron SUCCESS en ese SHA. Esto valida esa revisión de código y sus pruebas, no declara completo el Backend central.
-- PR #10 y PR #11 siguen abiertas y en borrador, basadas en la rama backend; requieren reconciliar su base antes de integrarse.
+- `audit/integridad-relacional` apunta a `bf27d41b9c2b140ecc4acfde2a77731309bce42c`. PR #9 está abierta, en borrador y apunta a `main`. GitHub Actions PostgreSQL 16 terminó SUCCESS para ese SHA en los runs [44088195014 (pull request)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44088195014) y [44088183458 (push)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44088183458). Ambos aplicaron migraciones 0001–0021 desde una base vacía y ejecutaron pruebas SQL 0001–0015; todos los pasos terminaron SUCCESS.
+- PR #9 está 22 commits por delante y 9 por detrás del `main` actual. La base común registrada al abrir la PR es `1d8b98bf7859f324afa4c1871b0a8929ba40c80d`. Los nueve commits nuevos de `main` incluyen saneamiento de información específica de instalación y neutralización de referencias comerciales en documentación; deben preservarse al reconciliar. No se hizo rebase ni actualización automática.
+- PR #8 sigue abierta y en borrador en `feature/backend-central-stage3-sync`, SHA `be709d7fbae22f51b2e9062d0b0c8ce18111e811`. PostgreSQL CI run [43877476759](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43877476759) y Backend CI run [43877476663](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43877476663) terminaron SUCCESS en ese SHA. La migración 0021 de esta rama deberá renumerarse al consolidar con la secuencia de PR #8 (que ya tiene su propia 0021–0023).
+- PR #3 (base Spring Boot) sigue abierta y en borrador. PR #10 y PR #11 también siguen abiertas y en borrador, basadas en la rama backend.
 - Esta ejecución no fusionó PR, no desplegó y no modificó producción. La CI valida los commits indicados, no una aceptación funcional completa.
 
 ## Hallazgo H-09 — Ciclo de reservas y consumo parcial
@@ -40,18 +40,27 @@ La prueba SQL 0012 agrega escenarios de rechazo para consumo sin reserva, sobrec
 
 ## Hallazgo H-11 — Cardinalidad de referencias tipadas y cola offline
 
-La revisión de los diccionarios 05 y 06 encontró reglas explícitas que todavía no estaban materializadas:
-- Una alerta puede tener cero o una entidad relacionada, pero no varias.
-- Una notificación puede tener cero o una entidad relacionada, pero no varias.
-- Cada evento de la cola offline debe referir exactamente una orden, tarea o evento de agenda.
+La regla estaba ya materializada en la migración 0002, pero no había una prueba dedicada que verificara su definición y comportamiento:
+- `alertas` y `notificaciones` admiten cero o una de sus ocho referencias tipadas.
+- `outbox_eventos` exige exactamente una referencia entre orden, tarea y evento de agenda.
 
-Corrección:
-- Migración 0021 agrega CHECKs con `num_nonnulls` para las ocho FK tipadas de `alertas` y `notificaciones`, y exige exactamente una de las tres referencias en `outbox_eventos`.
-- Prueba SQL 0014 usa fixtures sintéticos y ROLLBACK; verifica que se conserven las ocho FK de cada tabla, que las definiciones cubran las columnas previstas, que se acepten cero/una referencia donde corresponde y que se rechacen múltiples referencias o ausencia de origen en outbox.
+Corrección de cobertura:
+- No se agregó una migración duplicada: se conservaron los CHECK existentes `ck_alerta_max_un_referente`, `ck_notificacion_max_un_referente` y `ck_outbox_un_origen`.
+- La prueba SQL 0014 usa fixtures sintéticos y ROLLBACK; verifica las ocho FK de ambas tablas, que los CHECK contemplen las columnas, que se acepten los casos válidos y que se rechacen múltiples referencias o ausencia de origen en outbox.
 - La autorización de eventos offline y la prohibición de confirmar pagos, caja, stock o fiscalidad offline siguen siendo reglas del backend; el CHECK solo valida la cardinalidad del origen.
 
+## Hallazgo H-12 — Límites numéricos y condiciones de importes
+
+La revisión de los diccionarios 04 y 06 encontró reglas de campo explícitas que no estaban materializadas en SQL.
+
+Corrección:
+- Migración 0021 agrega 21 CHECKs para cantidades e importes de solicitudes/órdenes de compra, recepciones, facturas de proveedor, ventas, descuentos, devoluciones, caja, gastos, tipos de cambio, puntos de venta fiscales, comprobantes, archivos y restauraciones.
+- La prueba SQL 0015 verifica la existencia y columnas de las 21 definiciones; además rechaza tasa no positiva, override sin motivo y tamaño negativo de copia, acepta tamaño cero y termina con ROLLBACK.
+- No se impusieron topes entre documentos ni fórmulas fiscales: esos límites requieren bloqueo transaccional, contrato fiscal o decisión funcional.
+
 ## Reglas materializadas en SQL
-- Referencias tipadas: alertas y notificaciones admiten como máximo una de ocho FK; outbox exige exactamente una entre orden, tarea y agenda (migración 0021, prueba 0014).
+- Referencias tipadas: alertas y notificaciones admiten como máximo una de ocho FK; outbox exige exactamente una entre orden, tarea y agenda (migración 0002, prueba 0014).
+- Límites de cantidades/importes documentados para compras, ventas, caja y fiscalidad (migración 0021, prueba 0015).
 
 - Existencias no negativas y disponibilidad igual a físico menos reservado menos bloqueado.
 - Cantidad positiva y sentido válido de movimiento.
@@ -105,8 +114,17 @@ Corrección:
 
 ## Criterio de cierre de integridad y avance del Backend central
 
-La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0021 y pruebas SQL 0001–0014 pasaron en el commit `7cd3ee82cfe8362f59909a234573e85c4ee3f391`, con SUCCESS en los runs 44086986927 (pull request) y 44086977195 (push). Los jobs aplicaron todas las migraciones y ejecutaron todas las pruebas declaradas, incluida la nueva cardinalidad de referencias tipadas.
+La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0021 y pruebas SQL 0001–0015 pasaron en el commit `bf27d41b9c2b140ecc4acfde2a77731309bce42c`, con SUCCESS en los runs 44088195014 (pull request) y 44088183458 (push). Los jobs aplicaron todas las migraciones y ejecutaron todas las pruebas declaradas, incluidas las pruebas de reservas, referencias tipadas y límites numéricos/fiscales.
 
-La CI confirma las restricciones estructurales incluidas en estas migraciones. No cierra por sí sola las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. Antes de declarar cerrada la base deben quedar clasificadas y verificadas todas las restricciones que corresponden al motor SQL; las reglas que requieren bloqueo, autorización o coordinación entre módulos deben quedar documentadas como contratos backend, sin inventar políticas. La PR #9 también debe reconciliar sus nueve commits de atraso respecto del `main` actual antes de la revisión final.
+La CI confirma las restricciones estructurales implementadas y probadas en esta rama. No cierra por sí sola las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. La PR #9 debe reconciliar sus nueve commits de atraso respecto de `main`, preservando los cambios de privacidad y neutralización de datos específicos de instalación, antes de una revisión final.
+
+Pendientes de cierre de integridad:
+- Bloqueo de existencias y actualización atómica de reserva, movimiento y proyección; concurrencia real y reconciliación periódica.
+- Política de vencimiento de reservas y tratamiento de productos sin control de stock o excepción de stock negativo.
+- Unicidad de sesiones de caja abiertas, sujeta a definir la excepción configurable.
+- Unicidad temporal de puntos de venta/comprobantes por emisor y ambiente, sujeta a definir la clave fiscal y estados válidos.
+- Secuencias de documentos por sucursal/año aún no cubiertas.
+- Revisión de otras relaciones polimórficas y retención/cifrado de datos y archivos.
+- Decisiones funcionales: tarifas Comisión/Gremio, redondeos, anticipos, saldos a favor, pagos mixtos, devoluciones parciales y catálogo de medios de pago.
 
 El Backend central continúa como trabajo en curso en PR #8 y PR #3. La CI aprobada de PR #8 no significa que la etapa esté completa ni que sus integraciones externas estén conectadas. No ampliar ni aceptar funcionalidad adicional hasta cerrar el gate de integridad y resolver las reglas pendientes aplicables. Mantener las PR abiertas; no fusionar ni desplegar sin aprobación explícita.

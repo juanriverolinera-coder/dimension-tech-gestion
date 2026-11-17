@@ -420,10 +420,12 @@ Relaciones de archivos: no se crea una tabla genérica `archivos_relaciones`. Lo
 
 La migración 0002 materializa `CHECK (num_nonnulls(orden_id, tarea_id, agenda_evento_id) = 1)` y la prueba SQL 0014 valida el caso válido y los rechazos de cero o múltiples referencias. Offline: solo consultas cacheadas y borradores operativos autorizados; no confirmar cobros, caja, stock ni fiscalidad. La autorización, el contenido permitido, UUID por evento/usuario/dispositivo, timestamp, deduplicación y resolución explícita de conflictos quedan en el contrato backend.
 
-La migración 0021 materializa los CHECKs de campo explícitos: fondo inicial no negativo, motivo obligatorio ante diferencia de caja, gastos positivos, tasa de cambio positiva y motivo para overrides, punto de venta positivo, importes fiscales no negativos, detalle fiscal con cantidad positiva, intentos fiscales desde 1 y tamaños/tiempos no negativos. La prueba SQL 0015 verifica las 20 definiciones y prueba rechazos/bordes con fixtures sintéticos y ROLLBACK.
+La migración 0021 materializa los CHECKs de campo explícitos: fondo inicial no negativo, motivo obligatorio ante diferencia de caja, gastos positivos, tasa de cambio positiva y motivo para overrides, punto de venta positivo, importes fiscales no negativos, detalle fiscal con cantidad positiva, intentos fiscales desde 1 y tamaños/tiempos no negativos. La prueba SQL 0015 verifica las 21 definiciones y prueba rechazos/bordes con fixtures sintéticos y ROLLBACK.
 
 ## 6. Pendientes antes de migraciones
 - Revisar las demás tablas/campos con relación origen polimórfica; `alertas`, `notificaciones` y `outbox_eventos` ya conservan FK tipadas y cardinalidad validada por migración 0002.
+- Definir la política para permitir o no sesiones abiertas simultáneas por caja/puesto y el alcance de la excepción configurable antes de agregar unicidad parcial.
+- Definir la clave y los estados que participan en la unicidad temporal de puntos de venta/comprobantes fiscales por emisor y ambiente; depende de la habilitación y contrato ARCA.
 - Completar modelo de secuencias por documento y sucursal.
 - Definir retención y cifrado de snapshots fiscales, documentos laborales y archivos de identidad.
 - Verificar contratos API vigentes para ARCA, Point y WhatsApp antes de codificar adaptadores.
