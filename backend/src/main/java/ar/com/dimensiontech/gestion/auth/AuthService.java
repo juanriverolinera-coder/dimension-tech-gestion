@@ -22,7 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthService {
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final Duration LOCK_DURATION = Duration.ofMinutes(15);
-    private static final long MAX_SESSION_HOURS = 12;\n    private static final long MAX_IDLE_MINUTES = 60;
+    private static final long MAX_SESSION_HOURS = 12;
+    private static final long MAX_IDLE_MINUTES = 60;
     private static final Duration TEMPORARY_CREDENTIAL_DURATION = Duration.ofHours(24);
     private static final String ACTIVE = "ACTIVO";
     private static final String INACTIVE = "INACTIVO";
@@ -37,8 +38,10 @@ public class AuthService {
     private int maxFailedAttempts;
     @Value("${dimension-tech.auth.lock-minutes:15}")
     private long lockMinutes;
-    @Value("${dimension-tech.auth.session-hours:8}")
-    private long sessionHours;
+    @Value("${dimension-tech.auth.session-max-hours:12}")
+    private long sessionMaxHours;
+    @Value("${dimension-tech.auth.session-idle-minutes:60}")
+    private long sessionIdleMinutes;
     @Value("${dimension-tech.auth.temporary-credential-hours:24}")
     private long temporaryCredentialHours;
 
