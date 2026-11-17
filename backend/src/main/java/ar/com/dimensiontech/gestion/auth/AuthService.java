@@ -124,7 +124,7 @@ public class AuthService {
         return new LoginResult(rawToken, sessionId, expiresAt, user.mustChange);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public SessionUser authenticate(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) throw unauthorized();
         byte[] tokenHash = tokens.digest(rawToken);
