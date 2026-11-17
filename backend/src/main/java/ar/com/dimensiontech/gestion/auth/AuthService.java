@@ -138,8 +138,8 @@ public class AuthService {
                    AND s.token_hash = ?
                    AND s.revocada_en IS NULL
                    AND s.expira_en > now()
-                   AND s.creada_en > now() - (? * INTERVAL '1 hour')
-                   AND s.ultima_actividad_en > now() - (? * INTERVAL '1 minute')
+                   AND s.creada_en > now() - make_interval(hours => ?::int)
+                   AND s.ultima_actividad_en > now() - make_interval(mins => ?::int)
                    AND upper(u.estado) = 'ACTIVO'
                 RETURNING s.id AS session_id, u.id AS user_id, u.email_login,
                           u.debe_cambiar_credencial
@@ -154,15 +154,15 @@ public class AuthService {
                     UPDATE dimension_tech.sesiones
                        SET revocada_en = now(),
                            motivo_revocacion = CASE
-                               WHEN creada_en <= now() - (? * INTERVAL '1 hour')
+                               WHEN creada_en <= now() - make_interval(hours => ?::int)
                                  OR expira_en <= now() THEN 'DURACION_MAXIMA'
                                ELSE 'INACTIVIDAD'
                            END
                      WHERE token_hash = ?
                        AND revocada_en IS NULL
-                       AND (creada_en <= now() - (? * INTERVAL '1 hour')
+                       AND (creada_en <= now() - make_interval(hours => ?::int)
                             OR expira_en <= now()
-                            OR ultima_actividad_en <= now() - (? * INTERVAL '1 minute'))
+                            OR ultima_actividad_en <= now() - make_interval(mins => ?::int))
                     RETURNING id, usuario_id, motivo_revocacion
                     """, (rs, n) -> new ExpiredSession(
                         rs.getObject("id", UUID.class),
