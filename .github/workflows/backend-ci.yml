@@ -50,6 +50,11 @@ jobs:
         run: |
           test -n "$(find db/migrations -maxdepth 1 -name '*.sql' -print -quit)"
           echo "Validating migrations committed in ${GITHUB_SHA}"
+      - name: Validate sales refund payment allocation schema
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0012_sales_refund_payment_allocations.sql
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
