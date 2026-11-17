@@ -31,7 +31,8 @@ class FullSchemaSmokeTest {
                     "inventario_existencias", "inventario_reservas", "inventario_movimientos",
                     "presupuestos", "presupuesto_versiones", "ordenes_compra",
                     "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
-                    "ventas", "ventas_detalles", "operaciones_pago", "documentos_cuenta_corriente",
+                    "ventas", "ventas_detalles", "ventas_devoluciones", "ventas_devoluciones_detalles",
+                    "ventas_devoluciones_pagos", "operaciones_pago", "documentos_cuenta_corriente",
                     "proveedores", "proveedor_contactos", "proveedor_facturas",
                     "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",
                     "conciliaciones_bancarias", "conciliaciones_bancarias_detalles")) {
@@ -90,7 +91,9 @@ class FullSchemaSmokeTest {
                     "ck_movimiento_inventario_tipo_sentido_origen",
                     "ck_reserva_inventario_estado",
                     "ck_reserva_inventario_liberacion",
-                    "ck_inventario_devoluciones_tipo_origen")) {
+                    "ck_inventario_devoluciones_tipo_origen",
+                    "ck_ventas_devoluciones_tipo_reintegro",
+                    "ck_ventas_devoluciones_detalles_cantidad_importe")) {
                 assertTrue(constraintExists(connection, constraint),
                         "Falta constraint " + constraint);
             }
@@ -112,7 +115,9 @@ class FullSchemaSmokeTest {
                     "uq_conciliacion_detalle_clave_externa",
                     "uq_conciliacion_detalle_movimiento",
                     "ix_caja_movimientos_sesion_medio",
-                    "uq_caja_cierres_detalle_medio")) {
+                    "uq_caja_cierres_detalle_medio",
+                    "uq_ventas_devoluciones_pagos_idempotencia",
+                    "uq_ventas_devoluciones_pagos_reintegro")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }
