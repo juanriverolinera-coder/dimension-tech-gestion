@@ -633,6 +633,48 @@ class AuthServiceIntegrationTest {
         adminSession = auth.authenticate(login.accessToken());
     }
 
+    @Test
+    void activeRequestsRefreshSessionActivity() {
+        AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
+        jdbc.update("UPDATE dimension_tech.sesiones SET ultima_actividad_en = now() - INTERVAL '5 minutes' WHERE id = ?",
+                login.sessionId());
+        java.time.Instant before = jdbc.queryForObject(
+                "SELECT ultima_actividad_en FROM dimension_tech.sesiones WHERE id = ?",
+                java.time.Instant.class, login.sessionId());
+        assertDoesNotThrow(() -> auth.authenticate(login.accessToken()));
+        java.time.Instant after = jdbc.queryForObject(
+                "SELECT ultima_actividad_en FROM dimension_tech.sesiones WHERE id = ?",
+                java.time.Instant.class, login.sessionId());
+        assertTrue(after.isAfter(before));
+    }
+
+    @Test
+    void sessionIsRevokedAfterSixtyMinutesOfInactivityIncludingAdministrator() {
+        AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
+        jdbc.update("UPDATE dimension_tech.sesiones SET ultima_actividad_en = now() - INTERVAL '61 minutes' WHERE id = ?",
+                login.sessionId());
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(login.accessToken()));
+        assertEquals("INACTIVIDAD", jdbc.queryForObject(
+                "SELECT motivo_revocacion FROM dimension_tech.sesiones WHERE id = ?",
+                String.class, login.sessionId()));
+    }
+
+    @Test
+    void sessionIsRevokedAfterTwelveHoursEvenWhenRecentlyActive() {
+        AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET creada_en = now() - INTERVAL '13 hours',
+                       expira_en = now() + INTERVAL '1 hour',
+                       ultima_actividad_en = now()
+                 WHERE id = ?
+                """, login.sessionId());
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(login.accessToken()));
+        assertEquals("DURACION_MAXIMA", jdbc.queryForObject(
+                "SELECT motivo_revocacion FROM dimension_tech.sesiones WHERE id = ?",
+                String.class, login.sessionId()));
+    }
+
     private record TreasuryFixture(UUID branchId, UUID boxId, UUID sessionId,
                                    UUID cashAccountId, UUID bankAccountId) {}
 
