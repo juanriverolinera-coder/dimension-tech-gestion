@@ -30,6 +30,12 @@ public class ArcaFiscalCatalogService {
         return catalogs().receiverConditions();
     }
 
+    public List<FiscalCatalogEntry> receiverVatConditions(String voucherClass) {
+        if (voucherClass == null || voucherClass.isBlank()) return receiverVatConditions();
+        return catalogs().receiverConditions().stream()
+                .filter(entry -> voucherClass.equalsIgnoreCase(entry.voucherClass())).toList();
+    }
+
     public void validate(AuthorizeVoucher voucher) {
         Snapshot current = catalogs();
         Set<Integer> rateIds = current.vatRates().stream().map(FiscalCatalogEntry::id).collect(Collectors.toSet());
