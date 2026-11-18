@@ -70,13 +70,15 @@ public class ArcaInstallationRemoteVerificationService {
 
             jdbc.update("""
                     UPDATE dimension_tech.arca_instalacion_configuracion
-                       SET certificado_cuit = ?, certificado_verificado = TRUE,
+                       SET certificado_cuit = ?, certificado_valido_desde = ?,
+                           certificado_valido_hasta = ?, certificado_verificado = TRUE,
                            clave_verificada = TRUE, wsaa_verificado = TRUE,
                            wsfev1_verificado = TRUE, estado = 'VERIFICADA',
                            ultima_verificacion_en = now(), emision_habilitada = FALSE,
                            actualizado_en = now()
                      WHERE id = 1
-                    """, certificateCuit);
+                    """, certificateCuit, certificate.getNotBefore().toInstant(),
+                    certificate.getNotAfter().toInstant());
             audit("VERIFICACION_REMOTA_OK",
                     "Certificado, CUIT, WSAA y WSFEv1 verificados; emisión continúa bloqueada");
             return new VerificationResult(true, true, true, true, false,
