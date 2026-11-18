@@ -16,7 +16,6 @@ import java.util.Set;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,7 +26,6 @@ import org.springframework.stereotype.Component;
  * must live outside the repository and on a volume accessible only to the service account.
  */
 @Component
-@ConditionalOnProperty(name = "integrations.secrets.keystore-path")
 public class JceksInstallationSecretStore implements InstallationSecretStore {
     private static final String TYPE = "JCEKS";
     private static final String PREFIX = "jceks://sha256/";
@@ -98,6 +96,7 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
         if (reference == null || !reference.startsWith(PREFIX) || reference.length() != PREFIX.length() + 64) {
             throw new IllegalArgumentException("La referencia del secreto no es válida");
         }
+        ensureConfigured();
         synchronized (lock) {
             try {
                 KeyStore store = load();
