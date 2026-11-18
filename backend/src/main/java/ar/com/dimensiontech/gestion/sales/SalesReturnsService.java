@@ -36,20 +36,6 @@ public class SalesReturnsService {
         lockKey(command.idempotencyKey());
         Sale sale = loadSaleForUpdate(saleId);
         auth.requirePermission(actor, "ventas.crear", sale.branchId());
-        List<ExistingReturn> replay = jdbc.query("""
-                SELECT id, numero_devolucion, estado, tipo_reintegro, venta_id, payload_hash
-                  FROM dimension_tech.ventas_devoluciones WHERE idempotencia = ?
-                """, (rs,n) -> new ExistingReturn(rs.getObject("id", UUID.class),
-                rs.getString("numero_devolucion"), rs.getString("estado"), rs.getString("tipo_reintegro"),
-                rs.getObject("venta_id", UUID.class), rs.getString("payload_hash")), command.idempotencyKey().trim());
-        if (!replay.isEmpty()) {
-            ExistingReturn prior = replay.get(0);
-            if (!saleId.equals(prior.saleId()) || !prior.type().equals(command.refundType())
-                    || !"EJECUTADA".equals(prior.state())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otra operación");
-            }
-            return result(prior.id(), prior.number(), prior.state(), saleId);
-        }
         if (!"CONFIRMADA".equalsIgnoreCase(sale.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede devolver una venta confirmada");
         }
@@ -155,6 +141,20 @@ public class SalesReturnsService {
         lockKey(command.idempotencyKey());
         Sale sale = loadSaleForUpdate(saleId);
         auth.requirePermission(actor, "ventas.crear", sale.branchId());
+        List<ExistingReturn> cancellationReplay = jdbc.query("""
+                SELECT id, numero_devolucion, estado, tipo_reintegro, venta_id, payload_hash
+                  FROM dimension_tech.ventas_devoluciones WHERE idempotencia = ?
+                """, (rs,n) -> new ExistingReturn(rs.getObject("id", UUID.class),
+                rs.getString("numero_devolucion"), rs.getString("estado"), rs.getString("tipo_reintegro"),
+                rs.getObject("venta_id", UUID.class), rs.getString("payload_hash")), command.idempotencyKey().trim());
+        if (!cancellationReplay.isEmpty()) {
+            ExistingReturn prior = cancellationReplay.get(0);
+            if (!saleId.equals(prior.saleId()) || !prior.type().equals(command.refundType())
+                    || !"EJECUTADA".equals(prior.state())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otra operación");
+            }
+            return result(prior.id(), prior.number(), prior.state(), saleId);
+        }
         if (!"CONFIRMADA".equalsIgnoreCase(sale.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La venta no está en estado anulable");
         }
