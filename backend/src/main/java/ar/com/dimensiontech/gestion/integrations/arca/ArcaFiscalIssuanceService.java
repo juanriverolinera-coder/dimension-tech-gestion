@@ -39,17 +39,21 @@ public class ArcaFiscalIssuanceService {
 
     public IssuanceResult issue(EmissionCommand command) {
         validate(command);
-        catalogs.validate(command.voucher());
-        gateway.validateVoucher(command.voucher());
         String payloadHash = payloadHash(command.voucher());
         IssuanceResult existing = findByIdempotency(command.configurationId(), command.idempotencyKey());
         if (existing != null) {
             requireSamePayload(existing.payloadHash(), payloadHash);
             if ("INCIERTA".equals(existing.status()) || "ENVIANDO".equals(existing.status())) existing = recover(existing.fiscalDocumentId());
-            if ("NO_AUTORIZADO".equals(existing.status())) return retrySameNumber(existing, command, payloadHash);
+            if ("NO_AUTORIZADO".equals(existing.status())) {
+                catalogs.validate(command.voucher());
+                gateway.validateVoucher(command.voucher());
+                return retrySameNumber(existing, command, payloadHash);
+            }
             return existing;
         }
 
+        catalogs.validate(command.voucher());
+        gateway.validateVoucher(command.voucher());
         ArcaGateway.LastAuthorizedVoucher remote = gateway.lastAuthorizedVoucher(
                 command.arcaPointOfSale(), command.voucher().voucherType());
         Reservation reservation = reserve(command, remote.number(), payloadHash);
