@@ -2351,17 +2351,23 @@ class AuthServiceIntegrationTest {
                         box, pos, new java.math.BigDecimal("10000.00")));
 
         java.util.Map<String, PointOrderGateway.CreatePointOrder> providerOrders = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.List<PointOrderGateway.CreatePointOrder> attemptedCreates = new java.util.concurrent.CopyOnWriteArrayList<>();
         java.util.concurrent.atomic.AtomicInteger createCalls = new java.util.concurrent.atomic.AtomicInteger();
         when(pointGateway.create(any())).thenAnswer(invocation -> {
             PointOrderGateway.CreatePointOrder command = invocation.getArgument(0);
+            attemptedCreates.add(command);
             int number = createCalls.incrementAndGet();
+            if (number == 4) {
+                providerOrders.put("ORD-POINT-5", command);
+                throw new org.springframework.web.client.ResourceAccessException("timeout de prueba");
+            }
             if (number == 3) {
                 throw org.springframework.web.client.HttpClientErrorException.create(
                         org.springframework.http.HttpStatus.BAD_REQUEST, "Bad Request",
                         org.springframework.http.HttpHeaders.EMPTY, new byte[0],
                         java.nio.charset.StandardCharsets.UTF_8);
             }
-            String orderId = "ORD-POINT-" + number;
+            String orderId = number == 5 ? "ORD-POINT-5" : "ORD-POINT-" + number;
             providerOrders.put(orderId, command);
             return new PointOrderGateway.PointOrder(orderId, "created", "created",
                     command.externalReference(), command.amount(), command.currency(),
@@ -2370,8 +2376,9 @@ class AuthServiceIntegrationTest {
         when(pointGateway.get(any())).thenAnswer(invocation -> {
             String orderId = invocation.getArgument(0);
             PointOrderGateway.CreatePointOrder command = providerOrders.get(orderId);
-            String state = "ORD-POINT-1".equals(orderId) ? "processed" : "created";
-            String detail = "ORD-POINT-1".equals(orderId) ? "accredited" : "created";
+            boolean accredited = "ORD-POINT-1".equals(orderId) || "ORD-POINT-5".equals(orderId);
+            String state = accredited ? "processed" : "created";
+            String detail = accredited ? "accredited" : "created";
             return new PointOrderGateway.PointOrder(orderId, state, detail,
                     command.externalReference(), command.amount(), command.currency(),
                     command.terminalId(), state);
@@ -2475,6 +2482,30 @@ class AuthServiceIntegrationTest {
                 "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
         assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.caja_movimientos", Integer.class));
+
+        var timeoutCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
+                pointMethod, "point-sale-key-004",
+                List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE)));
+        var uncertain = pointPos.start(adminSession, timeoutCommand);
+        assertEquals("RESULTADO_INCIERTO", uncertain.state());
+        assertEquals(new java.math.BigDecimal("2.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        var retry = pointPos.start(adminSession, timeoutCommand);
+        assertEquals("PENDIENTE_CONFIRMACION", retry.state());
+        assertEquals(uncertain.saleId(), retry.saleId());
+        assertEquals(uncertain.operationId(), retry.operationId());
+        assertEquals(attemptedCreates.get(3).idempotencyKey(), attemptedCreates.get(4).idempotencyKey());
+        var timeoutReplay = pointPos.start(adminSession, timeoutCommand);
+        assertEquals("CONFIRMADA", timeoutReplay.state());
+        assertEquals(new java.math.BigDecimal("2.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.caja_movimientos", Integer.class));
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.inventario_movimientos WHERE tipo_movimiento = 'venta'",
+                Integer.class));
     }
 
 
