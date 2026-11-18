@@ -127,7 +127,7 @@ public class ArcaWsfeClient implements ArcaGateway {
                     + "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" "
                     + "xmlns:ar=\"" + NAMESPACE + "\"><soapenv:Header/><soapenv:Body>"
                     + body + "</soapenv:Body></soapenv:Envelope>";
-            String response = http.post().uri(properties.wsfeUrl()).contentType(MediaType.TEXT_XML)
+            String response = http.post().uri(properties.wsfeUrl()).contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
                     .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
                     .header("SOAPAction", "\"" + NAMESPACE + operation + "\"")
                     .body(envelope).retrieve().body(String.class);
