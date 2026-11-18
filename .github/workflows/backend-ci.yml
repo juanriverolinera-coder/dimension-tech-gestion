@@ -17,6 +17,7 @@ on:
     paths:
       - 'backend/**'
       - 'db/**'
+      - 'scripts/**'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
