@@ -76,8 +76,10 @@ public class ArcaWsfeClient implements ArcaGateway {
             throw badRequest("Clase de comprobante inválida para consultar condición IVA");
         }
         ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
-        String classXml = voucherClass == null || voucherClass.isBlank()
-                ? "" : "<ar:ClaseCmp>" + xml(voucherClass.toUpperCase(java.util.Locale.ROOT)) + "</ar:ClaseCmp>";
+        String classCode = voucherClass == null ? null : voucherClass.toUpperCase(java.util.Locale.ROOT);
+        if ("BU".equals(classCode)) classCode = "49";
+        String classXml = classCode == null || classCode.isBlank()
+                ? "" : "<ar:ClaseCmp>" + xml(classCode) + "</ar:ClaseCmp>";
         String body = "<ar:FEParamGetCondicionFrenteIvaReceptor>" + auth(ticket, requireCuit())
                 + classXml + "</ar:FEParamGetCondicionFrenteIvaReceptor>";
         Element result = invoke("FEParamGetCondicionIvaReceptor", body,
