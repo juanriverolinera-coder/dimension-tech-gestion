@@ -1,0 +1,73 @@
+package ar.com.dimensiontech.gestion.integrations.mercadopago;
+
+import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
+import ar.com.dimensiontech.gestion.integrations.SecretProvider;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+/**
+ * Discovers every Point terminal authorized for the configured seller account.
+ * The provider terminal ID is opaque: no model or serial is hard-coded here.
+ */
+@Service
+public class PointTerminalDiscoveryService {
+    private final RestClient http;
+    private final IntegrationProperties.MercadoPago properties;
+    private final SecretProvider secrets;
+
+    public PointTerminalDiscoveryService(RestClient.Builder builder, IntegrationProperties properties,
+            SecretProvider secrets) {
+        this.properties = properties.mercadoPago();
+        this.secrets = secrets;
+        this.http = builder.baseUrl(this.properties == null || this.properties.apiBaseUrl() == null
+                ? "https://api.mercadopago.com" : this.properties.apiBaseUrl()).build();
+    }
+
+    public TerminalPage list(int offset, int limit) {
+        requireSandbox();
+        if (offset < 0 || limit < 1 || limit > 50) {
+            throw new IllegalArgumentException("La paginación de terminales debe usar offset >= 0 y limit entre 1 y 50");
+        }
+        JsonNode response = http.get().uri(uri -> uri.path("/terminals/v1/list")
+                        .queryParam("offset", offset).queryParam("limit", limit).build())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + secrets.requireSecret(
+                        properties.accessTokenSecretReference()))
+                .retrieve().body(JsonNode.class);
+        return map(response, offset, limit);
+    }
+
+    static TerminalPage map(JsonNode response, int offset, int limit) {
+        JsonNode data = response == null ? null : response.path("data").path("terminals");
+        if (data == null || !data.isArray()) {
+            throw new IllegalStateException("Mercado Pago devolvió un listado de terminales inválido");
+        }
+        List<Terminal> terminals = new ArrayList<>();
+        for (JsonNode node : data) {
+            String id = node.path("id").asText("");
+            if (id.isBlank()) continue;
+            String model = id.contains("__") ? id.substring(0, id.indexOf("__")) : "MODELO_NO_INFORMADO";
+            terminals.add(new Terminal(id, model, node.path("pos_id").asText(null),
+                    node.path("store_id").asText(null), node.path("external_pos_id").asText(null),
+                    node.path("operating_mode").asText("UNDEFINED")));
+        }
+        JsonNode paging = response.path("paging");
+        return new TerminalPage(List.copyOf(terminals),
+                paging.path("total").asInt(terminals.size()),
+                paging.path("offset").asInt(offset), paging.path("limit").asInt(limit));
+    }
+
+    private void requireSandbox() {
+        if (properties == null || !properties.enabled()
+                || !"sandbox".equalsIgnoreCase(properties.environment())) {
+            throw new IllegalStateException("El descubrimiento de terminales Point solo está habilitado en sandbox");
+        }
+    }
+
+    public record Terminal(String id, String model, String posId, String storeId,
+                           String externalPosId, String operatingMode) {}
+    public record TerminalPage(List<Terminal> terminals, int total, int offset, int limit) {}
+}
