@@ -2335,7 +2335,7 @@ class AuthServiceIntegrationTest {
                 VALUES (?, ?, ?, ?, 'TERM-POINT-01', 'VERIFICADA', true)
                 """, terminalLinkId, integrationId, branch, box);
 
-        for (String code : List.of("caja.abrir", "caja.ver", "ventas.crear", "ventas.ver")) {
+        for (String code : List.of("caja.abrir", "caja.ver", "ventas.crear", "ventas.ver", "inventario.ver")) {
             UUID permission = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso)
