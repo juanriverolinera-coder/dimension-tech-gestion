@@ -56,4 +56,3 @@ integrations:
     access-token-secret-reference: ${MP_ACCESS_TOKEN_SECRET_REF:MP_ACCESS_TOKEN}
     webhook-secret-reference: ${MP_WEBHOOK_SECRET_REF:MP_WEBHOOK_SECRET}
     account-reference: ${MP_ACCOUNT_REFERENCE:}
-    terminal-reference: ${MP_TERMINAL_REFERENCE:}
