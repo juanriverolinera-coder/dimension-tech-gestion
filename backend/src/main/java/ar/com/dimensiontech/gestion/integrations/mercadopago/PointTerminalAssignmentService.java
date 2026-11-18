@@ -2,6 +2,7 @@ package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -16,16 +17,19 @@ import org.springframework.web.server.ResponseStatusException;
 public class PointTerminalAssignmentService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
+    private final IntegrationProperties.MercadoPago properties;
 
-    public PointTerminalAssignmentService(JdbcTemplate jdbc, AuthService auth) {
+    public PointTerminalAssignmentService(JdbcTemplate jdbc, AuthService auth, IntegrationProperties properties) {
         this.jdbc = jdbc;
         this.auth = auth;
+        this.properties = properties.mercadoPago();
     }
 
     @Transactional
     public Assignment link(SessionUser actor, LinkCommand command,
             PointTerminalDiscoveryService.Terminal discovered) {
         auth.requireAdministrator(actor);
+        requireSandbox();
         if (command == null || command.branchId() == null || command.boxId() == null
                 || discovered == null || discovered.id() == null || discovered.id().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sucursal, caja y terminal descubierta son obligatorias");
@@ -40,7 +44,7 @@ public class PointTerminalAssignmentService {
                    AND upper(estado) IN ('ACTIVO','ACTIVA')
                    AND cuenta_externa_ref = ?
                 """, (rs, n) -> new Integration(rs.getObject("id", UUID.class),
-                        rs.getString("cuenta_externa_ref")), configuredAccountReference());
+                        rs.getString("cuenta_externa_ref")), properties.accountReference());
         if (integrations.size() != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Debe existir una única configuración Mercado Pago Point activa en sandbox para esta cuenta");
@@ -49,7 +53,7 @@ public class PointTerminalAssignmentService {
 
         Integer boxMatches = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.cajas
-                 WHERE id = ? AND sucursal_id = ? AND upper(estado) = 'ACTIVO'
+                 WHERE id = ? AND sucursal_id = ? AND upper(estado) IN ('ACTIVA','ACTIVO')
                 """, Integer.class, command.boxId(), command.branchId());
         if (boxMatches == null || boxMatches != 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -96,6 +100,7 @@ public class PointTerminalAssignmentService {
     @Transactional
     public void unlink(SessionUser actor, String externalTerminalId) {
         auth.requireAdministrator(actor);
+        requireSandbox();
         if (externalTerminalId == null || externalTerminalId.isBlank() || externalTerminalId.length() > 128) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Identificador de terminal inválido");
         }
@@ -112,7 +117,7 @@ public class PointTerminalAssignmentService {
                  FOR UPDATE OF it
                 """, (rs, n) -> new LinkedTerminal(rs.getObject("id", UUID.class),
                 rs.getObject("sucursal_id", UUID.class), rs.getObject("caja_id", UUID.class)),
-                externalTerminalId, configuredAccountReference());
+                externalTerminalId, properties.accountReference());
         if (rows.size() != 1) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No existe una vinculación activa para esa terminal");
         }
@@ -126,18 +131,13 @@ public class PointTerminalAssignmentService {
                 linked.branchId(), linked.boxId());
     }
 
-    private String configuredAccountReference() {
-        // The provider account reference is installation configuration, not a terminal/model identifier.
-        return jdbc.query("""
-                SELECT cuenta_externa_ref
-                  FROM dimension_tech.configuracion_integraciones
-                 WHERE upper(proveedor) = 'MERCADO_PAGO'
-                   AND upper(producto) = 'POINT'
-                   AND lower(ambiente) IN ('prueba','sandbox')
-                   AND upper(estado) IN ('ACTIVO','ACTIVA')
-                 ORDER BY creada_en DESC
-                 LIMIT 1
-                """, rs -> rs.next() ? rs.getString(1) : null);
+    private void requireSandbox() {
+        if (properties == null || !properties.enabled()
+                || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.accountReference() == null || properties.accountReference().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "La vinculación de terminales solo está habilitada con una cuenta Point configurada en sandbox");
+        }
     }
 
     private void audit(UUID actor, String action, UUID entityId, UUID branchId, UUID boxId) {
