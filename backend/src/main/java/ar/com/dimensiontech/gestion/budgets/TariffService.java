@@ -221,6 +221,7 @@ public class TariffService {
         List<TariffRow> tariffs = jdbc.query("""
                 SELECT id, codigo, nombre, descripcion, es_predeterminada, activa
                   FROM dimension_tech.tarifas
+                 WHERE activa = true
                  ORDER BY CASE codigo WHEN 'TALLER_LOCAL' THEN 1 WHEN 'PARTICULAR' THEN 2
                                       WHEN 'COMISION' THEN 3 WHEN 'GREMIO' THEN 4 ELSE 5 END, nombre
                 """, (rs, row) -> new TariffRow(rs.getObject("id", UUID.class), rs.getString("codigo"),
