@@ -7,8 +7,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Reconciles signed Point notifications against Mercado Pago's API.
- * It deliberately does not create payment, cash or treasury movements.
+ * Reconciles signed Point notifications against the provider API and posts
+ * only fully matched, accredited payments to the internal ledgers.
  */
 @Component
 public class MercadoPagoWebhookWorker {
@@ -19,13 +19,16 @@ public class MercadoPagoWebhookWorker {
     private final IntegrationProperties.MercadoPago properties;
     private final MercadoPagoWebhookInbox inbox;
     private final PointOrderGateway pointOrders;
+    private final PointPaymentSettlementService settlement;
     private final String workerId = UUID.randomUUID().toString();
 
     public MercadoPagoWebhookWorker(IntegrationProperties properties,
-            MercadoPagoWebhookInbox inbox, PointOrderGateway pointOrders) {
+            MercadoPagoWebhookInbox inbox, PointOrderGateway pointOrders,
+            PointPaymentSettlementService settlement) {
         this.properties = properties.mercadoPago();
         this.inbox = inbox;
         this.pointOrders = pointOrders;
+        this.settlement = settlement;
     }
 
     @Scheduled(fixedDelayString = "${integrations.mercado-pago.webhook-worker-delay-ms:5000}")
@@ -38,8 +41,10 @@ public class MercadoPagoWebhookWorker {
         for (MercadoPagoWebhookInbox.WebhookEvent event :
                 inbox.claimBatch(workerId, BATCH_SIZE, CLAIM_LEASE)) {
             try {
-                if (event.resourceId() == null || event.resourceId().isBlank()) {
-                    throw new IllegalStateException("La notificación no identifica una orden");
+                if (event.resourceId() == null || event.resourceId().isBlank()
+                        || properties.accountReference() == null
+                        || properties.accountReference().isBlank()) {
+                    throw new IllegalStateException("La notificación no tiene orden o cuenta asociada");
                 }
                 PointOrderGateway.PointOrder current = pointOrders.get(event.resourceId());
                 if (current == null || current.id() == null
@@ -47,8 +52,12 @@ public class MercadoPagoWebhookWorker {
                     throw new IllegalStateException("La orden consultada no coincide con el evento");
                 }
 
-                // The provider's current order is now checked. Payment and treasury posting
-                // are intentionally deferred to the next integration step.
+                UUID operationId = settlement.findOperationId(
+                        properties.accountReference(), event.resourceId());
+                if (!inbox.associatePaymentOperation(event.id(), workerId, operationId)) {
+                    throw new IllegalStateException("El evento dejó de pertenecer a este trabajador");
+                }
+                settlement.confirm(operationId, properties.accountReference(), current);
                 inbox.markProcessed(event.id(), workerId);
             } catch (RuntimeException failure) {
                 inbox.scheduleRetry(event, workerId, SAFE_FAILURE);
