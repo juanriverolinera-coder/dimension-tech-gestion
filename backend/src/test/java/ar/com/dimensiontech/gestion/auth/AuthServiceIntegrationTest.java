@@ -183,7 +183,8 @@ class AuthServiceIntegrationTest {
                     id_externo VARCHAR(128), referencia_interna VARCHAR(64),
                     clave_idempotencia VARCHAR(128), importe NUMERIC(18,2), moneda CHAR(3),
                     iniciado_en TIMESTAMPTZ, confirmado_en TIMESTAMPTZ, creado_por UUID,
-                    creado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ
+                    creado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ,
+                    venta_id UUID, caja_sesion_id UUID
                 )
                 """);
         jdbc.execute("""
