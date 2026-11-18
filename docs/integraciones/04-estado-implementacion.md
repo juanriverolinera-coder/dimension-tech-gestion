@@ -6,7 +6,7 @@ Fecha de revisión: 2026-11-18.
 
 Esta rama incorpora la recepción durable de notificaciones, el trabajador programado y la base de conciliación de cobros Point. La confirmación del proveedor solo genera movimientos cuando la orden coincide con el cobro interno y el proveedor informa el estado final acreditado.
 
-**El circuito completo de inicio de venta, reserva de stock y creación de orden Point todavía no está terminado.** No habilitar una instalación real ni considerar cerrada la integración.
+El flujo de inicio POS Point y la reserva de inventario ya tienen una primera implementación integrada en esta rama. La llamada al proveedor ocurre después de confirmar la transacción local. El cierre definitivo del bloque sigue condicionado a CI, pruebas integrales de errores/concurrencia y homologación real. No habilitar una instalación productiva.
 
 ## Mercado Pago Point
 
@@ -19,16 +19,18 @@ Implementado:
 - Worker programado: reclama lotes con FOR UPDATE SKIP LOCKED, usa lease temporal, recupera eventos abandonados y consulta la orden al proveedor.
 - Conciliación contra operación interna: cuenta, ambiente, referencia, orden externa, terminal, importe y moneda deben coincidir.
 - Solo un estado de orden processed con detalle accredited habilita el asiento financiero.
-- Servicio transaccional de confirmación: aplica el pago al documento de venta, confirma la operación, registra un ingreso bruto de tesorería y el movimiento de caja. Usa bloqueo de fila e índice único por operación para impedir doble acreditación.
+- Servicio transaccional de confirmación: aplica el pago al documento de venta, confirma la operación, consume las reservas de inventario vinculadas a cada renglón, registra un ingreso bruto de tesorería y el movimiento de caja. Usa bloqueo de filas e idempotencia para impedir doble consumo/acreditación.
+- Endpoint autenticado POST /api/v1/point-payments: crea la venta en PENDIENTE_PAGO, sus detalles y documento de cuenta corriente; reserva stock por renglón controlado; persiste terminal_operaciones y operaciones_pago con clave idempotente antes de llamar al proveedor.
+- La llamada a POST /v1/orders ocurre fuera de la transacción local. Si hay timeout o respuesta inconsistente, se conserva la venta y la reserva con RESULTADO_INCIERTO; un reintento reutiliza la misma clave del proveedor.
+- La respuesta remota se vincula a la operación local y queda disponible para conciliación del worker.
+- El worker procesa estados finales cancelado/rechazado/expirado: cierra el cobro sin ingreso, anula la venta pendiente y libera la reserva una sola vez.
 - Las ventas con saldo aún no cubierto permanecen PENDIENTE_PAGO; solo se confirman al cubrir el total con pagos y compensaciones.
 - La sesión de caja no puede cerrarse si tiene operaciones Point en PENDIENTE_CONFIRMACION o RESULTADO_INCIERTO; la protección existe tanto en servicio como en trigger de base de datos.
 - Reintentos exponenciales desde 5 segundos hasta 15 minutos, máximo 10 intentos; luego el evento queda fallido.
 
 Todavía no implementado:
-- Flujo POS para crear una venta pendiente, reservar stock y crear la operación de pago Point asociada.
-- Creación de orden remota después de persistir la intención local, con recuperación segura si la llamada externa queda en resultado incierto.
-- Liberación de reservas al cancelar o vencer una orden, con política de expiración y trazabilidad.
-- Manejo explícito de estados rechazado, cancelado, expirado y contracargo; los estados no acreditados no se contabilizan.
+- Contrato de homologación para validar todos los estados reales de la API Point y el mapeo de notificaciones; los estados de contracargo todavía no tienen un flujo contable.
+- Política configurable de vencimiento local de reservas. Por ahora se conservan hasta que el proveedor informe un estado final o un operador resuelva el caso; no se inventa una duración.
 - Revisión de la semántica exacta de notificaciones Point con contrato de homologación del modelo de terminal utilizado.
 - Conciliación de comisiones, retenciones y liquidaciones.
 - Pruebas de contrato con respuestas oficiales anonimizadas y ejecución contra cuenta/terminal de prueba.
@@ -54,18 +56,20 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 ## Lista de trabajo pendiente
 
 ### Prioridad 1 — Mercado Pago Point
-- [ ] Implementar el flujo POS de venta pendiente, validación de permisos y reserva de stock antes de enviar la orden Point.
-- [ ] Persistir la intención local y la clave idempotente antes de llamar al proveedor; recuperar el caso de timeout sin crear órdenes duplicadas.
+- [x] Implementar flujo POS de venta pendiente, validación de permisos y reserva de stock antes de enviar la orden Point.
+- [x] Persistir intención local y clave idempotente antes de llamar al proveedor; recuperar el caso de timeout reutilizando la misma clave sin crear órdenes duplicadas.
 - [x] Implementar endpoint sandbox de recepción Point con verificación HMAC, contraste query/cuerpo, límite de tamaño y payload saneado.
 - [x] Persistir notificaciones verificadas en el inbox existente con deduplicación, request ID y hash SHA-256.
 - [x] Implementar worker asíncrono con bloqueo concurrente, reintentos escalonados y recuperación de eventos abandonados.
 - [x] Conciliar orden con cuenta, ambiente, referencia, terminal, importe, moneda y estado acreditado antes de asentar el cobro.
 - [x] Conectar la confirmación con pagos, aplicación a la venta, tesorería y caja con bloqueo e idempotencia.
 - [x] Bloquear el cierre de caja cuando existan cobros Point pendientes o con resultado incierto.
-- [ ] Implementar cancelación, expiración y liberación de reservas con trazabilidad.
-- [ ] Implementar estados rechazado, cancelado, expirado y contracargo sin registrar ingresos indebidos.
+- [x] Procesar estados finales cancelado, rechazado y expirado; liberar reservas y anular venta pendiente sin registrar ingresos.
+- [ ] Implementar una política configurable de vencimiento local y flujo contable de contracargos.
 - [ ] Conciliar cobros, comisiones y liquidaciones.
-- [ ] Agregar pruebas de contrato, fallos de proveedor, timeout de creación, eventos duplicados y tardíos, pagos parciales y caja.
+- [ ] Completar pruebas de integración del recorrido POS → reserva → orden → acreditación → consumo de stock → aplicación del pago → tesorería → caja, incluyendo timeout, repetición de clave, concurrencia, eventos duplicados/tardíos y cancelación.
+- [x] Agregar prueba del worker para cancelación final: reconoce el resultado, no contabiliza y confirma el evento.
+- [x] Agregar prueba SQL de la relación reserva–detalle de venta e índice de unicidad.
 
 Base de datos preparada en esta rama:
 - Migración 0033 amplía el inbox existente, sin duplicar webhook_eventos.
@@ -73,6 +77,8 @@ Base de datos preparada en esta rama:
 - Prueba SQL 0020 simula el reclamo inicial, vencimiento del lease, recuperación por otro worker y cierre del evento.
 - Migración 0034 vincula operaciones de pago con venta/sesión de caja y agrega protección de cierre.
 - Prueba SQL 0021 verifica los vínculos y la existencia del trigger de protección.
+- Migración 0035 vincula cada reserva al renglón exacto de venta, evitando ambigüedad cuando hay varios productos iguales.
+- Prueba SQL 0022 verifica el vínculo e índice de unicidad.
 - CI ejecuta las pruebas SQL sobre PostgreSQL 16.
 
 ### Prioridad 2 — ARCA
