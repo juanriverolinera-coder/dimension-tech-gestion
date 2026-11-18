@@ -58,14 +58,17 @@ CREATE INDEX ix_ventas_cambios_venta_reemplazo ON dimension_tech.ventas_cambios(
 CREATE TABLE dimension_tech.ventas_cambios_detalles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     cambio_id UUID NOT NULL REFERENCES dimension_tech.ventas_cambios(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
-    devolucion_detalle_id UUID NOT NULL REFERENCES dimension_tech.ventas_devoluciones_detalles(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
-    venta_reemplazo_detalle_id UUID NOT NULL REFERENCES dimension_tech.ventas_detalles(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
-    cantidad_devuelta NUMERIC(18,4) NOT NULL,
-    cantidad_entregada NUMERIC(18,4) NOT NULL,
-    valor_devuelto NUMERIC(18,2) NOT NULL,
-    valor_entregado NUMERIC(18,2) NOT NULL,
-    CONSTRAINT ck_ventas_cambios_detalles_cantidades CHECK (cantidad_devuelta > 0 AND cantidad_entregada > 0),
-    CONSTRAINT ck_ventas_cambios_detalles_valores CHECK (valor_devuelto > 0 AND valor_entregado > 0)
+    tipo_linea VARCHAR(12) NOT NULL,
+    devolucion_detalle_id UUID REFERENCES dimension_tech.ventas_devoluciones_detalles(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+    venta_reemplazo_detalle_id UUID REFERENCES dimension_tech.ventas_detalles(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+    cantidad NUMERIC(18,4) NOT NULL,
+    valor NUMERIC(18,2) NOT NULL,
+    CONSTRAINT ck_ventas_cambios_detalles_tipo CHECK (
+        (tipo_linea = 'DEVUELTO' AND devolucion_detalle_id IS NOT NULL AND venta_reemplazo_detalle_id IS NULL)
+        OR (tipo_linea = 'ENTREGADO' AND devolucion_detalle_id IS NULL AND venta_reemplazo_detalle_id IS NOT NULL)
+    ),
+    CONSTRAINT ck_ventas_cambios_detalles_cantidad CHECK (cantidad > 0),
+    CONSTRAINT ck_ventas_cambios_detalles_valor CHECK (valor > 0)
 );
 CREATE INDEX ix_ventas_cambios_detalles_cambio ON dimension_tech.ventas_cambios_detalles(cambio_id);
 
