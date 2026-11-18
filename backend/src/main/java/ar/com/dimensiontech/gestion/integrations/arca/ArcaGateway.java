@@ -7,9 +7,12 @@ import java.util.List;
 /** Internal contract for the ARCA WSFEv1 operations used by the fiscal workflow. */
 public interface ArcaGateway {
     LastAuthorizedVoucher lastAuthorizedVoucher(int pointOfSale, int voucherType);
+    List<FiscalCatalogEntry> vatRates();
+    List<FiscalCatalogEntry> receiverVatConditions(String voucherClass);
     AuthorizationResult authorize(AuthorizeVoucher command);
     AuthorizationResult consult(int pointOfSale, int voucherType, long voucherNumber);
 
+    record FiscalCatalogEntry(int id, String description, String validFrom, String validTo, String voucherClass) {}
     record LastAuthorizedVoucher(int pointOfSale, int voucherType, long number) {}
     record VoucherLine(String description, BigDecimal quantity, BigDecimal unitPrice,
             BigDecimal taxableBase, BigDecimal taxAmount, int ivaRateId) {}
