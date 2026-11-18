@@ -15,6 +15,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -28,6 +30,7 @@ import org.springframework.web.client.RestClientResponseException;
  */
 @Service
 public class PointPosService {
+    private static final Logger log = LoggerFactory.getLogger(PointPosService.class);
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final IntegrationProperties.MercadoPago properties;
@@ -245,6 +248,8 @@ public class PointPosService {
             }
             return result(intent, "PENDIENTE_CONFIRMACION");
         } catch (RuntimeException failure) {
+            log.warn("No se pudo conciliar la operación Point {}; se conserva el resultado incierto",
+                    intent.operationId(), failure);
             tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
             return result(intent, "RESULTADO_INCIERTO");
         }
