@@ -258,6 +258,7 @@ public class PointPosService {
                 rs.getObject("sale_id", UUID.class), rs.getObject("caja_sesion_id", UUID.class),
                 rs.getString("estado"), rs.getString("operation_state")), key);
         if (!prior.isEmpty()) {
+            Intent existing = prior.get(0);
             String storedHash = jdbc.queryForObject(
                     "SELECT payload_hash FROM dimension_tech.ventas WHERE idempotencia = ?",
                     String.class, key);
@@ -265,13 +266,13 @@ public class PointPosService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La clave de idempotencia ya fue usada con otros datos");
             }
-            if ("ANULADA".equalsIgnoreCase(prior.saleState())
-                    || "CANCELADA".equalsIgnoreCase(prior.operationState())
-                    || "RECHAZADA".equalsIgnoreCase(prior.operationState())) {
+            if ("ANULADA".equalsIgnoreCase(existing.saleState())
+                    || "CANCELADA".equalsIgnoreCase(existing.operationState())
+                    || "RECHAZADA".equalsIgnoreCase(existing.operationState())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La operación Point ya fue cancelada o rechazada y no puede reintentarse");
             }
-            return prior;
+            return existing;
         }
 
         CashScope cash = jdbc.query("""
@@ -332,7 +333,7 @@ public class PointPosService {
                     "El medio seleccionado no es un medio Mercado Pago Point que requiera confirmación");
         }
 
-        Terminal terminal = jdbc.query("""
+        List<Terminal> terminal = jdbc.query("""
                 SELECT it.id, it.terminal_id_externo, ci.cuenta_externa_ref
                   FROM dimension_tech.integraciones_terminales it
                   JOIN dimension_tech.configuracion_integraciones ci
