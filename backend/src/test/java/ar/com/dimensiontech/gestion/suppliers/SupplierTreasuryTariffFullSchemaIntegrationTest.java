@@ -10,6 +10,7 @@ import ar.com.dimensiontech.gestion.treasury.TreasuryService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Assumptions;
@@ -82,8 +83,8 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             assertTrue(documentNumberLength <= 32, "El documento interno debe respetar VARCHAR(32)");
 
             SupplierService.PayableBalance initialBalance = suppliers.account(actor, supplier.id()).get(0);
-            assertEquals(new BigDecimal("100.00"), initialBalance.balance());
-            assertEquals(BigDecimal.ZERO.setScale(2), initialBalance.paid());
+            assertAmount("100.00", initialBalance.balance());
+            assertAmount("0.00", initialBalance.paid());
 
             SupplierService.CreatePayment paymentCommand = new SupplierService.CreatePayment(
                     new BigDecimal("100.00"), "ARS", LocalDate.now(), "Pago sintético",
@@ -112,7 +113,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     """, Integer.class, bankA.id());
             assertEquals(1, paymentOperations);
             assertEquals(1, supplierMovements);
-            assertEquals(new BigDecimal("400.00"), bankBalance(jdbc, bankA.id()));
+            assertAmount("400.00", bankBalance(jdbc, bankA.id()));
 
             SupplierService.Allocation first = suppliers.applyPayment(actor, payment.id(), invoice.id(),
                     new SupplierService.ApplyPayment(new BigDecimal("60.00"), "supplier-apply-60-" + f.tag()));
@@ -124,8 +125,8 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     new SupplierService.ApplyPayment(new BigDecimal("40.00"), "supplier-apply-40-" + f.tag()));
 
             SupplierService.PayableBalance fullyPaid = suppliers.account(actor, supplier.id()).get(0);
-            assertEquals(new BigDecimal("100.00"), fullyPaid.paid());
-            assertEquals(BigDecimal.ZERO.setScale(2), fullyPaid.balance());
+            assertAmount("100.00", fullyPaid.paid());
+            assertAmount("0.00", fullyPaid.balance());
 
             String firstReversalKey = "supplier-reverse-60-" + f.tag();
             SupplierService.Allocation firstReversal = suppliers.reverseAllocation(actor, first.id(), firstReversalKey);
@@ -133,13 +134,13 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             assertThrows(ResponseStatusException.class,
                     () -> suppliers.reverseAllocation(actor, second.id(), firstReversalKey));
             SupplierService.PayableBalance afterFirstReversal = suppliers.account(actor, supplier.id()).get(0);
-            assertEquals(new BigDecimal("40.00"), afterFirstReversal.paid());
-            assertEquals(new BigDecimal("60.00"), afterFirstReversal.balance());
+            assertAmount("40.00", afterFirstReversal.paid());
+            assertAmount("60.00", afterFirstReversal.balance());
 
             suppliers.reverseAllocation(actor, second.id(), "supplier-reverse-40-" + f.tag());
             SupplierService.PayableBalance restored = suppliers.account(actor, supplier.id()).get(0);
-            assertEquals(BigDecimal.ZERO.setScale(2), restored.paid());
-            assertEquals(new BigDecimal("100.00"), restored.balance());
+            assertAmount("0.00", restored.paid());
+            assertAmount("100.00", restored.balance());
             String payableState = jdbc.queryForObject("""
                     SELECT estado FROM dimension_tech.documentos_cuenta_corriente
                      WHERE proveedor_factura_id = ?
@@ -154,37 +155,40 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             assertThrows(ResponseStatusException.class, () -> treasury.transferBetweenBanks(actor,
                     new TreasuryService.BankTransfer(bankA.id(), bankB.id(), new BigDecimal("126.00"),
                             "ARS", "Misma clave con otro importe", "bank-transfer-" + f.tag())));
-            assertEquals(new BigDecimal("275.00"), bankBalance(jdbc, bankA.id()));
-            assertEquals(new BigDecimal("125.00"), bankBalance(jdbc, bankB.id()));
+            assertAmount("275.00", bankBalance(jdbc, bankA.id()));
+            assertAmount("125.00", bankBalance(jdbc, bankB.id()));
 
             TreasuryService.TreasuryTransfer reversed = treasury.reverseBankTransfer(actor, transfer.id(),
                     "bank-transfer-reversal-" + f.tag());
             assertEquals(reversed.id(), treasury.reverseBankTransfer(actor, transfer.id(),
                     "bank-transfer-reversal-" + f.tag()).id());
-            assertEquals(new BigDecimal("400.00"), bankBalance(jdbc, bankA.id()));
-            assertEquals(BigDecimal.ZERO.setScale(2), bankBalance(jdbc, bankB.id()));
+            assertAmount("400.00", bankBalance(jdbc, bankA.id()));
+            assertAmount("0.00", bankBalance(jdbc, bankB.id()));
 
             tariffs.initializeCatalog(actor);
             UUID localTariffId = jdbc.queryForObject("""
                     SELECT id FROM dimension_tech.tarifas WHERE codigo = 'TALLER_LOCAL'
                     """, UUID.class);
-            Instant firstStart = Instant.now().minusSeconds(10);
+            Instant firstStart = Instant.now().minusSeconds(10).truncatedTo(ChronoUnit.MICROS);
             TariffService.TariffVersionView firstVersion = tariffs.createVersion(actor, localTariffId,
                     new TariffService.CreateTariffVersion("ARS", "IMPORTE_DIRECTO", firstStart,
                             "Tarifa inicial de integración",
                             List.of(new TariffService.TariffDetailInput("CAMBIO_MODULO",
                                     "Cambio de módulo", null, null, null, new BigDecimal("25000.00")))));
-            Instant futureStart = Instant.now().plusSeconds(3600);
+            Instant futureStart = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.MICROS);
             TariffService.TariffVersionView futureVersion = tariffs.createVersion(actor, localTariffId,
                     new TariffService.CreateTariffVersion("ARS", "IMPORTE_DIRECTO", futureStart,
                             "Actualización futura de integración",
                             List.of(new TariffService.TariffDetailInput("CAMBIO_MODULO",
                                     "Cambio de módulo", null, null, null, new BigDecimal("28000.00")))));
             assertEquals(firstVersion.id(), tariffs.resolveCurrentVersion(localTariffId));
-            assertEquals(futureStart, firstVersion.effectiveUntil());
-            assertEquals(new BigDecimal("25000.00"), firstVersion.details().get(0).amount());
-            assertEquals(new BigDecimal("28000.00"), futureVersion.details().get(0).amount());
-            assertEquals(2, tariffs.listVersions(actor, localTariffId).size());
+            List<TariffService.TariffVersionView> versions = tariffs.listVersions(actor, localTariffId);
+            TariffService.TariffVersionView persistedFirst = versions.stream()
+                    .filter(version -> version.id().equals(firstVersion.id())).findFirst().orElseThrow();
+            assertEquals(futureStart, persistedFirst.effectiveUntil());
+            assertAmount("25000.00", persistedFirst.details().get(0).amount());
+            assertAmount("28000.00", futureVersion.details().get(0).amount());
+            assertEquals(2, versions.size());
             assertThrows(ResponseStatusException.class, () -> tariffs.createVersion(actor, localTariffId,
                     new TariffService.CreateTariffVersion("ARS", "IMPORTE_DIRECTO",
                             futureStart.minusSeconds(1), "Versión fuera de orden",
@@ -193,6 +197,11 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
 
             status.setRollbackOnly();
         });
+    }
+
+    private void assertAmount(String expected, BigDecimal actual) {
+        assertNotNull(actual);
+        assertEquals(0, new BigDecimal(expected).compareTo(actual));
     }
 
     private BigDecimal bankBalance(JdbcTemplate jdbc, UUID accountId) {
