@@ -113,6 +113,9 @@ public class ArcaInstallationRemoteVerificationService {
                    AND certificado_verificado = TRUE AND clave_verificada = TRUE
                    AND wsaa_verificado = TRUE AND wsfev1_verificado = TRUE
                    AND certificado_cuit = cuit_emisor
+                   AND cuit_emisor IS NOT NULL AND punto_venta IS NOT NULL
+                   AND certificado_secret_ref LIKE 'jceks://sha256/%'
+                   AND clave_privada_secret_ref LIKE 'jceks://sha256/%'
                    AND certificado_valido_hasta > now()
                 """, Integer.class);
         if (ready == null || ready != 1) {
