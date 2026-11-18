@@ -281,10 +281,18 @@ public class PointSettlementReconciliationService {
                 ON CONFLICT DO NOTHING
                 """, movementId, payment.treasuryAccountId(), payment.id(), movementType,
                 amount, row.currency(), Timestamp.from(row.settlementDate()),
-                "MP settlement " + row.sourceId(), payment.createdBy(), key);
-        return jdbc.queryForObject("""
-                SELECT id FROM dimension_tech.tesoreria_movimientos WHERE idempotencia = ?
-                """, UUID.class, key);
+                "MP settlement " + (row.sourceId() == null ? row.orderId() : row.sourceId()),
+                payment.createdBy(), key);
+        ExistingMovement posted = jdbc.queryForObject("""
+                SELECT id, importe, moneda FROM dimension_tech.tesoreria_movimientos
+                 WHERE idempotencia = ?
+                """, (rs, n) -> new ExistingMovement(rs.getObject("id", UUID.class),
+                rs.getBigDecimal("importe"), rs.getString("moneda").trim()), key);
+        if (posted.amount().compareTo(amount) != 0 || !posted.currency().equalsIgnoreCase(row.currency())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Otra importación concurrente registró un ajuste distinto para este cobro");
+        }
+        return posted.id();
     }
 
     private void requireSandboxImport() {
