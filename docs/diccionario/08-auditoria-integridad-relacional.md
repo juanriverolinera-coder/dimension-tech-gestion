@@ -1,14 +1,14 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-Fecha de revisión: 2026-11-17.
+Fecha de revisión: 2026-11-18.
 
-## Estado comprobado del repositorio — 2026-11-17
+## Estado comprobado del repositorio — 2026-11-18
 
 - Repositorio privado; `main` apunta a `11428d695e3168a482b7edf39654b1053493902a`.
 - PR #2 está cerrada y fusionada desde el 2026-11-13 en `research/integraciones-arca-mercadopago`; no se reabrió ni se modificó. La continuidad de esta auditoría se realiza en `audit/integridad-relacional` y PR #9.
-- El último commit de código SQL validado es `bf27d41b9c2b140ecc4acfde2a77731309bce42c`. Los commits posteriores de la rama solo actualizan diccionarios y el registro de auditoría; no modifican migraciones ni pruebas. PR #9 permanece abierta y en borrador.
-- PostgreSQL 16 terminó SUCCESS sobre el commit SQL `bf27d41b9c2b140ecc4acfde2a77731309bce42c` en [run 44088195014 (pull request)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44088195014) y [run 44088183458 (push)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44088183458). Ambos aplicaron migraciones 0001–0021 desde una base vacía y ejecutaron pruebas SQL 0001–0015; todos los pasos terminaron SUCCESS.
-- PR #9 está 9 commits por detrás del `main` actual. Los cambios recientes de `main` incluyen saneamiento de información específica de instalación y neutralización de referencias comerciales en documentación; deben preservarse al reconciliar. No se hizo rebase ni actualización automática.
+- El último cambio de esquema SQL sigue siendo la migración 0021 del commit `bf27d41b9c2b140ecc4acfde2a77731309bce42c`. La cobertura de la prueba de inventario se amplió en `0c730dc8452bde6bc3f473dc31283116c28682ff` y `7017a09fb3499cdaed8bf58d78ceaee97873e520`; el último commit de código/pruebas es `7017a09fb3499cdaed8bf58d78ceaee97873e520`. PR #9 continúa abierta y en borrador.
+- PostgreSQL 16 terminó SUCCESS sobre el commit de pruebas `7017a09fb3499cdaed8bf58d78ceaee97873e520` en [run 44303781996 (pull request)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44303781996) y [run 44303769967 (push)](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44303769967). Ambos aplicaron migraciones 0001–0021 desde una base vacía y ejecutaron pruebas SQL 0001–0015; todos los pasos terminaron SUCCESS. La prueba 0012 ahora cubre replay idempotente después del consumo total, bloqueo de TRUNCATE y rechazo de una proyección disponible positiva pero inconsistente.
+- PR #9 está 9 commits por detrás y 27 por delante de `main`; el merge-base sigue siendo `1d8b98bf7859f324afa4c1871b0a8929ba40c80d`. Los cambios recientes de `main` incluyen saneamiento de información específica de instalación y neutralización de referencias comerciales en documentación; deben preservarse al reconciliar. No se hizo rebase ni actualización automática.
 - PR #8 sigue abierta y en borrador en `feature/backend-central-stage3-sync`, SHA `be709d7fbae22f51b2e9062d0b0c8ce18111e811`. PostgreSQL CI run [43877476759](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43877476759) y Backend CI run [43877476663](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/43877476663) terminaron SUCCESS en ese SHA. La migración 0021 de esta rama deberá renumerarse al consolidar con la secuencia de PR #8, que ya utiliza 0021–0023.
 - PR #3 (base Spring Boot), PR #10 y PR #11 siguen abiertas y en borrador.
 - Esta ejecución no fusionó PR, no desplegó y no modificó producción. La CI valida los commits indicados, no una aceptación funcional completa.
@@ -115,9 +115,9 @@ Corrección:
 
 ## Criterio de cierre de integridad y avance del Backend central
 
-La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0021 y pruebas SQL 0001–0015 pasaron en el commit `bf27d41b9c2b140ecc4acfde2a77731309bce42c`, con SUCCESS en los runs 44088195014 (pull request) y 44088183458 (push). Los jobs aplicaron todas las migraciones y ejecutaron todas las pruebas declaradas, incluidas las pruebas de reservas, referencias tipadas y límites numéricos/fiscales.
+La secuencia de auditoría tiene validación SQL verificable desde una base PostgreSQL 16 vacía: migraciones 0001–0021 y pruebas SQL 0001–0015 pasaron en el commit de pruebas `7017a09fb3499cdaed8bf58d78ceaee97873e520`, con SUCCESS en los runs 44303781996 (pull request) y 44303769967 (push). Los jobs aplicaron todas las migraciones y ejecutaron todas las pruebas declaradas, incluidas las pruebas de reservas, referencias tipadas y límites numéricos/fiscales. El commit 7017a09 modifica únicamente la prueba 0012; no agrega migraciones.
 
-La CI confirma las restricciones estructurales implementadas y probadas en esta rama. No cierra por sí sola las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. La PR #9 debe reconciliar sus nueve commits de atraso respecto de `main`, preservando los cambios de privacidad y neutralización de datos específicos de instalación, antes de una revisión final.
+La CI confirma las restricciones estructurales implementadas y probadas en esta rama. No cierra por sí sola las reglas transaccionales que dependen de servicios ni las decisiones comerciales/contables abiertas. Durante la ampliación de la prueba TRUNCATE, los runs 44303404742 y 44303392723 fallaron porque PostgreSQL detectó una FK entrante antes de llegar al trigger; la prueba se corrigió con `TRUNCATE ... CASCADE` dentro de un bloque de excepción y ROLLBACK, y quedó validada en los runs 44303546179/44303536416. La PR #9 debe reconciliar sus nueve commits de atraso respecto de `main`, preservando los cambios de privacidad y neutralización de datos específicos de instalación, antes de una revisión final.
 
 Pendientes de cierre de integridad:
 - Bloqueo de existencias y actualización atómica de reserva, movimiento y proyección; concurrencia real y reconciliación periódica.
