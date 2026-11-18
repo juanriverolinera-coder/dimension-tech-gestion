@@ -53,6 +53,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
     @Autowired private ar.com.dimensiontech.gestion.suppliers.SupplierService suppliers;
     @Autowired private PointPosService pointPos;
+    @Autowired private ar.com.dimensiontech.gestion.integrations.mercadopago.PointSettlementReconciliationService pointSettlementReconciliation;
     @MockBean private PointOrderGateway pointGateway;
 
     private UUID adminUser;
@@ -2530,6 +2531,72 @@ class AuthServiceIntegrationTest {
         assertEquals(2, jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.inventario_movimientos WHERE tipo_movimiento = 'venta'",
                 Integer.class));
+
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.mercadopago_reportes_liquidacion (
+                    id UUID PRIMARY KEY, cuenta_proveedor_ref VARCHAR(128), ambiente VARCHAR(12),
+                    referencia_reporte VARCHAR(160), nombre_archivo VARCHAR(240), moneda CHAR(3),
+                    fecha_desde TIMESTAMPTZ, fecha_hasta TIMESTAMPTZ, hash_archivo CHAR(64),
+                    cantidad_lineas INTEGER, cantidad_conciliadas INTEGER, cantidad_observadas INTEGER,
+                    estado VARCHAR(20), creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.mercadopago_liquidacion_detalles (
+                    id UUID PRIMARY KEY, reporte_id UUID, numero_linea INTEGER, source_id VARCHAR(100),
+                    order_mp VARCHAR(128), referencia_externa VARCHAR(255), tipo_registro VARCHAR(30),
+                    descripcion VARCHAR(80), fecha_liquidacion TIMESTAMPTZ, moneda CHAR(3),
+                    importe_bruto NUMERIC(18,2), comision_mp NUMERIC(18,2),
+                    comision_financiacion NUMERIC(18,2), comision_envio NUMERIC(18,2),
+                    impuestos NUMERIC(18,2), impuesto_telecomunicaciones NUMERIC(18,2),
+                    neto_acreditado NUMERIC(18,2), neto_debitado NUMERIC(18,2),
+                    detalle_impuesto VARCHAR(50), operacion_pago_id UUID,
+                    movimiento_comision_id UUID, movimiento_impuesto_id UUID, movimiento_envio_id UUID,
+                    estado_conciliacion VARCHAR(24), observacion_saneada VARCHAR(240), creado_en TIMESTAMPTZ
+                )
+                """);
+        String settlementCsv = """
+                DATE;SOURCE_ID;ORDER_MP;EXTERNAL_REFERENCE;RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;MP_FEE_AMOUNT;FINANCING_FEE_AMOUNT;SHIPPING_FEE_AMOUNT;TAXES_AMOUNT;TAX_AMOUNT_TELCO;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT;TAX_DETAIL
+                2026-11-18T10:00:00.000-03:00;PAY-POINT-1;ORD-POINT-1;%s;release;payment;ARS;80000.00;-2400.00;0;0;-400.00;0;77200.00;0;Buenos Aires
+                2026-11-18T10:01:00.000-03:00;PAY-POINT-5;ORD-POINT-5;%s;release;payment;ARS;1.00;0;0;0;0;0;1.00;0;
+                """.formatted(confirmed.externalReference(), timeoutReplay.externalReference());
+        var settlementImport = pointSettlementReconciliation.importCsv(adminSession,
+                new ar.com.dimensiontech.gestion.integrations.mercadopago.PointSettlementReconciliationService.ImportCommand(
+                        "SANDBOX-SETTLEMENT-001", "settlement-sandbox.csv", "ARS",
+                        java.time.Instant.parse("2026-11-18T00:00:00Z"),
+                        java.time.Instant.parse("2026-11-19T00:00:00Z"), settlementCsv));
+        assertEquals(2, settlementImport.totalLines());
+        assertEquals(1, settlementImport.matchedLines());
+        assertEquals(1, settlementImport.observedLines());
+        assertEquals("CON_DIFERENCIAS", settlementImport.state());
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                 WHERE operacion_pago_id = ? AND tipo_movimiento = 'comision_proveedor'
+                   AND importe = 2400.00 AND sentido = 'egreso'
+                """, Integer.class, confirmed.operationId()));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                 WHERE operacion_pago_id = ? AND tipo_movimiento = 'retencion_impuesto'
+                   AND importe = 400.00 AND sentido = 'egreso'
+                """, Integer.class, confirmed.operationId()));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.mercadopago_liquidacion_detalles
+                 WHERE reporte_id = ? AND estado_conciliacion = 'DIFERENCIA'
+                """, Integer.class, settlementImport.reportId()));
+        var settlementReplay = pointSettlementReconciliation.importCsv(adminSession,
+                new ar.com.dimensiontech.gestion.integrations.mercadopago.PointSettlementReconciliationService.ImportCommand(
+                        "SANDBOX-SETTLEMENT-001", "settlement-sandbox.csv", "ARS",
+                        java.time.Instant.parse("2026-11-18T00:00:00Z"),
+                        java.time.Instant.parse("2026-11-19T00:00:00Z"), settlementCsv));
+        assertTrue(settlementReplay.replayed());
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                 WHERE operacion_pago_id = ? AND tipo_movimiento = 'comision_proveedor'
+                """, Integer.class, confirmed.operationId()));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                 WHERE operacion_pago_id = ? AND tipo_movimiento = 'retencion_impuesto'
+                """, Integer.class, confirmed.operationId()));
     }
 
 
