@@ -151,9 +151,9 @@ public class ArcaWsaaClient {
         generator.addCertificates(new JcaCertStore(List.of(certificate)));
         CMSSignedData signed = generator.generate(
                 new CMSProcessableByteArray(tra.getBytes(StandardCharsets.UTF_8)), true);
-        String encoded = Base64.getMimeEncoder(64, new byte[] {'\\n'})
+        String encoded = Base64.getMimeEncoder(64, new byte[] {'\n'})
                 .encodeToString(signed.getEncoded());
-        return "-----BEGIN CMS-----\\n" + encoded + "\\n-----END CMS-----";
+        return "-----BEGIN CMS-----\n" + encoded + "\n-----END CMS-----";
     }
 
     private X509Certificate readCertificate(String pem) throws Exception {
