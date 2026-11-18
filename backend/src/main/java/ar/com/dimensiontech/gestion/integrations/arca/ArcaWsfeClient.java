@@ -165,7 +165,8 @@ public class ArcaWsfeClient implements ArcaGateway {
         if (expected.compareTo(c.totalAmount().setScale(2, RoundingMode.HALF_UP)) != 0) {
             throw badRequest("El total no coincide con neto, no gravado, exento e IVA");
         }
-        if (c.taxAmount().signum() > 0 || c.netAmount().signum() > 0) {
+        if (c.taxAmount().signum() > 0 || c.netAmount().signum() > 0
+                || (c.lines() != null && !c.lines().isEmpty())) {
             if (c.lines() == null || c.lines().isEmpty()) throw badRequest("Falta el desglose de alícuotas de IVA");
             BigDecimal bases = BigDecimal.ZERO;
             BigDecimal taxes = BigDecimal.ZERO;
