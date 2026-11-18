@@ -25,7 +25,7 @@ class ArcaFiscalCatalogServiceTest {
         ArcaFiscalCatalogService service = new ArcaFiscalCatalogService(gateway);
         var voucher = new ArcaGateway.AuthorizeVoucher("idem-key-123", 1, 1, 1, 1,
                 LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
-                "1", "80", "20111111112",
+                "A", "1", "80", "20111111112",
                 new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
                 new BigDecimal("21.00"), BigDecimal.ZERO, new BigDecimal("121.00"), List.of(
                     new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
