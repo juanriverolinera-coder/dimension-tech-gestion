@@ -1102,10 +1102,6 @@ class AuthServiceIntegrationTest {
                         session.id(), warehouse, customer, cashMethod, "sale-key-001",
                         List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
                                 product, java.math.BigDecimal.ONE)))));
-        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
-        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
-        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
-
         var partialRefundCommand = new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
                 "MISMO_MEDIO", "Devolución parcial de prueba", "refund-partial-001", session.id(),
                 List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
@@ -1203,6 +1199,10 @@ class AuthServiceIntegrationTest {
                 inventory.getStock(adminSession, replacementProduct, warehouse).available());
         assertEquals(new java.math.BigDecimal("35000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
+        assertEquals(6, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_devoluciones", Integer.class));
     }
 
     @Test
