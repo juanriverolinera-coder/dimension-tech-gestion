@@ -167,10 +167,14 @@ public class PointPaymentSettlementService {
                 treasuryMovementId, payment.paymentMethodId(), treasuryMovementId);
 
         BigDecimal appliedTotal = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(importe_aplicado_documento), 0)
-                  FROM dimension_tech.pagos_aplicaciones
-                 WHERE documento_cuenta_corriente_id = ? AND reversa_de_id IS NULL
-                """, BigDecimal.class, payment.documentId());
+                SELECT
+                    COALESCE((SELECT SUM(importe_aplicado_documento)
+                                FROM dimension_tech.pagos_aplicaciones
+                               WHERE documento_cuenta_corriente_id = ? AND reversa_de_id IS NULL), 0)
+                  + COALESCE((SELECT SUM(importe)
+                                FROM dimension_tech.documentos_compensaciones
+                               WHERE documento_deuda_id = ?), 0)
+                """, BigDecimal.class, payment.documentId(), payment.documentId());
         String documentState = appliedTotal.compareTo(payment.saleTotal()) >= 0
                 ? "pagado" : appliedTotal.signum() > 0 ? "parcial" : "pendiente";
         jdbc.update("UPDATE dimension_tech.documentos_cuenta_corriente SET estado = ? WHERE id = ?",
@@ -178,9 +182,10 @@ public class PointPaymentSettlementService {
 
         jdbc.update("""
                 UPDATE dimension_tech.ventas
-                   SET estado = 'CONFIRMADA', confirmado_en = now()
+                   SET estado = CASE WHEN ? >= total THEN 'CONFIRMADA' ELSE 'PENDIENTE_PAGO' END,
+                       confirmado_en = CASE WHEN ? >= total THEN now() ELSE NULL END
                  WHERE id = ? AND estado = 'PENDIENTE_PAGO'
-                """, payment.saleId());
+                """, appliedTotal, appliedTotal, payment.saleId());
         return true;
     }
 
