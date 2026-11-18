@@ -99,11 +99,11 @@ class PointSettlementExpensePostgresIntegrationTest {
 
             AuthService.SessionUser actor = new AuthService.SessionUser(
                     UUID.randomUUID(), userId, "mp-expense-" + tag + "@example.invalid", false);
-            String csv = """
-                    DATE;SOURCE_ID;ORDER_MP;EXTERNAL_REFERENCE;RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;MP_FEE_AMOUNT;FINANCING_FEE_AMOUNT;SHIPPING_FEE_AMOUNT;TAXES_AMOUNT;TAX_AMOUNT_TELCO;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT;TAX_DETAIL
-                    2026-11-17T14:30:00Z;pay-""" + tag + ";;external-" + tag + ";release;payment;ARS;10000.00;-450.00;-50.00;-100.00;-200.00;-10.00;9190.00;0.00;retenciones
-                    2026-11-17T14:30:00Z;pay-duplicate-""" + tag + ";;external-" + tag + ";release;payment;ARS;10000.00;-450.00;-50.00;-100.00;-200.00;-10.00;9190.00;0.00;retenciones
-                    ";
+            String csv = "DATE;SOURCE_ID;ORDER_MP;EXTERNAL_REFERENCE;RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;MP_FEE_AMOUNT;FINANCING_FEE_AMOUNT;SHIPPING_FEE_AMOUNT;TAXES_AMOUNT;TAX_AMOUNT_TELCO;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT;TAX_DETAIL\\n"
+                    + "2026-11-17T14:30:00Z;pay-" + tag + ";;external-" + tag
+                    + ";release;payment;ARS;10000.00;-450.00;-50.00;-100.00;-200.00;-10.00;9190.00;0.00;retenciones\\n"
+                    + "2026-11-17T14:30:00Z;pay-duplicate-" + tag + ";;external-" + tag
+                    + ";release;payment;ARS;10000.00;-450.00;-50.00;-100.00;-200.00;-10.00;9190.00;0.00;retenciones\\n";
             Instant start = Instant.parse("2026-11-01T00:00:00Z");
             Instant end = Instant.parse("2026-11-30T23:59:59Z");
             var command = new PointSettlementReconciliationService.ImportCommand(
