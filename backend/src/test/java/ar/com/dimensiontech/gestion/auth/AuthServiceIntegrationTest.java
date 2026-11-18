@@ -1712,7 +1712,7 @@ class AuthServiceIntegrationTest {
         UUID openingMovement = UUID.randomUUID();
         UUID expenseMovement = UUID.randomUUID();
         UUID incomeMovement = UUID.randomUUID();
-        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires"));
         jdbc.update("""
                 INSERT INTO dimension_tech.tesoreria_movimientos
                     (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
