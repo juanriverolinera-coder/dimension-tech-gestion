@@ -29,7 +29,8 @@ public class PointOrderReconciliationWorker {
         this.settlement = settlement;
     }
 
-    @Scheduled(fixedDelayString = "${integrations.mercado-pago.reconciliation-delay-ms:30000}")
+    @Scheduled(fixedDelayString = "${integrations.mercado-pago.reconciliation-delay-ms:30000}",
+            initialDelayString = "${integrations.mercado-pago.reconciliation-initial-delay-ms:30000}")
     public void reconcile() {
         if (properties == null || !properties.enabled()
                 || !"sandbox".equalsIgnoreCase(properties.environment())
