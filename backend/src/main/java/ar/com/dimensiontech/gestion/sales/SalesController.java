@@ -18,11 +18,14 @@ public class SalesController {
     private final SalesService sales;
     private final AuthService auth;
     private final SalesReturnsService returns;
+    private final SalesExchangeService exchanges;
 
-    public SalesController(SalesService sales, AuthService auth, SalesReturnsService returns) {
+    public SalesController(SalesService sales, AuthService auth, SalesReturnsService returns,
+                           SalesExchangeService exchanges) {
         this.sales = sales;
         this.auth = auth;
         this.returns = returns;
+        this.exchanges = exchanges;
     }
 
     @PostMapping
@@ -37,7 +40,8 @@ public class SalesController {
                 new SalesService.CreateSale(request.cashSessionId(), request.warehouseId(),
                         request.customerId(), request.paymentMethodId(), request.idempotencyKey(), lines,
                         request.payments() == null ? null : request.payments().stream()
-                                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount())).toList()));
+                                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount())).toList(),
+                        request.creditDocumentId(), request.creditAmount()));
     }
 
     @PostMapping("/{saleId}/returns")
@@ -50,6 +54,22 @@ public class SalesController {
                         request.idempotencyKey(), request.cashSessionId(),
                         request.lines().stream().map(line -> new SalesReturnsService.RefundLineInput(
                                 line.saleDetailId(), line.quantity(), line.productCondition())).toList()));
+    }
+
+    @PostMapping("/{saleId}/exchanges")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SalesExchangeService.ExchangeResult exchange(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID saleId, @Valid @RequestBody ExchangeRequest request) {
+        return exchanges.exchange(auth.authenticate(bearer(authorization)), saleId,
+                new SalesExchangeService.ExchangeCommand(request.cashSessionId(), request.warehouseId(),
+                        request.reason(), request.idempotencyKey(),
+                        request.returnLines().stream().map(line -> new SalesReturnsService.RefundLineInput(
+                                line.saleDetailId(), line.quantity(), line.productCondition())).toList(),
+                        request.replacementLines().stream().map(line -> new SalesService.SaleLineInput(
+                                line.productId(), line.quantity())).toList(),
+                        request.payments() == null ? null : request.payments().stream()
+                                .map(p -> new SalesExchangeService.PaymentInput(p.paymentMethodId(), p.amount())).toList()));
     }
 
     @PostMapping("/{saleId}/cancel")
@@ -77,7 +97,8 @@ public class SalesController {
                                     @NotNull UUID customerId, UUID paymentMethodId,
                                     @NotBlank @Size(max = 128) String idempotencyKey,
                                     @NotEmpty List<@Valid SaleLineRequest> lines,
-                                    List<@Valid PaymentAllocationRequest> payments) {}
+                                    List<@Valid PaymentAllocationRequest> payments,
+                                    UUID creditDocumentId, BigDecimal creditAmount) {}
     public record PaymentAllocationRequest(@NotNull UUID paymentMethodId,
                                            @NotNull @jakarta.validation.constraints.DecimalMin("0.01") BigDecimal amount) {}
     public record SaleLineRequest(@NotNull UUID productId,
@@ -90,4 +111,10 @@ public class SalesController {
                                     @NotBlank String productCondition) {}
     public record CancelRequest(@NotBlank String refundType, @NotBlank @Size(max = 500) String reason,
                                 @NotBlank @Size(max = 128) String idempotencyKey, UUID cashSessionId) {}
+    public record ExchangeRequest(@NotNull UUID cashSessionId, @NotNull UUID warehouseId,
+                                  @NotBlank @Size(max = 500) String reason,
+                                  @NotBlank @Size(max = 90) String idempotencyKey,
+                                  @NotEmpty List<@Valid RefundLineRequest> returnLines,
+                                  @NotEmpty List<@Valid SaleLineRequest> replacementLines,
+                                  List<@Valid PaymentAllocationRequest> payments) {}
 }
