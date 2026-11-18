@@ -26,7 +26,7 @@ class PointSettlementReconciliationServiceTest {
     void parsesQuotedFieldsContainingDelimiterAndEscapedQuotes() {
         String csv = """
                 RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT;TAX_DETAIL
-                release;"payment; Point ""A""";ARS;100;100;0;"retención; Buenos Aires"
+                release;"payment; Point ""A"" prueba";ARS;100;100;0;"retención; Buenos Aires"
                 """;
         var rows = PointSettlementReconciliationService.parse(csv);
         assertEquals("payment; Point \"A\"", rows.get(0).description());
