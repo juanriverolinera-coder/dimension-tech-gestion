@@ -51,7 +51,16 @@ public class PointSettlementReconciliationService {
         String hash = sha256(command.csvContent());
         List<CsvRow> rows = parse(command.csvContent());
 
-        List<ImportResult> previous = jdbc.query("""
+        // Serialize imports by account/reference and by account/content hash.
+        // This closes the race where two concurrent transactions both observe
+        // no prior report and then collide while inserting the same report.
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; },
+                account + "|settlement-reference|" + command.reportReference().trim());
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, account + "|settlement-hash|" + hash);
+
+        List<ImportResult> previous = jdbc.query(\"\"\"
                 SELECT id, cantidad_lineas, cantidad_conciliadas, cantidad_observadas, estado
                   FROM dimension_tech.mercadopago_reportes_liquidacion
                  WHERE cuenta_proveedor_ref = ? AND referencia_reporte = ?
