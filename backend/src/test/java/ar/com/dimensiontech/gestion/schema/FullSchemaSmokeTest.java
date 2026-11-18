@@ -32,7 +32,8 @@ class FullSchemaSmokeTest {
                     "presupuestos", "presupuesto_versiones", "ordenes_compra",
                     "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
                     "ventas", "ventas_detalles", "ventas_devoluciones", "ventas_devoluciones_detalles",
-                    "ventas_devoluciones_pagos", "ventas_cambios", "ventas_cambios_detalles",
+                    "ventas_devoluciones_pagos", "ventas_devoluciones_origenes",
+                    "ventas_cambios", "ventas_cambios_detalles",
                     "documentos_compensaciones", "documentos_compensaciones_reversas",
                     "operaciones_pago", "documentos_cuenta_corriente",
                     "proveedores", "proveedor_contactos", "proveedor_facturas",
@@ -125,6 +126,7 @@ class FullSchemaSmokeTest {
                     "uq_caja_cierres_detalle_medio",
                     "uq_ventas_devoluciones_pagos_idempotencia",
                     "uq_ventas_devoluciones_pagos_reintegro",
+                    "uq_ventas_devoluciones_origenes_idempotencia",
                     "uq_documentos_compensaciones_idempotencia",
                     "uq_documentos_compensaciones_reversas_idempotencia",
                     "uq_ventas_cambios_idempotencia")) {
