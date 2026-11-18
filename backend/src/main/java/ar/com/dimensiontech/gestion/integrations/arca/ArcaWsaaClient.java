@@ -102,6 +102,11 @@ public class ArcaWsaaClient {
             }
             certificateReference = configured.get(0).certificateReference();
             privateKeyReference = configured.get(0).privateKeyReference();
+            if (!certificateReference.startsWith("jceks://")
+                    || !privateKeyReference.startsWith("jceks://")) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "Las credenciales fiscales no están guardadas en el almacén seguro de esta instalación");
+            }
         }
         String cacheKey = service + ":" + certificateReference + ":" + privateKeyReference;
         Ticket cached = tickets.get(cacheKey);
@@ -116,6 +121,7 @@ public class ArcaWsaaClient {
                     ? installationSecrets.require(privateKeyReference)
                     : secrets.requireSecret(privateKeyReference);
             X509Certificate certificate = readCertificate(certificatePem);
+            certificate.checkValidity();
             PrivateKey privateKey = readPrivateKey(privateKeyPem);
             Instant now = Instant.now();
             long uniqueId = uniqueIds.updateAndGet(previous -> Math.max(now.getEpochSecond(), previous + 1));
@@ -172,7 +178,9 @@ public class ArcaWsaaClient {
         java.net.URI endpoint = java.net.URI.create(properties.wsaaUrl());
         String host = endpoint.getHost();
         if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
-                || !"wsaahomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null) {
+                || !"wsaahomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null
+                || (endpoint.getPort() != -1 && endpoint.getPort() != 443)
+                || endpoint.getQuery() != null || endpoint.getFragment() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Se bloqueó la conexión: el endpoint configurado no corresponde a homologación");
         }
