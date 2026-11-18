@@ -1249,6 +1249,16 @@ class AuthServiceIntegrationTest {
         assertEquals(new java.math.BigDecimal("40000.00"), jdbc.queryForObject(
                 "SELECT SUM(importe) FROM dimension_tech.ventas_devoluciones_pagos WHERE devolucion_id = ?",
                 java.math.BigDecimal.class, secondMethodRefund.id()));
+        assertEquals(new java.math.BigDecimal("25000.00"), jdbc.queryForObject("""
+                SELECT SUM(vdp.importe) FROM dimension_tech.ventas_devoluciones_pagos vdp
+                JOIN dimension_tech.operaciones_pago op ON op.id = vdp.operacion_pago_original_id
+                WHERE vdp.devolucion_id = ? AND op.medio_pago_id = ?
+                """, java.math.BigDecimal.class, secondMethodRefund.id(), cashMethod));
+        assertEquals(new java.math.BigDecimal("15000.00"), jdbc.queryForObject("""
+                SELECT SUM(vdp.importe) FROM dimension_tech.ventas_devoluciones_pagos vdp
+                JOIN dimension_tech.operaciones_pago op ON op.id = vdp.operacion_pago_original_id
+                WHERE vdp.devolucion_id = ? AND op.medio_pago_id = ?
+                """, java.math.BigDecimal.class, secondMethodRefund.id(), transferMethod));
         assertEquals(new java.math.BigDecimal("5.0000"),
                 inventory.getStock(adminSession, product, warehouse).available());
         assertEquals(new java.math.BigDecimal("60000.00"),
