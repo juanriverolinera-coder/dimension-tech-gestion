@@ -40,6 +40,8 @@ DECLARE
   v_bad_compatibility_rejected BOOLEAN := FALSE;
   v_update_rejected BOOLEAN := FALSE;
   v_delete_rejected BOOLEAN := FALSE;
+  v_truncate_rejected BOOLEAN := FALSE;
+  v_terminal_duplicate_movement_rejected BOOLEAN := FALSE;
   v_missing_reservation_rejected BOOLEAN := FALSE;
   v_premature_consumed_rejected BOOLEAN := FALSE;
   v_released_reservation_reopen_rejected BOOLEAN := FALSE;
@@ -485,6 +487,26 @@ BEGIN
     RAISE EXCEPTION 'Se permitió reactivar una reserva consumida';
   END IF;
 
+  -- Reintentar el mismo movimiento después de consumir y cerrar la reserva
+  -- debe conservar la respuesta idempotente del ledger (unique_violation),
+  -- no convertirse en un falso error de estado de reserva.
+  BEGIN
+    INSERT INTO dimension_tech.inventario_movimientos (
+      producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+      orden_id, reserva_id, referencia, confirmado_por, confirmado_en, idempotencia
+    ) VALUES (
+      v_product, v_depot, 'consumo_reparacion', 1, 'salida',
+      v_order, v_full_reservation, 'Reintento terminal sintético CI',
+      v_user, now(), 'ci-consumo-total-001'
+    );
+  EXCEPTION WHEN unique_violation THEN
+    v_terminal_duplicate_movement_rejected := TRUE;
+  END;
+
+  IF NOT v_terminal_duplicate_movement_rejected THEN
+    RAISE EXCEPTION 'El reintento idempotente posterior al consumo total no fue rechazado por unicidad';
+  END IF;
+
   -- 4) La existencia disponible nunca puede ser negativa.
   BEGIN
     UPDATE dimension_tech.inventario_existencias
@@ -638,6 +660,16 @@ BEGIN
 
   IF NOT v_delete_rejected THEN
     RAISE EXCEPTION 'Se permitió borrar un movimiento confirmado';
+  END IF;
+
+  BEGIN
+    TRUNCATE TABLE dimension_tech.inventario_movimientos;
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN
+    v_truncate_rejected := TRUE;
+  END;
+
+  IF NOT v_truncate_rejected THEN
+    RAISE EXCEPTION 'Se permitió truncar el ledger de inventario';
   END IF;
 END $$;
 
