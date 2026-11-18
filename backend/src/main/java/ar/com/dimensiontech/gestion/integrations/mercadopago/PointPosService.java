@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * POS Point orchestration. The local intent commits before the provider is called.
@@ -73,6 +74,20 @@ public class PointPosService {
                 return result(attached, "failed".equalsIgnoreCase(order.status()) ? "RECHAZADA" : "CANCELADA");
             }
             return result(attached, "PENDIENTE_CONFIRMACION");
+        } catch (RestClientResponseException failure) {
+            int statusCode = failure.getStatusCode().value();
+            if (java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
+                try {
+                    settlement.rejectUncreatedOperation(intent.operationId(),
+                            properties.accountReference(), statusCode);
+                    return result(intent, "RECHAZADA");
+                } catch (RuntimeException unresolved) {
+                    tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
+                    return result(intent, "RESULTADO_INCIERTO");
+                }
+            }
+            tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
+            return result(intent, "RESULTADO_INCIERTO");
         } catch (RuntimeException failure) {
             tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
             return result(intent, "RESULTADO_INCIERTO");
