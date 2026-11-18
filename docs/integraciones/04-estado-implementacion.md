@@ -34,8 +34,17 @@ Todavía no implementado:
 - Contrato de homologación para validar todos los estados reales de la API Point y el mapeo de notificaciones; refunded/contracargos todavía no tienen un flujo contable de reversión.
 - Política configurable de vencimiento local de reservas. Por ahora se conservan hasta que el proveedor informe un estado final o un operador resuelva el caso; no se inventa una duración.
 - Revisión de la semántica exacta de notificaciones Point con contrato de homologación del modelo de terminal utilizado.
-- Conciliación de comisiones, retenciones y liquidaciones.
+- [x] Importar reportes CSV oficiales de Liquidaciones en modo sandbox, con hash, referencia de reporte, período, cuenta y moneda.
+- [x] Conciliar renglones release/payment por ORDER_MP o EXTERNAL_REFERENCE contra cobros Point internos confirmados; validar cuenta, ambiente, moneda, importe bruto y ecuación del neto.
+- [x] Registrar comisiones MP, financiación, envío e impuestos/retenciones como egresos separados de tesorería, con idempotencia por cobro y concepto; no duplicar movimientos de caja.
+- [x] Conservar renglones no aplicables, sin vínculo o con diferencias para revisión; no generar asientos cuando no hay coincidencia exacta.
+- [x] Exponer importación y consulta administrativa: POST /api/v1/point-settlements/imports, GET /api/v1/point-settlements/reports/{reportId} y GET /api/v1/point-settlements/reports/{reportId}/details.
+- [ ] Automatizar la generación/descarga del reporte desde la API de Mercado Pago y validar el contrato de producción solo cuando exista autorización explícita; no se activa ahora.
 - Pruebas de contrato con respuestas oficiales anonimizadas y ejecución contra cuenta/terminal de prueba.
+
+- Reconciliación de liquidaciones en sandbox: importación administrativa del CSV oficial; se asocian únicamente renglones `RECORD_TYPE=release` y `DESCRIPTION=payment` con `ORDER_MP` o `EXTERNAL_REFERENCE`. Se validan `GROSS_AMOUNT`, `MP_FEE_AMOUNT`, `FINANCING_FEE_AMOUNT`, `SHIPPING_FEE_AMOUNT`, `TAXES_AMOUNT`, `TAX_AMOUNT_TELCO`, `NET_CREDIT_AMOUNT` y `NET_DEBIT_AMOUNT`. Las comisiones, costos de envío y retenciones se registran como egresos separados de tesorería; los desajustes y movimientos no asociables quedan visibles sin asiento.
+- La importación exige administrador, integración habilitada en sandbox y referencia de cuenta configurada. No realiza llamadas salientes a Mercado Pago ni acepta ambiente de producción. El hash y la referencia del reporte evitan reimportaciones y el doble asiento.
+- Limitación conocida del proveedor: Mercado Pago documenta que los reportes de cuentas de prueba se generan sin datos por limitaciones del ambiente. Por eso, la lógica se valida con CSV sintético y pruebas PostgreSQL; no se simula un reporte real ni se usa una credencial productiva. Ver documentación oficial: https://www.mercadopago.com.ar/developers/es/docs/reports/released-money/introduction y https://www.mercadopago.com.ar/developers/es/docs/reports/released-money/report-fields.
 
 ## ARCA WSAA / WSFEv1
 
