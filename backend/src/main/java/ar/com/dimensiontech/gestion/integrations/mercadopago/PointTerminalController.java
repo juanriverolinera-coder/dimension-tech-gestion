@@ -36,7 +36,8 @@ public class PointTerminalController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam(defaultValue = "0") int offset,
             @RequestParam(defaultValue = "50") int limit) {
-        auth.authenticate(bearer(authorization));
+        AuthService.SessionUser actor = auth.authenticate(bearer(authorization));
+        auth.requireAdministrator(actor);
         return terminals.list(offset, limit);
     }
 
