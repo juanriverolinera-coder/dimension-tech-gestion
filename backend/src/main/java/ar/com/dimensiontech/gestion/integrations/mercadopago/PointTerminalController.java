@@ -41,6 +41,12 @@ public class PointTerminalController {
         return terminals.list(offset, limit);
     }
 
+    @GetMapping("/assignments")
+    public java.util.List<PointTerminalAssignmentService.Assignment> assignments(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return assignments.listAssignments(auth.authenticate(bearer(authorization)));
+    }
+
     @PostMapping("/{terminalId}/link")
     @ResponseStatus(HttpStatus.CREATED)
     public PointTerminalAssignmentService.Assignment link(
