@@ -20,7 +20,7 @@ class ArcaFiscalIssuanceServiceTest {
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
         gateway = mock(ArcaGateway.class);
-        service = new ArcaFiscalIssuanceService(jdbc, gateway, mock(PlatformTransactionManager.class));
+        service = new ArcaFiscalIssuanceService(jdbc, gateway, mock(ArcaFiscalCatalogService.class), mock(PlatformTransactionManager.class));
     }
 
     @Test
