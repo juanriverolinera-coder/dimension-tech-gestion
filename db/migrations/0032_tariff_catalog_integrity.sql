@@ -17,6 +17,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_tarifas_unica_predeterminada
     ON dimension_tech.tarifas (es_predeterminada)
     WHERE es_predeterminada = true;
 
+UPDATE dimension_tech.tarifas_versiones SET moneda = upper(trim(moneda));
+
 ALTER TABLE dimension_tech.tarifas_versiones
     ADD CONSTRAINT ck_tarifas_versiones_moneda_iso
     CHECK (moneda ~ '^[A-Z]{3}$');
