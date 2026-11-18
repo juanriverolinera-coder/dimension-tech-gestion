@@ -58,6 +58,7 @@ class CoreApiControllerContractTest {
     @MockBean private CashService cash;
     @MockBean private SalesService sales;
     @MockBean private ar.com.dimensiontech.gestion.sales.SalesReturnsService salesReturns;
+    @MockBean private ar.com.dimensiontech.gestion.sales.SalesExchangeService salesExchanges;
 
     // Additional services are mocked defensively if the MVC slice imports shared configuration.
     @MockBean private BudgetService budgets;
