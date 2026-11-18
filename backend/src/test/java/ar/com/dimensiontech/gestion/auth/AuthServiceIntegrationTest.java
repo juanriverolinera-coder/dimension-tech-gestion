@@ -2377,8 +2377,10 @@ class AuthServiceIntegrationTest {
             String orderId = invocation.getArgument(0);
             PointOrderGateway.CreatePointOrder command = providerOrders.get(orderId);
             boolean accredited = "ORD-POINT-1".equals(orderId) || "ORD-POINT-5".equals(orderId);
-            String state = accredited ? "processed" : "created";
-            String detail = accredited ? "accredited" : "created";
+            String state = accredited ? "processed"
+                    : "ORD-POINT-2".equals(orderId) ? "at_terminal" : "created";
+            String detail = accredited ? "accredited"
+                    : "ORD-POINT-2".equals(orderId) ? "waiting_for_card" : "created";
             return new PointOrderGateway.PointOrder(orderId, state, detail,
                     command.externalReference(), command.amount(), command.currency(),
                     command.terminalId(), state);
@@ -2466,7 +2468,8 @@ class AuthServiceIntegrationTest {
         var cancelReplay = pointPos.cancel(adminSession, secondPending.operationId(),
                 new PointPosService.CancelCommand("point-cancel-key-002", "El cliente desistió antes de pagar"));
         assertEquals("CANCELADA", cancelReplay.state());
-        verify(pointGateway, times(1)).cancel(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+        verify(pointGateway, times(1)).cancel(
+                org.mockito.ArgumentMatchers.eq("ORD-POINT-2"), any(), org.mockito.ArgumentMatchers.eq(true));
 
         var rejected = pointPos.start(adminSession, new PointPosService.StartCommand(
                 session.id(), warehouse, customer, pointMethod, "point-sale-key-003",
