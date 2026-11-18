@@ -59,7 +59,7 @@ Implementado:
 - Validación previa de importes, condición IVA numérica, documento receptor, concepto y desglose de alícuotas; maneja IVA 0% y agrupa bases/impuestos por código de alícuota.
 - Ante timeout no reintenta la emisión: devuelve instrucción de consultar el comprobante para evitar duplicar una factura.
 - Bloqueo explícito de endpoints que no sean de homologación. Las referencias de secretos por defecto esperan `ARCA_CERTIFICATE_PEM` y `ARCA_PRIVATE_KEY_PEM`; CUIT continúa como referencia externa.
-- Pruebas unitarias de generación del TRA, formato SOAP y lectura de ticket.
+- Pruebas unitarias de generación del TRA, formato SOAP y lectura de ticket; pruebas SOAP simuladas de WSFEv1 para consulta del último número y emisión con condición IVA explícita; pruebas de rechazo de endpoint productivo y validaciones fiscales previas.
 
 Pendiente:
 - Implementar cliente SOAP WSFEv1 compatible con manual oficial vigente 4.8 y condición IVA explícita del receptor.
