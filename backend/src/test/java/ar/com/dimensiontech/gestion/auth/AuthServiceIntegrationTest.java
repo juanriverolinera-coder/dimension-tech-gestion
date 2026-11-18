@@ -159,6 +159,14 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_devoluciones_origenes (
+                    id UUID PRIMARY KEY, devolucion_id UUID, tipo_origen VARCHAR(16),
+                    operacion_pago_original_id UUID, compensacion_id UUID,
+                    importe NUMERIC(18,2), moneda CHAR(3), idempotencia VARCHAR(128) UNIQUE,
+                    creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.inventario_devoluciones (
                     id UUID PRIMARY KEY, tipo_devolucion VARCHAR(20), venta_detalle_id UUID,
                     producto_id UUID, cantidad NUMERIC(18,4), motivo TEXT, estado VARCHAR(20),
