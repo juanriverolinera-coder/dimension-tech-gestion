@@ -59,18 +59,19 @@ public class TariffService {
     public List<TariffVersionView> listVersions(SessionUser actor, UUID tariffId) {
         auth.requireAdministrator(actor);
         requireTariff(tariffId, false);
-        List<TariffVersionView> versions = jdbc.query("""
+        List<VersionRow> rows = jdbc.query("""
                 SELECT id, moneda, formula_tipo, vigente_desde, vigente_hasta, creada_por, creada_en, motivo
                   FROM dimension_tech.tarifas_versiones
                  WHERE tarifa_id = ?
                  ORDER BY vigente_desde DESC, creada_en DESC
-                """, (rs, row) -> new TariffVersionView(rs.getObject("id", UUID.class),
+                """, (rs, row) -> new VersionRow(rs.getObject("id", UUID.class),
                 rs.getString("moneda").trim(), rs.getString("formula_tipo"),
                 rs.getTimestamp("vigente_desde").toInstant(),
                 rs.getTimestamp("vigente_hasta") == null ? null : rs.getTimestamp("vigente_hasta").toInstant(),
                 rs.getObject("creada_por", UUID.class), rs.getTimestamp("creada_en").toInstant(),
-                rs.getString("motivo"), loadDetails(rs.getObject("id", UUID.class))), tariffId);
-        return versions;
+                rs.getString("motivo")), tariffId);
+        return rows.stream().map(v -> new TariffVersionView(v.id(), v.currency(), v.formulaType(),
+                v.start(), v.end(), v.createdBy(), v.createdAt(), v.reason(), loadDetails(v.id()))).toList();
     }
 
     @Transactional
@@ -227,24 +228,24 @@ public class TariffService {
                 rs.getBoolean("activa")));
         List<TariffView> result = new ArrayList<>();
         for (TariffRow tariff : tariffs) {
-            List<TariffVersionView> versions = jdbc.query("""
+            List<VersionRow> versions = jdbc.query("""
                     SELECT id, moneda, formula_tipo, vigente_desde, vigente_hasta, creada_por, creada_en, motivo
                       FROM dimension_tech.tarifas_versiones
-                     WHERE tarifa_id = ?
-                       AND (?::timestamptz IS NULL OR
-                            (vigente_desde <= ? AND (vigente_hasta IS NULL OR vigente_hasta > ?)))
+                     WHERE tarifa_id = ? AND vigente_desde <= ?
+                       AND (vigente_hasta IS NULL OR vigente_hasta > ?)
                      ORDER BY vigente_desde DESC LIMIT 1
-                    """, (rs, row) -> new TariffVersionView(rs.getObject("id", UUID.class),
+                    """, (rs, row) -> new VersionRow(rs.getObject("id", UUID.class),
                     rs.getString("moneda").trim(), rs.getString("formula_tipo"),
                     rs.getTimestamp("vigente_desde").toInstant(),
                     rs.getTimestamp("vigente_hasta") == null ? null : rs.getTimestamp("vigente_hasta").toInstant(),
                     rs.getObject("creada_por", UUID.class), rs.getTimestamp("creada_en").toInstant(),
-                    rs.getString("motivo"), loadDetails(rs.getObject("id", UUID.class))),
-                    tariff.id(), at == null ? null : java.sql.Timestamp.from(at),
-                    at == null ? null : java.sql.Timestamp.from(at),
-                    at == null ? null : java.sql.Timestamp.from(at));
+                    rs.getString("motivo")), tariff.id(), java.sql.Timestamp.from(at), java.sql.Timestamp.from(at));
+            TariffVersionView current = versions.isEmpty() ? null : new TariffVersionView(
+                    versions.get(0).id(), versions.get(0).currency(), versions.get(0).formulaType(),
+                    versions.get(0).start(), versions.get(0).end(), versions.get(0).createdBy(),
+                    versions.get(0).createdAt(), versions.get(0).reason(), loadDetails(versions.get(0).id()));
             result.add(new TariffView(tariff.id(), tariff.code(), tariff.name(), tariff.description(),
-                    tariff.defaultTariff(), tariff.active(), versions.isEmpty() ? null : versions.get(0)));
+                    tariff.defaultTariff(), tariff.active(), current));
         }
         return result;
     }
@@ -298,6 +299,8 @@ public class TariffService {
 
     private record Modality(String code, String name, String description, boolean defaultTariff) {}
     private record ExistingVersion(UUID id, Instant start, Instant end) {}
+    private record VersionRow(UUID id, String currency, String formulaType, Instant start, Instant end,
+                              UUID createdBy, Instant createdAt, String reason) {}
     private record TariffRow(UUID id, String code, String name, String description,
                              boolean defaultTariff, boolean active) {}
 
