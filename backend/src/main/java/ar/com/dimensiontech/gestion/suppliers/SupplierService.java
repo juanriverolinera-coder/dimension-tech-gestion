@@ -277,12 +277,9 @@ public class SupplierService {
             c.idempotencyKey().trim());
         if (!existing.isEmpty()) {
             ExistingPaymentOperation prior = existing.get(0);
-            boolean sameOperation = "PAGO_PROVEEDOR".equals(prior.type())
-                    && p.operationId() != null && p.operationId().equals(prior.id())
-                    && c.treasuryAccountId().equals(prior.accountId())
-                    && c.externalReference().trim().equals(prior.externalReference())
-                    && p.amount().compareTo(prior.amount()) == 0
-                    && currency.equalsIgnoreCase(prior.currency());
+            boolean sameOperation = matchesConfirmationReplay(p.operationId(), prior.id(),
+                    prior.type(), c.treasuryAccountId(), prior.accountId(), c.externalReference(),
+                    prior.externalReference(), p.amount(), prior.amount(), currency, prior.currency());
             if ("CONFIRMADO".equals(p.state()) && sameOperation) return paymentInternal(paymentId);
             throw conflict("La clave idempotente ya fue utilizada o el pago fue confirmado con otros datos");
         }
@@ -522,6 +519,21 @@ public class SupplierService {
                 rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate(), rs.getString(4).trim(),
                 rs.getBigDecimal(5), rs.getString(6)), id).stream().findFirst()
                 .orElseThrow(() -> notFound("Factura no encontrada"));
+    }
+
+    static boolean matchesConfirmationReplay(UUID paymentOperationId, UUID existingOperationId,
+                                              String existingType, UUID requestedAccountId,
+                                              UUID existingAccountId, String requestedReference,
+                                              String existingReference, BigDecimal requestedAmount,
+                                              BigDecimal existingAmount, String requestedCurrency,
+                                              String existingCurrency) {
+        return paymentOperationId != null && paymentOperationId.equals(existingOperationId)
+                && "PAGO_PROVEEDOR".equals(existingType)
+                && requestedAccountId != null && requestedAccountId.equals(existingAccountId)
+                && requestedReference != null && requestedReference.trim().equals(existingReference)
+                && requestedAmount != null && existingAmount != null
+                && requestedAmount.compareTo(existingAmount) == 0
+                && requestedCurrency != null && requestedCurrency.equalsIgnoreCase(existingCurrency);
     }
 
     private PaymentScope loadPaymentForUpdate(UUID id) {
