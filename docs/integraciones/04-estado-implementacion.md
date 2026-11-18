@@ -131,3 +131,12 @@ El bloque solo se cierra cuando:
 3. Las pruebas de homologación de ambos proveedores se ejecutan con credenciales y terminales de prueba.
 4. Se verifica la conciliación contable y los casos de timeout, duplicados, eventos tardíos y errores.
 5. Las integraciones siguen desactivadas en producción hasta autorización expresa del administrador.
+
+### Descubrimiento de terminales Point sin modelo fijo
+
+- Se agregó un cliente de descubrimiento contra `GET /terminals/v1/list`, usando el OAuth de la cuenta configurada.
+- El endpoint interno autenticado `GET /api/v1/point-terminals` expone el listado paginado de terminales habilitadas, sin exponer credenciales.
+- El identificador completo de Mercado Pago se conserva como valor opaco; el prefijo de modelo se muestra solo como dato informativo. Los modelos nuevos/desconocidos no son rechazados por una lista cerrada.
+- Se eliminó la restricción global `MP_TERMINAL_REFERENCE`: el cobro resuelve la terminal activa asociada a la caja en la base de datos. La misma instalación puede vincular distintas terminales a distintas cajas.
+- Se agregaron pruebas unitarias para múltiples prefijos de modelo, modos operativos y respuestas inválidas.
+- Alcance: neutralidad del backend frente al modelo/serial. No reemplaza la habilitación del modo integrado por Mercado Pago, la vinculación física de cada terminal a una caja/sucursal ni la homologación real. La documentación oficial consultada enumera Point Smart 1 y Point Smart 2; cualquier otro dispositivo depende de que Mercado Pago lo devuelva como terminal integrada y lo habilite para Orders API.
