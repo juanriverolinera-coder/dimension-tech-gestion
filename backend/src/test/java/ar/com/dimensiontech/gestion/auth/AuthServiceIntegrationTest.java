@@ -1129,6 +1129,29 @@ class AuthServiceIntegrationTest {
                 inventory.getStock(adminSession, product, warehouse).available());
         assertEquals(new java.math.BigDecimal("40000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
+
+        var cancelCommand = new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelCommand(
+                "MISMO_MEDIO", "Anulación integral de la venta de reemplazo",
+                "cancel-replacement-001", session.id());
+        var cancelled = salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand);
+        var cancellationReplay = salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand);
+        assertEquals(cancelled.id(), cancellationReplay.id());
+        assertEquals(new java.math.BigDecimal("45000.00"), cancelled.amount());
+        assertEquals("ANULADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.ventas WHERE id = ?",
+                String.class, exchange.replacementSaleId()));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.documentos_compensaciones_reversas",
+                Integer.class));
+        assertEquals("vigente", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?",
+                String.class, jdbc.queryForObject(
+                        "SELECT documento_credito_id FROM dimension_tech.documentos_compensaciones LIMIT 1",
+                        UUID.class)));
+        assertEquals(new java.math.BigDecimal("2.0000"),
+                inventory.getStock(adminSession, replacementProduct, warehouse).available());
+        assertEquals(new java.math.BigDecimal("35000.00"),
+                cash.getSession(adminSession, session.id()).theoreticalCash());
     }
 
     @Test
