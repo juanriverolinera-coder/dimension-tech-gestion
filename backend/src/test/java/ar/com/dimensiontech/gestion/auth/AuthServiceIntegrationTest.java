@@ -1520,7 +1520,7 @@ class AuthServiceIntegrationTest {
         assertEquals(new java.math.BigDecimal("50000.00"), first.details().get(0).amount());
         assertEquals("ARS", first.currency());
 
-        var futureStart = java.time.Instant.now().plusSeconds(3600);
+        var futureStart = java.time.Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         var second = tariffs.createVersion(adminSession, workshopTariff,
                 new ar.com.dimensiontech.gestion.budgets.TariffService.CreateTariffVersion(
                         "ARS", "IMPORTE_DIRECTO", futureStart, "Actualización programada",
