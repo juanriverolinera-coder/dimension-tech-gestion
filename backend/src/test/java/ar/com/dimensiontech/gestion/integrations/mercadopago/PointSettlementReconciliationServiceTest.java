@@ -50,6 +50,24 @@ class PointSettlementReconciliationServiceTest {
     }
 
     @Test
+    void refusesProductionImportsBeforeAccessingTheDatabase() {
+        var jdbc = org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        var auth = org.mockito.Mockito.mock(ar.com.dimensiontech.gestion.auth.AuthService.class);
+        var properties = new ar.com.dimensiontech.gestion.integrations.IntegrationProperties(
+                null, new ar.com.dimensiontech.gestion.integrations.IntegrationProperties.MercadoPago(
+                        true, "production", null, null, null, "account", null));
+        var service = new PointSettlementReconciliationService(jdbc, auth, properties);
+        var actor = new ar.com.dimensiontech.gestion.auth.AuthService.SessionUser(
+                java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), "admin@example.test", false);
+        var command = new PointSettlementReconciliationService.ImportCommand(
+                "report-1", "report.csv", "ARS", java.time.Instant.parse("2026-11-18T00:00:00Z"),
+                java.time.Instant.parse("2026-11-19T00:00:00Z"), "csv");
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> service.importCsv(actor, command));
+        org.mockito.Mockito.verifyNoInteractions(jdbc);
+    }
+
+    @Test
     void parsesArgentineDecimalFormatWithoutThousandsAmbiguity() {
         String csv = """
                 RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT
