@@ -28,7 +28,9 @@ import org.springframework.web.server.ResponseStatusException;
         "integrations.mercado-pago.access-token-secret-reference=TEST_POINT_TOKEN",
         "integrations.mercado-pago.webhook-secret-reference=TEST_POINT_WEBHOOK",
         "integrations.mercado-pago.reconciliation-delay-ms=3600000",
-        "integrations.mercado-pago.webhook-worker-delay-ms=3600000"
+        "integrations.mercado-pago.reconciliation-initial-delay-ms=3600000",
+        "integrations.mercado-pago.webhook-worker-delay-ms=3600000",
+        "integrations.mercado-pago.webhook-worker-initial-delay-ms=3600000"
 })
 class AuthServiceIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
