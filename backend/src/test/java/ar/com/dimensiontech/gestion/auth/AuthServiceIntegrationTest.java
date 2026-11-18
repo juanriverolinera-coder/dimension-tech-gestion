@@ -403,7 +403,7 @@ class AuthServiceIntegrationTest {
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.tarifas (
-                    id UUID PRIMARY KEY, codigo VARCHAR(24), nombre VARCHAR(80),
+                    id UUID PRIMARY KEY, codigo VARCHAR(24) UNIQUE, nombre VARCHAR(80),
                     descripcion TEXT, es_predeterminada BOOLEAN, activa BOOLEAN,
                     creada_por UUID, creada_en TIMESTAMPTZ
                 )
@@ -1530,7 +1530,7 @@ class AuthServiceIntegrationTest {
         assertEquals(futureStart, second.effectiveFrom());
         assertEquals(futureStart, jdbc.queryForObject(
                 "SELECT vigente_hasta FROM dimension_tech.tarifas_versiones WHERE id = ?",
-                java.time.Instant.class, first.id()));
+                java.sql.Timestamp.class, first.id()).toInstant());
         assertEquals(first.id(), tariffs.resolveCurrentVersion(workshopTariff));
         assertEquals(2, tariffs.listVersions(adminSession, workshopTariff).size());
 
