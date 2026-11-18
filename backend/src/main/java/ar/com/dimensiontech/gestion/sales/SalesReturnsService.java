@@ -135,8 +135,9 @@ public class SalesReturnsService {
 
     @Transactional
     public ReturnResult cancel(SessionUser actor, UUID saleId, CancelCommand command) {
-        if (command == null || blank(command.reason()) || blank(command.idempotencyKey())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo y clave de idempotencia obligatorios");
+        if (command == null || blank(command.reason()) || command.reason().trim().length() > 500
+                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo y clave de idempotencia obligatorios (máximo 500 y 128 caracteres)");
         }
         lockKey(command.idempotencyKey());
         String cancellationHash = cancelPayloadHash(saleId, command);
