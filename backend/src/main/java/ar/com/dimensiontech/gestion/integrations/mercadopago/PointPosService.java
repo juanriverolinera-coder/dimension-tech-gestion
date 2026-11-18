@@ -376,12 +376,6 @@ public class PointPosService {
                     "Debe existir una única terminal Point de prueba activa y vinculada a esta caja");
         }
         Terminal selectedTerminal = terminal.get(0);
-        if (properties.terminalReference() != null && !properties.terminalReference().isBlank()
-                && !properties.terminalReference().equals(selectedTerminal.terminalId())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "La terminal configurada no coincide con la terminal vinculada a la caja");
-        }
-
         List<PricedLine> lines = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (LineInput line : command.lines()) {
