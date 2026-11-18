@@ -103,7 +103,7 @@ public class PointSettlementReconciliationService {
                     || row.settlementDate().isAfter(command.periodEnd()))) {
                 reconciliation = Reconciliation.difference("La fecha de liquidación está fuera del período declarado");
             } else {
-                reconciliation = reconcileRow(row, command.currency(), account);
+                reconciliation = reconcileRow(row, command.currency(), account, reportId);
             }
             if ("CONCILIADO".equals(reconciliation.state())) matched++;
             if ("SIN_VINCULO".equals(reconciliation.state())
@@ -177,7 +177,7 @@ public class PointSettlementReconciliationService {
                 reportId, properties.accountReference());
     }
 
-    private Reconciliation reconcileRow(CsvRow row, String reportCurrency, String account) {
+    private Reconciliation reconcileRow(CsvRow row, String reportCurrency, String account, UUID reportId) {
         if (!"release".equalsIgnoreCase(row.recordType())
                 || !"payment".equalsIgnoreCase(row.description())) {
             return Reconciliation.notApplicable("Movimiento informativo o distinto de un cobro liberado");
@@ -202,6 +202,13 @@ public class PointSettlementReconciliationService {
         if (matches.isEmpty()) return Reconciliation.unmatched("No existe un cobro Point interno para la orden/referencia");
         if (matches.size() != 1) return Reconciliation.difference("La referencia identifica más de un cobro interno");
         Payment payment = matches.get(0);
+        Integer priorLines = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.mercadopago_liquidacion_detalles
+                 WHERE reporte_id = ? AND operacion_pago_id = ?
+                """, Integer.class, reportId, payment.id());
+        if (priorLines != null && priorLines > 0) {
+            return Reconciliation.difference("El mismo cobro aparece más de una vez en el reporte");
+        }
         if (!"CONFIRMADA".equalsIgnoreCase(payment.state())) {
             return Reconciliation.difference("El cobro interno todavía no está confirmado");
         }
@@ -226,9 +233,13 @@ public class PointSettlementReconciliationService {
         if (row.settlementDate() == null) {
             return Reconciliation.difference("Falta la fecha de liberación del movimiento");
         }
-        validateExistingExpense(payment, row, commission, "fee");
-        validateExistingExpense(payment, row, taxes, "tax");
-        validateExistingExpense(payment, row, shipping, "shipping");
+        try {
+            validateExistingExpense(payment, row, commission, "fee");
+            validateExistingExpense(payment, row, taxes, "tax");
+            validateExistingExpense(payment, row, shipping, "shipping");
+        } catch (ResponseStatusException mismatch) {
+            return Reconciliation.difference(mismatch.getReason());
+        }
         UUID feeId = commission.signum() > 0
                 ? postExpense(payment, row, "comision_proveedor", commission, "fee") : null;
         UUID taxId = taxes.signum() > 0
