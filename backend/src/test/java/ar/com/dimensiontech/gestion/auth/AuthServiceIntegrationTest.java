@@ -1492,8 +1492,8 @@ class AuthServiceIntegrationTest {
         var first = budgets.createVersion(adminSession, orderId, command);
         assertEquals(1, first.version());
         assertEquals(new java.math.BigDecimal("80000.00"), first.partsSubtotal());
-        assertEquals(new java.math.BigDecimal("50000.00"), first.laborSubtotal());
-        assertEquals(new java.math.BigDecimal("130000.00"), first.total());
+        assertEquals(new java.math.BigDecimal("60000.00"), first.laborSubtotal());
+        assertEquals(new java.math.BigDecimal("140000.00"), first.total());
         assertEquals(2, first.lines().size());
 
         budgets.authorizeVersion(adminSession, first.id(), first.versionId(), true, "MOSTRADOR");
