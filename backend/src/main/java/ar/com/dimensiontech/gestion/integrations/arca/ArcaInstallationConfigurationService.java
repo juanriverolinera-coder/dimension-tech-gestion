@@ -21,7 +21,9 @@ public class ArcaInstallationConfigurationService {
                        domicilio_fiscal, ambiente, certificado_numero_serie,
                        certificado_valido_hasta, certificado_verificado,
                        clave_verificada, wsaa_verificado, wsfev1_verificado,
-                       estado, emision_habilitada, ultima_verificacion_en
+                       estado, emision_habilitada, ultima_verificacion_en,
+                       (certificado_pendiente_secret_ref IS NOT NULL) AS renovacion_pendiente,
+                       certificado_pendiente_numero_serie, certificado_pendiente_valido_hasta
                   FROM dimension_tech.arca_instalacion_configuracion
                  WHERE id = 1
                 """, (rs, n) -> new Configuration(
@@ -33,7 +35,9 @@ public class ArcaInstallationConfigurationService {
                 rs.getBoolean("certificado_verificado"), rs.getBoolean("clave_verificada"),
                 rs.getBoolean("wsaa_verificado"), rs.getBoolean("wsfev1_verificado"),
                 rs.getString("estado"), rs.getBoolean("emision_habilitada"),
-                rs.getObject("ultima_verificacion_en", java.time.OffsetDateTime.class)));
+                rs.getObject("ultima_verificacion_en", java.time.OffsetDateTime.class),
+                rs.getBoolean("renovacion_pendiente"), rs.getString("certificado_pendiente_numero_serie"),
+                rs.getObject("certificado_pendiente_valido_hasta", java.time.OffsetDateTime.class)));
         return rows.isEmpty() ? Configuration.empty() : rows.get(0);
     }
 
@@ -94,7 +98,7 @@ public class ArcaInstallationConfigurationService {
             java.time.OffsetDateTime ultimaVerificacionEn) {
         static Configuration empty() {
             return new Configuration(null, null, null, null, null, "HOMOLOGACION",
-                    null, null, false, false, false, false, "INCOMPLETA", false, null);
+                    null, null, false, false, false, false, "INCOMPLETA", false, null, false, null, null);
         }
     }
 }
