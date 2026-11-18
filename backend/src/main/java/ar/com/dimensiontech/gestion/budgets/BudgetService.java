@@ -321,7 +321,9 @@ public class BudgetService {
                   LEFT JOIN dimension_tech.equipos e ON e.id = o.equipo_id
                  WHERE o.id = ? FOR UPDATE OF o
                 """, (rs, row) -> new OrderScope(rs.getObject("sucursal_id", UUID.class),
-                rs.getString("numero_orden"), rs.getBoolean("es_final")), orderId);
+                rs.getString("numero_orden"), rs.getBoolean("es_final"),
+                rs.getObject("tipo_equipo_id", UUID.class), rs.getObject("marca_id", UUID.class),
+                rs.getObject("modelo_id", UUID.class)), orderId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
         return rows.get(0);
     }
