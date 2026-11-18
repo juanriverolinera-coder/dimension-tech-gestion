@@ -116,7 +116,7 @@ Base de datos preparada en esta rama:
 
 ### Prioridad 2 — ARCA
 - [x] Implementar WSAA LoginCms con certificado X.509, firma CMS y caché/renovación segura del Ticket de Acceso.
-- [ ] Implementar cliente SOAP WSFEv1 según manual oficial vigente, con validación de condición IVA y datos fiscales.
+- [x] Implementar cliente SOAP WSFEv1 inicial y validación de condición IVA y datos fiscales.
 - [ ] Persistir solicitudes y respuestas saneadas; secuenciar comprobantes por punto de venta y tipo.
 - [ ] Resolver timeouts y resultados inciertos consultando el último número autorizado antes de reintentar.
 - [ ] Implementar notas de crédito y débito vinculadas al comprobante original.
@@ -167,7 +167,7 @@ El bloque solo se cierra cuando:
 - El certificado y la clave privada se leen como PEM desde el proveedor de secretos de la instalación. La clave debe ser PEM sin cifrado de contraseña; no se aceptan archivos, rutas ni material criptográfico dentro del repositorio.
 - El TRA utiliza una ventana de diez minutos antes y después de la hora de generación, siguiendo el manual de ARCA.
 - El CMS incluye el contenido firmado y el certificado del firmante. La respuesta SOAP se analiza con DTD y entidades externas deshabilitadas.
-- No se habilitó WSFEv1 ni se emiten comprobantes todavía. La siguiente parte es el cliente SOAP WSFEv1, secuenciación y persistencia idempotente; después se probará contra homologación con certificado y autorización reales.
+- WSFEv1 permanece en homologación y solo se puede invocar con configuración sandbox. La emisión de comprobantes reales continúa bloqueada.
 
 
 ### ARCA WSFEv1 — primera capa SOAP
@@ -176,7 +176,7 @@ El bloque solo se cierra cuando:
 - El cliente solo admite ambiente sandbox y endpoint cuyo host sea de homologación; no hay ruta de emisión a producción.
 - Se exige condición IVA del receptor, tipo/número de documento, concepto, moneda, cotización e importes consistentes. El desglose de IVA se agrupa por código de alícuota, incluido el caso de IVA 0%.
 - El gateway rechaza importes de tributos adicionales hasta que exista el detalle tributario completo. No genera comprobantes de crédito/débito todavía.
-- La capa SOAP no reemplaza la persistencia fiscal ni la secuenciación local. Esos componentes deben guardar la intención antes de enviar, controlar concurrencia por punto de venta/tipo y consultar el comprobante si la respuesta se pierde.
+- La capa SOAP está coordinada con la persistencia fiscal, secuenciación local e idempotencia descritas en la sección de implementación fiscal.
 
 
 ### ARCA — persistencia, correlatividad e idempotencia local
