@@ -45,7 +45,7 @@ public class TariffService {
         // Taller/Local is the only default. Existing tariff versions and prices are untouched.
         jdbc.update("UPDATE dimension_tech.tarifas SET es_predeterminada = (codigo = 'TALLER_LOCAL')");
         audit(actor.userId(), "CATALOGO_TARIFARIO_INICIALIZADO", null, "Se verificaron las cuatro modalidades");
-        return listCatalogInternal(null);
+        return listCatalogInternal(Instant.now());
     }
 
     @Transactional(readOnly = true)
