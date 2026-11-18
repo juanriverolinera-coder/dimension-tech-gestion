@@ -197,3 +197,13 @@ El bloque solo se cierra cuando:
 - La homologación real queda pendiente de que el titular configure el certificado y su clave privada PEM en el gestor de secretos local de la instalación, junto con la referencia CUIT. No solicitar ni subir claves fiscales a GitHub o al chat.
 - Hasta recibir esa configuración y autorización para usarla, solo se ejecutan pruebas unitarias y SOAP simuladas; no se declara homologación real completada.
 - La emisión en producción permanece bloqueada.
+
+
+### API de administración fiscal sandbox
+
+- `GET /api/v1/arca/catalogs/iva-rates`: consulta los códigos de alícuota publicados por ARCA.
+- `GET /api/v1/arca/catalogs/receiver-vat-conditions?voucherClass=A`: consulta condiciones IVA válidas para la clase indicada.
+- `POST /api/v1/arca/fiscal-issuances`: inicia una emisión, con configuración fiscal, punto de venta, clave idempotente y datos fiscales del comprobante.
+- `POST /api/v1/arca/fiscal-issuances/{documentId}/recover`: consulta y reconcilia una emisión que quedó en estado incierto.
+- Todos los endpoints requieren autenticación y rol administrador. La integración rechaza cualquier configuración que no esté explícitamente habilitada en sandbox.
+- El campo `voucherClass` debe ser un valor devuelto por el contrato de catálogo aplicable (A, ALEY, B, C o BU/49). La condición del receptor se contrasta contra esa clase; las alícuotas se contrastan contra el catálogo vigente.
