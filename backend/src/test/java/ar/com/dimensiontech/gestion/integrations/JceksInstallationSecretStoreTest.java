@@ -35,8 +35,11 @@ class JceksInstallationSecretStoreTest {
 
     @Test
     void rejectsWeakMasterPasswordAndInvalidReferences() {
-        assertThrows(IllegalStateException.class, () ->
-                new JceksInstallationSecretStore(directory.resolve("weak.jceks").toString(), "short".toCharArray()));
+        var weakStore = new JceksInstallationSecretStore(
+                directory.resolve("weak.jceks").toString(), "short".toCharArray());
+        assertThrows(IllegalStateException.class, () -> weakStore.put("installation", "certificate", "TEST"));
+        var unconfiguredStore = new JceksInstallationSecretStore("", new char[0]);
+        assertThrows(IllegalStateException.class, () -> unconfiguredStore.put("installation", "certificate", "TEST"));
         var store = new JceksInstallationSecretStore(
                 directory.resolve("vault.jceks").toString(), "test-only-password-with-more-than-24".toCharArray());
         assertThrows(IllegalArgumentException.class, () -> store.require("ARCA_PRIVATE_KEY"));
