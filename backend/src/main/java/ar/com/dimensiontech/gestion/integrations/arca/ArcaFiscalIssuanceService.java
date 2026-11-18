@@ -10,7 +10,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -22,10 +23,13 @@ import org.springframework.web.server.ResponseStatusException;
 public class ArcaFiscalIssuanceService {
     private final JdbcTemplate jdbc;
     private final ArcaGateway gateway;
+    private final TransactionTemplate transactions;
 
-    public ArcaFiscalIssuanceService(JdbcTemplate jdbc, ArcaGateway gateway) {
+    public ArcaFiscalIssuanceService(JdbcTemplate jdbc, ArcaGateway gateway,
+            PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.gateway = gateway;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     public IssuanceResult issue(EmissionCommand command) {
@@ -77,15 +81,28 @@ public class ArcaFiscalIssuanceService {
                 || c.arcaPointOfSale() < 1 || c.idempotencyKey() == null
                 || !c.idempotencyKey().matches("[A-Za-z0-9._:-]{8,128}")
                 || c.payloadHash() == null || !c.payloadHash().matches("[a-fA-F0-9]{64}")
-                || c.voucher() == null || !c.idempotencyKey().equals(c.voucher().idempotencyReference())) {
+                || c.voucher() == null || c.voucher().pointOfSale() != c.arcaPointOfSale()
+                || !c.idempotencyKey().equals(c.voucher().idempotencyReference())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La solicitud fiscal no contiene claves de idempotencia o referencias válidas");
         }
     }
 
-    @Transactional
-    protected Reservation reserve(EmissionCommand c, long remoteLastNumber) {
+    private Reservation reserve(EmissionCommand c, long remoteLastNumber) {
+        return transactions.execute(status -> reserveInTransaction(c, remoteLastNumber));
+    }
+
+    private Reservation reserveInTransaction(EmissionCommand c, long remoteLastNumber) {
         String voucherType = Integer.toString(c.voucher().voucherType());
+        Reservation alreadyCreated = findReservation(c.configurationId(), c.idempotencyKey());
+        if (alreadyCreated != null) return alreadyCreated;
+        Long localLast = jdbc.queryForObject("""
+                SELECT COALESCE(MAX(numero_comprobante), 0)
+                  FROM dimension_tech.comprobantes_fiscales
+                 WHERE configuracion_fiscal_id = ? AND punto_venta_fiscal_id = ?
+                   AND tipo_comprobante = ?
+                """, Long.class, c.configurationId(), c.fiscalPointId(), voucherType);
+        long baseline = Math.max(remoteLastNumber, localLast == null ? 0 : localLast);
         jdbc.update("""
                 INSERT INTO dimension_tech.secuencias_fiscales
                     (id, configuracion_fiscal_id, punto_venta_fiscal_id, tipo_comprobante,
@@ -101,7 +118,7 @@ public class ArcaFiscalIssuanceService {
                         EXCLUDED.ultimo_numero_reservado),
                     actualizado_en = now()
                 """, UUID.randomUUID(), c.configurationId(), c.fiscalPointId(),
-                voucherType, remoteLastNumber, remoteLastNumber);
+                voucherType, baseline, remoteLastNumber);
 
         Long current = jdbc.queryForObject("""
                 SELECT ultimo_numero_reservado
@@ -113,6 +130,8 @@ public class ArcaFiscalIssuanceService {
         if (current == null || current == Long.MAX_VALUE) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo reservar un número fiscal correlativo");
         }
+        Reservation afterLock = findReservation(c.configurationId(), c.idempotencyKey());
+        if (afterLock != null) return afterLock;
         long next = current + 1;
         jdbc.update("""
                 UPDATE dimension_tech.secuencias_fiscales
@@ -227,6 +246,17 @@ public class ArcaFiscalIssuanceService {
                  WHERE comprobante_fiscal_id = ? AND numero_intento = 1
                 """, response.result(), response.result(), response.voucherNumber(),
                 response.errorCode(), safeText(response.sanitizedMessage()), id);
+    }
+
+    private Reservation findReservation(UUID configurationId, String key) {
+        List<Reservation> rows = jdbc.query("""
+                SELECT id, numero_comprobante, estado, hash_solicitud
+                  FROM dimension_tech.comprobantes_fiscales
+                 WHERE configuracion_fiscal_id = ? AND clave_idempotencia = ?
+                """, (rs, n) -> new Reservation(rs.getObject("id", UUID.class),
+                rs.getLong("numero_comprobante"), rs.getString("estado"),
+                rs.getString("hash_solicitud"), false), configurationId, key);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     private IssuanceResult findByIdempotency(UUID configurationId, String key) {
