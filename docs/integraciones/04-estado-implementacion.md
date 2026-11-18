@@ -50,7 +50,8 @@ Esta lista concentra las tareas que quedan fuera de la base inicial y deben reto
 
 ### Prioridad 1 — Mercado Pago Point
 - [ ] Implementar en backend el repositorio/servicio transaccional para órdenes Point, vinculando la operación interna con terminal y proveedor.
-- [ ] Implementar la recepción HTTP del webhook y guardar eventos verificados en el inbox; la migración 0033 ya agrega request ID, hash, validación de firma, reintentos, bloqueo temporal, worker, correlación y vínculo a la operación.
+- [x] Implementar endpoint sandbox de recepción Point: verifica firma HMAC, contrasta el ID del recurso del query con el cuerpo, limita el tamaño de entrada y guarda solo un payload saneado.
+- [x] Persistir notificaciones verificadas en el inbox existente con deduplicación, request ID y hash SHA-256; responde 202 también ante entregas repetidas.
 - [ ] Implementar worker asíncrono con bloqueo concurrente, reintentos escalonados y recuperación de eventos abandonados.
 - [ ] Implementar endpoint de notificaciones, validar firma y responder sin procesar operaciones pesadas en la petición.
 - [ ] Consultar la orden al proveedor antes de confirmar un cobro y comparar cuenta, terminal, referencia, moneda, importe y estado.
