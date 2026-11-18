@@ -2257,4 +2257,223 @@ class AuthServiceIntegrationTest {
                 java.math.BigDecimal.class, closureId));
     }
 
+
+    @Test
+    void pointPosReservesThenSettlesInventoryCashAndTreasuryAndHandlesCancelAndProviderRejection() {
+        UUID branch = UUID.randomUUID();
+        UUID box = UUID.randomUUID();
+        UUID pos = UUID.randomUUID();
+        UUID warehouse = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        UUID customer = UUID.randomUUID();
+        UUID person = UUID.randomUUID();
+        UUID pointMethod = UUID.randomUUID();
+        UUID treasuryAccount = UUID.randomUUID();
+        UUID integrationId = UUID.randomUUID();
+        UUID terminalLinkId = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'POINT', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.cajas
+                    (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
+                VALUES (?, ?, 'CAJA-POINT', 'Caja Point', 'ARS', 'ACTIVA', true, now())
+                """, box, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puestos_pos
+                    (id, sucursal_id, caja_id, codigo, nombre, activo)
+                VALUES (?, ?, ?, 'POS-POINT', 'POS Point', true)
+                """, pos, branch, box);
+        jdbc.update("INSERT INTO dimension_tech.depositos VALUES (?, ?, true)", warehouse, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.medios_pago
+                    (id, codigo, nombre, proveedor, requiere_confirmacion, afecta_caja_fisica, activo)
+                VALUES (?, 'MERCADO_PAGO_POINT', 'Mercado Pago Point', 'MERCADO_PAGO', true, false, true)
+                """, pointMethod);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_cuentas
+                    (id, sucursal_id, codigo, nombre, tipo, proveedor, moneda, activa)
+                VALUES (?, ?, 'MP-POINT-ARS', 'Cuenta Point', 'billetera', 'MERCADO_PAGO', 'ARS', true)
+                """, treasuryAccount, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.medios_pago_cuentas
+                    (id, medio_pago_id, sucursal_id, cuenta_tesoreria_id, moneda, activo)
+                VALUES (?, ?, ?, ?, 'ARS', true)
+                """, UUID.randomUUID(), pointMethod, branch, treasuryAccount);
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
+                     moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, 'CLI-POINT-01', 'MOSTRADOR', 'PARTICULAR', 0, 'ARS', 0, false, 'ACTIVO', now(), now())
+                """, customer, person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.productos
+                    (id, sku, nombre, categoria_id, tipo_producto, unidad_medida, controla_stock,
+                     permite_stock_negativo, requiere_numero_serie, costo_referencia_actual,
+                     moneda_costo_referencia, precio_venta_actual, moneda_precio_venta,
+                     stock_minimo, estado, creado_en, actualizado_en)
+                VALUES (?, 'POINT-001', 'Accesorio Point', ?, 'ACCESORIO', 'UNIDAD', true,
+                        false, false, 15000, 'ARS', 40000, 'ARS', 1, 'ACTIVO', now(), now())
+                """, product, UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_existencias
+                    (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
+                     cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
+                VALUES (?, ?, ?, 5, 0, 0, 5, now(), 0)
+                """, UUID.randomUUID(), product, warehouse);
+        jdbc.update("""
+                INSERT INTO dimension_tech.configuracion_integraciones
+                    (id, proveedor, producto, ambiente, cuenta_externa_ref, estado, creada_en)
+                VALUES (?, 'MERCADO_PAGO', 'POINT', 'prueba', 'sandbox-account', 'ACTIVA', now())
+                """, integrationId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.integraciones_terminales
+                    (id, configuracion_integracion_id, sucursal_id, caja_id, terminal_id_externo,
+                     estado_vinculacion, activo)
+                VALUES (?, ?, ?, ?, 'TERM-POINT-01', 'VERIFICADA', true)
+                """, terminalLinkId, integrationId, branch, box);
+
+        for (String code : List.of("caja.abrir", "caja.ver", "ventas.crear", "ventas.ver")) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso)
+                    VALUES (?, ?, 'VENTAS', 'GESTIONAR', 'VENTA')
+                    """, permission, code);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en)
+                    VALUES (?, ?, ?, 'GLOBAL', now())
+                    """, UUID.randomUUID(), adminRole, permission);
+        }
+        var session = cash.openSession(adminSession,
+                new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
+                        box, pos, new java.math.BigDecimal("10000.00")));
+
+        java.util.Map<String, PointOrderGateway.CreatePointOrder> providerOrders = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.concurrent.atomic.AtomicInteger createCalls = new java.util.concurrent.atomic.AtomicInteger();
+        when(pointGateway.create(any())).thenAnswer(invocation -> {
+            PointOrderGateway.CreatePointOrder command = invocation.getArgument(0);
+            int number = createCalls.incrementAndGet();
+            if (number == 3) {
+                throw org.springframework.web.client.HttpClientErrorException.create(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Bad Request",
+                        org.springframework.http.HttpHeaders.EMPTY, new byte[0],
+                        java.nio.charset.StandardCharsets.UTF_8);
+            }
+            String orderId = "ORD-POINT-" + number;
+            providerOrders.put(orderId, command);
+            return new PointOrderGateway.PointOrder(orderId, "created", "created",
+                    command.externalReference(), command.amount(), command.currency(),
+                    command.terminalId(), "created");
+        });
+        when(pointGateway.get(any())).thenAnswer(invocation -> {
+            String orderId = invocation.getArgument(0);
+            PointOrderGateway.CreatePointOrder command = providerOrders.get(orderId);
+            String state = "ORD-POINT-1".equals(orderId) ? "processed" : "created";
+            String detail = "ORD-POINT-1".equals(orderId) ? "accredited" : "created";
+            return new PointOrderGateway.PointOrder(orderId, state, detail,
+                    command.externalReference(), command.amount(), command.currency(),
+                    command.terminalId(), state);
+        });
+        when(pointGateway.cancel(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenAnswer(invocation -> {
+                    String orderId = invocation.getArgument(0);
+                    PointOrderGateway.CreatePointOrder command = providerOrders.get(orderId);
+                    return new PointOrderGateway.PointOrder(orderId, "canceled", "canceled",
+                            command.externalReference(), command.amount(), command.currency(),
+                            command.terminalId(), "canceled");
+                });
+
+        var firstCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
+                pointMethod, "point-sale-key-001",
+                List.of(new PointPosService.LineInput(product, new java.math.BigDecimal("2.0000"))));
+        var pending = pointPos.start(adminSession, firstCommand);
+        assertEquals("PENDIENTE_CONFIRMACION", pending.state());
+        assertEquals(new java.math.BigDecimal("3.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("5.0000"), jdbc.queryForObject("""
+                SELECT cantidad_fisica FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ?
+                """, java.math.BigDecimal.class, product, warehouse));
+        assertEquals(new java.math.BigDecimal("2.0000"), jdbc.queryForObject("""
+                SELECT cantidad_reservada FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ?
+                """, java.math.BigDecimal.class, product, warehouse));
+
+        var confirmed = pointPos.start(adminSession, firstCommand);
+        assertEquals("CONFIRMADA", confirmed.state());
+        assertEquals(pending.saleId(), confirmed.saleId());
+        assertEquals(pending.operationId(), confirmed.operationId());
+        assertEquals("CONFIRMADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.ventas WHERE id = ?", String.class, pending.saleId()));
+        assertEquals("CONFIRMADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.operaciones_pago WHERE id = ?", String.class, pending.operationId()));
+        assertEquals(new java.math.BigDecimal("3.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("3.0000"), jdbc.queryForObject("""
+                SELECT cantidad_fisica FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ?
+                """, java.math.BigDecimal.class, product, warehouse));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_movimientos
+                 WHERE tipo_movimiento = 'venta' AND referencia = ?
+                """, Integer.class, confirmed.externalReference()));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.pagos_aplicaciones WHERE operacion_pago_id = ?",
+                Integer.class, confirmed.operationId()));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.tesoreria_movimientos WHERE operacion_pago_id = ?",
+                Integer.class, confirmed.operationId()));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.caja_movimientos
+                 WHERE tesoreria_movimiento_id IN (
+                    SELECT id FROM dimension_tech.tesoreria_movimientos WHERE operacion_pago_id = ?
+                 )
+                """, Integer.class, confirmed.operationId()));
+        assertEquals(new java.math.BigDecimal("80000.00"), jdbc.queryForObject("""
+                SELECT SUM(importe) FROM dimension_tech.tesoreria_movimientos WHERE operacion_pago_id = ?
+                """, java.math.BigDecimal.class, confirmed.operationId()));
+        assertThrows(ResponseStatusException.class, () -> pointPos.start(adminSession,
+                new PointPosService.StartCommand(session.id(), warehouse, customer, pointMethod,
+                        "point-sale-key-001",
+                        List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE)))));
+        verify(pointGateway, times(1)).create(any());
+
+        var secondCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
+                pointMethod, "point-sale-key-002",
+                List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE)));
+        var secondPending = pointPos.start(adminSession, secondCommand);
+        assertEquals("PENDIENTE_CONFIRMACION", secondPending.state());
+        assertEquals(new java.math.BigDecimal("2.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        var cancelled = pointPos.cancel(adminSession, secondPending.operationId(),
+                new PointPosService.CancelCommand("point-cancel-key-002", "El cliente desistió antes de pagar"));
+        assertEquals("CANCELADA", cancelled.state());
+        assertEquals("ANULADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.ventas WHERE id = ?", String.class, secondPending.saleId()));
+        assertEquals("CANCELADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.operaciones_pago WHERE id = ?", String.class, secondPending.operationId()));
+        assertEquals(new java.math.BigDecimal("3.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        var cancelReplay = pointPos.cancel(adminSession, secondPending.operationId(),
+                new PointPosService.CancelCommand("point-cancel-key-002", "El cliente desistió antes de pagar"));
+        assertEquals("CANCELADA", cancelReplay.state());
+        verify(pointGateway, times(1)).cancel(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+
+        var rejected = pointPos.start(adminSession, new PointPosService.StartCommand(
+                session.id(), warehouse, customer, pointMethod, "point-sale-key-003",
+                List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE))));
+        assertEquals("RECHAZADA", rejected.state());
+        assertEquals("RECHAZADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.operaciones_pago WHERE id = ?", String.class, rejected.operationId()));
+        assertEquals("ANULADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.ventas WHERE id = ?", String.class, rejected.saleId()));
+        assertEquals(new java.math.BigDecimal("3.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.caja_movimientos", Integer.class));
+    }
+
+
 }
