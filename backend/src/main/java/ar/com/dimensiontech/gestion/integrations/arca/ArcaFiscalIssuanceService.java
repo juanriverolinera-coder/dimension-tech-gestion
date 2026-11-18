@@ -244,33 +244,36 @@ public class ArcaFiscalIssuanceService {
     }
 
     private IssuanceResult retrySameNumber(IssuanceResult existing, EmissionCommand command, String hash) {
-        Integer attempt = jdbc.queryForObject("""
-                SELECT COALESCE(MAX(numero_intento), 0) + 1
-                  FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?
-                """, Integer.class, existing.fiscalDocumentId());
-        jdbc.update("""
-                INSERT INTO dimension_tech.solicitudes_fiscales
-                    (id, comprobante_fiscal_id, servicio, ambiente, numero_intento,
-                     request_saneado, estado, iniciada_en, clave_idempotencia,
-                     hash_solicitud, correlacion_id)
-                VALUES (?, ?, 'WSFEV1', 'SANDBOX', ?,
-                    jsonb_build_object('tipoComprobante', ?, 'puntoVenta', ?,
-                        'numero', ?, 'fecha', ?, 'moneda', ?,
-                        'neto', ?, 'iva', ?, 'exento', ?, 'noGravado', ?, 'total', ?),
-                    'ENVIANDO', now(), ?, ?, ?)
-                """, UUID.randomUUID(), existing.fiscalDocumentId(), attempt,
-                command.voucher().voucherType(), command.arcaPointOfSale(), existing.voucherNumber(),
-                command.voucher().issueDate().toString(), command.voucher().currency(),
-                command.voucher().netAmount(), command.voucher().taxAmount(), command.voucher().exemptAmount(),
-                command.voucher().nonTaxedAmount(), command.voucher().totalAmount(),
-                command.idempotencyKey(), hash, UUID.randomUUID());
-        jdbc.update("""
-                UPDATE dimension_tech.comprobantes_fiscales
-                   SET estado = 'ENVIANDO', ultimo_estado_arca = 'ENVIANDO'
-                 WHERE id = ?
-                """, existing.fiscalDocumentId());
+        transactions.executeWithoutResult(tx -> {
+            Integer attempt = jdbc.queryForObject("""
+                    SELECT COALESCE(MAX(numero_intento), 0) + 1
+                      FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?
+                    """, Integer.class, existing.fiscalDocumentId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_fiscales
+                        (id, comprobante_fiscal_id, servicio, ambiente, numero_intento,
+                         request_saneado, estado, iniciada_en, clave_idempotencia,
+                         hash_solicitud, correlacion_id)
+                    VALUES (?, ?, 'WSFEV1', 'SANDBOX', ?,
+                        jsonb_build_object('tipoComprobante', ?, 'puntoVenta', ?,
+                            'numero', ?, 'fecha', ?, 'moneda', ?,
+                            'neto', ?, 'iva', ?, 'exento', ?, 'noGravado', ?, 'total', ?),
+                        'ENVIANDO', now(), ?, ?, ?)
+                    """, UUID.randomUUID(), existing.fiscalDocumentId(), attempt,
+                    command.voucher().voucherType(), command.arcaPointOfSale(), existing.voucherNumber(),
+                    command.voucher().issueDate().toString(), command.voucher().currency(),
+                    command.voucher().netAmount(), command.voucher().taxAmount(), command.voucher().exemptAmount(),
+                    command.voucher().nonTaxedAmount(), command.voucher().totalAmount(),
+                    command.idempotencyKey(), hash, UUID.randomUUID());
+            jdbc.update("""
+                    UPDATE dimension_tech.comprobantes_fiscales
+                       SET estado = 'ENVIANDO', ultimo_estado_arca = 'ENVIANDO'
+                     WHERE id = ?
+                    """, existing.fiscalDocumentId());
+        });
         try {
-            AuthorizationResult immediate = gateway.authorize(withReservedNumber(command.voucher(), existing.voucherNumber()));
+            AuthorizationResult immediate = gateway.authorize(
+                    withReservedNumber(command.voucher(), existing.voucherNumber()));
             persistProviderResult(existing.fiscalDocumentId(), immediate);
         } catch (RuntimeException ex) {
             markUncertain(existing.fiscalDocumentId(), safeError(ex));
