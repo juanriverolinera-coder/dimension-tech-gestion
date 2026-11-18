@@ -6,6 +6,7 @@ import java.util.List;
 
 /** Internal contract for the ARCA WSFEv1 operations used by the fiscal workflow. */
 public interface ArcaGateway {
+    void validateVoucher(AuthorizeVoucher command);
     LastAuthorizedVoucher lastAuthorizedVoucher(int pointOfSale, int voucherType);
     List<FiscalCatalogEntry> vatRates();
     List<FiscalCatalogEntry> receiverVatConditions(String voucherClass);
