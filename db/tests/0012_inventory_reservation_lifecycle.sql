@@ -30,6 +30,7 @@ DECLARE
   v_overreserve_rejected BOOLEAN := FALSE;
   v_overconsume_rejected BOOLEAN := FALSE;
   v_negative_stock_rejected BOOLEAN := FALSE;
+  v_projection_mismatch_rejected BOOLEAN := FALSE;
   v_release_consumption_rejected BOOLEAN := FALSE;
   v_wrong_sense_rejected BOOLEAN := FALSE;
   v_bad_reservation_state_rejected BOOLEAN := FALSE;
@@ -519,6 +520,21 @@ BEGIN
 
   IF NOT v_negative_stock_rejected THEN
     RAISE EXCEPTION 'Se permitió una disponibilidad negativa';
+  END IF;
+
+  -- Una disponibilidad positiva pero distinta de físico - reservado - bloqueado
+  -- también debe rechazarse; no alcanza con impedir valores negativos.
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_reservada = 1,
+           cantidad_disponible = 3
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_projection_mismatch_rejected := TRUE;
+  END;
+
+  IF NOT v_projection_mismatch_rejected THEN
+    RAISE EXCEPTION 'Se aceptó una proyección disponible distinta de físico - reservado - bloqueado';
   END IF;
 
   -- 5) Tipo/sentido/origen deben ser coherentes.
