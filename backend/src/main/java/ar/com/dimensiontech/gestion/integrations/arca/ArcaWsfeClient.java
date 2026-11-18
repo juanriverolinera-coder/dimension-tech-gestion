@@ -222,7 +222,7 @@ public class ArcaWsfeClient implements ArcaGateway {
             BigDecimal bases = BigDecimal.ZERO;
             BigDecimal taxes = BigDecimal.ZERO;
             for (VoucherLine line : c.lines()) {
-                if (line == null || !java.util.Set.of(3, 4, 5, 6, 8, 9).contains(line.ivaRateId())
+                if (line == null || line.ivaRateId() < 1
                         || !nonNegative(line.taxableBase()) || !nonNegative(line.taxAmount())) {
                     throw badRequest("El desglose de IVA contiene una alícuota o importe inválido");
                 }
