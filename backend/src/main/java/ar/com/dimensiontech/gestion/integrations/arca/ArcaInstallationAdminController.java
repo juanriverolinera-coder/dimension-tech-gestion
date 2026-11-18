@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -66,7 +67,25 @@ public class ArcaInstallationAdminController {
     public ArcaInstallationRemoteVerificationService.VerificationResult verify(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         requireAdmin(authorization);
-        return verification.verify();
+        ArcaInstallationRemoteVerificationService.VerificationResult result = verification.verify();
+        verification.cleanupRetiredSecrets();
+        return result;
+    }
+
+    @DeleteMapping("/credentials/pending")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void discardPendingCredentials(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireAdmin(authorization);
+        verification.discardPendingCredentials();
+        verification.cleanupRetiredSecrets();
+    }
+
+    @PostMapping("/credentials/cleanup")
+    public int cleanupRetiredCredentials(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireAdmin(authorization);
+        return verification.cleanupRetiredSecrets();
     }
 
     @PostMapping("/issuance/enable")
