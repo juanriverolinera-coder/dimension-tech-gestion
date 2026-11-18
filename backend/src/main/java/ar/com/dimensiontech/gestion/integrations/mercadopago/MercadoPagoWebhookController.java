@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/webhooks/mercado-pago")
-public class MercadoPagoWebhookController {
+public class MercadoPagoWebhookController {\n    private static final int MAX_WEBHOOK_BODY_LENGTH = 65_536;
     private final IntegrationProperties.MercadoPago properties;
     private final PointWebhookSignatureVerifier signatures;
     private final MercadoPagoWebhookInbox inbox;
@@ -39,7 +39,7 @@ public class MercadoPagoWebhookController {
         }
         if (queryDataId == null || queryDataId.isBlank() || queryDataId.length() > 160
                 || requestId == null || requestId.isBlank() || requestId.length() > 128
-                || signature == null || rawBody == null || rawBody.isBlank()) {
+                || signature == null || rawBody == null || rawBody.isBlank()\n                || rawBody.length() > MAX_WEBHOOK_BODY_LENGTH) {
             return ResponseEntity.badRequest().build();
         }
 
