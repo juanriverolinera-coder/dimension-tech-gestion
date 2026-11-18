@@ -173,9 +173,10 @@ public class ArcaInstallationCredentialService {
             Signature verifier = Signature.getInstance("SHA256withRSA");
             verifier.initVerify(certificate.getPublicKey());
             verifier.update(challenge);
+            boolean matches = verifier.verify(signed);
             java.util.Arrays.fill(challenge, (byte) 0);
             java.util.Arrays.fill(signed, (byte) 0);
-            if (!verifier.verify(signed)) {
+            if (!matches) {
                 throw new IllegalArgumentException("La clave privada no corresponde al certificado");
             }
         } catch (Exception ex) {
