@@ -41,6 +41,8 @@ dimension-tech:
     temporary-credential-hours: ${AUTH_TEMPORARY_CREDENTIAL_HOURS:24}
 
 integrations:
+  secrets:
+    keystore-path: ${INTEGRATIONS_KEYSTORE_PATH:}
   arca:
     enabled: ${ARCA_ENABLED:false}
     environment: ${ARCA_ENVIRONMENT:sandbox}
