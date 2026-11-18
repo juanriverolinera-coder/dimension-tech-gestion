@@ -27,7 +27,7 @@ class MercadoPagoWebhookWorkerTest {
                 .thenReturn(List.of(event));
         when(gateway.get("order-123")).thenReturn(order);
         when(settlement.findOperationId("sandbox-account", "order-123")).thenReturn(operationId);
-        when(inbox.associatePaymentOperation(eventId, anyString(), eq(operationId))).thenReturn(true);
+        when(inbox.associatePaymentOperation(eq(eventId), anyString(), eq(operationId))).thenReturn(true);
         when(settlement.confirm(operationId, "sandbox-account", order)).thenReturn(true);
 
         new MercadoPagoWebhookWorker(properties, inbox, gateway, settlement).processPendingEvents();
