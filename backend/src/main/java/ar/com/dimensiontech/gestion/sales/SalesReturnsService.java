@@ -139,6 +139,7 @@ public class SalesReturnsService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo y clave de idempotencia obligatorios");
         }
         lockKey(command.idempotencyKey());
+        String cancellationHash = cancelPayloadHash(saleId, command);
         Sale sale = loadSaleForUpdate(saleId);
         auth.requirePermission(actor, "ventas.crear", sale.branchId());
         List<ExistingReturn> cancellationReplay = jdbc.query("""
@@ -150,8 +151,8 @@ public class SalesReturnsService {
         if (!cancellationReplay.isEmpty()) {
             ExistingReturn prior = cancellationReplay.get(0);
             if (!saleId.equals(prior.saleId()) || !prior.type().equals(command.refundType())
-                    || !"EJECUTADA".equals(prior.state())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otra operación");
+                    || !cancellationHash.equals(prior.payloadHash()) || !"EJECUTADA".equals(prior.state())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
             }
             return result(prior.id(), prior.number(), prior.state(), saleId);
         }
@@ -173,6 +174,8 @@ public class SalesReturnsService {
         RefundCommand refund = new RefundCommand(command.refundType(), command.reason(),
                 command.idempotencyKey(), command.cashSessionId(), remaining);
         ReturnResult result = refund(actor, saleId, refund);
+        jdbc.update("UPDATE dimension_tech.ventas_devoluciones SET payload_hash = ? WHERE id = ?",
+                cancellationHash, result.id());
         jdbc.update("""
                 UPDATE dimension_tech.ventas
                    SET estado = 'ANULADA', anulada_en = now(), motivo_anulacion = ?
@@ -425,6 +428,17 @@ public class SalesReturnsService {
                 || c.idempotencyKey().trim().length() > 128 || c.reason().trim().length() > 500
                 || c.lines() == null || c.lines().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Modalidad, motivo, clave y renglones de devolución son obligatorios");
+        }
+    }
+
+    private String cancelPayloadHash(UUID saleId, CancelCommand command) {
+        String value = saleId + "|" + command.refundType() + "|" + command.reason().trim()
+                + "|" + command.cashSessionId();
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
         }
     }
 
