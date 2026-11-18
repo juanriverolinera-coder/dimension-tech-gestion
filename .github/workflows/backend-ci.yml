@@ -107,5 +107,10 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0018_sales_refund_source_allocations.sql
+      - name: Validate durable webhook inbox
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0019_webhook_inbox_durable_processing.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
