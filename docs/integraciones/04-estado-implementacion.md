@@ -91,7 +91,7 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 - [x] Pruebas de diferencias por bruto/neto: el reporte queda con diferencias y no crea nuevos egresos.
 - [x] Prueba de concurrencia de dos importaciones simultáneas del mismo reporte: queda una sola cabecera, un solo detalle y una sola serie de egresos de comisión, impuestos y envío.
 - [x] Verificar cuenta del proveedor incorrecta, moneda distinta, cobro aún no confirmado y fecha de liquidación fuera del período: todos quedan observados sin asientos.
-- [ ] Probar importaciones simultáneas de reportes diferentes que contengan el mismo cobro y validar que los egresos idempotentes se compartan sin duplicarse.
+- [x] Probar importaciones simultáneas de reportes diferentes que contengan el mismo cobro: ambos reportes comparten los mismos egresos idempotentes de comisión, impuestos y envío, sin duplicarlos.
 - [ ] Ejecutar homologación real de Point con cuenta y terminal de prueba cuando estén disponibles; el gateway simulado no sustituye esa validación.
 - [x] Pruebas del worker para cancelación y fallo final: no contabilizan pagos no acreditados y confirman el evento.
 - [x] Pruebas SQL de la relación reserva–detalle de venta y de la idempotencia de cancelaciones.
@@ -140,3 +140,15 @@ El bloque solo se cierra cuando:
 - Se eliminó la restricción global `MP_TERMINAL_REFERENCE`: el cobro resuelve la terminal activa asociada a la caja en la base de datos. La misma instalación puede vincular distintas terminales a distintas cajas.
 - Se agregaron pruebas unitarias para múltiples prefijos de modelo, modos operativos y respuestas inválidas.
 - Alcance: neutralidad del backend frente al modelo/serial. No reemplaza la habilitación del modo integrado por Mercado Pago, la vinculación física de cada terminal a una caja/sucursal ni la homologación real. La documentación oficial consultada enumera Point Smart 1 y Point Smart 2; cualquier otro dispositivo depende de que Mercado Pago lo devuelva como terminal integrada y lo habilite para Orders API.
+
+
+### Vinculación administrativa de terminales Point por caja (sandbox)
+
+- El administrador puede consultar terminales habilitadas mediante `GET /api/v1/point-terminals?offset=0&limit=50`.
+- Para vincular una terminal descubierta: `POST /api/v1/point-terminals/{terminalId}/link`, con `branchId` y `boxId`. El servidor vuelve a consultar el listado actual de Mercado Pago y rechaza IDs que ya no aparezcan.
+- Para desvincular: `DELETE /api/v1/point-terminals/{terminalId}/link`. La desvinculación conserva el historial; no borra el registro.
+- Las operaciones de vinculación/desvinculación requieren rol administrador, configuración de cuenta Point activa en sandbox y quedan auditadas. No se permite al vendedor administrar terminales.
+- Se valida que la caja esté activa y pertenezca a la sucursal indicada. Se rechaza asignar una segunda terminal a una caja o asignar una terminal que ya esté vinculada.
+- La migración 0038 agrega índices únicos parciales para impedir duplicados incluso ante dos solicitudes simultáneas; la prueba SQL 0025 verifica los índices.
+- El POS sigue resolviendo automáticamente la terminal activa asociada a la caja abierta. No se fija marca, modelo ni número de serie en código.
+- Pendiente externo: validar físicamente con cuenta y terminal habilitadas por Mercado Pago. La API de descubrimiento y el modo sandbox no prueban la aceptación de un cobro en una terminal real.
