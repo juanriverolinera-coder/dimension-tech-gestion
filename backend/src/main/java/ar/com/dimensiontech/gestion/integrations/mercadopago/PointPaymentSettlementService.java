@@ -285,6 +285,78 @@ public class PointPaymentSettlementService {
     }
 
     /**
+     * Closes an intent only when the provider definitively rejected creation and no
+     * remote order identifier was ever persisted. Ambiguous/network failures retain stock.
+     */
+    @Transactional
+    public void rejectUncreatedOperation(UUID operationId, String accountReference, int httpStatus) {
+        List<Payment> rows = jdbc.query("""
+                SELECT op.id, op.estado, op.proveedor, op.ambiente, op.cuenta_proveedor_ref,
+                       op.referencia_interna, op.importe, op.moneda, op.medio_pago_id,
+                       op.cuenta_tesoreria_id, op.venta_id, op.caja_sesion_id,
+                       op.terminal_operacion_id, op.creado_por, terminal.orden_externa_id,
+                       terminal.terminal_id_externo, terminal.importe AS importe_terminal,
+                       terminal.moneda AS moneda_terminal, sale.numero_venta,
+                       sale.total AS total_venta, sale.moneda AS moneda_venta,
+                       sale.caja_id, document.id AS documento_id, op.id_externo
+                  FROM dimension_tech.operaciones_pago op
+                  JOIN dimension_tech.terminal_operaciones terminal ON terminal.id = op.terminal_operacion_id
+                  JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
+                  JOIN dimension_tech.caja_sesiones session ON session.id = op.caja_sesion_id
+                  JOIN dimension_tech.documentos_cuenta_corriente document
+                    ON document.venta_id = sale.id AND document.tipo = 'deuda_cliente'
+                 WHERE op.id = ?
+                 FOR UPDATE OF op, terminal, session, sale
+                """, (rs, row) -> new Payment(
+                rs.getObject("id", UUID.class), rs.getString("estado"), rs.getString("proveedor"),
+                rs.getString("ambiente"), rs.getString("cuenta_proveedor_ref"),
+                rs.getString("referencia_interna"), rs.getBigDecimal("importe"),
+                rs.getString("moneda").trim(), rs.getObject("medio_pago_id", UUID.class),
+                rs.getObject("cuenta_tesoreria_id", UUID.class), rs.getObject("venta_id", UUID.class),
+                rs.getObject("caja_sesion_id", UUID.class), rs.getObject("terminal_operacion_id", UUID.class),
+                rs.getObject("creado_por", UUID.class), rs.getString("orden_externa_id"),
+                rs.getString("terminal_id_externo"), rs.getBigDecimal("importe_terminal"),
+                rs.getString("moneda_terminal").trim(), rs.getString("numero_venta"),
+                rs.getBigDecimal("total_venta"), rs.getString("moneda_venta").trim(),
+                rs.getObject("caja_id", UUID.class), rs.getObject("documento_id", UUID.class)), operationId);
+        if (rows.isEmpty()) throw new IllegalStateException("No se encontró la operación Point rechazada");
+        Payment payment = rows.get(0);
+        if ("RECHAZADA".equalsIgnoreCase(payment.state())) return;
+        if (!"PENDIENTE_CONFIRMACION".equalsIgnoreCase(payment.state())
+                && !"RESULTADO_INCIERTO".equalsIgnoreCase(payment.state())) {
+            throw new IllegalStateException("La operación Point no admite rechazo de creación en su estado actual");
+        }
+        if (payment.providerOrderId() != null || payment.externalProviderOrderId() != null) {
+            throw new IllegalStateException("No se puede liberar stock si existe una orden remota");
+        }
+        requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
+        requireEquals("prueba", payment.environment(), "ambiente");
+        requireEquals(accountReference, payment.accountReference(), "cuenta del proveedor");
+        releaseSaleReservations(payment);
+        jdbc.update("""
+                UPDATE dimension_tech.operaciones_pago
+                   SET estado = 'RECHAZADA', actualizado_en = now()
+                 WHERE id = ?
+                """, operationId);
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET estado = 'RECHAZADA', actualizado_en = now(),
+                       response_saneada = jsonb_build_object('result', 'provider_rejected', 'httpStatus', ?)
+                 WHERE id = ?
+                """, httpStatus, payment.terminalOperationId());
+        jdbc.update("""
+                UPDATE dimension_tech.ventas
+                   SET estado = 'ANULADA', anulada_en = now(),
+                       motivo_anulacion = 'El proveedor rechazó la creación de la orden Point'
+                 WHERE id = ? AND estado = 'PENDIENTE_PAGO'
+                """, payment.saleId());
+        jdbc.update("""
+                UPDATE dimension_tech.documentos_cuenta_corriente
+                   SET estado = 'anulado' WHERE id = ? AND estado = 'pendiente'
+                """, payment.documentId());
+    }
+
+    /**
      * A pending sale is cancelled only after the provider itself reports a final
      * non-payment status. Reservations are released exactly once.
      */
@@ -446,5 +518,7 @@ public class PointPaymentSettlementService {
             UUID paymentMethodId, UUID treasuryAccountId, UUID saleId, UUID cashSessionId,
             UUID terminalOperationId, UUID createdBy, String providerOrderId, String terminalId,
             BigDecimal terminalAmount, String terminalCurrency, String saleNumber,
-            BigDecimal saleTotal, String saleCurrency, UUID cashBoxId, UUID documentId) {}
+            BigDecimal saleTotal, String saleCurrency, UUID cashBoxId, UUID documentId) {
+        String externalProviderOrderId() { return providerOrderId; }
+    }
 }
