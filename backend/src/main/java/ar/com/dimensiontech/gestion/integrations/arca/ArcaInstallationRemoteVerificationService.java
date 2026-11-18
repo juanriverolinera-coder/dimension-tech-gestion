@@ -250,7 +250,7 @@ public class ArcaInstallationRemoteVerificationService {
                 VALUES (?, ?, gen_random_uuid(), ?)
                 """, event, event.endsWith("_OK") || event.equals("RENOVACION_CERTIFICADO_PROMOVIDA")
                         || event.equals("EMISION_HOMOLOGACION_HABILITADA")
-                        || event.equals("EMISION_DESHABILITADA") ? "OK" : "ERROR", detail);
+                        || event.equals("EMISION_DESHABILITADA") || event.equals("RENOVACION_CERTIFICADO_DESCARTADA") ? "OK" : "ERROR", detail);
     }
 
     private record Setup(String cuit, Integer pointOfSale, String activeCertificateRef,
