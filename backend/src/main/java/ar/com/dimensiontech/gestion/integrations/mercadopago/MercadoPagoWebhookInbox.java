@@ -50,8 +50,8 @@ public class MercadoPagoWebhookInbox {
                       AND (proximo_intento_en IS NULL OR proximo_intento_en <= now())
                       AND (bloqueado_hasta IS NULL OR bloqueado_hasta <= now())
                     ORDER BY COALESCE(proximo_intento_en, recibido_en), recibido_en
-                    FOR UPDATE SKIP LOCKED
                     LIMIT ?
+                    FOR UPDATE SKIP LOCKED
                 )
                 UPDATE dimension_tech.webhook_eventos evento
                    SET estado_procesamiento = 'procesando',
