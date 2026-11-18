@@ -132,5 +132,10 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0023_point_order_cancellation.sql
+      - name: Validate Mercado Pago settlement reconciliation
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0024_mercadopago_settlement_reconciliation.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
