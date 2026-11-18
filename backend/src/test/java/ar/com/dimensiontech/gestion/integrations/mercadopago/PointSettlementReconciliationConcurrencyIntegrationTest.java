@@ -105,9 +105,9 @@ class PointSettlementReconciliationConcurrencyIntegrationTest {
 
         AuthService.SessionUser actor = new AuthService.SessionUser(
                 UUID.randomUUID(), userId, "mp-race-" + tag + "@example.invalid", false);
-        String csv = """
-                DATE;SOURCE_ID;ORDER_MP;EXTERNAL_REFERENCE;RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;MP_FEE_AMOUNT;FINANCING_FEE_AMOUNT;SHIPPING_FEE_AMOUNT;TAXES_AMOUNT;TAX_AMOUNT_TELCO;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT;TAX_DETAIL
-                2026-11-17T14:30:00Z;pay-race-""" + tag + ";;" + externalReference
+        String csv = "DATE;SOURCE_ID;ORDER_MP;EXTERNAL_REFERENCE;RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;MP_FEE_AMOUNT;FINANCING_FEE_AMOUNT;SHIPPING_FEE_AMOUNT;TAXES_AMOUNT;TAX_AMOUNT_TELCO;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT;TAX_DETAIL"
+                + System.lineSeparator()
+                + "2026-11-17T14:30:00Z;pay-race-" + tag + ";;" + externalReference
                 + ";release;payment;ARS;5000.00;-250.00;-25.00;-25.00;-50.00;0.00;4650.00;0.00;retenciones"
                 + System.lineSeparator();
         var command = new PointSettlementReconciliationService.ImportCommand(
