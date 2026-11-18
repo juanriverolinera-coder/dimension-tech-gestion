@@ -10,7 +10,6 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -42,6 +41,8 @@ public class ArcaFiscalIssuanceService {
         IssuanceResult existing = findByIdempotency(command.configurationId(), command.idempotencyKey());
         if (existing != null) {
             requireSamePayload(existing.payloadHash(), payloadHash);
+            if ("INCIERTA".equals(existing.status()) || "ENVIANDO".equals(existing.status())) existing = recover(existing.fiscalDocumentId());
+            if ("NO_AUTORIZADO".equals(existing.status())) return retrySameNumber(existing, command, payloadHash);
             return existing;
         }
 
@@ -54,7 +55,6 @@ public class ArcaFiscalIssuanceService {
         }
 
         AuthorizeVoucher request = withReservedNumber(command.voucher(), reservation.number());
-        markSending(reservation.id());
         try {
             AuthorizationResult response = gateway.authorize(request);
             persistProviderResult(reservation.id(), response);
@@ -86,7 +86,16 @@ public class ArcaFiscalIssuanceService {
                 || c.arcaPointOfSale() < 1 || c.idempotencyKey() == null
                 || !c.idempotencyKey().matches("[A-Za-z0-9._:-]{8,128}")
                 || c.voucher() == null || c.voucher().pointOfSale() != c.arcaPointOfSale()
-                || !c.idempotencyKey().equals(c.voucher().idempotencyReference())) {
+                || !c.idempotencyKey().equals(c.voucher().idempotencyReference())
+                || c.voucher().issueDate() == null || c.voucher().currency() == null
+                || c.voucher().exchangeRate() == null || c.voucher().receiverTaxCondition() == null
+                || c.voucher().receiverDocumentType() == null || c.voucher().receiverDocumentNumber() == null
+                || c.voucher().netAmount() == null || c.voucher().nonTaxedAmount() == null
+                || c.voucher().exemptAmount() == null || c.voucher().taxAmount() == null
+                || c.voucher().otherTaxAmount() == null || c.voucher().totalAmount() == null
+                || (c.voucher().lines() != null && c.voucher().lines().stream().anyMatch(line ->
+                    line == null || line.quantity() == null || line.unitPrice() == null
+                    || line.taxableBase() == null || line.taxAmount() == null))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La solicitud fiscal no contiene claves de idempotencia o referencias válidas");
         }
@@ -136,6 +145,15 @@ public class ArcaFiscalIssuanceService {
         }
         Reservation afterLock = findReservation(c.configurationId(), c.idempotencyKey());
         if (afterLock != null) { requireSamePayload(afterLock.payloadHash(), payloadHash); return afterLock; }
+        Integer inFlight = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.comprobantes_fiscales
+                 WHERE configuracion_fiscal_id = ? AND punto_venta_fiscal_id = ?
+                   AND tipo_comprobante = ? AND estado IN ('PENDIENTE','ENVIANDO','INCIERTA')
+                """, Integer.class, c.configurationId(), c.fiscalPointId(), voucherType);
+        if (inFlight != null && inFlight > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Hay una emisión fiscal anterior sin confirmar. Debe conciliarse antes de reservar el siguiente número");
+        }
         long next = current + 1;
         jdbc.update("""
                 UPDATE dimension_tech.secuencias_fiscales
@@ -151,7 +169,7 @@ public class ArcaFiscalIssuanceService {
                      numero_comprobante, fecha_emision, moneda, tipo_cambio, neto, exento,
                      no_gravado, impuestos, total, estado, creado_en,
                      clave_idempotencia, hash_solicitud, ultimo_estado_arca)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now(), ?, ?, 'PENDIENTE')
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ENVIANDO', now(), ?, ?, 'ENVIANDO')
                 ON CONFLICT (configuracion_fiscal_id, clave_idempotencia)
                     WHERE clave_idempotencia IS NOT NULL DO NOTHING
                 RETURNING id, numero_comprobante, estado, hash_solicitud
@@ -183,26 +201,13 @@ public class ArcaFiscalIssuanceService {
                     jsonb_build_object('tipoComprobante', ?, 'puntoVenta', ?,
                         'numero', ?, 'fecha', ?, 'moneda', ?,
                         'neto', ?, 'iva', ?, 'exento', ?, 'noGravado', ?, 'total', ?),
-                    'PREPARADA', now(), ?, ?, ?)
+                    'ENVIANDO', now(), ?, ?, ?)
                 """, UUID.randomUUID(), fiscalId, voucherType, c.arcaPointOfSale(), next,
                 c.voucher().issueDate().toString(), c.voucher().currency(),
                 c.voucher().netAmount(), c.voucher().taxAmount(), c.voucher().exemptAmount(),
                 c.voucher().nonTaxedAmount(), c.voucher().totalAmount(),
                 c.idempotencyKey(), payloadHash, UUID.randomUUID());
         return reservation;
-    }
-
-    private void markSending(UUID id) {
-        jdbc.update("""
-                UPDATE dimension_tech.solicitudes_fiscales
-                   SET estado = 'ENVIANDO'
-                 WHERE comprobante_fiscal_id = ? AND numero_intento = 1
-                """, id);
-        jdbc.update("""
-                UPDATE dimension_tech.comprobantes_fiscales
-                   SET estado = 'ENVIANDO', ultimo_estado_arca = 'ENVIANDO'
-                 WHERE id = ?
-                """, id);
     }
 
     private void persistProviderResult(UUID id, AuthorizationResult response) {
