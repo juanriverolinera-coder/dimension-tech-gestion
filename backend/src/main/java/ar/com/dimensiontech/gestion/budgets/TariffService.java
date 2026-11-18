@@ -94,6 +94,21 @@ public class TariffService {
         }
 
         requireTariff(tariffId, true);
+        String beforeSnapshot = jdbc.query("""
+                SELECT jsonb_build_object(
+                    'id', tv.id, 'moneda', tv.moneda, 'formulaTipo', tv.formula_tipo,
+                    'vigenteDesde', tv.vigente_desde, 'vigenteHasta', tv.vigente_hasta,
+                    'detalles', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                        'codigo', d.codigo_trabajo, 'descripcion', d.descripcion,
+                        'tipoEquipoId', d.tipo_equipo_id, 'marcaId', d.marca_id,
+                        'modeloId', d.modelo_id, 'importe', d.importe))
+                        FROM dimension_tech.tarifas_detalles d WHERE d.tarifa_version_id = tv.id), '[]'::jsonb)
+                )::text
+                  FROM dimension_tech.tarifas_versiones tv
+                 WHERE tv.tarifa_id = ? AND tv.vigente_hasta IS NULL
+                 ORDER BY tv.vigente_desde DESC LIMIT 1
+                """, rs -> rs.next() ? rs.getString(1) : null, tariffId);
+
         List<ExistingVersion> existing = jdbc.query("""
                 SELECT id, vigente_desde, vigente_hasta
                   FROM dimension_tech.tarifas_versiones
@@ -127,7 +142,6 @@ public class TariffService {
                 """, versionId, tariffId, currency, formula, java.sql.Timestamp.from(start),
                 actor.userId(), blankToNull(command.reason()));
 
-        int order = 1;
         for (TariffDetailInput detail : command.details()) {
             validateDetail(detail);
             try {
@@ -144,10 +158,28 @@ public class TariffService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Hay trabajos repetidos para el mismo equipo, marca y modelo en esta tarifa");
             }
-            order++;
         }
-        audit(actor.userId(), "VERSION_TARIFARIA_CREADA", tariffId,
-                "Versión " + versionId + "; vigencia desde " + start + "; motivo: " + blankToNull(command.reason()));
+        String afterSnapshot = jdbc.queryForObject("""
+                SELECT jsonb_build_object(
+                    'id', tv.id, 'moneda', tv.moneda, 'formulaTipo', tv.formula_tipo,
+                    'vigenteDesde', tv.vigente_desde, 'vigenteHasta', tv.vigente_hasta,
+                    'motivo', tv.motivo,
+                    'detalles', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                        'codigo', d.codigo_trabajo, 'descripcion', d.descripcion,
+                        'tipoEquipoId', d.tipo_equipo_id, 'marcaId', d.marca_id,
+                        'modeloId', d.modelo_id, 'importe', d.importe))
+                        FROM dimension_tech.tarifas_detalles d WHERE d.tarifa_version_id = tv.id), '[]'::jsonb)
+                )::text
+                  FROM dimension_tech.tarifas_versiones tv WHERE tv.id = ?
+                """, String.class, versionId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado,
+                     motivo, datos_antes, datos_despues, ocurrido_en)
+                VALUES (?, ?, 'VERSION_TARIFARIA_CREADA', 'TARIFAS', 'tarifas', ?, 'EXITO',
+                        ?, ?::jsonb, ?::jsonb, now())
+                """, UUID.randomUUID(), actor.userId(), tariffId, blankToNull(command.reason()),
+                beforeSnapshot, afterSnapshot);
         return new TariffVersionView(versionId, currency, formula, start, null, actor.userId(),
                 Instant.now(), blankToNull(command.reason()), loadDetails(versionId));
     }
