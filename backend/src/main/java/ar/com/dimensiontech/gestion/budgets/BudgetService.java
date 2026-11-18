@@ -282,14 +282,14 @@ public class BudgetService {
 
     private Tariff loadTariff(UUID id) {
         List<Tariff> rows = jdbc.query("""
-                SELECT tv.id, tv.moneda, tv.formula_tipo
+                SELECT tv.id, tv.moneda, tv.formula_tipo, t.codigo AS tarifa_codigo, t.nombre AS tarifa_nombre
                   FROM dimension_tech.tarifas_versiones tv
                   JOIN dimension_tech.tarifas t ON t.id = tv.tarifa_id
                  WHERE tv.id = ? AND t.activa = true
                    AND tv.vigente_desde <= now()
                    AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > now())
                 """, (rs, row) -> new Tariff(rs.getObject("id", UUID.class), rs.getString("moneda").trim(),
-                rs.getString("formula_tipo")), id);
+                rs.getString("formula_tipo"), rs.getString("tarifa_codigo"), rs.getString("tarifa_nombre")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La versión de tarifa no existe o no está vigente");
         return rows.get(0);
     }
@@ -358,6 +358,9 @@ public class BudgetService {
     private String serializeSnapshot(Tariff tariff, List<Map<String, Object>> lines) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("tarifaVersionId", tariff.id());
+        snapshot.put("tarifaCodigo", tariff.code());
+        snapshot.put("tarifaNombre", tariff.name());
+        snapshot.put("formulaTipo", tariff.formulaType());
         snapshot.put("moneda", tariff.currency());
         snapshot.put("generadoEn", Instant.now().toString());
         snapshot.put("lineas", lines);
@@ -381,7 +384,7 @@ public class BudgetService {
 
     private record OrderScope(UUID branchId, String orderNumber, boolean finalState,
                               UUID equipmentTypeId, UUID brandId, UUID modelId) {}
-    private record Tariff(UUID id, String currency, String formulaType) {}
+    private record Tariff(UUID id, String currency, String formulaType, String code, String name) {}
     private record ProductPrice(String name, BigDecimal price, BigDecimal cost, String currency) {}
     private record LaborPrice(String workCode, String description, BigDecimal amount, BigDecimal percentage,
                               UUID equipmentTypeId, UUID brandId, UUID modelId) {
