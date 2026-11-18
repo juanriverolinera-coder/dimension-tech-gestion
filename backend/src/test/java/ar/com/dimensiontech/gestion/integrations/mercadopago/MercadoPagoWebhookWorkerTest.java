@@ -66,6 +66,32 @@ class MercadoPagoWebhookWorkerTest {
     }
 
     @Test
+    void finalFailedOrderIsClosedWithoutPostingPayment() {
+        var inbox = mock(MercadoPagoWebhookInbox.class);
+        var gateway = mock(PointOrderGateway.class);
+        var settlement = mock(PointPaymentSettlementService.class);
+        UUID eventId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+        var event = new MercadoPagoWebhookInbox.WebhookEvent(eventId, "order-failed", 1);
+        var order = new PointOrderGateway.PointOrder(
+                "order-failed", "failed", "rejected_by_issuer", "internal-ref",
+                new BigDecimal("100.00"), "ARS", "terminal-1", "failed");
+        when(inbox.claimBatch(anyString(), eq(20), eq(Duration.ofMinutes(2))))
+                .thenReturn(List.of(event));
+        when(gateway.get("order-failed")).thenReturn(order);
+        when(settlement.findOperationId("sandbox-account", "order-failed")).thenReturn(operationId);
+        when(inbox.associatePaymentOperation(eq(eventId), anyString(), eq(operationId))).thenReturn(true);
+        when(settlement.resolveFinalNonPayment(operationId, "sandbox-account", order)).thenReturn(true);
+
+        new MercadoPagoWebhookWorker(properties(), inbox, gateway, settlement).processPendingEvents();
+
+        verify(settlement).resolveFinalNonPayment(operationId, "sandbox-account", order);
+        verify(settlement, never()).confirm(any(), anyString(), any());
+        verify(inbox).markProcessed(eq(eventId), anyString());
+        verify(inbox, never()).scheduleRetry(any(), anyString(), anyString());
+    }
+
+    @Test
     void retriesWhenProviderOrderDoesNotMatchNotificationResource() {
         var inbox = mock(MercadoPagoWebhookInbox.class);
         var gateway = mock(PointOrderGateway.class);
