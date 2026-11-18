@@ -154,9 +154,9 @@ public class PointPaymentSettlementService {
                      importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
                 VALUES (?, ?, ?, 'ingreso_bruto', 'ingreso', ?, ?, now(), ?, ?, now(), ?)
                 ON CONFLICT DO NOTHING
-                """, UUID.randomUUID(), payment.treasuryAccountId(), operationId,
-                payment.amount(), payment.currency(), order.id(), payment.createdBy(),
-                "point-settlement-" + operationId);
+                """, new Object[] { UUID.randomUUID(), payment.treasuryAccountId(), operationId,
+                        payment.amount(), payment.currency(), order.id(), payment.createdBy(),
+                        "point-settlement-" + operationId });
 
         UUID treasuryMovementId = jdbc.queryForObject("""
                 SELECT id FROM dimension_tech.tesoreria_movimientos
