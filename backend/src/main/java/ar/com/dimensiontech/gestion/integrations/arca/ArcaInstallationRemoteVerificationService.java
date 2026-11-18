@@ -37,20 +37,14 @@ public class ArcaInstallationRemoteVerificationService {
         List<Setup> rows = jdbc.query("""
                 SELECT cuit_emisor, punto_venta, certificado_secret_ref,
                        clave_privada_secret_ref, certificado_pendiente_secret_ref,
-                       clave_privada_pendiente_secret_ref,
-                       certificado_pendiente_numero_serie,
-                       certificado_pendiente_valido_hasta,
-                       certificado_valido_hasta
+                       clave_privada_pendiente_secret_ref
                   FROM dimension_tech.arca_instalacion_configuracion
                  WHERE id = 1 AND ambiente = 'HOMOLOGACION'
                  FOR UPDATE
                 """, (rs, n) -> new Setup(rs.getString("cuit_emisor"),
                 (Integer) rs.getObject("punto_venta"), rs.getString("certificado_secret_ref"),
                 rs.getString("clave_privada_secret_ref"), rs.getString("certificado_pendiente_secret_ref"),
-                rs.getString("clave_privada_pendiente_secret_ref"),
-                rs.getString("certificado_pendiente_numero_serie"),
-                rs.getObject("certificado_pendiente_valido_hasta", java.time.OffsetDateTime.class),
-                rs.getObject("certificado_valido_hasta", java.time.OffsetDateTime.class)));
+                rs.getString("clave_privada_pendiente_secret_ref")));
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Primero guardá los datos fiscales de ARCA");
         Setup setup = rows.get(0);
@@ -173,7 +167,7 @@ public class ArcaInstallationRemoteVerificationService {
                  WHERE id = 1 FOR UPDATE
                 """, (rs, n) -> new Setup(null, null, rs.getString("certificado_secret_ref"),
                 null, rs.getString("certificado_pendiente_secret_ref"),
-                rs.getString("clave_privada_pendiente_secret_ref"), null, null, null));
+                rs.getString("clave_privada_pendiente_secret_ref")));
         if (rows.isEmpty()) return;
         Setup setup = rows.get(0);
         if (setup.pendingCertificateRef() == null && setup.pendingPrivateKeyRef() == null) return;
@@ -254,9 +248,7 @@ public class ArcaInstallationRemoteVerificationService {
     }
 
     private record Setup(String cuit, Integer pointOfSale, String activeCertificateRef,
-            String activePrivateKeyRef, String pendingCertificateRef, String pendingPrivateKeyRef,
-            String pendingSerial, java.time.OffsetDateTime pendingValidUntil,
-            java.time.OffsetDateTime activeValidUntil) {}
+            String activePrivateKeyRef, String pendingCertificateRef, String pendingPrivateKeyRef) {}
     private record RetiredSecret(java.util.UUID id, String reference) {}
 
     public record VerificationResult(boolean certificateVerified, boolean keyVerified,
