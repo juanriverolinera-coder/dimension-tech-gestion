@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS dimension_tech.arca_instalacion_configuracion (
     wsfev1_verificado BOOLEAN NOT NULL DEFAULT FALSE,
     estado VARCHAR(24) NOT NULL DEFAULT 'INCOMPLETA'
         CHECK (estado IN ('INCOMPLETA','PENDIENTE_VERIFICACION','ERROR','VERIFICADA','DESHABILITADA')),
-    emision_habilitada BOOLEAN NOT NULL DEFAULT FALSE CHECK (emision_habilitada = FALSE),
+    emision_habilitada BOOLEAN NOT NULL DEFAULT FALSE,
     ultima_verificacion_en TIMESTAMPTZ,
     actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ck_arca_cuit_formato CHECK (cuit_emisor IS NULL OR cuit_emisor ~ '^[0-9]{11}$'),
@@ -46,5 +46,20 @@ CREATE TABLE IF NOT EXISTS dimension_tech.arca_configuracion_auditoria (
 
 CREATE INDEX IF NOT EXISTS ix_arca_configuracion_auditoria_fecha
     ON dimension_tech.arca_configuracion_auditoria (creado_en DESC);
+
+ALTER TABLE dimension_tech.arca_instalacion_configuracion
+    ADD CONSTRAINT ck_arca_emision_solo_configuracion_verificada
+    CHECK (NOT emision_habilitada OR (
+        ambiente = 'HOMOLOGACION'
+        AND estado = 'VERIFICADA'
+        AND certificado_secret_ref IS NOT NULL
+        AND clave_privada_secret_ref IS NOT NULL
+        AND certificado_verificado = TRUE
+        AND clave_verificada = TRUE
+        AND wsaa_verificado = TRUE
+        AND wsfev1_verificado = TRUE
+        AND certificado_cuit = cuit_emisor
+        AND certificado_valido_hasta IS NOT NULL
+    ));
 
 COMMIT;
