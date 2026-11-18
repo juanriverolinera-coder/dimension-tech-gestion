@@ -193,13 +193,12 @@ public class PointSettlementReconciliationService {
                     ON terminal.id = op.terminal_operacion_id
                  WHERE op.proveedor = 'MERCADO_PAGO' AND op.ambiente = 'prueba'
                    AND op.cuenta_proveedor_ref = ?
-                   AND ((? IS NOT NULL AND terminal.orden_externa_id = ?)
-                     OR (? IS NOT NULL AND op.referencia_interna = ?))
+                   AND (terminal.orden_externa_id = ? OR op.referencia_interna = ?)
                 """, (rs, n) -> new Payment(rs.getObject("id", UUID.class),
                 rs.getString("estado"), rs.getBigDecimal("importe"), rs.getString("moneda").trim(),
                 rs.getObject("cuenta_tesoreria_id", UUID.class), rs.getObject("creado_por", UUID.class),
                 rs.getString("cuenta_proveedor_ref"), rs.getString("ambiente")),
-                account, row.orderId(), row.orderId(), row.externalReference(), row.externalReference());
+                account, row.orderId(), row.externalReference());
         if (matches.isEmpty()) return Reconciliation.unmatched("No existe un cobro Point interno para la orden/referencia");
         if (matches.size() != 1) return Reconciliation.difference("La referencia identifica más de un cobro interno");
         Payment payment = matches.get(0);
