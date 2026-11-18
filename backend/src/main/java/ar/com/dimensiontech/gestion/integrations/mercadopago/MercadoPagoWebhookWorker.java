@@ -31,7 +31,8 @@ public class MercadoPagoWebhookWorker {
         this.settlement = settlement;
     }
 
-    @Scheduled(fixedDelayString = "${integrations.mercado-pago.webhook-worker-delay-ms:5000}")
+    @Scheduled(fixedDelayString = "${integrations.mercado-pago.webhook-worker-delay-ms:5000}",
+            initialDelayString = "${integrations.mercado-pago.webhook-worker-initial-delay-ms:5000}")
     public void processPendingEvents() {
         if (properties == null || !properties.enabled()
                 || !"sandbox".equalsIgnoreCase(properties.environment())) {
