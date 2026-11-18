@@ -73,7 +73,7 @@ public class PointTerminalController {
                 if (terminalId.equals(terminal.id())) return terminal;
             }
             offset += page.terminals().size();
-            if (page.terminals().isEmpty() || offset >= page.total() || page.terminals().size() < 50) break;
+            if (page.terminals().isEmpty() || page.terminals().size() < 50) break;
         }
         throw new org.springframework.web.server.ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "La terminal no figura en el listado actual de Mercado Pago");
