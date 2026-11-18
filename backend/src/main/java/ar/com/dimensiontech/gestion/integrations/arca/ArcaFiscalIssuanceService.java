@@ -2,7 +2,6 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 
 import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizeVoucher;
 import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizationResult;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
