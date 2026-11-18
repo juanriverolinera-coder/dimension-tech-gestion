@@ -29,7 +29,7 @@ class PointSettlementReconciliationServiceTest {
                 release;"payment; Point ""A"" prueba";ARS;100;100;0;"retención; Buenos Aires"
                 """;
         var rows = PointSettlementReconciliationService.parse(csv);
-        assertEquals("payment; Point \"A\"", rows.get(0).description());
+        assertEquals("payment; Point \"A\" prueba", rows.get(0).description());
         assertEquals("retención; Buenos Aires", rows.get(0).taxDetail());
     }
 
