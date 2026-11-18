@@ -1184,6 +1184,10 @@ class AuthServiceIntegrationTest {
         var cancellationReplay = cancellationReplayFuture.join();
         assertEquals(cancelled.id(), cancellationReplay.id());
         assertEquals(new java.math.BigDecimal("45000.00"), cancelled.amount());
+        assertThrows(ResponseStatusException.class, () -> salesReturns.cancel(adminSession,
+                exchange.replacementSaleId(), new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelCommand(
+                        "MISMO_MEDIO", "Motivo distinto con la misma clave",
+                        "cancel-replacement-001", session.id())));
         assertEquals("ANULADA", jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.ventas WHERE id = ?",
                 String.class, exchange.replacementSaleId()));
