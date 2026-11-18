@@ -75,10 +75,8 @@ public class SalesReturnsService {
             if (input.quantity().compareTo(remainingQuantity) > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "La cantidad devuelta supera la cantidad vendida");
             }
-            BigDecimal lineAmount = input.quantity().compareTo(remainingQuantity) == 0
-                    ? line.subtotal().subtract(alreadyAmount).setScale(2, RoundingMode.HALF_UP)
-                    : line.subtotal().multiply(input.quantity())
-                            .divide(line.soldQuantity(), 2, RoundingMode.HALF_UP);
+            BigDecimal lineAmount = calculateReturnAmount(line.subtotal(), line.soldQuantity(),
+                    already, alreadyAmount, input.quantity());
             lines.add(new ReturnLine(line.detailId(), line.productId(), line.warehouseId(),
                     line.description(), line.sku(), line.quantity(), line.subtotal(),
                     line.cost(), line.currency(), line.controlsStock(), input.quantity(),
