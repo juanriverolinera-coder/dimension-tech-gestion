@@ -1215,6 +1215,48 @@ class AuthServiceIntegrationTest {
         assertEquals(6, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_devoluciones", Integer.class));
+
+        var secondSale = sales.createCashSale(adminSession,
+                new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
+                        session.id(), warehouse, customer, null, "sale-credit-switch-001",
+                        List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
+                                product, java.math.BigDecimal.valueOf(2))),
+                        List.of(
+                                new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                        cashMethod, new java.math.BigDecimal("50000.00")),
+                                new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                        transferMethod, new java.math.BigDecimal("30000.00")))));
+        var creditRefund = salesReturns.refund(adminSession, secondSale.id(),
+                new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
+                        "SALDO_FAVOR", "Primera devolución a saldo a favor", "refund-credit-first-001", null,
+                        List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                                secondSale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO"))));
+        assertEquals(new java.math.BigDecimal("40000.00"), creditRefund.amount());
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.ventas_devoluciones_origenes WHERE devolucion_id = ?",
+                Integer.class, creditRefund.id()));
+        assertEquals(new java.math.BigDecimal("40000.00"), jdbc.queryForObject(
+                "SELECT SUM(importe) FROM dimension_tech.ventas_devoluciones_origenes WHERE devolucion_id = ?",
+                java.math.BigDecimal.class, creditRefund.id()));
+
+        var secondMethodRefund = salesReturns.refund(adminSession, secondSale.id(),
+                new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
+                        "MISMO_MEDIO", "Segunda devolución por medios originales", "refund-method-second-001",
+                        session.id(),
+                        List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                                secondSale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO"))));
+        assertEquals(new java.math.BigDecimal("40000.00"), secondMethodRefund.amount());
+        assertEquals(new java.math.BigDecimal("40000.00"), jdbc.queryForObject(
+                "SELECT SUM(importe) FROM dimension_tech.ventas_devoluciones_pagos WHERE devolucion_id = ?",
+                java.math.BigDecimal.class, secondMethodRefund.id()));
+        assertEquals(new java.math.BigDecimal("5.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("60000.00"),
+                cash.getSession(adminSession, session.id()).theoreticalCash());
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
+        assertEquals(10, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_devoluciones", Integer.class));
     }
 
     @Test
