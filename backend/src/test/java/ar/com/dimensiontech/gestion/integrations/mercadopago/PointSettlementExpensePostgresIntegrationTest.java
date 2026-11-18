@@ -149,6 +149,30 @@ class PointSettlementExpensePostgresIntegrationTest {
                      WHERE reporte_id = ? AND estado_conciliacion = 'DIFERENCIA'
                     """, Integer.class, imported.reportId()));
 
+            String netMismatchCsv = csv.replace("9190.00", "9189.00");
+            var netMismatch = service.importCsv(actor,
+                    new PointSettlementReconciliationService.ImportCommand(
+                            "expense-net-mismatch-" + tag, "net-mismatch.csv", "ARS",
+                            start, end, netMismatchCsv));
+            assertEquals("CON_DIFERENCIAS", netMismatch.state());
+            assertEquals(0, netMismatch.matchedLines());
+            assertEquals(2, netMismatch.observedLines());
+
+            String grossMismatchCsv = csv.replace("10000.00", "9999.00")
+                    .replace("9190.00", "9189.00");
+            var grossMismatch = service.importCsv(actor,
+                    new PointSettlementReconciliationService.ImportCommand(
+                            "expense-gross-mismatch-" + tag, "gross-mismatch.csv", "ARS",
+                            start, end, grossMismatchCsv));
+            assertEquals("CON_DIFERENCIAS", grossMismatch.state());
+            assertEquals(0, grossMismatch.matchedLines());
+            assertEquals(2, grossMismatch.observedLines());
+            assertEquals(3, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE operacion_pago_id = ?
+                    """, Integer.class, operationId),
+                    "Los reportes con diferencias no deben agregar egresos");
+
             var replay = service.importCsv(actor, command);
             assertTrue(replay.replayed());
             assertEquals(imported.reportId(), replay.reportId());
