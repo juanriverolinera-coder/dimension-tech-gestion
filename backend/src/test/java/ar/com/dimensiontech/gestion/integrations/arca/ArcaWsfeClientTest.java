@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.integrations.arca;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.mock;
@@ -236,6 +237,21 @@ class ArcaWsfeClientTest {
         assertEquals(1, catalog.get(0).id());
         assertEquals("A", catalog.get(0).voucherClass());
         server.verify();
+    }
+
+    @Test
+    void preflightAcceptsUnassignedVoucherNumberBeforeLocalReservation() {
+        var command = new ArcaGateway.AuthorizeVoucher("preflight-key-123", 1, 3, 1, 0,
+                LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
+                "A", "1", "80", "20111111112",
+                new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("21.00"), BigDecimal.ZERO, new BigDecimal("121.00"), List.of(
+                    new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
+                            new BigDecimal("100.00"), new BigDecimal("100.00"),
+                            new BigDecimal("21.00"), 5)));
+
+        assertDoesNotThrow(() -> client.validateVoucher(command));
+        verifyNoInteractions(wsaa, secrets);
     }
 
 }
