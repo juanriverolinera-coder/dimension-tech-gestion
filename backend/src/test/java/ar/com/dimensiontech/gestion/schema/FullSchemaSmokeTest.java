@@ -33,7 +33,8 @@ class FullSchemaSmokeTest {
                     "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
                     "ventas", "ventas_detalles", "ventas_devoluciones", "ventas_devoluciones_detalles",
                     "ventas_devoluciones_pagos", "ventas_cambios", "ventas_cambios_detalles",
-                    "documentos_compensaciones", "operaciones_pago", "documentos_cuenta_corriente",
+                    "documentos_compensaciones", "documentos_compensaciones_reversas",
+                    "operaciones_pago", "documentos_cuenta_corriente",
                     "proveedores", "proveedor_contactos", "proveedor_facturas",
                     "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",
                     "conciliaciones_bancarias", "conciliaciones_bancarias_detalles")) {
@@ -125,6 +126,7 @@ class FullSchemaSmokeTest {
                     "uq_ventas_devoluciones_pagos_idempotencia",
                     "uq_ventas_devoluciones_pagos_reintegro",
                     "uq_documentos_compensaciones_idempotencia",
+                    "uq_documentos_compensaciones_reversas_idempotencia",
                     "uq_ventas_cambios_idempotencia")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
