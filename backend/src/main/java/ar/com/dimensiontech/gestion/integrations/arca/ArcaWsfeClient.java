@@ -36,6 +36,30 @@ public class ArcaWsfeClient implements ArcaGateway {
         this.http = builder.build();
     }
 
+    /** Verifies the homologation WSFEv1 endpoint and the configured point of sale. */
+    public long verifyConnection(int pointOfSale, String cuit, ArcaWsaaClient.Ticket ticket) {
+        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.wsfeUrl() == null || properties.wsfeUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "La verificación WSFEv1 solo admite homologación");
+        }
+        String host = java.net.URI.create(properties.wsfeUrl()).getHost();
+        if (host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("homo")) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Se bloqueó la conexión: WSFEv1 no apunta a homologación");
+        }
+        if (pointOfSale < 1 || pointOfSale > 99998 || cuit == null || !cuit.matches("[0-9]{11}")
+                || ticket == null || !ticket.expiresAt().isAfter(java.time.Instant.now())) {
+            throw badRequest("Los datos de verificación WSFEv1 son inválidos");
+        }
+        String body = "<ar:FECompUltimoAutorizado>" + auth(ticket, cuit)
+                + "<ar:PtoVta>" + pointOfSale + "</ar:PtoVta>"
+                + "<ar:CbteTipo>11</ar:CbteTipo></ar:FECompUltimoAutorizado>";
+        Element result = invoke("FECompUltimoAutorizado", body, "FECompUltimoAutorizadoResult");
+        checkErrors(result);
+        return parseLong(ArcaWsaaClient.childText(result, "CbteNro"), "número autorizado");
+    }
+
     @Override
     public void validateVoucher(AuthorizeVoucher command) {
         requireSandbox();
