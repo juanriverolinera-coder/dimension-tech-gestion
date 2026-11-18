@@ -33,7 +33,7 @@ public class ArcaFiscalCatalogService {
     public List<FiscalCatalogEntry> receiverVatConditions(String voucherClass) {
         if (voucherClass == null || voucherClass.isBlank()) return receiverVatConditions();
         return catalogs().receiverConditions().stream()
-                .filter(entry -> voucherClass.equalsIgnoreCase(entry.voucherClass())).toList();
+                .filter(entry -> sameVoucherClass(voucherClass, entry.voucherClass())).toList();
     }
 
     public void validate(AuthorizeVoucher voucher) {
