@@ -6,6 +6,7 @@ import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.budgets.TariffService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
+import ar.com.dimensiontech.gestion.treasury.BankReconciliationService;
 import ar.com.dimensiontech.gestion.treasury.TreasuryService;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -41,6 +42,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
         AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
         SupplierService suppliers = new SupplierService(jdbc, auth);
         TreasuryService treasury = new TreasuryService(jdbc, auth);
+        BankReconciliationService bankReconciliation = new BankReconciliationService(jdbc, auth);
         TariffService tariffs = new TariffService(jdbc, auth);
 
         transaction.executeWithoutResult(status -> {
@@ -177,6 +179,32 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     "bank-transfer-reversal-" + f.tag());
             assertEquals(reversed.id(), treasury.reverseBankTransfer(actor, transfer.id(),
                     "bank-transfer-reversal-" + f.tag()).id());
+
+            LocalDate statementDate = LocalDate.now();
+            BankReconciliationService.CreateCommand statement = new BankReconciliationService.CreateCommand(
+                    bankA.id(), statementDate, statementDate, "ARS",
+                    new BigDecimal("500.00"), new BigDecimal("400.00"),
+                    "CI-STATEMENT-" + f.tag(), "bank-reconciliation-" + f.tag(),
+                    "Extracto bancario sintético",
+                    List.of(
+                            new BankReconciliationService.StatementLine("BANK-REF-" + f.tag(),
+                                    statementDate, "Pago a proveedor", new BigDecimal("100.00"), "egreso"),
+                            new BankReconciliationService.StatementLine("Traslado sintético",
+                                    statementDate, "Transferencia saliente", new BigDecimal("125.00"), "egreso"),
+                            new BankReconciliationService.StatementLine("REVERSA:" + transfer.id(),
+                                    statementDate, "Reversión recibida", new BigDecimal("125.00"), "ingreso")));
+            BankReconciliationService.Reconciliation reconciliation =
+                    bankReconciliation.create(actor, statement);
+            assertEquals(3, reconciliation.matchedCount());
+            assertEquals(0, reconciliation.unmatchedCount());
+            assertAmount("400.00", reconciliation.bookBalance());
+            BankReconciliationService.Reconciliation closedReconciliation =
+                    bankReconciliation.close(actor, reconciliation.id());
+            assertEquals("CONCILIADA", closedReconciliation.state());
+            assertAmount("0.00", closedReconciliation.difference());
+            assertEquals(closedReconciliation.id(),
+                    bankReconciliation.create(actor, statement).id());
+
             // Force deferred cyclic transfer/movement foreign keys to be checked before rollback.
             jdbc.execute("SET CONSTRAINTS ALL IMMEDIATE");
             assertAmount("400.00", bankBalance(jdbc, bankA.id()));
