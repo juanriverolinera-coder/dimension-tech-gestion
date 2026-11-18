@@ -87,7 +87,7 @@ public class ArcaWsaaClient {
             String cms = signCms(tra, certificate, privateKey);
             String soap = soapRequest(cms);
             String response = http.post().uri(properties.wsaaUrl())
-                    .contentType(MediaType.TEXT_XML)
+                    .contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
                     .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
                     .header("SOAPAction", "\"\"")
                     .body(soap).retrieve().body(String.class);
