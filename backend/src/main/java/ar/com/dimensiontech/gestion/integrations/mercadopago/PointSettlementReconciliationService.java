@@ -97,7 +97,14 @@ public class PointSettlementReconciliationService {
         int lineNumber = 0;
         for (CsvRow row : rows) {
             lineNumber++;
-            Reconciliation reconciliation = reconcileRow(row, command.currency(), account);
+            Reconciliation reconciliation;
+            if (row.settlementDate() != null
+                    && (row.settlementDate().isBefore(command.periodStart())
+                    || row.settlementDate().isAfter(command.periodEnd()))) {
+                reconciliation = Reconciliation.difference("La fecha de liquidación está fuera del período declarado");
+            } else {
+                reconciliation = reconcileRow(row, command.currency(), account);
+            }
             if ("CONCILIADO".equals(reconciliation.state())) matched++;
             if ("SIN_VINCULO".equals(reconciliation.state())
                     || "DIFERENCIA".equals(reconciliation.state())) observed++;
@@ -139,7 +146,7 @@ public class PointSettlementReconciliationService {
                  WHERE id = ? AND cuenta_proveedor_ref = ? AND ambiente = 'sandbox'
                 """, (rs, n) -> new ImportResult(rs.getObject("id", UUID.class),
                 rs.getInt("cantidad_lineas"), rs.getInt("cantidad_conciliadas"),
-                rs.getInt("cantidad_observadas"), rs.getString("estado"), true),
+                rs.getInt("cantidad_observadas"), rs.getString("estado"), false),
                 reportId, properties.accountReference()).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "No se encontró el reporte de liquidación"));
@@ -220,6 +227,9 @@ public class PointSettlementReconciliationService {
         if (row.settlementDate() == null) {
             return Reconciliation.difference("Falta la fecha de liberación del movimiento");
         }
+        validateExistingExpense(payment, row, commission, "fee");
+        validateExistingExpense(payment, row, taxes, "tax");
+        validateExistingExpense(payment, row, shipping, "shipping");
         UUID feeId = commission.signum() > 0
                 ? postExpense(payment, row, "comision_proveedor", commission, "fee") : null;
         UUID taxId = taxes.signum() > 0
@@ -227,6 +237,22 @@ public class PointSettlementReconciliationService {
         UUID shippingId = shipping.signum() > 0
                 ? postExpense(payment, row, "costo_envio", shipping, "shipping") : null;
         return new Reconciliation("CONCILIADO", payment.id(), feeId, taxId, shippingId, null);
+    }
+
+    private void validateExistingExpense(Payment payment, CsvRow row, BigDecimal amount, String kind) {
+        if (amount.signum() == 0) return;
+        String key = "mp-settlement-" + sha256(properties.accountReference() + "|"
+                + payment.id() + "|" + kind);
+        List<ExistingMovement> existing = jdbc.query("""
+                SELECT id, importe, moneda FROM dimension_tech.tesoreria_movimientos
+                 WHERE idempotencia = ?
+                """, (rs, n) -> new ExistingMovement(rs.getObject("id", UUID.class),
+                rs.getBigDecimal("importe"), rs.getString("moneda").trim()), key);
+        if (!existing.isEmpty() && (existing.get(0).amount().compareTo(amount) != 0
+                || !existing.get(0).currency().equalsIgnoreCase(row.currency()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La comisión/impuesto del cobro ya fue conciliado con otro importe; requiere ajuste manual");
+        }
     }
 
     private UUID postExpense(Payment payment, CsvRow row, String movementType,
