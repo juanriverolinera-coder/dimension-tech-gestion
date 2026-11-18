@@ -122,8 +122,10 @@ public class ArcaWsaaClient {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "La verificación de ARCA solo admite homologación");
         }
-        String host = java.net.URI.create(properties.wsaaUrl()).getHost();
-        if (host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("homo")) {
+        java.net.URI endpoint = java.net.URI.create(properties.wsaaUrl());
+        String host = endpoint.getHost();
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
+                || !"wsaahomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Se bloqueó la conexión: el endpoint configurado no corresponde a homologación");
         }
