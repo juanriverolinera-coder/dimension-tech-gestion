@@ -1479,7 +1479,8 @@ class AuthServiceIntegrationTest {
                         new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
                                 "MANO_OBRA", null, laborDetail, java.math.BigDecimal.ONE)),
                 null, "No debe aceptar tarifa genérica si hay una específica");
-        assertThrows(ResponseStatusException.class, () -> budgets.createVersion(adminSession, orderId, genericCommand));
+        assertThrows(ResponseStatusException.class, () -> budgets.createVersionForCurrentTariff(
+                adminSession, orderId, tariff, genericCommand.lines(), genericCommand.validUntil(), genericCommand.conditions()));
 
         var command = new ar.com.dimensiontech.gestion.budgets.BudgetService.CreateBudget(
                 tariffVersion,
@@ -1489,7 +1490,8 @@ class AuthServiceIntegrationTest {
                         new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
                                 "MANO_OBRA", null, specificLaborDetail, java.math.BigDecimal.ONE)),
                 null, "Presupuesto de prueba");
-        var first = budgets.createVersion(adminSession, orderId, command);
+        var first = budgets.createVersionForCurrentTariff(
+                adminSession, orderId, tariff, command.lines(), command.validUntil(), command.conditions());
         assertEquals(1, first.version());
         assertEquals(new java.math.BigDecimal("80000.00"), first.partsSubtotal());
         assertEquals(new java.math.BigDecimal("60000.00"), first.laborSubtotal());
@@ -1499,7 +1501,8 @@ class AuthServiceIntegrationTest {
         budgets.authorizeVersion(adminSession, first.id(), first.versionId(), true, "MOSTRADOR");
         assertEquals("AUTORIZADO", budgets.getCurrent(adminSession, orderId).status());
 
-        var second = budgets.createVersion(adminSession, orderId, command);
+        var second = budgets.createVersionForCurrentTariff(
+                adminSession, orderId, tariff, command.lines(), command.validUntil(), command.conditions());
         assertEquals(2, second.version());
         assertEquals("PENDIENTE", second.status());
         assertThrows(ResponseStatusException.class,
@@ -1534,6 +1537,7 @@ class AuthServiceIntegrationTest {
                                 "CAMBIO_MODULO", "Cambio de módulo", null, null, null,
                                 new java.math.BigDecimal("50000.00")))));
         assertEquals(new java.math.BigDecimal("50000.00"), first.details().get(0).amount());
+        assertEquals(first.id(), tariffs.resolveCurrentVersion(null));
         assertEquals("ARS", first.currency());
 
         var futureStart = java.time.Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
