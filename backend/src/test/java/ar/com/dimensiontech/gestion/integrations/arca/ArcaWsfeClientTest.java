@@ -92,6 +92,34 @@ class ArcaWsfeClientTest {
     }
 
     @Test
+    void verifiesConfiguredPointOfSaleUsingFreshHomologationTicket() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FECompUltimoAutorizadoResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FECompUltimoAutorizadoResult><PtoVta>3</PtoVta><CbteTipo>11</CbteTipo><CbteNro>0</CbteNro></FECompUltimoAutorizadoResult>
+                  </FECompUltimoAutorizadoResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("<ar:CbteTipo>11</ar:CbteTipo>")))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(false, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+        var ticket = new ArcaWsaaClient.Ticket("token", "sign",
+                java.time.Instant.now().plusSeconds(600));
+
+        assertEquals(0L, client.verifyConnection(3, "20111111112", ticket));
+        server.verify();
+    }
+
+    @Test
     void queriesLastAuthorizedVoucherThroughSandboxSoap() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
