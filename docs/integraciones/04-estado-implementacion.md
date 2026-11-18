@@ -53,10 +53,13 @@ Todavía no implementado:
 Implementado:
 - Contrato interno ArcaGateway para consultar último comprobante, autorizar y consultar un comprobante.
 - Configuración separada de homologación/producción, desactivada por defecto.
-- Referencias externas para certificado, clave privada y CUIT; no se incorporan datos reales al repositorio.
+- Cliente WSAA LoginCms en sandbox: genera TRA para el servicio `wsfe`, firma CMS/PKCS#7 con certificado X.509 y clave privada PEM, invoca SOAP y extrae Token/Sign y vencimiento.
+- Caché de tickets solo en memoria, por servicio, con renovación anticipada; no se guardan tickets, certificados ni claves en tablas o logs.
+- Bloqueo explícito de endpoints que no sean de homologación. Las referencias de secretos por defecto esperan `ARCA_CERTIFICATE_PEM` y `ARCA_PRIVATE_KEY_PEM`; CUIT continúa como referencia externa.
+- Pruebas unitarias de generación del TRA, formato SOAP y lectura de ticket.
 
 Pendiente:
-- Implementar WSAA LoginCms con certificado X.509 y firma CMS, renovación/caché segura de TA.
+- Implementar cliente SOAP WSFEv1 compatible con manual oficial vigente 4.8 y condición IVA explícita del receptor.
 - Implementar cliente SOAP WSFEv1 compatible con manual oficial vigente 4.8 y condición IVA explícita del receptor.
 - Persistencia de solicitud/respuesta saneadas, secuenciación transaccional por punto de venta/tipo, consulta de último número y recuperación ante resultado desconocido.
 - Notas de crédito/débito relacionadas con el comprobante original.
@@ -109,7 +112,7 @@ Base de datos preparada en esta rama:
 - CI ejecuta las pruebas SQL sobre PostgreSQL 16.
 
 ### Prioridad 2 — ARCA
-- [ ] Implementar WSAA LoginCms con certificado X.509, firma CMS y caché/renovación segura del Ticket de Acceso.
+- [x] Implementar WSAA LoginCms con certificado X.509, firma CMS y caché/renovación segura del Ticket de Acceso.
 - [ ] Implementar cliente SOAP WSFEv1 según manual oficial vigente, con validación de condición IVA y datos fiscales.
 - [ ] Persistir solicitudes y respuestas saneadas; secuenciar comprobantes por punto de venta y tipo.
 - [ ] Resolver timeouts y resultados inciertos consultando el último número autorizado antes de reintentar.
@@ -152,3 +155,12 @@ El bloque solo se cierra cuando:
 - La migración 0038 agrega índices únicos parciales para impedir duplicados incluso ante dos solicitudes simultáneas; la prueba SQL 0025 verifica los índices.
 - El POS sigue resolviendo automáticamente la terminal activa asociada a la caja abierta. No se fija marca, modelo ni número de serie en código.
 - Pendiente externo: validar físicamente con cuenta y terminal habilitadas por Mercado Pago. La API de descubrimiento y el modo sandbox no prueban la aceptación de un cobro en una terminal real.
+
+
+### ARCA WSAA — alcance técnico de esta iteración
+
+- El cliente consume únicamente el endpoint configurado de homologación y exige que el host contenga `homo`; la integración continúa apagada por defecto.
+- El certificado y la clave privada se leen como PEM desde el proveedor de secretos de la instalación. La clave debe ser PEM sin cifrado de contraseña; no se aceptan archivos, rutas ni material criptográfico dentro del repositorio.
+- El TRA utiliza una ventana de diez minutos antes y después de la hora de generación, siguiendo el manual de ARCA.
+- El CMS incluye el contenido firmado y el certificado del firmante. La respuesta SOAP se analiza con DTD y entidades externas deshabilitadas.
+- No se habilitó WSFEv1 ni se emiten comprobantes todavía. La siguiente parte es el cliente SOAP WSFEv1, secuenciación y persistencia idempotente; después se probará contra homologación con certificado y autorización reales.
