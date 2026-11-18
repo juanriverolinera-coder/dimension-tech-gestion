@@ -216,64 +216,105 @@ public class SalesReturnsService {
                 rs.getBigDecimal("importe"), rs.getString("moneda").trim(), rs.getString("proveedor"),
                 rs.getString("ambiente"), rs.getObject("movimiento_id", UUID.class),
                 rs.getBigDecimal("disponible")), sale.id());
-        BigDecimal availableTotal = originals.stream().map(OriginalPayment::available)
+        List<CreditCompensation> credits = jdbc.query("""
+                SELECT c.id, c.documento_credito_id, c.importe -
+                       COALESCE((SELECT SUM(r.importe)
+                                   FROM dimension_tech.documentos_compensaciones_reversas r
+                                  WHERE r.compensacion_id = c.id), 0) AS disponible,
+                       c.moneda
+                  FROM dimension_tech.documentos_compensaciones c
+                  JOIN dimension_tech.documentos_cuenta_corriente doc
+                    ON doc.id = c.documento_deuda_id AND doc.venta_id = ?
+                 WHERE c.importe > COALESCE((SELECT SUM(r.importe)
+                                               FROM dimension_tech.documentos_compensaciones_reversas r
+                                              WHERE r.compensacion_id = c.id), 0)
+                 ORDER BY c.aplicado_en, c.id
+                 FOR UPDATE OF c
+                """, (rs,n) -> new CreditCompensation(rs.getObject("id", UUID.class),
+                rs.getObject("documento_credito_id", UUID.class), rs.getBigDecimal("disponible"),
+                rs.getString("moneda").trim()), sale.id());
+
+        List<RefundSource> sources = new ArrayList<>();
+        originals.stream().filter(p -> p.available().signum() > 0)
+                .forEach(p -> sources.add(new RefundSource(p, null, p.available())));
+        credits.stream().filter(c -> c.available().signum() > 0)
+                .forEach(c -> sources.add(new RefundSource(null, c, c.available())));
+        BigDecimal availableTotal = sources.stream().map(RefundSource::available)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (availableTotal.compareTo(refundAmount) < 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "El importe supera los cobros originales todavía reintegrables");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El importe supera los cobros y saldos a favor originales todavía reintegrables");
         }
+
         BigDecimal remaining = refundAmount;
-        BigDecimal weightTotal = originals.stream().map(OriginalPayment::available)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
         int index = 0;
-        for (OriginalPayment original : originals) {
+        for (RefundSource source : sources) {
             if (remaining.signum() <= 0) break;
-            BigDecimal share = index == originals.size() - 1 ? remaining
-                    : refundAmount.multiply(original.available()).divide(weightTotal, 2, RoundingMode.DOWN);
-            share = share.min(original.available()).min(remaining);
+            BigDecimal share = index == sources.size() - 1 ? remaining
+                    : refundAmount.multiply(source.available()).divide(availableTotal, 2, RoundingMode.DOWN);
+            share = share.min(source.available()).min(remaining);
             index++;
             if (share.signum() <= 0) continue;
-            if (!"INTERNO".equalsIgnoreCase(original.provider()) || original.accountId() == null) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "El medio original requiere la integración de reintegro del proveedor; no se simula una devolución externa");
+            if (source.payment() != null) {
+                OriginalPayment original = source.payment();
+                if (!"INTERNO".equalsIgnoreCase(original.provider()) || original.accountId() == null) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "El medio original requiere la integración de reintegro del proveedor; no se simula una devolución externa");
+                }
+                UUID refundPaymentId = UUID.randomUUID();
+                UUID movementId = UUID.randomUUID();
+                String idempotency = "refund-" + returnId + "-" + original.id();
+                jdbc.update("""
+                        INSERT INTO dimension_tech.operaciones_pago
+                            (id, tipo_operacion, estado, medio_pago_id, cuenta_tesoreria_id,
+                             proveedor, ambiente, referencia_interna, clave_idempotencia,
+                             importe, moneda, iniciado_en, confirmado_en, creado_por, creado_en, actualizado_en)
+                        VALUES (?, 'REINTEGRO_VENTA', 'CONFIRMADA', ?, ?, 'INTERNO', 'produccion',
+                                ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, refundPaymentId, original.methodId(), original.accountId(), number,
+                        idempotency, share, original.currency(), Timestamp.from(now), Timestamp.from(now),
+                        actor.userId(), Timestamp.from(now), Timestamp.from(now));
+                jdbc.update("""
+                        INSERT INTO dimension_tech.tesoreria_movimientos
+                            (id, cuenta_tesoreria_id, operacion_pago_id, tipo_movimiento, sentido,
+                             importe, moneda, fecha_hora, referencia_externa, movimiento_reversa_id,
+                             creado_por, creado_en, idempotencia)
+                        VALUES (?, ?, ?, 'REINTEGRO_VENTA', 'egreso', ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, movementId, original.accountId(), refundPaymentId, share, original.currency(),
+                        Timestamp.from(now), "DEVOLUCION:" + number, original.movementId(),
+                        actor.userId(), Timestamp.from(now), idempotency);
+                jdbc.update("""
+                        INSERT INTO dimension_tech.ventas_devoluciones_pagos
+                            (id, devolucion_id, operacion_pago_original_id, operacion_pago_reintegro_id,
+                             importe, moneda, idempotencia, creado_por, creado_en)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, UUID.randomUUID(), returnId, original.id(), refundPaymentId, share,
+                        original.currency(), idempotency, actor.userId(), Timestamp.from(now));
+                jdbc.update("""
+                        INSERT INTO dimension_tech.caja_movimientos
+                            (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en, medio_pago_id)
+                        VALUES (?, ?, ?, ?, 'DEVOLUCION_VENTA', ?, ?)
+                        """, UUID.randomUUID(), session.boxId(), session.id(), movementId,
+                        Timestamp.from(now), original.methodId());
+            } else {
+                CreditCompensation credit = source.credit();
+                String idempotency = "refund-credit-" + returnId + "-" + credit.id();
+                jdbc.update("""
+                        INSERT INTO dimension_tech.documentos_compensaciones_reversas
+                            (id, compensacion_id, devolucion_id, importe, idempotencia, aplicado_por, aplicado_en)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """, UUID.randomUUID(), credit.id(), returnId, share, idempotency,
+                        actor.userId(), Timestamp.from(now));
+                jdbc.update("""
+                        UPDATE dimension_tech.documentos_cuenta_corriente
+                           SET estado = 'vigente' WHERE id = ?
+                        """, credit.creditDocumentId());
             }
-            UUID refundPaymentId = UUID.randomUUID();
-            UUID movementId = UUID.randomUUID();
-            String idempotency = "refund-" + returnId + "-" + original.id();
-            jdbc.update("""
-                    INSERT INTO dimension_tech.operaciones_pago
-                        (id, tipo_operacion, estado, medio_pago_id, cuenta_tesoreria_id,
-                         proveedor, ambiente, referencia_interna, clave_idempotencia,
-                         importe, moneda, iniciado_en, confirmado_en, creado_por, creado_en, actualizado_en)
-                    VALUES (?, 'REINTEGRO_VENTA', 'CONFIRMADA', ?, ?, 'INTERNO', 'produccion',
-                            ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, refundPaymentId, original.methodId(), original.accountId(), number,
-                    idempotency, share, original.currency(), Timestamp.from(now), Timestamp.from(now),
-                    actor.userId(), Timestamp.from(now), Timestamp.from(now));
-            jdbc.update("""
-                    INSERT INTO dimension_tech.tesoreria_movimientos
-                        (id, cuenta_tesoreria_id, operacion_pago_id, tipo_movimiento, sentido,
-                         importe, moneda, fecha_hora, referencia_externa, movimiento_reversa_id,
-                         creado_por, creado_en, idempotencia)
-                    VALUES (?, ?, ?, 'REINTEGRO_VENTA', 'egreso', ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, movementId, original.accountId(), refundPaymentId, share, original.currency(),
-                    Timestamp.from(now), "DEVOLUCION:" + number, original.movementId(),
-                    actor.userId(), Timestamp.from(now), idempotency);
-            jdbc.update("""
-                    INSERT INTO dimension_tech.ventas_devoluciones_pagos
-                        (id, devolucion_id, operacion_pago_original_id, operacion_pago_reintegro_id,
-                         importe, moneda, idempotencia, creado_por, creado_en)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, UUID.randomUUID(), returnId, original.id(), refundPaymentId, share,
-                    original.currency(), idempotency, actor.userId(), Timestamp.from(now));
-            jdbc.update("""
-                    INSERT INTO dimension_tech.caja_movimientos
-                        (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en, medio_pago_id)
-                    VALUES (?, ?, ?, ?, 'DEVOLUCION_VENTA', ?, ?)
-                    """, UUID.randomUUID(), session.boxId(), session.id(), movementId,
-                    Timestamp.from(now), original.methodId());
             remaining = remaining.subtract(share);
         }
-        if (remaining.signum() > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo distribuir íntegramente el reintegro");
+        if (remaining.signum() > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo distribuir íntegramente el reintegro");
+        }
     }
 
     private void registerInventoryReturn(SessionUser actor, UUID returnId, UUID returnDetailId,
@@ -430,6 +471,8 @@ public class SalesReturnsService {
     private record OriginalPayment(UUID id, UUID methodId, UUID accountId, BigDecimal amount,
                                    String currency, String provider, String environment,
                                    UUID movementId, BigDecimal available) {}
+    private record CreditCompensation(UUID id, UUID creditDocumentId, BigDecimal available, String currency) {}
+    private record RefundSource(OriginalPayment payment, CreditCompensation credit, BigDecimal available) {}
     private record ReturnLine(UUID detailId, UUID productId, UUID warehouseId, String description,
                               String sku, BigDecimal soldQuantity, BigDecimal subtotal, BigDecimal cost,
                               String currency, boolean controlsStock, BigDecimal quantity,
