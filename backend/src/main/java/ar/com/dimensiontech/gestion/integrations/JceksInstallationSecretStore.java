@@ -16,6 +16,7 @@ import java.util.Set;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Component;
  * must live outside the repository and on a volume accessible only to the service account.
  */
 @Component
+@ConditionalOnProperty(name = "integrations.secrets.keystore-path")
 public class JceksInstallationSecretStore implements InstallationSecretStore {
     private static final String TYPE = "JCEKS";
     private static final String PREFIX = "jceks://sha256/";
