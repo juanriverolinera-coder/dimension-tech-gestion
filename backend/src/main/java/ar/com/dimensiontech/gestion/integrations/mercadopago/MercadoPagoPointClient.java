@@ -63,6 +63,21 @@ public class MercadoPagoPointClient implements PointOrderGateway {
         return map(response);
     }
 
+    @Override
+    public PointOrder cancel(String providerOrderId, String idempotencyKey, boolean allowAtTerminal) {
+        requireEnabled();
+        if (providerOrderId == null || providerOrderId.isBlank()
+                || idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new IllegalArgumentException("Faltan datos para cancelar la orden Point");
+        }
+        var request = http.post().uri("/v1/orders/{id}/cancel", providerOrderId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token())
+                .header("X-Idempotency-Key", idempotencyKey);
+        if (allowAtTerminal) request.header("x-allow-cancelable-status", "at_terminal");
+        JsonNode response = request.retrieve().body(JsonNode.class);
+        return response == null ? get(providerOrderId) : map(response);
+    }
+
     private void requireEnabled() {
         if (properties == null || !properties.enabled()) {
             throw new IllegalStateException("La integración Mercado Pago Point está desactivada");
@@ -84,8 +99,11 @@ public class MercadoPagoPointClient implements PointOrderGateway {
         JsonNode transaction = node.path("transactions").path("payments");
         BigDecimal amount = transaction.isArray() && !transaction.isEmpty()
                 ? transaction.get(0).path("amount").decimalValue() : BigDecimal.ZERO;
+        String transactionDetail = transaction.isArray() && !transaction.isEmpty()
+                ? transaction.get(0).path("status_detail").asText() : "";
+        String orderDetail = node.path("status_detail").asText();
         return new PointOrder(node.path("id").asText(), node.path("status").asText(),
-                node.path("status_detail").asText(), node.path("external_reference").asText(),
+                transactionDetail.isBlank() ? orderDetail : transactionDetail, node.path("external_reference").asText(),
                 amount, node.path("currency").asText(), point.path("terminal_id").asText(),
                 node.path("status").asText());
     }
