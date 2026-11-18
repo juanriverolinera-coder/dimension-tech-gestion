@@ -151,6 +151,7 @@ El bloque solo se cierra cuando:
 ### Vinculación administrativa de terminales Point por caja (sandbox)
 
 - El administrador puede consultar terminales habilitadas mediante `GET /api/v1/point-terminals?offset=0&limit=50`.
+- Para consultar las asociaciones activas: `GET /api/v1/point-terminals/assignments`.
 - Para vincular una terminal descubierta: `POST /api/v1/point-terminals/{terminalId}/link`, con `branchId` y `boxId`. El servidor vuelve a consultar el listado actual de Mercado Pago y rechaza IDs que ya no aparezcan.
 - Para desvincular: `DELETE /api/v1/point-terminals/{terminalId}/link`. La desvinculación conserva el historial; no borra el registro.
 - Las operaciones de vinculación/desvinculación requieren rol administrador, configuración de cuenta Point activa en sandbox y quedan auditadas. No se permite al vendedor administrar terminales.
