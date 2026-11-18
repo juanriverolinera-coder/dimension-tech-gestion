@@ -19,7 +19,7 @@ public interface ArcaGateway {
             BigDecimal taxableBase, BigDecimal taxAmount, int ivaRateId) {}
     record AuthorizeVoucher(String idempotencyReference, int concept, int pointOfSale, int voucherType,
             long voucherNumber, LocalDate issueDate, String currency, BigDecimal exchangeRate,
-            String receiverTaxCondition, String receiverDocumentType, String receiverDocumentNumber,
+            String voucherClass, String receiverTaxCondition, String receiverDocumentType, String receiverDocumentNumber,
             BigDecimal netAmount, BigDecimal nonTaxedAmount, BigDecimal exemptAmount,
             BigDecimal taxAmount, BigDecimal otherTaxAmount, BigDecimal totalAmount,
             List<VoucherLine> lines) {}
