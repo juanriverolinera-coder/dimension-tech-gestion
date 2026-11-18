@@ -231,9 +231,7 @@ public class CashService {
                 SELECT COALESCE(SUM(CASE WHEN tm.sentido = 'ingreso' THEN tm.importe ELSE -tm.importe END), 0)
                   FROM dimension_tech.caja_movimientos cm
                   JOIN dimension_tech.tesoreria_movimientos tm ON tm.id = cm.tesoreria_movimiento_id
-                  LEFT JOIN dimension_tech.medios_pago mp ON mp.id = cm.medio_pago_id
                  WHERE cm.caja_sesion_id = ?
-                   AND (cm.medio_pago_id IS NULL OR mp.afecta_caja_fisica = true)
                 """, BigDecimal.class, sessionId);
         return openingFund.add(movements == null ? BigDecimal.ZERO : movements).setScale(2);
     }
