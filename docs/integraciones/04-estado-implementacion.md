@@ -68,7 +68,8 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 Base de datos preparada en esta rama:
 - Migración 0033 amplía el inbox existente, sin duplicar `webhook_eventos`.
 - Prueba SQL 0019 verifica columnas, restricciones e índices del procesamiento durable.
-- CI ejecuta esa prueba sobre PostgreSQL 16.
+- Prueba SQL 0020 simula el reclamo inicial, vencimiento del lease, recuperación por otro worker y cierre del evento.
+- CI ejecuta ambas pruebas sobre PostgreSQL 16.
 
 ### Prioridad 2 — ARCA
 - [ ] Implementar WSAA LoginCms con certificado X.509, firma CMS y caché/renovación segura del Ticket de Acceso.
