@@ -57,7 +57,13 @@ public class MercadoPagoWebhookWorker {
                 if (!inbox.associatePaymentOperation(event.id(), workerId, operationId)) {
                     throw new IllegalStateException("El evento dejó de pertenecer a este trabajador");
                 }
-                settlement.confirm(operationId, properties.accountReference(), current);
+                if ("processed".equalsIgnoreCase(current.status())
+                        && "accredited".equalsIgnoreCase(current.statusDetail())) {
+                    settlement.confirm(operationId, properties.accountReference(), current);
+                } else if (!settlement.resolveFinalNonPayment(
+                        operationId, properties.accountReference(), current)) {
+                    throw new IllegalStateException("La orden Point todavía no tiene un resultado final");
+                }
                 inbox.markProcessed(event.id(), workerId);
             } catch (RuntimeException failure) {
                 inbox.scheduleRetry(event, workerId, SAFE_FAILURE);
