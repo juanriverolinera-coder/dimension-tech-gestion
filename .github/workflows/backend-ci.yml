@@ -46,6 +46,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up Node.js for static frontend checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate ARCA same-origin screen assets
+        run: |
+          node --check backend/src/main/resources/static/admin/arca/arca-setup.js
+          node scripts/validate-arca-static.mjs
       - name: Validate migrations from the pull request branch
         run: |
           test -n "$(find db/migrations -maxdepth 1 -name '*.sql' -print -quit)"
