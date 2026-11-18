@@ -16,6 +16,7 @@ import java.util.Set;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,6 +34,7 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
     private final char[] password;
     private final Object lock = new Object();
 
+    @Autowired
     public JceksInstallationSecretStore(
             @Value("${integrations.secrets.keystore-path:}") String path,
             @Value("${INTEGRATIONS_KEYSTORE_PASSWORD:}") String password) {
