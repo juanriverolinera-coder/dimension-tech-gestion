@@ -52,8 +52,11 @@ ALTER TABLE dimension_tech.arca_instalacion_configuracion
     CHECK (NOT emision_habilitada OR (
         ambiente = 'HOMOLOGACION'
         AND estado = 'VERIFICADA'
-        AND certificado_secret_ref IS NOT NULL
-        AND clave_privada_secret_ref IS NOT NULL
+        AND certificado_secret_ref LIKE 'jceks://sha256/%'
+        AND clave_privada_secret_ref LIKE 'jceks://sha256/%'
+        AND cuit_emisor IS NOT NULL
+        AND certificado_cuit IS NOT NULL
+        AND punto_venta IS NOT NULL
         AND certificado_verificado = TRUE
         AND clave_verificada = TRUE
         AND wsaa_verificado = TRUE
