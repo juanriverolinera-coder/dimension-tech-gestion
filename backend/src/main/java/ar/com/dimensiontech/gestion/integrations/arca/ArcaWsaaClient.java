@@ -143,9 +143,20 @@ public class ArcaWsaaClient {
     }
 
     private void requireSandbox() {
-        if (properties == null || !properties.enabled()
-                || properties.certificateSecretReference() == null
-                || properties.privateKeySecretReference() == null) {
+        boolean installationConfigurationAvailable = false;
+        if (installationSecrets != null && jdbc != null) {
+            Integer configured = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
+                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                       AND certificado_secret_ref IS NOT NULL
+                       AND clave_privada_secret_ref IS NOT NULL
+                    """, Integer.class);
+            installationConfigurationAvailable = configured != null && configured == 1;
+        }
+        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
+                || (!installationConfigurationAvailable && (!properties.enabled()
+                    || properties.certificateSecretReference() == null
+                    || properties.privateKeySecretReference() == null))) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "ARCA WSAA no está habilitado en ambiente de homologación");
         }
