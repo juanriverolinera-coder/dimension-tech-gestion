@@ -37,6 +37,12 @@ public class ArcaWsfeClient implements ArcaGateway {
     }
 
     @Override
+    public void validateVoucher(AuthorizeVoucher command) {
+        requireSandbox();
+        validate(command);
+    }
+
+    @Override
     public LastAuthorizedVoucher lastAuthorizedVoucher(int pointOfSale, int voucherType) {
         requireSandbox();
         if (pointOfSale < 1 || voucherType < 1) throw badRequest("Punto de venta y tipo de comprobante son obligatorios");
