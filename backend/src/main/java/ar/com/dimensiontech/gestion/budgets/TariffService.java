@@ -96,6 +96,16 @@ public class TariffService {
         }
 
         requireTariff(tariffId, true);
+        // Lock the parent catalog row as well as existing versions. This serializes
+        // the first version insert, where no child row exists yet to lock.
+        Integer locked = jdbc.query("""
+                SELECT count(*) FROM dimension_tech.tarifas
+                 WHERE id = ? AND activa = true
+                 FOR UPDATE
+                """, rs -> { rs.next(); return rs.getInt(1); }, tariffId);
+        if (locked == null || locked == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tarifa no encontrada o inactiva");
+        }
         String beforeSnapshot = jdbc.query("""
                 SELECT jsonb_build_object(
                     'id', tv.id, 'moneda', tv.moneda, 'formulaTipo', tv.formula_tipo,
