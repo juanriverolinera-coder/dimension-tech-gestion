@@ -173,6 +173,53 @@ class PointSettlementExpensePostgresIntegrationTest {
                     """, Integer.class, operationId),
                     "Los reportes con diferencias no deben agregar egresos");
 
+            String currencyMismatchCsv = csv.replace("retenciones", "retenciones-currency");
+            var currencyMismatch = service.importCsv(actor,
+                    new PointSettlementReconciliationService.ImportCommand(
+                            "expense-currency-mismatch-" + tag, "currency-mismatch.csv", "USD",
+                            start, end, currencyMismatchCsv));
+            assertEquals(0, currencyMismatch.matchedLines());
+            assertEquals(2, currencyMismatch.observedLines());
+
+            jdbc.update("UPDATE dimension_tech.operaciones_pago SET estado = 'PENDIENTE_CONFIRMACION' WHERE id = ?",
+                    operationId);
+            String pendingCsv = csv.replace("retenciones", "retenciones-pending");
+            var pendingPayment = service.importCsv(actor,
+                    new PointSettlementReconciliationService.ImportCommand(
+                            "expense-pending-payment-" + tag, "pending-payment.csv", "ARS",
+                            start, end, pendingCsv));
+            assertEquals(0, pendingPayment.matchedLines());
+            assertEquals(2, pendingPayment.observedLines());
+            jdbc.update("UPDATE dimension_tech.operaciones_pago SET estado = 'CONFIRMADA' WHERE id = ?",
+                    operationId);
+
+            var otherAccountProperties = new IntegrationProperties(null,
+                    new IntegrationProperties.MercadoPago(true, "sandbox", null, null, null,
+                            "mp-other-ci", null));
+            var otherAccountService = new PointSettlementReconciliationService(
+                    jdbc, auth, otherAccountProperties);
+            String otherAccountCsv = csv.replace("retenciones", "retenciones-other-account");
+            var otherAccount = otherAccountService.importCsv(actor,
+                    new PointSettlementReconciliationService.ImportCommand(
+                            "expense-other-account-" + tag, "other-account.csv", "ARS",
+                            start, end, otherAccountCsv));
+            assertEquals(0, otherAccount.matchedLines());
+            assertEquals(2, otherAccount.observedLines());
+
+            String outsidePeriodCsv = csv.replace("2026-11-17", "2026-10-17")
+                    .replace("retenciones", "retenciones-outside-period");
+            var outsidePeriod = service.importCsv(actor,
+                    new PointSettlementReconciliationService.ImportCommand(
+                            "expense-outside-period-" + tag, "outside-period.csv", "ARS",
+                            start, end, outsidePeriodCsv));
+            assertEquals(0, outsidePeriod.matchedLines());
+            assertEquals(2, outsidePeriod.observedLines());
+            assertEquals(3, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE operacion_pago_id = ?
+                    """, Integer.class, operationId),
+                    "Cuenta, moneda, estado y fecha incorrectos no deben producir egresos");
+
             var replay = service.importCsv(actor, command);
             assertTrue(replay.replayed());
             assertEquals(imported.reportId(), replay.reportId());
