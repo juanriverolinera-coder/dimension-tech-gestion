@@ -100,8 +100,8 @@ public class ArcaFiscalIssuanceService {
                   JOIN dimension_tech.puntos_venta_fiscales pv
                     ON pv.configuracion_fiscal_id = cf.id
                  WHERE cf.id = ? AND pv.id = ?
-                   AND lower(cf.ambiente) IN ('sandbox','homologacion','prueba')
-                   AND lower(pv.ambiente) IN ('sandbox','homologacion','prueba')
+                   AND lower(cf.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                   AND lower(pv.ambiente) IN ('sandbox','homologacion','prueba','testing')
                    AND upper(cf.estado) IN ('ACTIVA','ACTIVO','HABILITADA')
                    AND pv.activo = true
                    AND pv.numero_punto_venta = ?
@@ -400,7 +400,8 @@ public class ArcaFiscalIssuanceService {
                        cf.numero_comprobante
                   FROM dimension_tech.comprobantes_fiscales cf
                   JOIN dimension_tech.puntos_venta_fiscales pv ON pv.id = cf.punto_venta_fiscal_id
-                 WHERE cf.id = ?
+                  JOIN dimension_tech.configuracion_fiscal cfg ON cfg.id = cf.configuracion_fiscal_id
+                 WHERE cf.id = ? AND lower(cfg.ambiente) IN ('sandbox','homologacion','prueba','testing')
                 """, (rs, n) -> new FiscalCoordinates(rs.getInt(1), rs.getInt(2), rs.getLong(3)), id);
     }
 
