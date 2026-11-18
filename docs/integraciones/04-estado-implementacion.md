@@ -44,6 +44,34 @@ Pendiente antes de cerrar:
 
 ARCA requiere certificado digital de homologación X.509 y asociación del servicio WSFEv1 mediante WSASS. Mercado Pago requiere una aplicación/cuenta de prueba, credencial de acceso, webhook secret y terminal compatible habilitada para la integración. Estos valores se configuran durante la instalación por el administrador en un gestor de secretos o variables seguras; no deben enviarse por chat ni guardarse en GitHub.
 
+## Lista de trabajo pendiente para una próxima sesión
+
+Esta lista concentra las tareas que quedan fuera de la base inicial y deben retomarse antes de cerrar el bloque:
+
+### Prioridad 1 — Mercado Pago Point
+- [ ] Crear migraciones y persistencia de órdenes Point, estados, intentos e identificadores del proveedor.
+- [ ] Crear inbox durable de webhooks con deduplicación por evento y procesamiento asíncrono seguro.
+- [ ] Implementar endpoint de notificaciones, validar firma y responder sin procesar operaciones pesadas en la petición.
+- [ ] Consultar la orden al proveedor antes de confirmar un cobro y comparar cuenta, terminal, referencia, moneda, importe y estado.
+- [ ] Implementar cancelaciones y reembolsos con idempotencia y trazabilidad.
+- [ ] Conciliar cobros, comisiones y liquidaciones con tesorería; evitar duplicar ingresos en caja.
+- [ ] Agregar pruebas de contrato, errores, reintentos, eventos duplicados y tardíos.
+
+### Prioridad 2 — ARCA
+- [ ] Implementar WSAA LoginCms con certificado X.509, firma CMS y caché/renovación segura del Ticket de Acceso.
+- [ ] Implementar cliente SOAP WSFEv1 según manual oficial vigente, con validación de condición IVA y datos fiscales.
+- [ ] Persistir solicitudes y respuestas saneadas; secuenciar comprobantes por punto de venta y tipo.
+- [ ] Resolver timeouts y resultados inciertos consultando el último número autorizado antes de reintentar.
+- [ ] Implementar notas de crédito y débito vinculadas al comprobante original.
+- [ ] Agregar pruebas automatizadas de autorización, consulta, rechazo, timeout y recuperación.
+
+### Prioridad 3 — Homologación e instalación segura
+- [ ] Preparar credenciales, certificado y terminales de prueba directamente en el entorno de instalación; nunca por chat ni en Git.
+- [ ] Ejecutar homologación real con ARCA y Mercado Pago cuando estén disponibles los accesos oficiales.
+- [ ] Verificar conciliación contable, auditoría, permisos y protección contra duplicados.
+- [ ] Confirmar que producción permanezca desactivada hasta autorización expresa.
+- [ ] Ejecutar una revisión final de secretos, configuración, logs y manejo de errores antes de cerrar el bloque.
+
 ## Criterio de cierre
 
 El bloque solo se cierra cuando:
