@@ -41,6 +41,15 @@ public class PointPosController {
                                 new PointPosService.LineInput(line.productId(), line.quantity())).toList()));
     }
 
+    @PostMapping("/{operationId}/cancel")
+    public PointPosService.CancelResult cancel(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @org.springframework.web.bind.annotation.PathVariable UUID operationId,
+            @Valid @RequestBody CancelPointPaymentRequest request) {
+        return pointPos.cancel(auth.authenticate(bearer(authorization)), operationId,
+                new PointPosService.CancelCommand(request.idempotencyKey(), request.reason()));
+    }
+
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
         return authorization.substring(7).trim();
@@ -56,4 +65,6 @@ public class PointPosController {
 
     public record PointLineRequest(@NotNull UUID productId,
                                    @NotNull @DecimalMin("0.0001") BigDecimal quantity) {}
+    public record CancelPointPaymentRequest(@NotBlank @Size(max = 128) String idempotencyKey,
+                                            @NotBlank @Size(max = 500) String reason) {}
 }
