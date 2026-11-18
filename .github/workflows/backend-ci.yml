@@ -137,5 +137,10 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0024_mercadopago_settlement_reconciliation.sql
+      - name: Validate Point terminal-to-box assignment constraints
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0025_point_terminal_box_assignment.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
