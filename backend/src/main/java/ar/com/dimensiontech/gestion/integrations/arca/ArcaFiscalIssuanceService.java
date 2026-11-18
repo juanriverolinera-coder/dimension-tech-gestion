@@ -69,6 +69,8 @@ public class ArcaFiscalIssuanceService {
 
         AuthorizeVoucher request = withReservedNumber(command.voucher(), reservation.number());
         try {
+            // Recheck after durable reservation and immediately before the external side effect.
+            validateInstallationIssuanceGate(command);
             AuthorizationResult response = gateway.authorize(request);
             persistProviderResult(reservation.id(), response);
             return findById(reservation.id());
@@ -338,6 +340,7 @@ public class ArcaFiscalIssuanceService {
         });
         if (!Boolean.TRUE.equals(prepared)) return findById(existing.fiscalDocumentId());
         try {
+            validateInstallationIssuanceGate(command);
             AuthorizationResult immediate = gateway.authorize(
                     withReservedNumber(command.voucher(), existing.voucherNumber()));
             persistProviderResult(existing.fiscalDocumentId(), immediate);
