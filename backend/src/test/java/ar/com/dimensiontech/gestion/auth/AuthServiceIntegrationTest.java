@@ -28,6 +28,8 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.treasury.TreasuryService treasury;
     @Autowired private ar.com.dimensiontech.gestion.treasury.BankReconciliationService reconciliations;
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesService sales;
+    @Autowired private ar.com.dimensiontech.gestion.sales.SalesReturnsService salesReturns;
+    @Autowired private ar.com.dimensiontech.gestion.sales.SalesExchangeService salesExchanges;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
     @Autowired private ar.com.dimensiontech.gestion.suppliers.SupplierService suppliers;
 
@@ -135,6 +137,36 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_devoluciones (
+                    id UUID PRIMARY KEY, venta_id UUID, numero_devolucion VARCHAR(24), cliente_id UUID,
+                    estado VARCHAR(20), motivo TEXT, tipo_reintegro VARCHAR(20), aprobada_por UUID,
+                    ejecutada_en TIMESTAMPTZ, creado_en TIMESTAMPTZ, idempotencia VARCHAR(128) UNIQUE,
+                    payload_hash CHAR(64)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_devoluciones_detalles (
+                    id UUID PRIMARY KEY, devolucion_id UUID, venta_detalle_id UUID,
+                    cantidad NUMERIC(18,4), importe_reintegrado NUMERIC(18,2), estado_producto VARCHAR(20),
+                    movimiento_stock_id UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_devoluciones_pagos (
+                    id UUID PRIMARY KEY, devolucion_id UUID, operacion_pago_original_id UUID,
+                    operacion_pago_reintegro_id UUID, importe NUMERIC(18,2), moneda CHAR(3),
+                    idempotencia VARCHAR(128) UNIQUE, creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_devoluciones (
+                    id UUID PRIMARY KEY, tipo_devolucion VARCHAR(20), venta_detalle_id UUID,
+                    producto_id UUID, cantidad NUMERIC(18,4), motivo TEXT, estado VARCHAR(20),
+                    resolucion VARCHAR(24), deposito_cuarentena_id UUID, movimiento_stock_id UUID,
+                    creado_por UUID, creado_en TIMESTAMPTZ, resuelto_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.operaciones_pago (
                     id UUID PRIMARY KEY, tipo_operacion VARCHAR(32), estado VARCHAR(24),
                     medio_pago_id UUID, cuenta_tesoreria_id UUID, terminal_operacion_id UUID,
@@ -187,6 +219,43 @@ class AuthServiceIntegrationTest {
                     id UUID PRIMARY KEY, sucursal_id UUID, codigo VARCHAR(32), nombre VARCHAR(100),
                     tipo VARCHAR(20), proveedor VARCHAR(32), moneda CHAR(3),
                     identificador_externo VARCHAR(128), referencia_secreto VARCHAR(128), activa BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.medios_pago_cuentas (
+                    id UUID PRIMARY KEY, medio_pago_id UUID, sucursal_id UUID,
+                    cuenta_tesoreria_id UUID, moneda CHAR(3), activo BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.documentos_compensaciones (
+                    id UUID PRIMARY KEY, documento_credito_id UUID, documento_deuda_id UUID,
+                    importe NUMERIC(18,2), moneda CHAR(3), referencia_tipo VARCHAR(24),
+                    referencia_id UUID, idempotencia VARCHAR(128) UNIQUE, aplicado_por UUID, aplicado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.documentos_compensaciones_reversas (
+                    id UUID PRIMARY KEY, compensacion_id UUID, devolucion_id UUID,
+                    importe NUMERIC(18,2), idempotencia VARCHAR(128) UNIQUE, aplicado_por UUID, aplicado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_cambios (
+                    id UUID PRIMARY KEY, numero_cambio VARCHAR(24), venta_original_id UUID,
+                    devolucion_id UUID, venta_reemplazo_id UUID, documento_credito_id UUID,
+                    documento_deuda_reemplazo_id UUID, importe_articulos_devuelto NUMERIC(18,2),
+                    importe_reemplazo NUMERIC(18,2), importe_credito_aplicado NUMERIC(18,2),
+                    diferencia_cobrada NUMERIC(18,2), saldo_favor_restante NUMERIC(18,2),
+                    estado VARCHAR(20), motivo TEXT, idempotencia VARCHAR(128), payload_hash CHAR(64),
+                    creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_cambios_detalles (
+                    id UUID PRIMARY KEY, cambio_id UUID, tipo_linea VARCHAR(12),
+                    devolucion_detalle_id UUID, venta_reemplazo_detalle_id UUID,
+                    cantidad NUMERIC(18,4), valor NUMERIC(18,2)
                 )
                 """);
         jdbc.execute("""
