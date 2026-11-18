@@ -276,7 +276,12 @@ public class ArcaFiscalIssuanceService {
     }
 
     private IssuanceResult retrySameNumber(IssuanceResult existing, EmissionCommand command, String hash) {
-        transactions.executeWithoutResult(tx -> {
+        Boolean prepared = transactions.execute(tx -> {
+            String state = jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.comprobantes_fiscales
+                     WHERE id = ? FOR UPDATE
+                    """, String.class, existing.fiscalDocumentId());
+            if (!"NO_AUTORIZADO".equals(state)) return false;
             Integer attempt = jdbc.queryForObject("""
                     SELECT COALESCE(MAX(numero_intento), 0) + 1
                       FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?
@@ -302,7 +307,9 @@ public class ArcaFiscalIssuanceService {
                        SET estado = 'ENVIANDO', ultimo_estado_arca = 'ENVIANDO'
                      WHERE id = ?
                     """, existing.fiscalDocumentId());
+            return true;
         });
+        if (!Boolean.TRUE.equals(prepared)) return findById(existing.fiscalDocumentId());
         try {
             AuthorizationResult immediate = gateway.authorize(
                     withReservedNumber(command.voucher(), existing.voucherNumber()));
