@@ -113,6 +113,11 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     """, Integer.class, bankA.id());
             assertEquals(1, paymentOperations);
             assertEquals(1, supplierMovements);
+            String storedMovementReference = jdbc.queryForObject("""
+                    SELECT referencia_externa FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                    """, String.class, bankA.id());
+            assertEquals("BANK-REF-" + f.tag(), storedMovementReference);
             assertAmount("400.00", bankBalance(jdbc, bankA.id()));
 
             SupplierService.Allocation first = suppliers.applyPayment(actor, payment.id(), invoice.id(),
