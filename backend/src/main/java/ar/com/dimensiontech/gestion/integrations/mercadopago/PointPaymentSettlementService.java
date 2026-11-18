@@ -298,7 +298,7 @@ public class PointPaymentSettlementService {
                        terminal.terminal_id_externo, terminal.importe AS importe_terminal,
                        terminal.moneda AS moneda_terminal, sale.numero_venta,
                        sale.total AS total_venta, sale.moneda AS moneda_venta,
-                       sale.caja_id, document.id AS documento_id, op.id_externo
+                       sale.caja_id, document.id AS documento_id
                   FROM dimension_tech.operaciones_pago op
                   JOIN dimension_tech.terminal_operaciones terminal ON terminal.id = op.terminal_operacion_id
                   JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
@@ -326,7 +326,7 @@ public class PointPaymentSettlementService {
                 && !"RESULTADO_INCIERTO".equalsIgnoreCase(payment.state())) {
             throw new IllegalStateException("La operación Point no admite rechazo de creación en su estado actual");
         }
-        if (payment.providerOrderId() != null || payment.externalProviderOrderId() != null) {
+        if (payment.providerOrderId() != null) {
             throw new IllegalStateException("No se puede liberar stock si existe una orden remota");
         }
         requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
@@ -518,7 +518,5 @@ public class PointPaymentSettlementService {
             UUID paymentMethodId, UUID treasuryAccountId, UUID saleId, UUID cashSessionId,
             UUID terminalOperationId, UUID createdBy, String providerOrderId, String terminalId,
             BigDecimal terminalAmount, String terminalCurrency, String saleNumber,
-            BigDecimal saleTotal, String saleCurrency, UUID cashBoxId, UUID documentId) {
-        String externalProviderOrderId() { return providerOrderId; }
-    }
+            BigDecimal saleTotal, String saleCurrency, UUID cashBoxId, UUID documentId) {}
 }
