@@ -1083,6 +1083,20 @@ class AuthServiceIntegrationTest {
                 inventory.getStock(adminSession, product, warehouse).available());
         assertEquals(new java.math.BigDecimal("60000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
+
+        var invalidMixedSale = new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
+                session.id(), warehouse, customer, null, "sale-invalid-mixed-001",
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
+                        product, java.math.BigDecimal.ONE)),
+                List.of(
+                        new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                cashMethod, new java.math.BigDecimal("1000.00")),
+                        new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                transferMethod, new java.math.BigDecimal("1000.00"))));
+        assertThrows(ResponseStatusException.class, () -> sales.createCashSale(adminSession, invalidMixedSale));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
+        assertEquals(new java.math.BigDecimal("3.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
         assertThrows(ResponseStatusException.class, () -> sales.createCashSale(adminSession,
                 new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
                         session.id(), warehouse, customer, cashMethod, "sale-key-001",
@@ -1104,6 +1118,11 @@ class AuthServiceIntegrationTest {
         var refundReplay = refundReplayFuture.join();
         assertEquals(partialRefund.id(), refundReplay.id());
         assertEquals(new java.math.BigDecimal("40000.00"), partialRefund.amount());
+        assertThrows(ResponseStatusException.class, () -> salesReturns.refund(adminSession, sale.id(),
+                new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
+                        "MISMO_MEDIO", "Devolución parcial de prueba", "refund-partial-001", session.id(),
+                        List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                                sale.lines().get(0).id(), new java.math.BigDecimal("0.5000"), "BUENO")))));
         assertEquals(2, jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.ventas_devoluciones_pagos WHERE devolucion_id = ?",
                 Integer.class, partialRefund.id()));
@@ -1112,6 +1131,22 @@ class AuthServiceIntegrationTest {
                 java.math.BigDecimal.class, partialRefund.id()));
         assertEquals(new java.math.BigDecimal("4.0000"),
                 inventory.getStock(adminSession, product, warehouse).available());
+
+        var invalidExchange = new ar.com.dimensiontech.gestion.sales.SalesExchangeService.ExchangeCommand(
+                session.id(), warehouse, "Prueba de stock insuficiente", "exchange-insufficient-001",
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                        sale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO")),
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
+                        replacementProduct, java.math.BigDecimal.valueOf(3))),
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesExchangeService.PaymentInput(
+                        cashMethod, new java.math.BigDecimal("95000.00"))));
+        assertThrows(ResponseStatusException.class,
+                () -> salesExchanges.exchange(adminSession, sale.id(), invalidExchange));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_devoluciones", Integer.class));
+        assertEquals(new java.math.BigDecimal("4.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("2.0000"),
+                inventory.getStock(adminSession, replacementProduct, warehouse).available());
 
         var exchangeCommand = new ar.com.dimensiontech.gestion.sales.SalesExchangeService.ExchangeCommand(
                 session.id(), warehouse, "Cambio por decisión del cliente", "exchange-key-001",
