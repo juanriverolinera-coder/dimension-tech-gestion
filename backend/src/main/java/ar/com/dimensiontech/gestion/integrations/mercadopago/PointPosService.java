@@ -79,6 +79,141 @@ public class PointPosService {
         }
     }
 
+    public CancelResult cancel(SessionUser actor, UUID operationId, CancelCommand command) {
+        requireSandbox();
+        CancelIntent intent = tx.execute(status -> persistCancel(actor, operationId, command));
+        if (intent == null) throw new IllegalStateException("No se pudo persistir la solicitud de cancelación Point");
+        if ("CONFIRMADA".equalsIgnoreCase(intent.operationState())) {
+            return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
+        }
+        if ("CANCELADA".equalsIgnoreCase(intent.operationState())) {
+            return new CancelResult(operationId, intent.providerOrderId(), "CANCELADA");
+        }
+        if ("RECHAZADA".equalsIgnoreCase(intent.operationState())) {
+            return new CancelResult(operationId, intent.providerOrderId(), "RECHAZADA");
+        }
+        try {
+            PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId());
+            if (current == null || !intent.providerOrderId().equals(current.id())) {
+                throw new IllegalStateException("No se pudo verificar la orden antes de cancelarla");
+            }
+            if ("processed".equalsIgnoreCase(current.status())
+                    && "accredited".equalsIgnoreCase(current.statusDetail())) {
+                settlement.confirm(operationId, properties.accountReference(), current);
+                return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
+            }
+            if (settlement.resolveFinalNonPayment(operationId, properties.accountReference(), current)) {
+                return new CancelResult(operationId, intent.providerOrderId(),
+                        "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
+            }
+            String providerState = current.status() == null ? "" : current.status().toLowerCase(java.util.Locale.ROOT);
+            if (!"created".equals(providerState) && !"at_terminal".equals(providerState)) {
+                return new CancelResult(operationId, intent.providerOrderId(), "PENDIENTE_CONFIRMACION");
+            }
+            PointOrderGateway.PointOrder response = gateway.cancel(intent.providerOrderId(),
+                    intent.providerCancelKey(), "at_terminal".equals(providerState));
+            if (response == null || !intent.providerOrderId().equals(response.id())) {
+                throw new IllegalStateException("La respuesta de cancelación no coincide con la orden Point");
+            }
+            tx.executeWithoutResult(status -> saveCancelResponse(operationId, response));
+            if ("processed".equalsIgnoreCase(response.status())
+                    && "accredited".equalsIgnoreCase(response.statusDetail())) {
+                settlement.confirm(operationId, properties.accountReference(), response);
+                return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
+            }
+            if (settlement.resolveFinalNonPayment(operationId, properties.accountReference(), response)) {
+                return new CancelResult(operationId, intent.providerOrderId(),
+                        "failed".equalsIgnoreCase(response.status()) ? "RECHAZADA" : "CANCELADA");
+            }
+            return new CancelResult(operationId, intent.providerOrderId(), "PENDIENTE_CONFIRMACION");
+        } catch (RuntimeException failure) {
+            tx.executeWithoutResult(status -> markCancelUncertain(operationId));
+            return new CancelResult(operationId, intent.providerOrderId(), "RESULTADO_INCIERTO");
+        }
+    }
+
+    private CancelIntent persistCancel(SessionUser actor, UUID operationId, CancelCommand command) {
+        if (operationId == null || command == null || command.idempotencyKey() == null
+                || command.idempotencyKey().isBlank() || command.idempotencyKey().trim().length() > 128
+                || command.reason() == null || command.reason().isBlank()
+                || command.reason().trim().length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Motivo y clave de idempotencia de cancelación obligatorios");
+        }
+        List<CancelIntent> rows = jdbc.query("""
+                SELECT op.id, op.estado, op.proveedor, op.ambiente, op.cuenta_proveedor_ref,
+                       op.id_externo, terminal.id AS terminal_operation_id,
+                       terminal.cancel_idempotency_key, terminal.cancel_payload_hash,
+                       sale.id AS sale_id, sale.sucursal_id
+                  FROM dimension_tech.operaciones_pago op
+                  JOIN dimension_tech.terminal_operaciones terminal ON terminal.id = op.terminal_operacion_id
+                  JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
+                 WHERE op.id = ? FOR UPDATE OF op, terminal, sale
+                """, (rs, n) -> new CancelIntent(rs.getObject("id", UUID.class),
+                rs.getString("estado"), rs.getString("proveedor"), rs.getString("ambiente"),
+                rs.getString("cuenta_proveedor_ref"), rs.getString("id_externo"),
+                rs.getObject("terminal_operation_id", UUID.class),
+                rs.getString("cancel_idempotency_key"), rs.getString("cancel_payload_hash"),
+                rs.getObject("sale_id", UUID.class), rs.getObject("sucursal_id", UUID.class)), operationId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Operación Point no encontrada");
+        CancelIntent prior = rows.get(0);
+        auth.requirePermission(actor, "ventas.crear", prior.branchId());
+        if (!"MERCADO_PAGO".equalsIgnoreCase(prior.provider())
+                || !"prueba".equalsIgnoreCase(prior.environment())
+                || !properties.accountReference().equals(prior.accountReference())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La operación no pertenece a la cuenta Point de prueba configurada");
+        }
+        if ("CONFIRMADA".equalsIgnoreCase(prior.operationState())
+                || "CANCELADA".equalsIgnoreCase(prior.operationState())
+                || "RECHAZADA".equalsIgnoreCase(prior.operationState())) return prior;
+        if (!"PENDIENTE_CONFIRMACION".equalsIgnoreCase(prior.operationState())
+                && !"RESULTADO_INCIERTO".equalsIgnoreCase(prior.operationState())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La operación no admite cancelación en su estado actual");
+        }
+        if (prior.providerOrderId() == null || prior.providerOrderId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La orden todavía no tiene identificador del proveedor; primero debe resolverse su creación idempotente");
+        }
+        String requestHash = digest(operationId + "|" + command.idempotencyKey().trim()
+                + "|" + command.reason().trim());
+        String providerKey = "point-cancel-" + digest(operationId + "|" + command.idempotencyKey().trim()).substring(0, 48);
+        if (prior.cancelIdempotencyKey() != null) {
+            if (!requestHash.equals(prior.cancelPayloadHash())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La cancelación ya fue solicitada con otra clave o motivo");
+            }
+            return prior.withProviderCancelKey(prior.cancelIdempotencyKey());
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET cancel_idempotency_key = ?, cancel_payload_hash = ?,
+                       cancel_requested_en = now(), cancel_reason = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, providerKey, requestHash, command.reason().trim(), prior.terminalOperationId());
+        audit(actor.userId(), "CANCELACION_POINT_SOLICITADA", prior.saleId());
+        return prior.withProviderCancelKey(providerKey);
+    }
+
+    private void saveCancelResponse(UUID operationId, PointOrderGateway.PointOrder response) {
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET cancel_response_saneada = jsonb_build_object(
+                           'id', ?, 'status', ?, 'statusDetail', ?),
+                       actualizado_en = now()
+                 WHERE id = (SELECT terminal_operacion_id
+                               FROM dimension_tech.operaciones_pago WHERE id = ?)
+                """, response.id(), response.status(), response.statusDetail(), operationId);
+    }
+
+    private void markCancelUncertain(UUID operationId) {
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET actualizado_en = now()
+                 WHERE id = (SELECT terminal_operacion_id
+                               FROM dimension_tech.operaciones_pago WHERE id = ?)
+                """, operationId);
+    }
+
     private StartResult reconcile(Intent intent) {
         try {
             PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId());
@@ -449,6 +584,25 @@ public class PointPosService {
         Intent withOrder(String id) { return new Intent(operationId, amount, currency, externalReference,
                 providerIdempotencyKey, terminalId, id, saleId, cashSessionId, saleState, operationState); }
     }
+    private record CancelIntent(UUID operationId, String operationState, String provider,
+            String environment, String accountReference, String providerOrderId,
+            UUID terminalOperationId, String cancelIdempotencyKey, String cancelPayloadHash,
+            UUID saleId, UUID branchId, String providerCancelKey) {
+        CancelIntent(UUID operationId, String operationState, String provider, String environment,
+                String accountReference, String providerOrderId, UUID terminalOperationId,
+                String cancelIdempotencyKey, String cancelPayloadHash, UUID saleId, UUID branchId) {
+            this(operationId, operationState, provider, environment, accountReference, providerOrderId,
+                    terminalOperationId, cancelIdempotencyKey, cancelPayloadHash, saleId, branchId,
+                    cancelIdempotencyKey);
+        }
+        CancelIntent withProviderCancelKey(String key) {
+            return new CancelIntent(operationId, operationState, provider, environment, accountReference,
+                    providerOrderId, terminalOperationId, cancelIdempotencyKey, cancelPayloadHash,
+                    saleId, branchId, key);
+        }
+    }
+    public record CancelCommand(String idempotencyKey, String reason) {}
+    public record CancelResult(UUID operationId, String providerOrderId, String state) {}
     public record LineInput(UUID productId, BigDecimal quantity) {}
     public record StartCommand(UUID cashSessionId, UUID warehouseId, UUID customerId,
                                UUID paymentMethodId, String idempotencyKey, List<LineInput> lines) {}
