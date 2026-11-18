@@ -1321,6 +1321,17 @@ class AuthServiceIntegrationTest {
                         java.math.BigDecimal.valueOf(2000), "salida", "Pago menor", "cash-out-1"));
         assertEquals(new java.math.BigDecimal("13000.00"), cash.getSession(adminSession, session.id()).theoreticalCash());
 
+        UUID pendingPointPayment = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.operaciones_pago
+                    (id, estado, proveedor, ambiente, caja_sesion_id)
+                VALUES (?, 'PENDIENTE_CONFIRMACION', 'MERCADO_PAGO', 'sandbox', ?)
+                """, pendingPointPayment, session.id());
+        assertThrows(ResponseStatusException.class, () -> cash.closeSession(adminSession, session.id(),
+                new ar.com.dimensiontech.gestion.cash.CashService.CloseSession(
+                        java.math.BigDecimal.valueOf(13000), null)));
+        jdbc.update("DELETE FROM dimension_tech.operaciones_pago WHERE id = ?", pendingPointPayment);
+
         var closed = cash.closeSession(adminSession, session.id(),
                 new ar.com.dimensiontech.gestion.cash.CashService.CloseSession(
                         java.math.BigDecimal.valueOf(12900), "Diferencia de arqueo"));
