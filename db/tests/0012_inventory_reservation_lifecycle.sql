@@ -663,7 +663,7 @@ BEGIN
   END IF;
 
   BEGIN
-    TRUNCATE TABLE dimension_tech.inventario_movimientos;
+    TRUNCATE TABLE dimension_tech.inventario_movimientos CASCADE;
   EXCEPTION WHEN object_not_in_prerequisite_state THEN
     v_truncate_rejected := TRUE;
   END;
