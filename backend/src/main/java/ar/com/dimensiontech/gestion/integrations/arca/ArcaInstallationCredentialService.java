@@ -48,7 +48,7 @@ public class ArcaInstallationCredentialService {
         String privateKeyRef = null;
         try {
             privateKeyRef = secrets.put(scope, "private-key-" + suffix, privateKeyPem);
-            jdbc.update("""
+            int updated = jdbc.update("""
                     UPDATE dimension_tech.arca_instalacion_configuracion
                        SET certificado_secret_ref = ?, clave_privada_secret_ref = ?,
                            certificado_numero_serie = ?, certificado_valido_desde = ?,
@@ -61,6 +61,10 @@ public class ArcaInstallationCredentialService {
                     """, certificateRef, privateKeyRef,
                     certificate.getSerialNumber().toString(16),
                     certificate.getNotBefore().toInstant(), certificate.getNotAfter().toInstant());
+            if (updated != 1) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Primero guardá los datos fiscales antes de cargar el certificado");
+            }
             jdbc.update("""
                     INSERT INTO dimension_tech.arca_configuracion_auditoria
                         (evento, resultado, codigo_correlacion, detalle_saneado)
