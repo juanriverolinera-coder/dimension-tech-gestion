@@ -88,7 +88,7 @@ public class PointPosService {
                 rs.getString("referencia_interna"), rs.getString("clave_idempotencia"),
                 rs.getString("terminal_id_externo"), rs.getString("orden_externa_id"),
                 rs.getObject("sale_id", UUID.class), rs.getObject("caja_sesion_id", UUID.class),
-                rs.getString("operation_state")), key);
+                rs.getString("estado"), rs.getString("operation_state")), key);
         if (!prior.isEmpty()) {
             String storedHash = jdbc.queryForObject(
                     "SELECT payload_hash FROM dimension_tech.ventas WHERE idempotencia = ?",
@@ -282,7 +282,7 @@ public class PointPosService {
                 saleId, command.cashSessionId());
         audit(actor.userId(), "VENTA_POINT_PENDIENTE", saleId);
         return new Intent(operationId, total, cash.currency(), saleNumber, providerKey,
-                selectedTerminal.terminalId(), null, saleId, command.cashSessionId(), "PENDIENTE_CONFIRMACION");
+                selectedTerminal.terminalId(), null, saleId, command.cashSessionId(), "PENDIENTE_PAGO", "PENDIENTE_CONFIRMACION");
     }
 
     private void reserveStock(UUID actorId, UUID saleId, UUID detailId, UUID warehouseId, PricedLine line) {
@@ -412,10 +412,9 @@ public class PointPosService {
                          BigDecimal available, long version) {}
     private record Intent(UUID operationId, BigDecimal amount, String currency, String externalReference,
                           String providerIdempotencyKey, String terminalId, String providerOrderId,
-                          UUID saleId, UUID cashSessionId, String operationState) {
-        String saleState() { return "PENDIENTE_PAGO"; }
+                          UUID saleId, UUID cashSessionId, String saleState, String operationState) {
         Intent withOrder(String id) { return new Intent(operationId, amount, currency, externalReference,
-                providerIdempotencyKey, terminalId, id, saleId, cashSessionId, operationState); }
+                providerIdempotencyKey, terminalId, id, saleId, cashSessionId, saleState, operationState); }
     }
     public record LineInput(UUID productId, BigDecimal quantity) {}
     public record StartCommand(UUID cashSessionId, UUID warehouseId, UUID customerId,
