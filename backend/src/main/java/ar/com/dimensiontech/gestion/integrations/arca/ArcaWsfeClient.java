@@ -43,8 +43,10 @@ public class ArcaWsfeClient implements ArcaGateway {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "La verificación WSFEv1 solo admite homologación");
         }
-        String host = java.net.URI.create(properties.wsfeUrl()).getHost();
-        if (host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("homo")) {
+        java.net.URI endpoint = java.net.URI.create(properties.wsfeUrl());
+        String host = endpoint.getHost();
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
+                || !"wswhomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Se bloqueó la conexión: WSFEv1 no apunta a homologación");
         }
@@ -313,8 +315,10 @@ public class ArcaWsfeClient implements ArcaGateway {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "ARCA WSFEv1 no está habilitado en ambiente de homologación");
         }
-        String host = java.net.URI.create(properties.wsfeUrl()).getHost();
-        if (host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("homo")) {
+        java.net.URI endpoint = java.net.URI.create(properties.wsfeUrl());
+        String host = endpoint.getHost();
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
+                || !"wswhomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Se bloqueó la conexión: el endpoint WSFEv1 no corresponde a homologación");
         }
