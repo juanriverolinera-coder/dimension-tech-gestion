@@ -38,7 +38,7 @@ public class TariffService {
                     INSERT INTO dimension_tech.tarifas
                         (id, codigo, nombre, descripcion, es_predeterminada, activa, creada_por, creada_en)
                     VALUES (?, ?, ?, ?, ?, true, ?, now())
-                    ON CONFLICT (codigo) DO NOTHING
+                    ON CONFLICT (codigo) DO UPDATE SET activa = true
                     """, UUID.randomUUID(), modality.code(), modality.name(), modality.description(),
                     modality.defaultTariff(), actor.userId());
         }
