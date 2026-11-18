@@ -177,3 +177,23 @@ El bloque solo se cierra cuando:
 - Se exige condición IVA del receptor, tipo/número de documento, concepto, moneda, cotización e importes consistentes. El desglose de IVA se agrupa por código de alícuota, incluido el caso de IVA 0%.
 - El gateway rechaza importes de tributos adicionales hasta que exista el detalle tributario completo. No genera comprobantes de crédito/débito todavía.
 - La capa SOAP no reemplaza la persistencia fiscal ni la secuenciación local. Esos componentes deben guardar la intención antes de enviar, controlar concurrencia por punto de venta/tipo y consultar el comprobante si la respuesta se pierde.
+
+
+### ARCA — persistencia, correlatividad e idempotencia local
+
+- Migración `0039_arca_fiscal_idempotency_and_sequence.sql`: agrega claves idempotentes y hash SHA-256 al comprobante, seguimiento del estado remoto, unicidad del número por configuración/punto/tipo y tabla `secuencias_fiscales`.
+- `ArcaFiscalIssuanceService` calcula el hash del payload en el servidor; no acepta un hash suministrado por el cliente. La misma clave con datos distintos se rechaza.
+- Antes de llamar a ARCA se persisten el comprobante, el número reservado y la solicitud saneada en una transacción PostgreSQL. No se guardan Token, Sign, CUIT del receptor ni número de documento dentro del JSON de solicitud.
+- La secuencia se bloquea con `SELECT ... FOR UPDATE`, sincroniza el último número informado por ARCA y el máximo local, y evita dos números iguales ante solicitudes simultáneas.
+- Se bloquean nuevas emisiones del mismo punto/tipo mientras exista una solicitud pendiente, en envío, incierta o rechazada. Esto evita saltar números por un resultado no resuelto.
+- Si se pierde la respuesta, la solicitud queda `INCIERTA`; la recuperación consulta `FECompConsultar` y contrasta el último número autorizado. Solo si ARCA confirma que ese número aún no fue autorizado permite reintentar el mismo número y la misma clave.
+- Una respuesta rechazada queda retenida para revisión/corrección; no se continúa automáticamente con el número siguiente.
+- Los catálogos oficiales `FEParamGetTiposIva` y `FEParamGetCondicionIvaReceptor` se consultan por SOAP, se cachean en memoria durante seis horas y se validan antes de reservar número. Si ARCA no entrega catálogos válidos, la emisión falla cerrada.
+- Se añadieron pruebas simuladas de ambos catálogos, validaciones fiscales y controles previos a llamadas externas.
+
+### Homologación real ARCA — requisito externo
+
+- ARCA exige certificado X.509 de testing obtenido mediante WSASS y asociado al servicio de negocio WSFEv1. El acceso a WSASS se gestiona con Clave Fiscal.
+- La homologación real queda pendiente de que el titular configure el certificado y su clave privada PEM en el gestor de secretos local de la instalación, junto con la referencia CUIT. No solicitar ni subir claves fiscales a GitHub o al chat.
+- Hasta recibir esa configuración y autorización para usarla, solo se ejecutan pruebas unitarias y SOAP simuladas; no se declara homologación real completada.
+- La emisión en producción permanece bloqueada.
