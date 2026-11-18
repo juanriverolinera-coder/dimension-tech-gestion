@@ -50,7 +50,7 @@ public class PointPosService {
         Intent intent = tx.execute(status -> persistIntent(actor, command));
         if (intent == null) throw new IllegalStateException("No se pudo persistir la intención Point");
         if ("CONFIRMADA".equalsIgnoreCase(intent.operationState())) return result(intent, "CONFIRMADA");
-        if (intent.providerOrderId() != null) return result(intent, intent.operationState());
+        if (intent.providerOrderId() != null) return reconcile(intent);
         try {
             PointOrderGateway.PointOrder order = gateway.create(new PointOrderGateway.CreatePointOrder(
                     intent.operationId(), intent.terminalId(), intent.amount(), intent.currency(),
@@ -73,6 +73,27 @@ public class PointPosService {
                 return result(attached, "CANCELADA");
             }
             return result(attached, "PENDIENTE_CONFIRMACION");
+        } catch (RuntimeException failure) {
+            tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
+            return result(intent, "RESULTADO_INCIERTO");
+        }
+    }
+
+    private StartResult reconcile(Intent intent) {
+        try {
+            PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId());
+            if (current == null || !intent.providerOrderId().equals(current.id())) {
+                throw new IllegalStateException("La consulta de Point no devolvió la orden persistida");
+            }
+            if ("processed".equalsIgnoreCase(current.status())
+                    && "accredited".equalsIgnoreCase(current.statusDetail())) {
+                settlement.confirm(intent.operationId(), properties.accountReference(), current);
+                return result(intent, "CONFIRMADA");
+            }
+            if (settlement.resolveFinalNonPayment(intent.operationId(), properties.accountReference(), current)) {
+                return result(intent, "CANCELADA");
+            }
+            return result(intent, "PENDIENTE_CONFIRMACION");
         } catch (RuntimeException failure) {
             tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
             return result(intent, "RESULTADO_INCIERTO");
