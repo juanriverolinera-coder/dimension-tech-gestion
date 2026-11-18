@@ -49,6 +49,15 @@ BEGIN
         NULL;
     END;
 
+    BEGIN
+        UPDATE dimension_tech.arca_instalacion_configuracion
+           SET certificado_pendiente_secret_ref = 'PLAINTEXT_REFERENCE'
+         WHERE id = 1;
+        RAISE EXCEPTION 'Las referencias pendientes deben apuntar al vault JCEKS';
+    EXCEPTION WHEN check_violation THEN
+        NULL;
+    END;
+
     INSERT INTO dimension_tech.arca_secretos_pendientes_limpieza (secret_ref)
     VALUES (active_cert), (active_key)
     ON CONFLICT (secret_ref) DO NOTHING;
