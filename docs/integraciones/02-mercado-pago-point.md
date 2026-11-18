@@ -2,16 +2,34 @@
 
 Estado: API oficial seleccionada para evaluación; modelo de terminal, vinculación con cuenta y sucursal/caja, modo operativo y credenciales quedan sin configurar hasta la instalación.
 
-## 1. Compatibilidad oficial
+## 1. Compatibilidad oficial y neutralidad de modelo
 
-La documentación de Mercado Pago Argentina describe la integración Point para terminales compatibles. El modo PDV permite iniciar el cobro desde el sistema de gestión. Requiere terminal, cuenta vendedora, aplicación de integración y configuración de notificaciones.
+La integración no fija un modelo ni un número de serie en el código. El backend consulta `GET /terminals/v1/list` con OAuth y obtiene los terminales habilitados para la cuenta. El identificador devuelto por Mercado Pago se conserva como dato opaco y se envía sin transformaciones en `config.point.terminal_id` al crear cada orden.
+
+La documentación de Mercado Pago Argentina incluye Point Smart 1 y Point Smart 2 para la integración Point Orders API. La API informa el modelo dentro del prefijo del ID (por ejemplo, `NEWLAND_N950__...` o `PAX_A910__...`), el punto de venta, la sucursal y el modo operativo. El sistema no mantiene una lista cerrada de modelos: los prefijos desconocidos también se conservan y se muestran, sin bloquear el descubrimiento.
+
+La compatibilidad final depende de que Mercado Pago habilite la terminal, la cuenta y el modo integrado para el producto concreto. No significa que cualquier terminal Point comercializada pueda integrarse automáticamente.
+
+Fuentes oficiales:
+- https://www.mercadopago.com.ar/developers/es/docs/mp-point/overview
+- https://www.mercadopago.com.ar/developers/es/docs/mp-point/configure-terminal
+- https://www.mercadopago.com.ar/developers/es/docs/mp-point/payment-processing
+- https://www.mercadopago.com.ar/developers/es/docs/mp-point/resources/migrate-payment-intent-to-orders
 
 Fuentes oficiales:
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/overview
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/payment-processing
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/notifications
 
-Antes de habilitar la integración, el administrador deberá verificar que la terminal instalada sea un modelo admitido, esté actualizada y figure vinculada a la aplicación/cuenta configurada.
+Antes de habilitar la integración, el administrador deberá verificar que la terminal aparezca en el listado de la cuenta, esté vinculada a la aplicación/cuenta configurada y opere en modo PDV o SELF_SERVICE según el uso. El sistema no exige cargar manualmente un modelo o serial fijo en la configuración global.
+
+### Descubrimiento de terminales implementado
+
+- Endpoint interno autenticado: `GET /api/v1/point-terminals?offset=0&limit=50`.
+- El backend consulta el listado oficial de Mercado Pago y devuelve ID, prefijo/modelo informado, sucursal, caja y modo operativo.
+- Paginación limitada a 50 terminales por solicitud.
+- El endpoint solo opera con la integración habilitada en sandbox y no devuelve tokens ni secretos.
+- El ID elegido para una caja queda guardado en `integraciones_terminales`; cada orden usa el ID asociado a esa caja. No se configura un serial fijo en variables de entorno.
 
 ## 2. Flujo recomendado
 
