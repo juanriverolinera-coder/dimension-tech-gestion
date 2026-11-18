@@ -78,10 +78,11 @@ public class SalesExchangeService {
         SalesReturnsService.ReturnResult returned = returns.refund(actor, originalSaleId,
                 new SalesReturnsService.RefundCommand("SALDO_FAVOR", command.reason(),
                         returnKey, null, command.returnLines()));
-        BigDecimal returnedValue = returned.amount().setScale(2, RoundingMode.HALF_UP);
-        BigDecimal creditApplied = returnedValue.min(replacementTotal).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal differenceDue = replacementTotal.subtract(creditApplied).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal remainingCredit = returnedValue.subtract(creditApplied).setScale(2, RoundingMode.HALF_UP);
+        Settlement settlement = calculateSettlement(returned.amount(), replacementTotal);
+        BigDecimal returnedValue = settlement.returnedValue();
+        BigDecimal creditApplied = settlement.creditApplied();
+        BigDecimal differenceDue = settlement.differenceDue();
+        BigDecimal remainingCredit = settlement.remainingCredit();
 
         UUID creditDocumentId = jdbc.query("""
                 SELECT id FROM dimension_tech.documentos_cuenta_corriente
@@ -175,6 +176,19 @@ public class SalesExchangeService {
                 returnedValue, replacementTotal, creditApplied, differenceDue, remainingCredit);
     }
 
+    static Settlement calculateSettlement(BigDecimal returnedValue, BigDecimal replacementValue) {
+        if (returnedValue == null || replacementValue == null
+                || returnedValue.signum() <= 0 || replacementValue.signum() <= 0) {
+            throw new IllegalArgumentException("Los importes del cambio deben ser positivos");
+        }
+        BigDecimal returned = returnedValue.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal replacement = replacementValue.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal credit = returned.min(replacement);
+        return new Settlement(returned, replacement, credit,
+                replacement.subtract(credit).setScale(2, RoundingMode.HALF_UP),
+                returned.subtract(credit).setScale(2, RoundingMode.HALF_UP));
+    }
+
     private BigDecimal quoteReplacement(List<SalesService.SaleLineInput> lines, String currency) {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (SalesService.SaleLineInput line : lines) {
@@ -264,5 +278,8 @@ public class SalesExchangeService {
                                  BigDecimal returnedValue, BigDecimal replacementValue,
                                  BigDecimal creditApplied, BigDecimal differenceDue,
                                  BigDecimal remainingCredit) {}
+    record Settlement(BigDecimal returnedValue, BigDecimal replacementValue,
+                      BigDecimal creditApplied, BigDecimal differenceDue,
+                      BigDecimal remainingCredit) {}
     private record SaleScope(UUID branchId, UUID customerId, String state, String currency) {}
 }
