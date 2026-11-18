@@ -1455,6 +1455,12 @@ class AuthServiceIntegrationTest {
                     (id, tarifa_version_id, codigo_trabajo, descripcion, importe, activo)
                 VALUES (?, ?, 'CAMBIO_MODULO', 'Cambio de módulo', 50000, true)
                 """, laborDetail, tariffVersion);
+        UUID specificLaborDetail = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.tarifas_detalles
+                    (id, tarifa_version_id, codigo_trabajo, descripcion, tipo_equipo_id, importe, activo)
+                VALUES (?, ?, 'CAMBIO_MODULO', 'Cambio de módulo para celular', ?, 60000, true)
+                """, specificLaborDetail, tariffVersion, type);
         jdbc.update("""
                 INSERT INTO dimension_tech.productos
                     (id, sku, nombre, categoria_id, tipo_producto, unidad_medida, controla_stock,
@@ -1465,13 +1471,23 @@ class AuthServiceIntegrationTest {
                         false, false, 20000, 'ARS', 40000, 'ARS', 1, 'ACTIVO', now(), now())
                 """, product, UUID.randomUUID());
 
-        var command = new ar.com.dimensiontech.gestion.budgets.BudgetService.CreateBudget(
+        var genericCommand = new ar.com.dimensiontech.gestion.budgets.BudgetService.CreateBudget(
                 tariffVersion,
                 List.of(
                         new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
                                 "REPUESTO", product, null, java.math.BigDecimal.valueOf(2)),
                         new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
                                 "MANO_OBRA", null, laborDetail, java.math.BigDecimal.ONE)),
+                null, "No debe aceptar tarifa genérica si hay una específica");
+        assertThrows(ResponseStatusException.class, () -> budgets.createVersion(adminSession, orderId, genericCommand));
+
+        var command = new ar.com.dimensiontech.gestion.budgets.BudgetService.CreateBudget(
+                tariffVersion,
+                List.of(
+                        new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
+                                "REPUESTO", product, null, java.math.BigDecimal.valueOf(2)),
+                        new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
+                                "MANO_OBRA", null, specificLaborDetail, java.math.BigDecimal.ONE)),
                 null, "Presupuesto de prueba");
         var first = budgets.createVersion(adminSession, orderId, command);
         assertEquals(1, first.version());
