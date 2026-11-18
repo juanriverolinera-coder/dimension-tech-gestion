@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
+/** Internal contract for the ARCA WSFEv1 operations used by the fiscal workflow. */
 public interface ArcaGateway {
     LastAuthorizedVoucher lastAuthorizedVoucher(int pointOfSale, int voucherType);
     AuthorizationResult authorize(AuthorizeVoucher command);
@@ -11,12 +12,13 @@ public interface ArcaGateway {
 
     record LastAuthorizedVoucher(int pointOfSale, int voucherType, long number) {}
     record VoucherLine(String description, BigDecimal quantity, BigDecimal unitPrice,
-            BigDecimal taxableBase, BigDecimal taxAmount) {}
-    record AuthorizeVoucher(String idempotencyReference, int pointOfSale, int voucherType,
+            BigDecimal taxableBase, BigDecimal taxAmount, int ivaRateId) {}
+    record AuthorizeVoucher(String idempotencyReference, int concept, int pointOfSale, int voucherType,
             long voucherNumber, LocalDate issueDate, String currency, BigDecimal exchangeRate,
             String receiverTaxCondition, String receiverDocumentType, String receiverDocumentNumber,
-            BigDecimal netAmount, BigDecimal exemptAmount, BigDecimal taxAmount,
-            BigDecimal totalAmount, List<VoucherLine> lines) {}
+            BigDecimal netAmount, BigDecimal nonTaxedAmount, BigDecimal exemptAmount,
+            BigDecimal taxAmount, BigDecimal otherTaxAmount, BigDecimal totalAmount,
+            List<VoucherLine> lines) {}
     record AuthorizationResult(String result, long voucherNumber, String cae,
             LocalDate caeDueDate, String errorCode, String sanitizedMessage) {}
 }
