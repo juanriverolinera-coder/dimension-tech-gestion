@@ -35,10 +35,12 @@ class PointSettlementReconciliationServiceTest {
 
     @Test
     void rejectsUnclosedQuoteAndMissingRequiredColumns() {
+        String unclosed = "RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT\\n"
+                + "release;\\"broken;ARS;1;1;0";
         assertThrows(IllegalArgumentException.class, () ->
-                PointSettlementReconciliationService.parse("RECORD_TYPE;DESCRIPTION;CURRENCY;GROSS_AMOUNT;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT\nrelease;\"broken;ARS;1;1;0"));
+                PointSettlementReconciliationService.parse(unclosed));
         assertThrows(IllegalArgumentException.class, () ->
-                PointSettlementReconciliationService.parse("DATE;SOURCE_ID\n2026-11-18;1"));
+                PointSettlementReconciliationService.parse("DATE;SOURCE_ID\\n2026-11-18;1"));
     }
 
     @Test
