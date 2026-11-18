@@ -59,16 +59,25 @@ El archivo `frontend/prototipos/configuracion-inicial-arca.html` es una maqueta 
 - `ArcaFiscalIssuanceService` comprueba nuevamente la habilitación y todas las condiciones antes de reservar un número y antes de enviar un comprobante. Si falta una condición, devuelve conflicto y no contacta a FECAESolicitar.
 - La restricción SQL impide habilitar emisión si no están completas las verificaciones, el CUIT no coincide o no existen referencias a las credenciales. Producción sigue excluida por restricción de base de datos.
 
-## Contrato backend restante
-- `GET /api/v1/admin/integrations/arca/configuration`: devolver estado y metadatos no sensibles; nunca devolver secretos ni material privado.
-- `PUT /api/v1/admin/integrations/arca/configuration`: guardar datos fiscales, punto de venta y ambiente permitido.
-- `POST /api/v1/admin/integrations/arca/credentials/certificate`: recibir certificado público y almacenar el material en el proveedor seguro.
-- `POST /api/v1/admin/integrations/arca/credentials/private-key`: recibir clave privada por canal TLS y guardarla en el proveedor seguro; no persistir su contenido en base de datos.
-- `POST /api/v1/admin/integrations/arca/verify`: validar certificado, clave, CUIT, WSAA y WSFEv1; no emitir comprobantes.
-- `POST /api/v1/admin/integrations/arca/credentials/renew`: flujo de reemplazo/renovación con verificación antes de retirar la referencia anterior.
-- `POST /api/v1/admin/integrations/arca/disable`: desactivar sin borrar el historial de auditoría.
+## Contrato disponible para la pantalla
 
-Estos endpoints son una propuesta de contrato; no están implementados por esta maqueta. La implementación debe reutilizar la autenticación/autorización administrativa existente y adaptar el proveedor de secretos actual (hoy basado en variables de entorno) a una abstracción con almacén seguro local o remoto.
+| Acción de la pantalla | Endpoint | Resultado |
+|---|---|---|
+| Leer estado y datos | `GET /api/v1/admin/integrations/arca/configuration` | Datos fiscales y estado; nunca devuelve secretos. |
+| Guardar datos fiscales | `PUT /api/v1/admin/integrations/arca/configuration` | Guarda datos y reinicia verificaciones. |
+| Cargar o reemplazar credenciales | `POST /api/v1/admin/integrations/arca/credentials` | Multipart con `certificate` y `privateKey`; valida el par y guarda en JCEKS. |
+| Verificar contra ARCA | `POST /api/v1/admin/integrations/arca/verify` | Comprueba CUIT, certificado, WSAA y WSFEv1. No emite. |
+| Habilitar emisión de prueba | `POST /api/v1/admin/integrations/arca/issuance/enable` | Solo si todas las verificaciones están vigentes; requiere acción administrativa explícita. |
+| Bloquear emisión | `POST /api/v1/admin/integrations/arca/issuance/disable` | Deshabilita emisión de inmediato. |
+
+Todas las acciones requieren sesión válida y rol administrador. La pantalla no debe enviar claves privadas por ningún endpoint distinto del de carga, ni intentar guardar credenciales en el navegador.
+
+## Trabajo restante
+
+- Implementar la retirada segura de referencias antiguas después de verificar correctamente un reemplazo, incluyendo recuperación ante fallos entre el vault y la base.
+- Ejecutar una homologación real con certificado de prueba generado por el titular desde ARCA WSASS y asociado al servicio WSFEv1.
+- Validar el formato exacto del CUIT en el sujeto del certificado emitido para la instalación y ajustar la extracción si ARCA usa una variante de DN.
+- Mantener la prueba real pendiente hasta disponer de credenciales de homologación. No se requieren ni deben compartirse en el repositorio o en el chat.
 
 ## Criterios de aceptación
 - Un usuario sin rol administrador no puede consultar ni modificar la configuración.
