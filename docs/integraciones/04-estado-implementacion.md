@@ -90,7 +90,8 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 - [x] Prueba de línea duplicada del mismo cobro dentro de un reporte: queda observada y no genera egresos adicionales.
 - [x] Pruebas de diferencias por bruto/neto: el reporte queda con diferencias y no crea nuevos egresos.
 - [x] Prueba de concurrencia de dos importaciones simultáneas del mismo reporte: queda una sola cabecera y un solo detalle.
-- [ ] Ampliar diferencias contables para cuenta/moneda incorrecta, cobro no confirmado, fechas fuera del período y conciliación del mismo cobro en reportes diferentes que compitan simultáneamente.
+- [x] Verificar cuenta del proveedor incorrecta, moneda distinta, cobro aún no confirmado y fecha de liquidación fuera del período: todos quedan observados sin asientos.
+- [ ] Probar importaciones simultáneas de reportes diferentes que contengan el mismo cobro y validar que los egresos idempotentes se compartan sin duplicarse.
 - [ ] Ejecutar homologación real de Point con cuenta y terminal de prueba cuando estén disponibles; el gateway simulado no sustituye esa validación.
 - [x] Pruebas del worker para cancelación y fallo final: no contabilizan pagos no acreditados y confirman el evento.
 - [x] Pruebas SQL de la relación reserva–detalle de venta y de la idempotencia de cancelaciones.
