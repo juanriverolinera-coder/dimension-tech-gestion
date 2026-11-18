@@ -148,7 +148,7 @@ public class ArcaWsaaClient {
             String response = http.post().uri(properties.wsaaUrl())
                     .contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
                     .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
-                    .header("SOAPAction", "\\"\\"")
+                    .header("SOAPAction", "\"\"")
                     .body(soap).retrieve().body(String.class);
             Ticket ticket = parseTicket(response);
             if (!ticket.expiresAt().isAfter(Instant.now())) {
