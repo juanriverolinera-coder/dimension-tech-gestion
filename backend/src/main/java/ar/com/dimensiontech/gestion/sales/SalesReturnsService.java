@@ -116,6 +116,7 @@ public class SalesReturnsService {
         }
 
         if ("SALDO_FAVOR".equals(command.refundType())) {
+            consumeRefundSources(actor, sale, returnId, amount, now);
             jdbc.update("""
                     INSERT INTO dimension_tech.documentos_cuenta_corriente
                         (id, tipo, cliente_id, numero_documento, creado_por, documento_relacionado_id,
@@ -186,6 +187,95 @@ public class SalesReturnsService {
         return result;
     }
 
+    private List<RefundSource> loadRefundSources(UUID saleId) {
+        List<OriginalPayment> originals = jdbc.query("""
+                SELECT op.id, op.medio_pago_id, op.cuenta_tesoreria_id, op.importe, op.moneda,
+                       op.proveedor, op.ambiente, tm.id AS movimiento_id,
+                       op.importe
+                         - COALESCE((SELECT SUM(vdp.importe) FROM dimension_tech.ventas_devoluciones_pagos vdp
+                                      WHERE vdp.operacion_pago_original_id = op.id), 0)
+                         - COALESCE((SELECT SUM(vdo.importe) FROM dimension_tech.ventas_devoluciones_origenes vdo
+                                      WHERE vdo.operacion_pago_original_id = op.id), 0) AS disponible
+                  FROM dimension_tech.operaciones_pago op
+                  JOIN dimension_tech.pagos_aplicaciones pa ON pa.operacion_pago_id = op.id
+                  JOIN dimension_tech.documentos_cuenta_corriente doc
+                    ON doc.id = pa.documento_cuenta_corriente_id AND doc.venta_id = ?
+                  JOIN dimension_tech.tesoreria_movimientos tm ON tm.operacion_pago_id = op.id
+                 WHERE op.tipo_operacion = 'COBRO_VENTA' AND op.estado = 'CONFIRMADA'
+                 ORDER BY op.creado_en, op.id
+                 FOR UPDATE OF op
+                """, (rs,n) -> new OriginalPayment(rs.getObject("id", UUID.class),
+                rs.getObject("medio_pago_id", UUID.class), rs.getObject("cuenta_tesoreria_id", UUID.class),
+                rs.getBigDecimal("importe"), rs.getString("moneda").trim(), rs.getString("proveedor"),
+                rs.getString("ambiente"), rs.getObject("movimiento_id", UUID.class),
+                rs.getBigDecimal("disponible")), saleId);
+        List<CreditCompensation> credits = jdbc.query("""
+                SELECT c.id, c.documento_credito_id, c.importe
+                       - COALESCE((SELECT SUM(r.importe) FROM dimension_tech.documentos_compensaciones_reversas r
+                                    WHERE r.compensacion_id = c.id), 0)
+                       - COALESCE((SELECT SUM(vdo.importe) FROM dimension_tech.ventas_devoluciones_origenes vdo
+                                    WHERE vdo.compensacion_id = c.id), 0) AS disponible,
+                       c.moneda
+                  FROM dimension_tech.documentos_compensaciones c
+                  JOIN dimension_tech.documentos_cuenta_corriente doc
+                    ON doc.id = c.documento_deuda_id AND doc.venta_id = ?
+                 WHERE c.importe >
+                       COALESCE((SELECT SUM(r.importe) FROM dimension_tech.documentos_compensaciones_reversas r
+                                  WHERE r.compensacion_id = c.id), 0)
+                       + COALESCE((SELECT SUM(vdo.importe) FROM dimension_tech.ventas_devoluciones_origenes vdo
+                                    WHERE vdo.compensacion_id = c.id), 0)
+                 ORDER BY c.aplicado_en, c.id
+                 FOR UPDATE OF c
+                """, (rs,n) -> new CreditCompensation(rs.getObject("id", UUID.class),
+                rs.getObject("documento_credito_id", UUID.class), rs.getBigDecimal("disponible"),
+                rs.getString("moneda").trim()), saleId);
+        List<RefundSource> sources = new ArrayList<>();
+        originals.stream().filter(p -> p.available().signum() > 0)
+                .forEach(p -> sources.add(new RefundSource(p, null, p.available())));
+        credits.stream().filter(c -> c.available().signum() > 0)
+                .forEach(c -> sources.add(new RefundSource(null, c, c.available())));
+        return sources;
+    }
+
+    private void consumeRefundSources(SessionUser actor, Sale sale, UUID returnId,
+                                      BigDecimal refundAmount, Instant now) {
+        List<RefundSource> sources = loadRefundSources(sale.id());
+        BigDecimal availableTotal = sources.stream().map(RefundSource::available)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (availableTotal.compareTo(refundAmount) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El importe supera los cobros y saldos a favor originales todavía reintegrables");
+        }
+        BigDecimal remaining = refundAmount;
+        int index = 0;
+        for (RefundSource source : sources) {
+            if (remaining.signum() <= 0) break;
+            BigDecimal share = index == sources.size() - 1 ? remaining
+                    : refundAmount.multiply(source.available()).divide(availableTotal, 2, RoundingMode.DOWN);
+            share = share.min(source.available()).min(remaining);
+            index++;
+            if (share.signum() <= 0) continue;
+            OriginalPayment payment = source.payment();
+            CreditCompensation credit = source.credit();
+            String type = payment != null ? "PAGO" : "SALDO_FAVOR";
+            UUID paymentId = payment == null ? null : payment.id();
+            UUID compensationId = credit == null ? null : credit.id();
+            String currency = payment != null ? payment.currency() : credit.currency();
+            String sourceId = paymentId != null ? paymentId.toString() : compensationId.toString();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ventas_devoluciones_origenes
+                        (id, devolucion_id, tipo_origen, operacion_pago_original_id,
+                         compensacion_id, importe, moneda, idempotencia, creado_por, creado_en)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), returnId, type, paymentId, compensationId, share,
+                    currency, "refund-origin-" + returnId + "-" + sourceId, actor.userId(), Timestamp.from(now));
+            remaining = remaining.subtract(share);
+        }
+        if (remaining.signum() > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo asignar el origen del importe devuelto");
+        }
+    }
+
     private void processOriginalPaymentRefund(SessionUser actor, Sale sale, UUID returnId, String number,
                                               BigDecimal refundAmount, UUID cashSessionId, Instant now) {
         CashSession session = jdbc.query("""
@@ -201,48 +291,7 @@ public class SalesReturnsService {
                 || !session.currency().equals(sale.currency())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión debe estar abierta en la misma caja y moneda de la venta");
         }
-        List<OriginalPayment> originals = jdbc.query("""
-                SELECT op.id, op.medio_pago_id, op.cuenta_tesoreria_id, op.importe, op.moneda,
-                       op.proveedor, op.ambiente, tm.id AS movimiento_id,
-                       op.importe - COALESCE((SELECT SUM(vdp.importe)
-                           FROM dimension_tech.ventas_devoluciones_pagos vdp
-                          WHERE vdp.operacion_pago_original_id = op.id), 0) AS disponible
-                  FROM dimension_tech.operaciones_pago op
-                  JOIN dimension_tech.pagos_aplicaciones pa ON pa.operacion_pago_id = op.id
-                  JOIN dimension_tech.documentos_cuenta_corriente doc
-                    ON doc.id = pa.documento_cuenta_corriente_id AND doc.venta_id = ?
-                  JOIN dimension_tech.tesoreria_movimientos tm ON tm.operacion_pago_id = op.id
-                 WHERE op.tipo_operacion = 'COBRO_VENTA' AND op.estado = 'CONFIRMADA'
-                 ORDER BY op.creado_en, op.id
-                 FOR UPDATE OF op
-                """, (rs,n) -> new OriginalPayment(rs.getObject("id", UUID.class),
-                rs.getObject("medio_pago_id", UUID.class), rs.getObject("cuenta_tesoreria_id", UUID.class),
-                rs.getBigDecimal("importe"), rs.getString("moneda").trim(), rs.getString("proveedor"),
-                rs.getString("ambiente"), rs.getObject("movimiento_id", UUID.class),
-                rs.getBigDecimal("disponible")), sale.id());
-        List<CreditCompensation> credits = jdbc.query("""
-                SELECT c.id, c.documento_credito_id, c.importe -
-                       COALESCE((SELECT SUM(r.importe)
-                                   FROM dimension_tech.documentos_compensaciones_reversas r
-                                  WHERE r.compensacion_id = c.id), 0) AS disponible,
-                       c.moneda
-                  FROM dimension_tech.documentos_compensaciones c
-                  JOIN dimension_tech.documentos_cuenta_corriente doc
-                    ON doc.id = c.documento_deuda_id AND doc.venta_id = ?
-                 WHERE c.importe > COALESCE((SELECT SUM(r.importe)
-                                               FROM dimension_tech.documentos_compensaciones_reversas r
-                                              WHERE r.compensacion_id = c.id), 0)
-                 ORDER BY c.aplicado_en, c.id
-                 FOR UPDATE OF c
-                """, (rs,n) -> new CreditCompensation(rs.getObject("id", UUID.class),
-                rs.getObject("documento_credito_id", UUID.class), rs.getBigDecimal("disponible"),
-                rs.getString("moneda").trim()), sale.id());
-
-        List<RefundSource> sources = new ArrayList<>();
-        originals.stream().filter(p -> p.available().signum() > 0)
-                .forEach(p -> sources.add(new RefundSource(p, null, p.available())));
-        credits.stream().filter(c -> c.available().signum() > 0)
-                .forEach(c -> sources.add(new RefundSource(null, c, c.available())));
+        List<RefundSource> sources = loadRefundSources(sale.id());
         BigDecimal availableTotal = sources.stream().map(RefundSource::available)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (availableTotal.compareTo(refundAmount) < 0) {
