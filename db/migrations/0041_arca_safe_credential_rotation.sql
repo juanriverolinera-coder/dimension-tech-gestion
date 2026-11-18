@@ -10,8 +10,12 @@ ALTER TABLE dimension_tech.arca_instalacion_configuracion
 ALTER TABLE dimension_tech.arca_instalacion_configuracion
     ADD CONSTRAINT ck_arca_pending_secret_refs_pair CHECK (
         (certificado_pendiente_secret_ref IS NULL AND clave_privada_pendiente_secret_ref IS NULL)
-        OR (certificado_pendiente_secret_ref LIKE 'jceks://sha256/%'
-            AND clave_privada_pendiente_secret_ref LIKE 'jceks://sha256/%')
+        OR (
+            certificado_pendiente_secret_ref IS NOT NULL
+            AND clave_privada_pendiente_secret_ref IS NOT NULL
+            AND certificado_pendiente_secret_ref LIKE 'jceks://sha256/%'
+            AND clave_privada_pendiente_secret_ref LIKE 'jceks://sha256/%'
+        )
     );
 
 
