@@ -56,7 +56,9 @@ public class ArcaWsfeClient implements ArcaGateway {
         java.net.URI endpoint = java.net.URI.create(properties.wsfeUrl());
         String host = endpoint.getHost();
         if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
-                || !"wswhomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null) {
+                || !"wswhomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null
+                || (endpoint.getPort() != -1 && endpoint.getPort() != 443)
+                || endpoint.getQuery() != null || endpoint.getFragment() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Se bloqueó la conexión: WSFEv1 no apunta a homologación");
         }
