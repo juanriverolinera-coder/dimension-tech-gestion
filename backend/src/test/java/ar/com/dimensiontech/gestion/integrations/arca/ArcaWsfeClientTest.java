@@ -65,4 +65,20 @@ class ArcaWsfeClientTest {
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
         verifyNoInteractions(wsaa, secrets);
     }
+    @Test
+    void blocksProductionWsfeEndpointEvenWhenSandboxIsEnabled() {
+        var arca = new IntegrationProperties.Arca(true, "sandbox",
+                "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                "https://servicios1.afip.gov.ar/wsfev1/service.asmx",
+                "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT");
+        var productionEndpointClient = new ArcaWsfeClient(RestClient.builder(),
+                new IntegrationProperties(arca, null), secrets, wsaa);
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> productionEndpointClient.lastAuthorizedVoucher(1, 1));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.getStatusCode());
+        verifyNoInteractions(wsaa, secrets);
+    }
+
 }
