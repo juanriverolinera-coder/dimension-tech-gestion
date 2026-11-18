@@ -75,9 +75,9 @@ public class PointPosService {
                 rs -> { rs.next(); return null; }, key);
 
         List<Intent> prior = jdbc.query("""
-                SELECT op.id, op.importe, op.moneda, op.referencia_interna,
-                       op.clave_idempotencia, terminal.terminal_id_externo,
-                       terminal.orden_externa_id, sale.estado
+                SELECT op.id, sale.id AS sale_id, sale.caja_sesion_id, op.importe, op.moneda,
+                       op.referencia_interna, op.clave_idempotencia, terminal.terminal_id_externo,
+                       terminal.orden_externa_id, sale.estado, op.estado AS operation_state
                   FROM dimension_tech.ventas sale
                   JOIN dimension_tech.operaciones_pago op ON op.venta_id = sale.id
                   JOIN dimension_tech.terminal_operaciones terminal
@@ -87,7 +87,8 @@ public class PointPosService {
                 rs.getBigDecimal("importe"), rs.getString("moneda").trim(),
                 rs.getString("referencia_interna"), rs.getString("clave_idempotencia"),
                 rs.getString("terminal_id_externo"), rs.getString("orden_externa_id"),
-                null, null), key);
+                rs.getObject("sale_id", UUID.class), rs.getObject("caja_sesion_id", UUID.class),
+                rs.getString("operation_state")), key);
         if (!prior.isEmpty()) {
             String storedHash = jdbc.queryForObject(
                     "SELECT payload_hash FROM dimension_tech.ventas WHERE idempotencia = ?",
@@ -96,7 +97,13 @@ public class PointPosService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La clave de idempotencia ya fue usada con otros datos");
             }
-            return prior.get(0);
+            if ("ANULADA".equalsIgnoreCase(prior.saleState())
+                    || "CANCELADA".equalsIgnoreCase(prior.operationState())
+                    || "RECHAZADA".equalsIgnoreCase(prior.operationState())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La operación Point ya fue cancelada o rechazada y no puede reintentarse");
+            }
+            return prior;
         }
 
         CashScope cash = jdbc.query("""
@@ -275,7 +282,7 @@ public class PointPosService {
                 saleId, command.cashSessionId());
         audit(actor.userId(), "VENTA_POINT_PENDIENTE", saleId);
         return new Intent(operationId, total, cash.currency(), saleNumber, providerKey,
-                selectedTerminal.terminalId(), null, saleId, command.cashSessionId());
+                selectedTerminal.terminalId(), null, saleId, command.cashSessionId(), "PENDIENTE_CONFIRMACION");
     }
 
     private void reserveStock(UUID actorId, UUID saleId, UUID detailId, UUID warehouseId, PricedLine line) {
@@ -405,9 +412,10 @@ public class PointPosService {
                          BigDecimal available, long version) {}
     private record Intent(UUID operationId, BigDecimal amount, String currency, String externalReference,
                           String providerIdempotencyKey, String terminalId, String providerOrderId,
-                          UUID saleId, UUID cashSessionId) {
+                          UUID saleId, UUID cashSessionId, String operationState) {
+        String saleState() { return "PENDIENTE_PAGO"; }
         Intent withOrder(String id) { return new Intent(operationId, amount, currency, externalReference,
-                providerIdempotencyKey, terminalId, id, saleId, cashSessionId); }
+                providerIdempotencyKey, terminalId, id, saleId, cashSessionId, operationState); }
     }
     public record LineInput(UUID productId, BigDecimal quantity) {}
     public record StartCommand(UUID cashSessionId, UUID warehouseId, UUID customerId,
