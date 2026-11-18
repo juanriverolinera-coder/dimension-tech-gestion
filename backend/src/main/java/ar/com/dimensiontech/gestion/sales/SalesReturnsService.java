@@ -70,11 +70,15 @@ public class SalesReturnsService {
             }
             ReturnLine line = loadReturnLine(saleId, input);
             BigDecimal already = returnedQuantity(input.saleDetailId());
-            if (already.add(input.quantity()).compareTo(line.soldQuantity()) > 0) {
+            BigDecimal alreadyAmount = returnedAmount(input.saleDetailId());
+            BigDecimal remainingQuantity = line.soldQuantity().subtract(already);
+            if (input.quantity().compareTo(remainingQuantity) > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "La cantidad devuelta supera la cantidad vendida");
             }
-            BigDecimal lineAmount = line.subtotal().multiply(input.quantity())
-                    .divide(line.soldQuantity(), 2, RoundingMode.HALF_UP);
+            BigDecimal lineAmount = input.quantity().compareTo(remainingQuantity) == 0
+                    ? line.subtotal().subtract(alreadyAmount).setScale(2, RoundingMode.HALF_UP)
+                    : line.subtotal().multiply(input.quantity())
+                            .divide(line.soldQuantity(), 2, RoundingMode.HALF_UP);
             lines.add(new ReturnLine(line.detailId(), line.productId(), line.warehouseId(),
                     line.description(), line.sku(), line.quantity(), line.subtotal(),
                     line.cost(), line.currency(), line.controlsStock(), input.quantity(),
@@ -431,6 +435,29 @@ public class SalesReturnsService {
                 rs.getBoolean("controla_stock"), input.quantity(), BigDecimal.ZERO, input.productCondition()),
                 input.saleDetailId(), saleId).stream().findFirst().orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.BAD_REQUEST, "El renglón no pertenece a esta venta"));
+    }
+
+    static BigDecimal calculateReturnAmount(BigDecimal lineSubtotal, BigDecimal soldQuantity,
+                                             BigDecimal alreadyReturnedQuantity, BigDecimal alreadyReturnedAmount,
+                                             BigDecimal returnQuantity) {
+        BigDecimal remainingQuantity = soldQuantity.subtract(alreadyReturnedQuantity);
+        if (returnQuantity.signum() <= 0 || returnQuantity.compareTo(remainingQuantity) > 0) {
+            throw new IllegalArgumentException("Cantidad devuelta inválida");
+        }
+        if (returnQuantity.compareTo(remainingQuantity) == 0) {
+            return lineSubtotal.subtract(alreadyReturnedAmount).setScale(2, RoundingMode.HALF_UP);
+        }
+        return lineSubtotal.multiply(returnQuantity).divide(soldQuantity, 2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal returnedAmount(UUID saleDetailId) {
+        BigDecimal value = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(vdd.importe_reintegrado), 0)
+                  FROM dimension_tech.ventas_devoluciones_detalles vdd
+                  JOIN dimension_tech.ventas_devoluciones vd ON vd.id = vdd.devolucion_id
+                 WHERE vdd.venta_detalle_id = ? AND vd.estado = 'EJECUTADA'
+                """, BigDecimal.class, saleDetailId);
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     private BigDecimal returnedQuantity(UUID saleDetailId) {
