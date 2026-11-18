@@ -44,9 +44,10 @@ public class ArcaInstallationCredentialService {
         String privateKeyPem = new String(privateKeyBytes, StandardCharsets.UTF_8);
         String scope = "installation:default:arca:homologacion";
         String suffix = UUID.randomUUID().toString();
-        String certificateRef = secrets.put(scope, "certificate-" + suffix, certificatePem);
+        String certificateRef = null;
         String privateKeyRef = null;
         try {
+            certificateRef = secrets.put(scope, "certificate-" + suffix, certificatePem);
             privateKeyRef = secrets.put(scope, "private-key-" + suffix, privateKeyPem);
             int updated = jdbc.update("""
                     UPDATE dimension_tech.arca_instalacion_configuracion
@@ -77,7 +78,7 @@ public class ArcaInstallationCredentialService {
                     certificate.getNotAfter().toInstant().toString(), true, false,
                     "PENDIENTE_VERIFICACION");
         } catch (RuntimeException ex) {
-            secrets.delete(certificateRef);
+            if (certificateRef != null) secrets.delete(certificateRef);
             if (privateKeyRef != null) secrets.delete(privateKeyRef);
             throw ex;
         } finally {
