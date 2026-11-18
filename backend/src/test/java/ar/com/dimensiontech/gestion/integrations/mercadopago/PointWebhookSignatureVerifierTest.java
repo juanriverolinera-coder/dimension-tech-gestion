@@ -20,7 +20,7 @@ class PointWebhookSignatureVerifierTest {
         var verifier = new PointWebhookSignatureVerifier(properties, ref -> SECRET);
         String dataId = "123456789";
         String requestId = "request-abc";
-        String timestamp = "1700000000";
+        String timestamp = Long.toString(java.time.Instant.now().getEpochSecond());
         String manifest = "id:" + dataId + ";request-id:" + requestId + ";ts:" + timestamp + ";";
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
