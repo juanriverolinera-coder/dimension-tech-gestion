@@ -33,7 +33,9 @@ public class SalesService {
     public Sale createCashSale(SessionUser actor, CreateSale command) {
         if (command == null || command.cashSessionId() == null || command.warehouseId() == null
                 || command.customerId() == null || command.lines() == null || command.lines().isEmpty()
-                || ((command.payments() == null || command.payments().isEmpty()) && command.paymentMethodId() == null)) {
+                || ((command.payments() == null || command.payments().isEmpty()) && command.paymentMethodId() == null
+                    && (command.creditDocumentId() == null || command.creditAmount() == null
+                        || command.creditAmount().signum() <= 0))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sesión de caja, depósito, pagos y renglones son obligatorios");
         }
         for (SaleLineInput line : command.lines()) {
@@ -105,6 +107,22 @@ public class SalesService {
         BigDecimal taxes = BigDecimal.ZERO.setScale(2);
         BigDecimal total = subtotal.subtract(discounts).add(taxes).setScale(2, RoundingMode.HALF_UP);
         if (total.signum() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El total de venta debe ser mayor a cero");
+        BigDecimal creditApplied = command.creditAmount() == null
+                ? BigDecimal.ZERO.setScale(2) : command.creditAmount().setScale(2, RoundingMode.HALF_UP);
+        if (creditApplied.signum() < 0 || creditApplied.compareTo(total) > 0
+                || (creditApplied.signum() > 0 && command.creditDocumentId() == null)
+                || (creditApplied.signum() == 0 && command.creditDocumentId() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Aplicación de saldo a favor inválida");
+        }
+        CreditDocument credit = creditApplied.signum() > 0
+                ? loadCreditDocumentForUpdate(command.creditDocumentId(), command.customerId(), cash.currency())
+                : null;
+        BigDecimal creditAvailable = credit == null ? BigDecimal.ZERO
+                : credit.amount().subtract(credit.applied());
+        if (creditApplied.compareTo(creditAvailable) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El saldo a favor disponible es insuficiente");
+        }
+        BigDecimal amountDue = total.subtract(creditApplied).setScale(2, RoundingMode.HALF_UP);
 
         UUID saleId = UUID.randomUUID();
         String number = "V-" + saleId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
@@ -145,10 +163,29 @@ public class SalesService {
                 VALUES (?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pagado', ?)
                 """, documentId, command.customerId(), saleId, number, actor.userId(),
                 LocalDate.now(), total, cash.currency(), Timestamp.from(now));
+        if (creditApplied.signum() > 0) {
+            String compensationKey = "sale-credit-" + keyDigest(key);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.documentos_compensaciones
+                        (id, documento_credito_id, documento_deuda_id, importe, moneda,
+                         referencia_tipo, referencia_id, idempotencia, aplicado_por, aplicado_en)
+                    VALUES (?, ?, ?, ?, ?, 'VENTA', ?, ?, ?, ?)
+                    """, UUID.randomUUID(), credit.id(), documentId, creditApplied, cash.currency(),
+                    saleId, compensationKey, actor.userId(), Timestamp.from(now));
+            if (creditAvailable.compareTo(creditApplied) == 0) {
+                jdbc.update("UPDATE dimension_tech.documentos_cuenta_corriente SET estado = 'consumido' WHERE id = ?",
+                        credit.id());
+            }
+        }
 
-        List<PaymentAllocationInput> requestedPayments = command.payments() == null || command.payments().isEmpty()
-                ? List.of(new PaymentAllocationInput(command.paymentMethodId(), total))
-                : command.payments();
+        List<PaymentAllocationInput> requestedPayments;
+        if (command.payments() != null && !command.payments().isEmpty()) {
+            requestedPayments = command.payments();
+        } else if (command.paymentMethodId() != null && amountDue.signum() > 0) {
+            requestedPayments = List.of(new PaymentAllocationInput(command.paymentMethodId(), amountDue));
+        } else {
+            requestedPayments = List.of();
+        }
         BigDecimal paymentTotal = BigDecimal.ZERO.setScale(2);
         java.util.Set<UUID> paymentMethods = new java.util.HashSet<>();
         List<ResolvedPayment> resolvedPayments = new ArrayList<>();
@@ -169,8 +206,8 @@ public class SalesService {
             resolvedPayments.add(new ResolvedPayment(method, accountId, allocation.amount().setScale(2, RoundingMode.HALF_UP)));
             paymentTotal = paymentTotal.add(allocation.amount());
         }
-        if (paymentTotal.compareTo(total) != 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La suma de los medios de pago debe coincidir exactamente con el total de la venta");
+        if (paymentTotal.compareTo(amountDue) != 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La suma de los medios de pago debe coincidir con el saldo pendiente después del saldo a favor");
         }
         int paymentIndex = 0;
         for (ResolvedPayment allocation : resolvedPayments) {
@@ -314,6 +351,31 @@ public class SalesService {
         if (count == null || count == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El depósito no pertenece a la sucursal o está inactivo");
     }
 
+    private CreditDocument loadCreditDocumentForUpdate(UUID documentId, UUID customerId, String currency) {
+        List<CreditDocument> rows = jdbc.query("""
+                SELECT id, cliente_id, importe_original, moneda, estado
+                  FROM dimension_tech.documentos_cuenta_corriente
+                 WHERE id = ? AND tipo = 'credito_cliente'
+                 FOR UPDATE
+                """, (rs, row) -> new CreditDocument(rs.getObject("id", UUID.class),
+                rs.getObject("cliente_id", UUID.class), rs.getBigDecimal("importe_original"),
+                rs.getString("moneda").trim(), rs.getString("estado")), documentId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Saldo a favor inexistente");
+        CreditDocument credit = rows.get(0);
+        if (customerId == null || !customerId.equals(credit.customerId())
+                || !currency.equalsIgnoreCase(credit.currency())
+                || !"vigente".equalsIgnoreCase(credit.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El saldo a favor no corresponde al cliente, moneda o estado de la operación");
+        }
+        BigDecimal applied = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(importe), 0)
+                  FROM dimension_tech.documentos_compensaciones
+                 WHERE documento_credito_id = ?
+                """, BigDecimal.class, documentId);
+        return new CreditDocument(credit.id(), credit.customerId(), credit.amount(),
+                credit.currency(), credit.state(), applied == null ? BigDecimal.ZERO : applied);
+    }
+
     private UUID loadConfiguredPaymentAccount(UUID paymentMethodId, UUID branchId, String currency) {
         List<UUID> rows = jdbc.query("""
                 SELECT mpc.cuenta_tesoreria_id
@@ -373,7 +435,9 @@ public class SalesService {
 
     private String payloadHash(CreateSale command) {
         StringBuilder value = new StringBuilder().append(command.cashSessionId()).append('|')
-                .append(command.warehouseId()).append('|').append(command.customerId()).append('|');
+                .append(command.warehouseId()).append('|').append(command.customerId()).append('|')
+                .append(command.creditDocumentId()).append('|')
+                .append(command.creditAmount() == null ? "0" : command.creditAmount().stripTrailingZeros().toPlainString()).append('|');
         if (command.payments() == null || command.payments().isEmpty()) {
             value.append(command.paymentMethodId());
         } else {
@@ -420,6 +484,12 @@ public class SalesService {
     }
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
+    private record CreditDocument(UUID id, UUID customerId, BigDecimal amount, String currency,
+                                  String state, BigDecimal applied) {
+        private CreditDocument(UUID id, UUID customerId, BigDecimal amount, String currency, String state) {
+            this(id, customerId, amount, currency, state, BigDecimal.ZERO);
+        }
+    }
     private record CashScope(UUID boxId, String state, String currency, UUID branchId) {}
     private record PaymentMethod(UUID id, String code, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
     private record ResolvedPayment(PaymentMethod method, UUID accountId, BigDecimal amount) {}
@@ -435,10 +505,15 @@ public class SalesService {
     public record PaymentAllocationInput(UUID paymentMethodId, BigDecimal amount) {}
     public record CreateSale(UUID cashSessionId, UUID warehouseId, UUID customerId,
                              UUID paymentMethodId, String idempotencyKey, List<SaleLineInput> lines,
-                             List<PaymentAllocationInput> payments) {
+                             List<PaymentAllocationInput> payments, UUID creditDocumentId, BigDecimal creditAmount) {
         public CreateSale(UUID cashSessionId, UUID warehouseId, UUID customerId,
                           UUID paymentMethodId, String idempotencyKey, List<SaleLineInput> lines) {
-            this(cashSessionId, warehouseId, customerId, paymentMethodId, idempotencyKey, lines, null);
+            this(cashSessionId, warehouseId, customerId, paymentMethodId, idempotencyKey, lines, null, null, null);
+        }
+        public CreateSale(UUID cashSessionId, UUID warehouseId, UUID customerId,
+                          UUID paymentMethodId, String idempotencyKey, List<SaleLineInput> lines,
+                          List<PaymentAllocationInput> payments) {
+            this(cashSessionId, warehouseId, customerId, paymentMethodId, idempotencyKey, lines, payments, null, null);
         }
     }
     public record SaleLine(UUID id, UUID productId, String description, String sku,
