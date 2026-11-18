@@ -4,40 +4,39 @@ Fecha de revisión: 2026-11-18.
 
 ## Estado real
 
-Esta rama incorpora la base de integración sandbox, recepción durable de notificaciones y un trabajador programado que consulta la orden en Mercado Pago antes de marcar el evento como procesado.
+Esta rama incorpora la recepción durable de notificaciones, el trabajador programado y la base de conciliación de cobros Point. La confirmación del proveedor solo genera movimientos cuando la orden coincide con el cobro interno y el proveedor informa el estado final acreditado.
 
-**Las integraciones no están terminadas ni deben habilitarse en una instalación real.** No se crean movimientos de cobro, caja o tesorería desde el webhook; esa conexión queda para el siguiente bloque y requiere validar la operación interna completa.
+**El circuito completo de inicio de venta, reserva de stock y creación de orden Point todavía no está terminado.** No habilitar una instalación real ni considerar cerrada la integración.
 
 ## Mercado Pago Point
 
 Implementado:
-- Cliente HTTP para crear y consultar órdenes en `POST /v1/orders` y `GET /v1/orders/{id}`.
-- Header obligatorio `X-Idempotency-Key` al crear órdenes.
-- Validación inicial de importe, moneda, terminal y referencia externa al crear una orden.
+- Cliente HTTP para crear y consultar órdenes en POST /v1/orders y GET /v1/orders/{id}.
+- Header obligatorio X-Idempotency-Key al crear órdenes.
 - Verificación HMAC-SHA256 del manifiesto, comparación en tiempo constante y ventana de antigüedad de cinco minutos.
 - Endpoint sandbox de recepción: valida firma, contrasta el ID del query con el cuerpo, limita el tamaño y guarda un payload saneado.
 - Inbox persistente con deduplicación por proveedor/cuenta/tipo/ID de evento, request ID y hash SHA-256.
-- Worker programado: reclama lotes con `FOR UPDATE SKIP LOCKED`, usa lease temporal, recupera eventos cuyo trabajador dejó de renovar el bloqueo, consulta la orden al proveedor y verifica que el ID coincida.
-- Reintentos exponenciales: comienza en 5 segundos, duplica el intervalo y limita la espera a 15 minutos; máximo 10 intentos. Luego el evento queda en estado `fallido` para revisión.
+- Worker programado: reclama lotes con FOR UPDATE SKIP LOCKED, usa lease temporal, recupera eventos abandonados y consulta la orden al proveedor.
+- Conciliación contra operación interna: cuenta, ambiente, referencia, orden externa, terminal, importe y moneda deben coincidir.
+- Solo un estado de orden processed con detalle accredited habilita el asiento financiero.
+- Servicio transaccional de confirmación: aplica el pago al documento de venta, confirma la operación, registra un ingreso bruto de tesorería y el movimiento de caja. Usa bloqueo de fila e índice único por operación para impedir doble acreditación.
+- Las ventas con saldo aún no cubierto permanecen PENDIENTE_PAGO; solo se confirman al cubrir el total con pagos y compensaciones.
+- La sesión de caja no puede cerrarse si tiene operaciones Point en PENDIENTE_CONFIRMACION o RESULTADO_INCIERTO; la protección existe tanto en servicio como en trigger de base de datos.
+- Reintentos exponenciales desde 5 segundos hasta 15 minutos, máximo 10 intentos; luego el evento queda fallido.
 
-Límites deliberados de esta entrega:
-- El worker **no confirma pagos ni genera movimientos** en caja o tesorería.
-- Todavía no compara la orden consultada contra la operación interna, terminal configurada, referencia, importe y moneda; requiere completar la persistencia de órdenes y su vínculo.
-- El estado actual del proveedor se consulta para reconciliar la notificación, pero la conexión financiera queda separada para evitar acreditar fondos con datos incompletos.
-
-Pendiente antes de cerrar:
-- Persistencia transaccional de órdenes Point y vínculo con `operaciones_pago` / `terminal_operaciones`.
-- Validación completa de cuenta, terminal, referencia, moneda, importe y estado de cada transacción antes de cualquier confirmación financiera.
-- Aplicación idempotente del cobro confirmado a pagos y tesorería; evitar duplicar ingresos en caja.
-- Cancelaciones y reembolsos con idempotencia y trazabilidad.
-- Conciliación de cobros, comisiones y liquidaciones.
-- Pruebas de contrato con respuestas oficiales anonimizadas y ejecución contra usuario/terminal de prueba.
-- Confirmar que el modelo de terminal disponible está habilitado para la API Orders Point de la cuenta instalada.
+Todavía no implementado:
+- Flujo POS para crear una venta pendiente, reservar stock y crear la operación de pago Point asociada.
+- Creación de orden remota después de persistir la intención local, con recuperación segura si la llamada externa queda en resultado incierto.
+- Liberación de reservas al cancelar o vencer una orden, con política de expiración y trazabilidad.
+- Manejo explícito de estados rechazado, cancelado, expirado y contracargo; los estados no acreditados no se contabilizan.
+- Revisión de la semántica exacta de notificaciones Point con contrato de homologación del modelo de terminal utilizado.
+- Conciliación de comisiones, retenciones y liquidaciones.
+- Pruebas de contrato con respuestas oficiales anonimizadas y ejecución contra cuenta/terminal de prueba.
 
 ## ARCA WSAA / WSFEv1
 
 Implementado:
-- Contrato interno `ArcaGateway` para consultar último comprobante, autorizar y consultar un comprobante.
+- Contrato interno ArcaGateway para consultar último comprobante, autorizar y consultar un comprobante.
 - Configuración separada de homologación/producción, desactivada por defecto.
 - Referencias externas para certificado, clave privada y CUIT; no se incorporan datos reales al repositorio.
 
@@ -55,21 +54,26 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 ## Lista de trabajo pendiente
 
 ### Prioridad 1 — Mercado Pago Point
-- [ ] Implementar el repositorio/servicio transaccional para órdenes Point y vincular operación interna, terminal y proveedor.
+- [ ] Implementar el flujo POS de venta pendiente, validación de permisos y reserva de stock antes de enviar la orden Point.
+- [ ] Persistir la intención local y la clave idempotente antes de llamar al proveedor; recuperar el caso de timeout sin crear órdenes duplicadas.
 - [x] Implementar endpoint sandbox de recepción Point con verificación HMAC, contraste query/cuerpo, límite de tamaño y payload saneado.
 - [x] Persistir notificaciones verificadas en el inbox existente con deduplicación, request ID y hash SHA-256.
 - [x] Implementar worker asíncrono con bloqueo concurrente, reintentos escalonados y recuperación de eventos abandonados.
-- [ ] Validar la orden consultada contra cuenta, terminal, referencia, moneda, importe y estado antes de confirmar el cobro.
-- [ ] Conectar el cobro confirmado con pagos y tesorería mediante una operación idempotente y auditable.
-- [ ] Implementar cancelaciones y reembolsos con idempotencia y trazabilidad.
-- [ ] Conciliar cobros, comisiones y liquidaciones; evitar duplicar ingresos en caja.
-- [ ] Agregar pruebas de contrato, fallos de proveedor, reintentos, eventos duplicados y tardíos.
+- [x] Conciliar orden con cuenta, ambiente, referencia, terminal, importe, moneda y estado acreditado antes de asentar el cobro.
+- [x] Conectar la confirmación con pagos, aplicación a la venta, tesorería y caja con bloqueo e idempotencia.
+- [x] Bloquear el cierre de caja cuando existan cobros Point pendientes o con resultado incierto.
+- [ ] Implementar cancelación, expiración y liberación de reservas con trazabilidad.
+- [ ] Implementar estados rechazado, cancelado, expirado y contracargo sin registrar ingresos indebidos.
+- [ ] Conciliar cobros, comisiones y liquidaciones.
+- [ ] Agregar pruebas de contrato, fallos de proveedor, timeout de creación, eventos duplicados y tardíos, pagos parciales y caja.
 
 Base de datos preparada en esta rama:
-- Migración 0033 amplía el inbox existente, sin duplicar `webhook_eventos`.
+- Migración 0033 amplía el inbox existente, sin duplicar webhook_eventos.
 - Prueba SQL 0019 verifica columnas, restricciones e índices del procesamiento durable.
 - Prueba SQL 0020 simula el reclamo inicial, vencimiento del lease, recuperación por otro worker y cierre del evento.
-- CI ejecuta ambas pruebas sobre PostgreSQL 16.
+- Migración 0034 vincula operaciones de pago con venta/sesión de caja y agrega protección de cierre.
+- Prueba SQL 0021 verifica los vínculos y la existencia del trigger de protección.
+- CI ejecuta las pruebas SQL sobre PostgreSQL 16.
 
 ### Prioridad 2 — ARCA
 - [ ] Implementar WSAA LoginCms con certificado X.509, firma CMS y caché/renovación segura del Ticket de Acceso.
