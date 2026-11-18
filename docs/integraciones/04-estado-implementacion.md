@@ -17,6 +17,7 @@ Implementado:
 - Endpoint sandbox de recepción: valida firma, contrasta el ID del query con el cuerpo, limita el tamaño y guarda un payload saneado.
 - Inbox persistente con deduplicación por proveedor/cuenta/tipo/ID de evento, request ID y hash SHA-256.
 - Worker programado: reclama lotes con FOR UPDATE SKIP LOCKED, usa lease temporal, recupera eventos abandonados y consulta la orden al proveedor.
+- Reconciliador periódico de órdenes Point pendientes: recupera webhooks no recibidos, vuelve a crear con la misma clave si el resultado de creación quedó incierto y reintenta cancelaciones con la clave ya persistida.
 - Conciliación contra operación interna: cuenta, ambiente, referencia, orden externa, terminal, importe y moneda deben coincidir.
 - Solo un estado de orden processed con detalle accredited habilita el asiento financiero.
 - Servicio transaccional de confirmación: aplica el pago al documento de venta, confirma la operación, consume las reservas de inventario vinculadas a cada renglón, registra un ingreso bruto de tesorería y el movimiento de caja. Usa bloqueo de filas e idempotencia para impedir doble consumo/acreditación.
@@ -67,6 +68,7 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 - [x] Bloquear el cierre de caja cuando existan cobros Point pendientes o con resultado incierto.
 - [x] Procesar estados finales canceled, failed y expired; liberar reservas y anular venta pendiente sin registrar ingresos.
 - [x] Implementar solicitud de cancelación remota idempotente, con espera de confirmación asíncrona cuando la orden ya llegó a la terminal.
+- [x] Implementar reconciliación periódica de órdenes pendientes y recuperación de creación/cancelación con la misma clave idempotente.
 - [ ] Implementar una política configurable de vencimiento local y flujo contable de contracargos.
 - [ ] Conciliar cobros, comisiones y liquidaciones.
 - [ ] Completar pruebas de integración del recorrido POS → reserva → orden → acreditación → consumo de stock → aplicación del pago → tesorería → caja, incluyendo timeout, repetición de clave, concurrencia, eventos duplicados/tardíos y cancelación.
