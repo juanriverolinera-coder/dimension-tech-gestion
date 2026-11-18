@@ -32,7 +32,8 @@ class FullSchemaSmokeTest {
                     "presupuestos", "presupuesto_versiones", "ordenes_compra",
                     "compras_recepciones", "cajas", "caja_sesiones", "tesoreria_movimientos",
                     "ventas", "ventas_detalles", "ventas_devoluciones", "ventas_devoluciones_detalles",
-                    "ventas_devoluciones_pagos", "operaciones_pago", "documentos_cuenta_corriente",
+                    "ventas_devoluciones_pagos", "ventas_cambios", "ventas_cambios_detalles",
+                    "documentos_compensaciones", "operaciones_pago", "documentos_cuenta_corriente",
                     "proveedores", "proveedor_contactos", "proveedor_facturas",
                     "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",
                     "conciliaciones_bancarias", "conciliaciones_bancarias_detalles")) {
@@ -49,6 +50,8 @@ class FullSchemaSmokeTest {
                     new String[]{"tesoreria_movimientos", "idempotencia"},
                     new String[]{"ventas", "idempotencia"},
                     new String[]{"ventas", "payload_hash"},
+                    new String[]{"ventas_cambios", "payload_hash"},
+                    new String[]{"documentos_compensaciones", "idempotencia"},
                     new String[]{"caja_movimientos", "medio_pago_id"},
                     new String[]{"proveedor_facturas", "estado_validacion"},
                     new String[]{"proveedor_facturas", "fecha_vencimiento"},
@@ -93,7 +96,10 @@ class FullSchemaSmokeTest {
                     "ck_reserva_inventario_liberacion",
                     "ck_inventario_devoluciones_tipo_origen",
                     "ck_ventas_devoluciones_tipo_reintegro",
-                    "ck_ventas_devoluciones_detalles_cantidad_importe")) {
+                    "ck_ventas_devoluciones_detalles_cantidad_importe",
+                    "ck_documentos_compensaciones_importe",
+                    "ck_ventas_cambios_balance",
+                    "ck_ventas_cambios_detalles_tipo")) {
                 assertTrue(constraintExists(connection, constraint),
                         "Falta constraint " + constraint);
             }
@@ -117,7 +123,9 @@ class FullSchemaSmokeTest {
                     "ix_caja_movimientos_sesion_medio",
                     "uq_caja_cierres_detalle_medio",
                     "uq_ventas_devoluciones_pagos_idempotencia",
-                    "uq_ventas_devoluciones_pagos_reintegro")) {
+                    "uq_ventas_devoluciones_pagos_reintegro",
+                    "uq_documentos_compensaciones_idempotencia",
+                    "uq_ventas_cambios_idempotencia")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }
