@@ -49,6 +49,16 @@ El archivo `frontend/prototipos/configuracion-inicial-arca.html` es una maqueta 
 
 **Alcance todavía pendiente:** verificación remota real WSAA/WSFEv1, comparación del CUIT del certificado con el CUIT fiscal, renovación con retiro seguro de versiones anteriores y conexión del bloqueo de emisión al estado de esta nueva configuración. Por eso la interfaz sigue siendo prototipo y no se deben cargar credenciales reales. La capa JCEKS aún requiere ejecución de CI y validación en el sistema operativo de instalación antes de considerarse lista para producción.
 
+## Verificación remota y bloqueo de emisión incorporados
+
+- `POST /api/v1/admin/integrations/arca/verify`: recupera certificado y clave desde el almacén local, comprueba vigencia y CUIT del titular, solicita un ticket WSAA nuevo con el servicio `wsfe` y consulta `FECompUltimoAutorizado` en WSFEv1 para el punto de venta configurado.
+- La conexión queda limitada a HTTPS y a los hosts oficiales exactos de homologación (`wsaahomo.afip.gov.ar` y `wswhomo.afip.gov.ar`). No se permite elegir una URL libre ni usar producción.
+- Una verificación correcta deja `estado=VERIFICADA` y registra fecha y auditoría, pero mantiene `emision_habilitada=FALSE`.
+- `POST /api/v1/admin/integrations/arca/issuance/enable` habilita emisión solo en homologación, tras una acción explícita de un administrador y si certificado, CUIT, clave, WSAA, WSFEv1 y vencimiento están correctos.
+- `POST /api/v1/admin/integrations/arca/issuance/disable` vuelve a bloquearla inmediatamente.
+- `ArcaFiscalIssuanceService` comprueba nuevamente la habilitación y todas las condiciones antes de reservar un número y antes de enviar un comprobante. Si falta una condición, devuelve conflicto y no contacta a FECAESolicitar.
+- La restricción SQL impide habilitar emisión si no están completas las verificaciones, el CUIT no coincide o no existen referencias a las credenciales. Producción sigue excluida por restricción de base de datos.
+
 ## Contrato backend restante
 - `GET /api/v1/admin/integrations/arca/configuration`: devolver estado y metadatos no sensibles; nunca devolver secretos ni material privado.
 - `PUT /api/v1/admin/integrations/arca/configuration`: guardar datos fiscales, punto de venta y ambiente permitido.
