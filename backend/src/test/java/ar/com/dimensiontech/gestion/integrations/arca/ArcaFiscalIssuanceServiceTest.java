@@ -37,7 +37,7 @@ class ArcaFiscalIssuanceServiceTest {
     void rejectsMismatchBetweenOperationKeyAndGatewayPayload() {
         var command = new ArcaGateway.AuthorizeVoucher("different-key", 1, 1, 1, 1,
                 java.time.LocalDate.of(2026, 11, 18), "PES", java.math.BigDecimal.ONE,
-                "1", "80", "20111111112",
+                "A", "1", "80", "20111111112",
                 java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
                 java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
                 java.util.List.of());
