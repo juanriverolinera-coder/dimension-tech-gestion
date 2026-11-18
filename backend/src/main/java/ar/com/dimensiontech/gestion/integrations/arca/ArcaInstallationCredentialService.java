@@ -45,12 +45,12 @@ public class ArcaInstallationCredentialService {
             PrivateKey privateKey = parsePrivateKey(privateKeyBytes);
             verifyPair(certificate, privateKey);
 
-            Integer configured = jdbc.queryForObject("""
-                    SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
+            java.util.List<Integer> configured = jdbc.query("""
+                    SELECT id FROM dimension_tech.arca_instalacion_configuracion
                      WHERE id = 1 AND cuit_emisor IS NOT NULL AND punto_venta IS NOT NULL
                      FOR UPDATE
-                    """, Integer.class);
-            if (configured == null || configured != 1) {
+                    """, (rs, n) -> rs.getInt(1));
+            if (configured.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Primero guardá los datos fiscales antes de cargar el certificado");
             }
