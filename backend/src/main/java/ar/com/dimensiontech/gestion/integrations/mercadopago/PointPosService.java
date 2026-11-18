@@ -31,14 +31,17 @@ public class PointPosService {
     private final AuthService auth;
     private final IntegrationProperties.MercadoPago properties;
     private final PointOrderGateway gateway;
+    private final PointPaymentSettlementService settlement;
     private final TransactionTemplate tx;
 
     public PointPosService(JdbcTemplate jdbc, AuthService auth, IntegrationProperties properties,
-            PointOrderGateway gateway, PlatformTransactionManager transactionManager) {
+            PointOrderGateway gateway, PointPaymentSettlementService settlement,
+            PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.properties = properties.mercadoPago();
         this.gateway = gateway;
+        this.settlement = settlement;
         this.tx = new TransactionTemplate(transactionManager);
     }
 
@@ -46,7 +49,8 @@ public class PointPosService {
         requireSandbox();
         Intent intent = tx.execute(status -> persistIntent(actor, command));
         if (intent == null) throw new IllegalStateException("No se pudo persistir la intención Point");
-        if (intent.providerOrderId() != null) return result(intent, "PENDIENTE_CONFIRMACION");
+        if ("CONFIRMADA".equalsIgnoreCase(intent.operationState())) return result(intent, "CONFIRMADA");
+        if (intent.providerOrderId() != null) return result(intent, intent.operationState());
         try {
             PointOrderGateway.PointOrder order = gateway.create(new PointOrderGateway.CreatePointOrder(
                     intent.operationId(), intent.terminalId(), intent.amount(), intent.currency(),
@@ -60,6 +64,14 @@ public class PointPosService {
             }
             tx.executeWithoutResult(status -> attachOrder(intent, order));
             Intent attached = intent.withOrder(order.id());
+            if ("processed".equalsIgnoreCase(order.status())
+                    && "accredited".equalsIgnoreCase(order.statusDetail())) {
+                settlement.confirm(intent.operationId(), properties.accountReference(), order);
+                return result(attached, "CONFIRMADA");
+            }
+            if (settlement.resolveFinalNonPayment(intent.operationId(), properties.accountReference(), order)) {
+                return result(attached, "CANCELADA");
+            }
             return result(attached, "PENDIENTE_CONFIRMACION");
         } catch (RuntimeException failure) {
             tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
