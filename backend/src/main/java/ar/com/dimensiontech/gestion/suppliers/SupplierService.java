@@ -158,13 +158,14 @@ public class SupplierService {
              WHERE id = ?
             """, actor.userId(), invoiceId);
         UUID documentId = UUID.randomUUID();
+        String payableDocumentNumber = "PF-" + invoiceId.toString().replace("-", "").substring(0, 29);
         jdbc.update("""
             INSERT INTO dimension_tech.documentos_cuenta_corriente
                 (id, tipo, proveedor_id, proveedor_factura_id, numero_documento,
                  creado_por, fecha_emision, fecha_vencimiento, importe_original,
                  moneda, estado, creado_en)
             VALUES (?, 'deuda_proveedor', ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now())
-            """, documentId, invoice.supplierId(), invoiceId, "PF-" + invoiceId,
+            """, documentId, invoice.supplierId(), invoiceId, payableDocumentNumber,
                 actor.userId(), invoice.issueDate(), invoice.dueDate(), invoice.total(), invoice.currency());
         audit(actor, "FACTURA_PROVEEDOR_VALIDADA", "proveedor_facturas", invoiceId);
         return getInvoiceInternal(invoiceId);
@@ -262,9 +263,12 @@ public class SupplierService {
     public SupplierPayment confirmPayment(SessionUser actor, UUID paymentId, ConfirmPayment c) {
         auth.requireAdministrator(actor);
         if (c == null || c.treasuryAccountId() == null || blank(c.externalReference())
-                || blank(c.idempotencyKey()) || c.idempotencyKey().length() > 128)
+                || c.externalReference().trim().length() > 128
+                || blank(c.idempotencyKey()) || c.idempotencyKey().trim().length() > 128)
             throw bad("Cuenta de tesorería, referencia externa y clave idempotente son obligatorias");
-        lockKey("SUPPLIER_PAYMENT_CONFIRM|" + c.idempotencyKey().trim());
+        String externalReference = c.externalReference().trim();
+        String confirmationKey = c.idempotencyKey().trim();
+        lockKey("SUPPLIER_PAYMENT_CONFIRM|" + confirmationKey);
         PaymentScope p = loadPaymentForUpdate(paymentId);
         String currency = p.currency().trim();
         List<ExistingPaymentOperation> existing = jdbc.query("""
@@ -274,11 +278,11 @@ public class SupplierService {
             """, (rs,n) -> new ExistingPaymentOperation(rs.getObject("id", UUID.class),
                 rs.getString("tipo_operacion"), rs.getObject("cuenta_tesoreria_id", UUID.class),
                 rs.getString("id_externo"), rs.getBigDecimal("importe"), rs.getString("moneda").trim()),
-            c.idempotencyKey().trim());
+            confirmationKey);
         if (!existing.isEmpty()) {
             ExistingPaymentOperation prior = existing.get(0);
             boolean sameOperation = matchesConfirmationReplay(p.operationId(), prior.id(),
-                    prior.type(), c.treasuryAccountId(), prior.accountId(), c.externalReference(),
+                    prior.type(), c.treasuryAccountId(), prior.accountId(), externalReference,
                     prior.externalReference(), p.amount(), prior.amount(), currency, prior.currency());
             if ("CONFIRMADO".equals(p.state()) && sameOperation) return paymentInternal(paymentId);
             throw conflict("La clave idempotente ya fue utilizada o el pago fue confirmado con otros datos");
@@ -301,8 +305,8 @@ public class SupplierService {
                  iniciado_en, confirmado_en, creado_por, creado_en, actualizado_en)
             VALUES (?, 'PAGO_PROVEEDOR', 'CONFIRMADA', ?, 'manual', 'produccion',
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, operationId, account.id(), c.externalReference(), "PP-" + paymentId,
-                c.idempotencyKey(), p.amount(), currency, Timestamp.from(now), Timestamp.from(now),
+            """, operationId, account.id(), externalReference, "PP-" + paymentId,
+                confirmationKey, p.amount(), currency, Timestamp.from(now), Timestamp.from(now),
                 actor.userId(), Timestamp.from(now), Timestamp.from(now));
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
@@ -388,15 +392,23 @@ public class SupplierService {
     @Transactional
     public Allocation reverseAllocation(SessionUser actor, UUID allocationId, String idempotencyKey) {
         auth.requireAdministrator(actor);
-        if (blank(idempotencyKey) || idempotencyKey.length() > 128)
+        if (blank(idempotencyKey) || idempotencyKey.trim().length() > 128)
             throw bad("Clave de idempotencia obligatoria");
-        lockKey(idempotencyKey);
-        List<Allocation> replay = jdbc.query("""
-            SELECT id, proveedor_pago_id, proveedor_factura_id, importe_aplicado, moneda
+        String reversalKey = idempotencyKey.trim();
+        lockKey(reversalKey);
+        List<ExistingReversal> replay = jdbc.query("""
+            SELECT id, proveedor_pago_id, proveedor_factura_id, importe_aplicado, moneda, reversa_de_id
               FROM dimension_tech.proveedor_pagos_aplicaciones WHERE idempotencia = ?
-            """, (rs,n) -> new Allocation(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-                rs.getObject(3, UUID.class), rs.getBigDecimal(4).negate(), rs.getString(5).trim()), idempotencyKey);
-        if (!replay.isEmpty()) return replay.get(0);
+            """, (rs,n) -> new ExistingReversal(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getObject(3, UUID.class), rs.getBigDecimal(4), rs.getString(5).trim(),
+                rs.getObject(6, UUID.class)), reversalKey);
+        if (!replay.isEmpty()) {
+            ExistingReversal prior = replay.get(0);
+            if (!allocationId.equals(prior.reversalOf()))
+                throw conflict("La clave de idempotencia ya fue utilizada para revertir otra aplicación");
+            return new Allocation(prior.id(), prior.paymentId(), prior.invoiceId(),
+                    prior.amount().negate(), prior.currency());
+        }
         List<OriginalAllocation> rows = jdbc.query("""
             SELECT a.id, a.proveedor_pago_id, a.proveedor_factura_id, a.importe_aplicado,
                    a.moneda, a.cuenta_corriente_aplicacion_id, a.reversa_de_id
@@ -435,7 +447,7 @@ public class SupplierService {
                  cuenta_corriente_aplicacion_id)
             VALUES (?, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?)
             """, reversalId, original.paymentId(), original.invoiceId(), original.amount(),
-                original.currency(), actor.userId(), allocationId, idempotencyKey,
+                original.currency(), actor.userId(), allocationId, reversalKey,
                 hash("REVERSA|" + allocationId), ccReversalId);
         BigDecimal balance = jdbc.queryForObject("""
             SELECT f.total - COALESCE((
@@ -619,6 +631,8 @@ public class SupplierService {
     private record TreasuryAccount(UUID id, String currency) {}
     private record ExistingPaymentOperation(UUID id, String type, UUID accountId,
                                             String externalReference, BigDecimal amount, String currency) {}
+    private record ExistingReversal(UUID id, UUID paymentId, UUID invoiceId, BigDecimal amount,
+                                    String currency, UUID reversalOf) {}
     private record OriginalAllocation(UUID id, UUID paymentId, UUID invoiceId, BigDecimal amount,
                                       String currency, UUID ccAllocationId, UUID reversalOf) {}
 }
