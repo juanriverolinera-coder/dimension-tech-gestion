@@ -340,12 +340,8 @@ public class ArcaWsfeClient implements ArcaGateway {
             Integer configured = jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
                      WHERE id = 1 AND ambiente = 'HOMOLOGACION'
-                       AND (
-                           (certificado_secret_ref IS NOT NULL AND clave_privada_secret_ref IS NOT NULL)
-                           OR
-                           (certificado_pendiente_secret_ref IS NOT NULL
-                            AND clave_privada_pendiente_secret_ref IS NOT NULL)
-                       )
+                       AND certificado_secret_ref IS NOT NULL
+                       AND clave_privada_secret_ref IS NOT NULL
                     """, Integer.class);
             installationConfigurationAvailable = configured != null && configured == 1;
         }
