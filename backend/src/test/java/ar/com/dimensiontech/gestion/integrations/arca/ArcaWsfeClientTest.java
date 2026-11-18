@@ -165,4 +165,77 @@ class ArcaWsfeClientTest {
         server.verify();
     }
 
+    @Test
+    void downloadsOfficialVatRatesFromArcaCatalog() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FEParamGetTiposIvaResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FEParamGetTiposIvaResult><ResultGet>
+                      <IvaTipo><Id>5</Id><Desc>21%</Desc><FchDesde>19940101</FchDesde></IvaTipo>
+                      <IvaTipo><Id>4</Id><Desc>10.5%</Desc><FchDesde>19940101</FchDesde></IvaTipo>
+                    </ResultGet></FEParamGetTiposIvaResult>
+                  </FEParamGetTiposIvaResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("<ar:FEParamGetTiposIva>")))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+
+        var catalog = client.vatRates();
+
+        assertEquals(2, catalog.size());
+        assertEquals(5, catalog.get(0).id());
+        assertEquals("21%", catalog.get(0).description());
+        server.verify();
+    }
+
+    @Test
+    void downloadsReceiverVatConditionsForVoucherClass() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FEParamGetCondicionIvaReceptorResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FEParamGetCondicionIvaReceptorResult><ResultGet>
+                      <CondicionIvaReceptor><Id>1</Id><Desc>IVA Responsable Inscripto</Desc><Cmp_Clase>A</Cmp_Clase></CondicionIvaReceptor>
+                      <CondicionIvaReceptor><Id>5</Id><Desc>Consumidor Final</Desc><Cmp_Clase>A</Cmp_Clase></CondicionIvaReceptor>
+                    </ResultGet></FEParamGetCondicionIvaReceptorResult>
+                  </FEParamGetCondicionIvaReceptorResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("<ar:FEParamGetCondicionFrenteIvaReceptor>")))
+                .andExpect(content().string(containsString("<ar:ClaseCmp>A</ar:ClaseCmp>")))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+
+        var catalog = client.receiverVatConditions("A");
+
+        assertEquals(2, catalog.size());
+        assertEquals(1, catalog.get(0).id());
+        assertEquals("A", catalog.get(0).voucherClass());
+        server.verify();
+    }
+
 }
