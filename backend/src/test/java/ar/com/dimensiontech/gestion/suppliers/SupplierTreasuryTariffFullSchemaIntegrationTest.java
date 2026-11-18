@@ -72,6 +72,12 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     null, "supplier-invoice-" + f.tag());
             SupplierService.Invoice invoice = suppliers.createInvoice(actor, supplier.id(), invoiceCommand);
             assertEquals(invoice.id(), suppliers.createInvoice(actor, supplier.id(), invoiceCommand).id());
+            assertThrows(ResponseStatusException.class, () -> suppliers.createInvoice(actor, supplier.id(),
+                    new SupplierService.CreateInvoice(null, null, "FACTURA_A", 1, "00000001",
+                            issueDate, dueDate, "ARS", new BigDecimal("83.64"),
+                            new BigDecimal("16.36"), new BigDecimal("100.00"), null,
+                            "supplier-invoice-" + f.tag())),
+                    "Una clave de factura no puede reutilizarse con otro payload");
             assertEquals("PENDIENTE", invoice.validationState());
 
             suppliers.validateInvoice(actor, invoice.id());
@@ -91,6 +97,10 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     "supplier-payment-request-" + f.tag());
             SupplierService.SupplierPayment payment = suppliers.requestPayment(actor, supplier.id(), paymentCommand);
             assertEquals(payment.id(), suppliers.requestPayment(actor, supplier.id(), paymentCommand).id());
+            assertThrows(ResponseStatusException.class, () -> suppliers.requestPayment(actor, supplier.id(),
+                    new SupplierService.CreatePayment(new BigDecimal("99.99"), "ARS", LocalDate.now(),
+                            "Pago sintético", "supplier-payment-request-" + f.tag())),
+                    "Una clave de solicitud de pago no puede reutilizarse con otro importe");
             suppliers.approvePayment(actor, payment.id());
 
             SupplierService.ConfirmPayment confirmation = new SupplierService.ConfirmPayment(
