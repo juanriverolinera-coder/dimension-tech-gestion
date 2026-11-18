@@ -6,7 +6,9 @@ Fecha de revisión: 2026-11-18.
 
 Esta rama incorpora la recepción durable de notificaciones, el trabajador programado y la base de conciliación de cobros Point. La confirmación del proveedor solo genera movimientos cuando la orden coincide con el cobro interno y el proveedor informa el estado final acreditado.
 
-El flujo POS Point, la reserva de inventario, la liquidación y la cancelación tienen implementación en esta rama. La CI del head actual terminó correctamente: valida las migraciones PostgreSQL, las pruebas unitarias existentes y las pruebas de worker/CSV. Sin embargo, la revisión de los archivos de prueba de esta PR no encontró una prueba de integración PostgreSQL que ejecute el circuito completo POS → proveedor simulado → confirmación → tesorería/caja. Tampoco hay una prueba integral de importación que verifique los movimientos financieros resultantes. Esas pruebas quedan expresamente pendientes en el bloque actual. La homologación real requiere cuenta y terminal de prueba; no habilitar producción.
+El flujo POS Point, la reserva de inventario, la liquidación y la cancelación tienen implementación en esta rama. La CI del head actual terminó correctamente en PostgreSQL 16: 89 pruebas ejecutadas, sin fallos ni omisiones. La prueba `AuthServiceIntegrationTest.pointPosReservesThenSettlesInventoryCashAndTreasuryAndHandlesCancelAndProviderRejection` ejecuta el POS contra PostgreSQL con un proveedor simulado y comprueba venta pendiente, reserva, confirmación, consumo de stock, aplicación del pago, tesorería, caja, repetición idempotente, cancelación, rechazo y timeout con reintento. Esa prueba usa un esquema de integración controlado por el test; no es una homologación contra Mercado Pago real.
+
+Las pruebas PostgreSQL sobre el esquema completo migrado cubren la reimportación idempotente, el rechazo de archivos con referencia/contenido conflictivos, la importación concurrente del mismo reporte y la conciliación de comisiones, financiación, impuestos y envío sin duplicar egresos. También verifican que diferencias de importe bruto o neto queden observadas sin generar nuevos asientos. La homologación real requiere cuenta y terminal de prueba; no habilitar producción.
 
 ## Mercado Pago Point
 
@@ -81,11 +83,15 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 - [ ] Implementar una política configurable de vencimiento local y flujo contable de contracargos.
 - [ ] Extender el POS para combinar una porción Point pendiente con otros medios de pago en una misma venta; el flujo Point actual cobra el total completo con una sola operación Point.
 - [x] Implementar importación y conciliación CSV de cobros, comisiones, impuestos y liquidaciones en sandbox.
-- [ ] Completar pruebas integrales de conciliación contable, reimportación, diferencias y concurrencia.
-- [ ] Prueba PostgreSQL de extremo a extremo POS → venta pendiente → reserva → orden Point simulada → acreditación → consumo de stock → aplicación del pago → tesorería → caja.
-- [ ] Pruebas integrales de repetición idempotente, rechazo definitivo, timeout de creación y reintento con la misma clave, cancelación en estado at_terminal y repetición de la cancelación.
-- [ ] Prueba PostgreSQL de conciliación de liquidación que importe dos veces el mismo CSV, compruebe deduplicación y verifique importes y cantidad de egresos de tesorería por comisión, impuesto y envío.
-- [ ] Pruebas de diferencias contables, cuenta/moneda/importe incorrectos, cobros no confirmados, líneas sin vínculo y concurrencia de importaciones.
+- [x] Prueba PostgreSQL del circuito POS → venta pendiente → reserva → proveedor simulado → acreditación → consumo de stock → aplicación del pago → tesorería → caja, con repetición idempotente.
+- [x] Pruebas del POS para rechazo definitivo, timeout de creación y reintento con la misma clave, cancelación en estado at_terminal y repetición de la cancelación.
+- [x] Prueba PostgreSQL de reimportación del mismo CSV: devuelve el reporte existente sin duplicar cabecera ni detalles; rechaza contenido distinto bajo la misma referencia y el mismo contenido bajo otra referencia.
+- [x] Prueba PostgreSQL de conciliación con cobro vinculado: registra comisión (incluida financiación), impuestos (incluido impuesto de telecomunicaciones) y envío como tres egresos separados; reimportar no duplica los movimientos.
+- [x] Prueba de línea duplicada del mismo cobro dentro de un reporte: queda observada y no genera egresos adicionales.
+- [x] Pruebas de diferencias por bruto/neto: el reporte queda con diferencias y no crea nuevos egresos.
+- [x] Prueba de concurrencia de dos importaciones simultáneas del mismo reporte: queda una sola cabecera y un solo detalle.
+- [ ] Ampliar diferencias contables para cuenta/moneda incorrecta, cobro no confirmado, fechas fuera del período y conciliación del mismo cobro en reportes diferentes que compitan simultáneamente.
+- [ ] Ejecutar homologación real de Point con cuenta y terminal de prueba cuando estén disponibles; el gateway simulado no sustituye esa validación.
 - [x] Pruebas del worker para cancelación y fallo final: no contabilizan pagos no acreditados y confirman el evento.
 - [x] Pruebas SQL de la relación reserva–detalle de venta y de la idempotencia de cancelaciones.
 
