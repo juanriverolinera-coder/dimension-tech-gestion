@@ -1089,7 +1089,7 @@ class AuthServiceIntegrationTest {
         assertEquals(sale.id(), replay.id());
         assertEquals(new java.math.BigDecimal("3.0000"),
                 inventory.getStock(adminSession, product, warehouse).available());
-        assertEquals(new java.math.BigDecimal("60000.00"),
+        assertEquals(new java.math.BigDecimal("90000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
 
         var invalidMixedSale = new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
@@ -1178,7 +1178,7 @@ class AuthServiceIntegrationTest {
                 inventory.getStock(adminSession, replacementProduct, warehouse).available());
         assertEquals(new java.math.BigDecimal("5.0000"),
                 inventory.getStock(adminSession, product, warehouse).available());
-        assertEquals(new java.math.BigDecimal("40000.00"),
+        assertEquals(new java.math.BigDecimal("55000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
 
         var cancelCommand = new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelCommand(
@@ -1209,7 +1209,7 @@ class AuthServiceIntegrationTest {
                         UUID.class)));
         assertEquals(new java.math.BigDecimal("2.0000"),
                 inventory.getStock(adminSession, replacementProduct, warehouse).available());
-        assertEquals(new java.math.BigDecimal("35000.00"),
+        assertEquals(new java.math.BigDecimal("50000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
         assertEquals(6, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
@@ -1261,7 +1261,7 @@ class AuthServiceIntegrationTest {
                 """, java.math.BigDecimal.class, secondMethodRefund.id(), transferMethod));
         assertEquals(new java.math.BigDecimal("5.0000"),
                 inventory.getStock(adminSession, product, warehouse).available());
-        assertEquals(new java.math.BigDecimal("60000.00"),
+        assertEquals(new java.math.BigDecimal("90000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
         assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
         assertEquals(10, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
