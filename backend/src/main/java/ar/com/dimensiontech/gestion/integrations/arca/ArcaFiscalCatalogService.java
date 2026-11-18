@@ -41,7 +41,7 @@ public class ArcaFiscalCatalogService {
         Set<Integer> rateIds = current.vatRates().stream().map(FiscalCatalogEntry::id).collect(Collectors.toSet());
         boolean validReceiverCondition = current.receiverConditions().stream()
                 .anyMatch(entry -> entry.id() == parseId(voucher.receiverTaxCondition())
-                        && voucher.voucherClass().equals(entry.voucherClass()));
+                        && sameVoucherClass(voucher.voucherClass(), entry.voucherClass()));
         if (!validReceiverCondition) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La condición IVA del receptor no figura en el catálogo vigente de ARCA");
@@ -71,6 +71,13 @@ public class ArcaFiscalCatalogService {
             snapshot = new Snapshot(List.copyOf(rates), List.copyOf(conditions), Instant.now().plus(TTL));
             return snapshot;
         }
+    }
+
+    private boolean sameVoucherClass(String requested, String returned) {
+        if (requested == null || returned == null) return false;
+        return requested.equalsIgnoreCase(returned)
+                || ("BU".equalsIgnoreCase(requested) && "49".equals(returned))
+                || ("49".equals(requested) && "BU".equalsIgnoreCase(returned));
     }
 
     private int parseId(String value) {
