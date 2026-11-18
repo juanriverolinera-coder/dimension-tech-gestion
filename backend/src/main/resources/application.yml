@@ -46,7 +46,7 @@ integrations:
     environment: ${ARCA_ENVIRONMENT:sandbox}
     wsaa-url: ${ARCA_WSAA_URL:https://wsaahomo.afip.gov.ar/ws/services/LoginCms}
     wsfe-url: ${ARCA_WSFE_URL:https://wswhomo.afip.gov.ar/wsfev1/service.asmx}
-    certificate-secret-reference: ${ARCA_CERTIFICATE_SECRET_REF:ARCA_CERTIFICATE_P12}
+    certificate-secret-reference: ${ARCA_CERTIFICATE_SECRET_REF:ARCA_CERTIFICATE_PEM}
     private-key-secret-reference: ${ARCA_PRIVATE_KEY_SECRET_REF:ARCA_PRIVATE_KEY}
     cuit-reference: ${ARCA_CUIT_SECRET_REF:ARCA_CUIT}
   mercado-pago:
