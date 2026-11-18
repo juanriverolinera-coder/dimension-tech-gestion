@@ -32,7 +32,7 @@ public class MercadoPagoPointClient implements PointOrderGateway {
         if (command.amount() == null || command.amount().signum() <= 0
                 || command.currency() == null || !command.currency().matches("[A-Z]{3}")
                 || command.terminalId() == null || command.terminalId().isBlank()
-                || command.idempotencyKey() == null || command.idempotencyKey().isBlank()) {
+                || command.idempotencyKey() == null || command.idempotencyKey().isBlank()\n                || command.externalReference() == null\n                || !command.externalReference().matches("[A-Za-z0-9_-]{1,64}")) {
             throw new IllegalArgumentException("La orden Point tiene datos incompletos o inválidos");
         }
         Map<String, Object> body = Map.of(
