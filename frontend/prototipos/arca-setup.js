@@ -1,5 +1,5 @@
 (() => {
-  let current = 0, accessToken = null;
+  let current = 0, accessToken = null, currentConfig = null;
   const api = "/api/v1";
   const panels = [...document.querySelectorAll("[data-panel]")];
   const steps = [...document.querySelectorAll("[data-step]")];
@@ -44,6 +44,7 @@
     next.disabled = false;
   }
   function fillForm(c) {
+    currentConfig = c || null;
     document.getElementById("cuit").value = c?.cuitEmisor || "";
     document.getElementById("iva").value = c?.condicionIva || "";
     document.getElementById("legal").value = c?.razonSocial || "";
@@ -74,11 +75,19 @@
     return c;
   }
   async function saveFiscal() {
+    const payload = fiscalPayload();
+    const unchanged = currentConfig &&
+      payload.cuitEmisor === currentConfig.cuitEmisor &&
+      payload.razonSocial === currentConfig.razonSocial &&
+      payload.condicionIva === currentConfig.condicionIva &&
+      payload.puntoVenta === currentConfig.puntoVenta &&
+      payload.domicilioFiscal === currentConfig.domicilioFiscal;
+    if (unchanged) return;
     const c = await request("/admin/integrations/arca/configuration", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fiscalPayload())
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
     });
     fillForm(c);
-    status("Datos fiscales guardados. La emisión sigue bloqueada hasta completar la verificación.");
+    status("Datos fiscales guardados. Las verificaciones deben repetirse porque cambió la configuración.");
   }
   async function uploadCredentials() {
     const cert = document.getElementById("cert").files[0];
