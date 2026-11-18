@@ -264,7 +264,7 @@ public class SupplierService {
         if (c == null || c.treasuryAccountId() == null || blank(c.externalReference())
                 || blank(c.idempotencyKey()) || c.idempotencyKey().length() > 128)
             throw bad("Cuenta de tesorería, referencia externa y clave idempotente son obligatorias");
-        lockKey(c.idempotencyKey().trim());
+        lockKey("SUPPLIER_PAYMENT_CONFIRM|" + c.idempotencyKey().trim());
         PaymentScope p = loadPaymentForUpdate(paymentId);
         String currency = p.currency().trim();
         List<ExistingPaymentOperation> existing = jdbc.query("""
