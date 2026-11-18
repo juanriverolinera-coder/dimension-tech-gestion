@@ -23,13 +23,14 @@ Implementado:
 - Endpoint autenticado POST /api/v1/point-payments: crea la venta en PENDIENTE_PAGO, sus detalles y documento de cuenta corriente; reserva stock por renglón controlado; persiste terminal_operaciones y operaciones_pago con clave idempotente antes de llamar al proveedor.
 - La llamada a POST /v1/orders ocurre fuera de la transacción local. Si hay timeout o respuesta inconsistente, se conserva la venta y la reserva con RESULTADO_INCIERTO; un reintento reutiliza la misma clave del proveedor.
 - La respuesta remota se vincula a la operación local y queda disponible para conciliación del worker.
-- El worker procesa estados finales cancelado/rechazado/expirado: cierra el cobro sin ingreso, anula la venta pendiente y libera la reserva una sola vez.
+- El worker procesa estados finales canceled/failed/expired: cierra el cobro sin ingreso, anula la venta pendiente y libera la reserva una sola vez.
+- Endpoint autenticado POST /api/v1/point-payments/{operationId}/cancel: persiste motivo, hash y clave idempotente de cancelación antes de invocar POST /v1/orders/{id}/cancel. Para órdenes at_terminal envía el header condicional requerido; una respuesta 202 no libera stock hasta recibir el estado final por webhook o consulta.
 - Las ventas con saldo aún no cubierto permanecen PENDIENTE_PAGO; solo se confirman al cubrir el total con pagos y compensaciones.
 - La sesión de caja no puede cerrarse si tiene operaciones Point en PENDIENTE_CONFIRMACION o RESULTADO_INCIERTO; la protección existe tanto en servicio como en trigger de base de datos.
 - Reintentos exponenciales desde 5 segundos hasta 15 minutos, máximo 10 intentos; luego el evento queda fallido.
 
 Todavía no implementado:
-- Contrato de homologación para validar todos los estados reales de la API Point y el mapeo de notificaciones; los estados de contracargo todavía no tienen un flujo contable.
+- Contrato de homologación para validar todos los estados reales de la API Point y el mapeo de notificaciones; refunded/contracargos todavía no tienen un flujo contable de reversión.
 - Política configurable de vencimiento local de reservas. Por ahora se conservan hasta que el proveedor informe un estado final o un operador resuelva el caso; no se inventa una duración.
 - Revisión de la semántica exacta de notificaciones Point con contrato de homologación del modelo de terminal utilizado.
 - Conciliación de comisiones, retenciones y liquidaciones.
@@ -64,11 +65,12 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 - [x] Conciliar orden con cuenta, ambiente, referencia, terminal, importe, moneda y estado acreditado antes de asentar el cobro.
 - [x] Conectar la confirmación con pagos, aplicación a la venta, tesorería y caja con bloqueo e idempotencia.
 - [x] Bloquear el cierre de caja cuando existan cobros Point pendientes o con resultado incierto.
-- [x] Procesar estados finales cancelado, rechazado y expirado; liberar reservas y anular venta pendiente sin registrar ingresos.
+- [x] Procesar estados finales canceled, failed y expired; liberar reservas y anular venta pendiente sin registrar ingresos.
+- [x] Implementar solicitud de cancelación remota idempotente, con espera de confirmación asíncrona cuando la orden ya llegó a la terminal.
 - [ ] Implementar una política configurable de vencimiento local y flujo contable de contracargos.
 - [ ] Conciliar cobros, comisiones y liquidaciones.
 - [ ] Completar pruebas de integración del recorrido POS → reserva → orden → acreditación → consumo de stock → aplicación del pago → tesorería → caja, incluyendo timeout, repetición de clave, concurrencia, eventos duplicados/tardíos y cancelación.
-- [x] Agregar prueba del worker para cancelación final: reconoce el resultado, no contabiliza y confirma el evento.
+- [x] Agregar pruebas del worker para cancelación y fallo final: reconocen el resultado, no contabilizan y confirman el evento.
 - [x] Agregar prueba SQL de la relación reserva–detalle de venta e índice de unicidad.
 
 Base de datos preparada en esta rama:
@@ -79,6 +81,8 @@ Base de datos preparada en esta rama:
 - Prueba SQL 0021 verifica los vínculos y la existencia del trigger de protección.
 - Migración 0035 vincula cada reserva al renglón exacto de venta, evitando ambigüedad cuando hay varios productos iguales.
 - Prueba SQL 0022 verifica el vínculo e índice de unicidad.
+- Migración 0036 guarda la solicitud de cancelación y su clave idempotente.
+- Prueba SQL 0023 verifica el esquema e índice único de cancelación.
 - CI ejecuta las pruebas SQL sobre PostgreSQL 16.
 
 ### Prioridad 2 — ARCA
