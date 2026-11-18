@@ -95,7 +95,8 @@ public class ArcaInstallationConfigurationService {
             String certificadoNumeroSerie, java.time.OffsetDateTime certificadoValidoHasta,
             boolean certificadoVerificado, boolean claveVerificada, boolean wsaaVerificado,
             boolean wsfev1Verificado, String estado, boolean emisionHabilitada,
-            java.time.OffsetDateTime ultimaVerificacionEn) {
+            java.time.OffsetDateTime ultimaVerificacionEn, boolean renovacionPendiente,
+            String certificadoPendienteNumeroSerie, java.time.OffsetDateTime certificadoPendienteValidoHasta) {
         static Configuration empty() {
             return new Configuration(null, null, null, null, null, "HOMOLOGACION",
                     null, null, false, false, false, false, "INCOMPLETA", false, null, false, null, null);
