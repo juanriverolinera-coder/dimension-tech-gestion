@@ -39,7 +39,7 @@ public class ArcaWsfeClient implements ArcaGateway {
     @Override
     public void validateVoucher(AuthorizeVoucher command) {
         requireSandbox();
-        validate(command);
+        validate(command, true);
     }
 
     @Override
@@ -203,9 +203,14 @@ public class ArcaWsfeClient implements ArcaGateway {
     }
 
     private void validate(AuthorizeVoucher c) {
+        validate(c, false);
+    }
+
+    private void validate(AuthorizeVoucher c, boolean allowUnassignedNumber) {
         if (c == null || c.idempotencyReference() == null || c.idempotencyReference().isBlank()
                 || c.idempotencyReference().length() > 128 || c.concept() < 1 || c.concept() > 3
-                || c.pointOfSale() < 1 || c.voucherType() < 1 || c.voucherNumber() < 1
+                || c.pointOfSale() < 1 || c.voucherType() < 1
+                || (allowUnassignedNumber ? c.voucherNumber() < 0 : c.voucherNumber() < 1)
                 || c.issueDate() == null || c.currency() == null || !c.currency().matches("[A-Z]{3}")
                 || c.exchangeRate() == null || c.exchangeRate().signum() <= 0
                 || c.voucherClass() == null || !java.util.Set.of("A", "ALEY", "B", "C", "BU", "49").contains(c.voucherClass())
