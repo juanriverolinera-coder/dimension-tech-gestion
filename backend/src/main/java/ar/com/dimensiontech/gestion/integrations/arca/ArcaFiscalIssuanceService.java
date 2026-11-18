@@ -4,6 +4,10 @@ import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizeVouch
 import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizationResult;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -34,17 +38,18 @@ public class ArcaFiscalIssuanceService {
 
     public IssuanceResult issue(EmissionCommand command) {
         validate(command);
+        String payloadHash = payloadHash(command.voucher());
         IssuanceResult existing = findByIdempotency(command.configurationId(), command.idempotencyKey());
         if (existing != null) {
-            requireSamePayload(existing.payloadHash(), command.payloadHash());
+            requireSamePayload(existing.payloadHash(), payloadHash);
             return existing;
         }
 
         ArcaGateway.LastAuthorizedVoucher remote = gateway.lastAuthorizedVoucher(
                 command.arcaPointOfSale(), command.voucher().voucherType());
-        Reservation reservation = reserve(command, remote.number());
+        Reservation reservation = reserve(command, remote.number(), payloadHash);
         if (!reservation.created()) {
-            requireSamePayload(reservation.payloadHash(), command.payloadHash());
+            requireSamePayload(reservation.payloadHash(), payloadHash);
             return result(reservation);
         }
 
@@ -80,7 +85,6 @@ public class ArcaFiscalIssuanceService {
         if (c == null || c.configurationId() == null || c.fiscalPointId() == null
                 || c.arcaPointOfSale() < 1 || c.idempotencyKey() == null
                 || !c.idempotencyKey().matches("[A-Za-z0-9._:-]{8,128}")
-                || c.payloadHash() == null || !c.payloadHash().matches("[a-fA-F0-9]{64}")
                 || c.voucher() == null || c.voucher().pointOfSale() != c.arcaPointOfSale()
                 || !c.idempotencyKey().equals(c.voucher().idempotencyReference())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -88,14 +92,14 @@ public class ArcaFiscalIssuanceService {
         }
     }
 
-    private Reservation reserve(EmissionCommand c, long remoteLastNumber) {
-        return transactions.execute(status -> reserveInTransaction(c, remoteLastNumber));
+    private Reservation reserve(EmissionCommand c, long remoteLastNumber, String payloadHash) {
+        return transactions.execute(status -> reserveInTransaction(c, remoteLastNumber, payloadHash));
     }
 
-    private Reservation reserveInTransaction(EmissionCommand c, long remoteLastNumber) {
+    private Reservation reserveInTransaction(EmissionCommand c, long remoteLastNumber, String payloadHash) {
         String voucherType = Integer.toString(c.voucher().voucherType());
         Reservation alreadyCreated = findReservation(c.configurationId(), c.idempotencyKey());
-        if (alreadyCreated != null) return alreadyCreated;
+        if (alreadyCreated != null) { requireSamePayload(alreadyCreated.payloadHash(), payloadHash); return alreadyCreated; }
         Long localLast = jdbc.queryForObject("""
                 SELECT COALESCE(MAX(numero_comprobante), 0)
                   FROM dimension_tech.comprobantes_fiscales
@@ -131,7 +135,7 @@ public class ArcaFiscalIssuanceService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo reservar un número fiscal correlativo");
         }
         Reservation afterLock = findReservation(c.configurationId(), c.idempotencyKey());
-        if (afterLock != null) return afterLock;
+        if (afterLock != null) { requireSamePayload(afterLock.payloadHash(), payloadHash); return afterLock; }
         long next = current + 1;
         jdbc.update("""
                 UPDATE dimension_tech.secuencias_fiscales
@@ -158,7 +162,7 @@ public class ArcaFiscalIssuanceService {
                 c.voucher().issueDate(), c.voucher().currency(), c.voucher().exchangeRate(),
                 c.voucher().netAmount(), c.voucher().exemptAmount(), c.voucher().nonTaxedAmount(),
                 c.voucher().taxAmount(), c.voucher().totalAmount(),
-                c.idempotencyKey(), c.payloadHash().toLowerCase());
+                c.idempotencyKey(), payloadHash);
         if (inserted.isEmpty()) {
             Reservation prior = jdbc.queryForObject("""
                     SELECT id, numero_comprobante, estado, hash_solicitud
@@ -184,7 +188,7 @@ public class ArcaFiscalIssuanceService {
                 c.voucher().issueDate().toString(), c.voucher().currency(),
                 c.voucher().netAmount(), c.voucher().taxAmount(), c.voucher().exemptAmount(),
                 c.voucher().nonTaxedAmount(), c.voucher().totalAmount(),
-                c.idempotencyKey(), c.payloadHash().toLowerCase(), UUID.randomUUID());
+                c.idempotencyKey(), payloadHash, UUID.randomUUID());
         return reservation;
     }
 
@@ -312,6 +316,40 @@ public class ArcaFiscalIssuanceService {
                 v.otherTaxAmount(), v.totalAmount(), v.lines());
     }
 
+    private String payloadHash(AuthorizeVoucher v) {
+        try {
+            StringBuilder canonical = new StringBuilder()
+                    .append(v.idempotencyReference()).append('|').append(v.concept()).append('|')
+                    .append(v.pointOfSale()).append('|').append(v.voucherType()).append('|')
+                    .append(v.issueDate()).append('|').append(v.currency()).append('|')
+                    .append(v.exchangeRate().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.receiverTaxCondition()).append('|').append(v.receiverDocumentType()).append('|')
+                    .append(v.receiverDocumentNumber()).append('|')
+                    .append(v.netAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.nonTaxedAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.exemptAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.taxAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.otherTaxAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.totalAmount().stripTrailingZeros().toPlainString());
+            if (v.lines() != null) {
+                v.lines().stream().sorted(java.util.Comparator
+                        .comparingInt(ArcaGateway.VoucherLine::ivaRateId)
+                        .thenComparing(line -> line.taxableBase().stripTrailingZeros().toPlainString())
+                        .thenComparing(line -> line.taxAmount().stripTrailingZeros().toPlainString()))
+                        .forEach(line -> canonical.append('|').append(line.description()).append('|')
+                                .append(line.quantity().stripTrailingZeros().toPlainString()).append('|')
+                                .append(line.unitPrice().stripTrailingZeros().toPlainString()).append('|')
+                                .append(line.taxableBase().stripTrailingZeros().toPlainString()).append('|')
+                                .append(line.taxAmount().stripTrailingZeros().toPlainString()).append('|')
+                                .append(line.ivaRateId()));
+            }
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
     private String safeError(RuntimeException ex) {
         return safeText(ex.getMessage() == null ? "Error de comunicación con ARCA" : ex.getMessage());
     }
@@ -324,7 +362,7 @@ public class ArcaFiscalIssuanceService {
     }
 
     public record EmissionCommand(UUID configurationId, UUID fiscalPointId, int arcaPointOfSale,
-            String idempotencyKey, String payloadHash, AuthorizeVoucher voucher) {}
+            String idempotencyKey, AuthorizeVoucher voucher) {}
     public record IssuanceResult(UUID fiscalDocumentId, long voucherNumber, String status,
             String payloadHash, String cae, LocalDate caeDueDate) {}
     private record Reservation(UUID id, long number, String status, String payloadHash, boolean created) {}
