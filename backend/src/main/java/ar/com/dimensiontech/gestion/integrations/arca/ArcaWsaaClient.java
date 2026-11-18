@@ -205,7 +205,7 @@ public class ArcaWsaaClient {
         return new Ticket(token, sign, expiresAt);
     }
 
-    private static Document parseXml(String xml) throws Exception {
+    static Document parseXml(String xml) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -216,14 +216,14 @@ public class ArcaWsaaClient {
         return factory.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
     }
 
-    private static Element firstElementByLocalName(Element parent, String name) {
+    static Element firstElementByLocalName(Element parent, String name) {
         var nodes = parent.getElementsByTagNameNS("*", name);
         if (nodes.getLength() > 0) return (Element) nodes.item(0);
         var fallback = parent.getElementsByTagName(name);
         return fallback.getLength() > 0 ? (Element) fallback.item(0) : null;
     }
 
-    private static String childText(Element parent, String name) {
+    static String childText(Element parent, String name) {
         Element child = firstElementByLocalName(parent, name);
         return child == null ? "" : child.getTextContent().trim();
     }
