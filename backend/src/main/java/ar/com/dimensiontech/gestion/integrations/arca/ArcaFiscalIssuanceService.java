@@ -482,9 +482,9 @@ public class ArcaFiscalIssuanceService {
 
     private String safeText(String value) {
         if (value == null) return null;
-        return value.replaceAll("[0-9]{8,11}", "[dato]")
-                .replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ")
-                .substring(0, Math.min(240, value.length()));
+        String sanitized = value.replaceAll("[0-9]{8,11}", "[dato]")
+                .replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ");
+        return sanitized.substring(0, Math.min(240, sanitized.length()));
     }
 
     public record EmissionCommand(UUID configurationId, UUID fiscalPointId, int arcaPointOfSale,
