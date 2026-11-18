@@ -71,7 +71,7 @@ public class ArcaWsfeClient implements ArcaGateway {
     @Override
     public java.util.List<FiscalCatalogEntry> receiverVatConditions(String voucherClass) {
         requireSandbox();
-        if (voucherClass != null && !java.util.Set.of("A", "ALEY", "B", "C", "M", "BU", "49")
+        if (voucherClass != null && !java.util.Set.of("A", "ALEY", "B", "C", "BU", "49")
                 .contains(voucherClass.toUpperCase(java.util.Locale.ROOT))) {
             throw badRequest("Clase de comprobante inválida para consultar condición IVA");
         }
@@ -206,6 +206,7 @@ public class ArcaWsfeClient implements ArcaGateway {
                 || c.pointOfSale() < 1 || c.voucherType() < 1 || c.voucherNumber() < 1
                 || c.issueDate() == null || c.currency() == null || !c.currency().matches("[A-Z]{3}")
                 || c.exchangeRate() == null || c.exchangeRate().signum() <= 0
+                || c.voucherClass() == null || !java.util.Set.of("A", "ALEY", "B", "C", "BU", "49").contains(c.voucherClass())
                 || c.receiverTaxCondition() == null || !c.receiverTaxCondition().matches("[0-9]{1,3}")
                 || c.receiverDocumentType() == null || !DIGITS.matcher(c.receiverDocumentType()).matches()
                 || c.receiverDocumentNumber() == null || !DIGITS.matcher(c.receiverDocumentNumber()).matches()
