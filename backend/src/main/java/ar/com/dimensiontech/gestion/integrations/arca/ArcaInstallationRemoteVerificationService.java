@@ -12,8 +12,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Remote ARCA checks. A pending certificate is promoted only after all remote checks pass. */
@@ -126,7 +124,6 @@ public class ArcaInstallationRemoteVerificationService {
                 certificate.getNotAfter().toInstant(), certificateCuit);
         audit(rotation ? "RENOVACION_CERTIFICADO_PROMOVIDA" : "VERIFICACION_REMOTA_OK",
                 "Certificado, CUIT, WSAA y WSFEv1 verificados; emisión continúa bloqueada");
-        scheduleRetiredSecretCleanup();
         return new VerificationResult(true, true, true, true, false,
                 "VERIFICADA", lastAuthorized,
                 rotation
@@ -167,12 +164,34 @@ public class ArcaInstallationRemoteVerificationService {
                 """, reference);
     }
 
-    private void scheduleRetiredSecretCleanup() {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override public void afterCommit() { cleanupRetiredSecrets(); }
-            });
-        }
+    @Transactional
+    public void discardPendingCredentials() {
+        List<Setup> rows = jdbc.query("""
+                SELECT certificado_pendiente_secret_ref, clave_privada_pendiente_secret_ref,
+                       certificado_secret_ref
+                  FROM dimension_tech.arca_instalacion_configuracion
+                 WHERE id = 1 FOR UPDATE
+                """, (rs, n) -> new Setup(null, null, rs.getString("certificado_secret_ref"),
+                null, rs.getString("certificado_pendiente_secret_ref"),
+                rs.getString("clave_privada_pendiente_secret_ref"), null, null, null));
+        if (rows.isEmpty()) return;
+        Setup setup = rows.get(0);
+        if (setup.pendingCertificateRef() == null && setup.pendingPrivateKeyRef() == null) return;
+        if (setup.pendingCertificateRef() != null) enqueueRetirement(setup.pendingCertificateRef());
+        if (setup.pendingPrivateKeyRef() != null) enqueueRetirement(setup.pendingPrivateKeyRef());
+        jdbc.update("""
+                UPDATE dimension_tech.arca_instalacion_configuracion
+                   SET certificado_pendiente_secret_ref = NULL,
+                       clave_privada_pendiente_secret_ref = NULL,
+                       certificado_pendiente_numero_serie = NULL,
+                       certificado_pendiente_valido_desde = NULL,
+                       certificado_pendiente_valido_hasta = NULL,
+                       estado = CASE WHEN certificado_secret_ref IS NULL THEN 'INCOMPLETA' ELSE estado END,
+                       actualizado_en = now()
+                 WHERE id = 1
+                """);
+        audit("RENOVACION_CERTIFICADO_DESCARTADA",
+                "Se descartó el candidato pendiente; las credenciales activas se conservaron");
     }
 
     @Transactional
