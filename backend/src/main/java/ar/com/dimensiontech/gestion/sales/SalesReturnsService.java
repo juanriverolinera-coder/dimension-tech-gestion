@@ -36,20 +36,37 @@ public class SalesReturnsService {
         lockKey(command.idempotencyKey());
         Sale sale = loadSaleForUpdate(saleId);
         auth.requirePermission(actor, "ventas.crear", sale.branchId());
+        List<ExistingReturn> replay = jdbc.query("""
+                SELECT id, numero_devolucion, estado, tipo_reintegro, venta_id, payload_hash
+                  FROM dimension_tech.ventas_devoluciones WHERE idempotencia = ?
+                """, (rs,n) -> new ExistingReturn(rs.getObject("id", UUID.class),
+                rs.getString("numero_devolucion"), rs.getString("estado"), rs.getString("tipo_reintegro"),
+                rs.getObject("venta_id", UUID.class), rs.getString("payload_hash")), command.idempotencyKey().trim());
+        if (!replay.isEmpty()) {
+            ExistingReturn prior = replay.get(0);
+            if (!saleId.equals(prior.saleId()) || !prior.type().equals(command.refundType())
+                    || !"EJECUTADA".equals(prior.state())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otra operación");
+            }
+            return result(prior.id(), prior.number(), prior.state(), saleId);
+        }
         if (!"CONFIRMADA".equalsIgnoreCase(sale.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede devolver una venta confirmada");
         }
+        String requestHash = payloadHash(saleId, command);
         List<ExistingReturn> replay = jdbc.query("""
-                SELECT id, numero_devolucion, estado, tipo_reintegro
+                SELECT id, numero_devolucion, estado, tipo_reintegro, venta_id, payload_hash
                   FROM dimension_tech.ventas_devoluciones
                  WHERE idempotencia = ?
                 """, (rs,n) -> new ExistingReturn(rs.getObject("id", UUID.class),
-                rs.getString("numero_devolucion"), rs.getString("estado"), rs.getString("tipo_reintegro")),
+                rs.getString("numero_devolucion"), rs.getString("estado"), rs.getString("tipo_reintegro"),
+                rs.getObject("venta_id", UUID.class), rs.getString("payload_hash")),
                 command.idempotencyKey().trim());
         if (!replay.isEmpty()) {
             ExistingReturn prior = replay.get(0);
-            if (!prior.type().equals(command.refundType())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otra modalidad");
+            if (!saleId.equals(prior.saleId()) || !prior.type().equals(command.refundType())
+                    || !requestHash.equals(prior.payloadHash())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
             }
             return result(prior.id(), prior.number(), prior.state(), saleId);
         }
@@ -94,11 +111,11 @@ public class SalesReturnsService {
         jdbc.update("""
                 INSERT INTO dimension_tech.ventas_devoluciones
                     (id, venta_id, numero_devolucion, cliente_id, estado, motivo,
-                     tipo_reintegro, aprobada_por, ejecutada_en, creado_en, idempotencia)
-                VALUES (?, ?, ?, ?, 'EJECUTADA', ?, ?, ?, ?, ?, ?)
+                     tipo_reintegro, aprobada_por, ejecutada_en, creado_en, idempotencia, payload_hash)
+                VALUES (?, ?, ?, ?, 'EJECUTADA', ?, ?, ?, ?, ?, ?, ?)
                 """, returnId, saleId, number, sale.customerId(), command.reason().trim(),
                 command.refundType(), actor.userId(), Timestamp.from(now), Timestamp.from(now),
-                command.idempotencyKey().trim());
+                command.idempotencyKey().trim(), requestHash);
 
         for (ReturnLine line : lines) {
             UUID detailId = UUID.randomUUID();
@@ -370,6 +387,22 @@ public class SalesReturnsService {
         }
     }
 
+    private String payloadHash(UUID saleId, RefundCommand command) {
+        StringBuilder value = new StringBuilder().append(saleId).append('|')
+                .append(command.refundType()).append('|').append(command.reason().trim()).append('|')
+                .append(command.cashSessionId());
+        command.lines().stream().sorted(java.util.Comparator.comparing(x -> x.saleDetailId().toString()))
+                .forEach(x -> value.append('|').append(x.saleDetailId()).append(':')
+                        .append(x.quantity().stripTrailingZeros().toPlainString()).append(':')
+                        .append(x.productCondition()));
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
     private void lockKey(String key) {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 rs -> { rs.next(); return null; }, key.trim());
@@ -393,7 +426,7 @@ public class SalesReturnsService {
     private record Sale(UUID id, UUID branchId, UUID boxId, UUID originalSessionId, UUID customerId,
                         String state, BigDecimal total, String currency) {}
     private record CashSession(UUID id, UUID boxId, String state, String currency, UUID branchId) {}
-    private record ExistingReturn(UUID id, String number, String state, String type) {}
+    private record ExistingReturn(UUID id, String number, String state, String type, UUID saleId, String payloadHash) {}
     private record OriginalPayment(UUID id, UUID methodId, UUID accountId, BigDecimal amount,
                                    String currency, String provider, String environment,
                                    UUID movementId, BigDecimal available) {}
