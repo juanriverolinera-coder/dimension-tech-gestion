@@ -300,7 +300,7 @@ public class ArcaFiscalIssuanceService {
         jdbc.update("""
                 UPDATE dimension_tech.solicitudes_fiscales
                    SET estado = 'INCIERTA', detalle_error = ?, finalizada_en = now()
-                 WHERE comprobante_fiscal_id = ? AND numero_intento = 1
+                 WHERE comprobante_fiscal_id = ? AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
                 """, reason, id, id);
     }
 
@@ -309,7 +309,7 @@ public class ArcaFiscalIssuanceService {
                 UPDATE dimension_tech.solicitudes_fiscales
                    SET resultado_consulta = ?, response_saneada = jsonb_build_object(
                        'resultado', ?, 'numero', ?, 'codigoError', ?, 'mensaje', ?)
-                 WHERE comprobante_fiscal_id = ? AND numero_intento = 1
+                 WHERE comprobante_fiscal_id = ? AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
                 """, response.result(), response.result(), response.voucherNumber(),
                 response.errorCode(), safeText(response.sanitizedMessage()), id, id);
     }
