@@ -60,7 +60,7 @@ public class PointSettlementReconciliationService {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 rs -> { rs.next(); return null; }, account + "|settlement-hash|" + hash);
 
-        List<ImportResult> previous = jdbc.query(\"\"\"
+        List<ImportResult> previous = jdbc.query("""
                 SELECT id, cantidad_lineas, cantidad_conciliadas, cantidad_observadas, estado
                   FROM dimension_tech.mercadopago_reportes_liquidacion
                  WHERE cuenta_proveedor_ref = ? AND referencia_reporte = ?
