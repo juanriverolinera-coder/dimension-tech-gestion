@@ -4,6 +4,7 @@ import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
 import ar.com.dimensiontech.gestion.integrations.SecretProvider;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import javax.crypto.Mac;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class PointWebhookSignatureVerifier {
+    private static final long MAX_CLOCK_SKEW_SECONDS = 300;
     private final IntegrationProperties.MercadoPago properties;
     private final SecretProvider secrets;
 
@@ -33,6 +35,10 @@ public class PointWebhookSignatureVerifier {
         if (timestamp == null || received == null || !timestamp.matches("[0-9]+")
                 || !received.matches("[a-fA-F0-9]{64}")) return false;
         try {
+            long timestampSeconds = Long.parseLong(timestamp);
+            if (Math.abs(Instant.now().getEpochSecond() - timestampSeconds) > MAX_CLOCK_SKEW_SECONDS) {
+                return false;
+            }
             String manifest = "id:" + dataId.toLowerCase() + ";request-id:" + requestId
                     + ";ts:" + timestamp + ";";
             Mac mac = Mac.getInstance("HmacSHA256");
