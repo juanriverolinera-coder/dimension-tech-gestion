@@ -5,8 +5,6 @@ import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.FiscalCatalogE
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -33,9 +31,10 @@ public class ArcaFiscalCatalogService {
     public void validate(AuthorizeVoucher voucher) {
         Snapshot current = catalogs();
         Set<Integer> rateIds = current.vatRates().stream().map(FiscalCatalogEntry::id).collect(Collectors.toSet());
-        Set<Integer> receiverIds = current.receiverConditions().stream()
-                .map(FiscalCatalogEntry::id).collect(Collectors.toSet());
-        if (!receiverIds.contains(parseId(voucher.receiverTaxCondition()))) {
+        boolean validReceiverCondition = current.receiverConditions().stream()
+                .anyMatch(entry -> entry.id() == parseId(voucher.receiverTaxCondition())
+                        && voucher.voucherClass().equals(entry.voucherClass()));
+        if (!validReceiverCondition) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La condición IVA del receptor no figura en el catálogo vigente de ARCA");
         }
