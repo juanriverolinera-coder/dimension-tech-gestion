@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.suppliers;
 import static org.junit.jupiter.api.Assertions.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.cash.CashService;
 import ar.com.dimensiontech.gestion.budgets.TariffService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
@@ -43,6 +44,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
         SupplierService suppliers = new SupplierService(jdbc, auth);
         TreasuryService treasury = new TreasuryService(jdbc, auth);
         BankReconciliationService bankReconciliation = new BankReconciliationService(jdbc, auth);
+        CashService cash = new CashService(jdbc, auth);
         TariffService tariffs = new TariffService(jdbc, auth);
 
         transaction.executeWithoutResult(status -> {
@@ -205,6 +207,51 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             assertEquals(closedReconciliation.id(),
                     bankReconciliation.create(actor, statement).id());
 
+            UUID boxId = UUID.randomUUID();
+            UUID posId = UUID.randomUUID();
+            UUID cashMethodId;
+            jdbc.update("""
+                    INSERT INTO dimension_tech.cajas
+                        (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
+                    VALUES (?, ?, ?, 'Caja CI', 'ARS', 'ACTIVA', true, now())
+                    """, boxId, f.branchId(), "CASH-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.puestos_pos
+                        (id, sucursal_id, caja_id, codigo, nombre, activo)
+                    VALUES (?, ?, ?, ?, 'Puesto CI', true)
+                    """, posId, f.branchId(), boxId, "POS-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.medios_pago
+                        (id, codigo, nombre, requiere_confirmacion, afecta_caja_fisica, activo)
+                    VALUES (?, 'EFECTIVO', 'Efectivo', false, true, true)
+                    ON CONFLICT (codigo) DO NOTHING
+                    """, UUID.randomUUID());
+            cashMethodId = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.medios_pago WHERE codigo = 'EFECTIVO' AND activo = true
+                    """, UUID.class);
+
+            CashService.CashSession opened = cash.openSession(actor,
+                    new CashService.OpenSession(boxId, posId, new BigDecimal("100.00")));
+            CashService.CashMovement manualIn = cash.createManualMovement(actor, opened.id(),
+                    new CashService.ManualMovement(new BigDecimal("50.00"), "entrada",
+                            "Ingreso de caja CI", "cash-in-" + f.tag()));
+            assertEquals(manualIn.id(), cash.createManualMovement(actor, opened.id(),
+                    new CashService.ManualMovement(new BigDecimal("50.00"), "entrada",
+                            "Ingreso de caja CI", "cash-in-" + f.tag())).id());
+            assertThrows(ResponseStatusException.class, () -> cash.createManualMovement(actor, opened.id(),
+                    new CashService.ManualMovement(new BigDecimal("49.00"), "entrada",
+                            "Misma clave con importe distinto", "cash-in-" + f.tag())));
+            cash.createManualMovement(actor, opened.id(),
+                    new CashService.ManualMovement(new BigDecimal("20.00"), "salida",
+                            "Retiro de caja CI", "cash-out-" + f.tag()));
+            CashService.CashSession closed = cash.closeSession(actor, opened.id(),
+                    new CashService.CloseSession(new BigDecimal("130.00"), null));
+            assertEquals("CERRADA", closed.state());
+            assertAmount("130.00", closed.theoreticalCash());
+            assertThrows(ResponseStatusException.class, () -> cash.createManualMovement(actor, opened.id(),
+                    new CashService.ManualMovement(new BigDecimal("1.00"), "entrada",
+                            "No debe ingresar luego del cierre", "cash-after-close-" + f.tag())));
+
             // Force deferred cyclic transfer/movement foreign keys to be checked before rollback.
             jdbc.execute("SET CONSTRAINTS ALL IMMEDIATE");
             assertAmount("400.00", bankBalance(jdbc, bankA.id()));
@@ -306,7 +353,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                 VALUES (?, ?, ?, NULL, ?, now())
                 """, UUID.randomUUID(), user, role, user);
 
-        for (String code : new String[] {"compras.ver", "compras.crear", "compras.aprobar"}) {
+        for (String code : new String[] {"compras.ver", "compras.crear", "compras.aprobar", "caja.abrir", "caja.movimiento", "caja.cerrar"}) {
             jdbc.update("""
                     INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso)
                     VALUES (?, ?, 'COMPRAS', 'GESTIONAR', 'PROVEEDORES')
