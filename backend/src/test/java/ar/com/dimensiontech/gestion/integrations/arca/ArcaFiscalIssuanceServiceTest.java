@@ -3,6 +3,11 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import org.springframework.jdbc.core.RowMapper;
 
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +26,25 @@ class ArcaFiscalIssuanceServiceTest {
         jdbc = mock(JdbcTemplate.class);
         gateway = mock(ArcaGateway.class);
         service = new ArcaFiscalIssuanceService(jdbc, gateway, mock(ArcaFiscalCatalogService.class), mock(PlatformTransactionManager.class));
+    }
+
+    @Test
+    void blocksIssuanceBeforeProviderCallWhenInstallationIsNotVerifiedAndEnabled() {
+        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<ArcaFiscalIssuanceService.IssuanceResult>>any(),
+                any(Object[].class))).thenReturn(java.util.List.of());
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(1))).thenReturn(0);
+        var voucher = new ArcaGateway.AuthorizeVoucher("operation-key-123", 1, 1, 11, 0,
+                java.time.LocalDate.of(2026, 11, 18), "PES", java.math.BigDecimal.ONE,
+                "C", "5", "99", "0",
+                java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                java.util.List.of());
+        var command = new ArcaFiscalIssuanceService.EmissionCommand(
+                UUID.randomUUID(), UUID.randomUUID(), 1, "operation-key-123", voucher);
+
+        assertThrows(ResponseStatusException.class, () -> service.issue(command));
+
+        verifyNoInteractions(gateway);
     }
 
     @Test
