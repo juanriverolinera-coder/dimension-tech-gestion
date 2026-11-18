@@ -36,7 +36,8 @@ BEGIN
     END;
 
     UPDATE dimension_tech.arca_instalacion_configuracion
-       SET certificado_secret_ref = 'jceks://sha256/' || repeat('a', 64),
+       SET cuit_emisor = '20123456789', punto_venta = 1,
+           certificado_secret_ref = 'jceks://sha256/' || repeat('a', 64),
            clave_privada_secret_ref = 'jceks://sha256/' || repeat('b', 64),
            certificado_valido_hasta = now() + interval '30 days',
            certificado_cuit = '20123456789',
