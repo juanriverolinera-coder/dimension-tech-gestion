@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,13 +24,16 @@ public class ArcaInstallationAdminController {
     private final AuthService auth;
     private final ArcaInstallationConfigurationService configuration;
     private final ArcaInstallationCredentialService credentials;
+    private final ArcaInstallationRemoteVerificationService verification;
 
     public ArcaInstallationAdminController(AuthService auth,
             ArcaInstallationConfigurationService configuration,
-            ArcaInstallationCredentialService credentials) {
+            ArcaInstallationCredentialService credentials,
+            ArcaInstallationRemoteVerificationService verification) {
         this.auth = auth;
         this.configuration = configuration;
         this.credentials = credentials;
+        this.verification = verification;
     }
 
     @GetMapping("/configuration")
@@ -56,6 +60,29 @@ public class ArcaInstallationAdminController {
             @RequestPart("privateKey") MultipartFile privateKey) {
         requireAdmin(authorization);
         return credentials.replace(certificate, privateKey);
+    }
+
+    @PostMapping("/verify")
+    public ArcaInstallationRemoteVerificationService.VerificationResult verify(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireAdmin(authorization);
+        return verification.verify();
+    }
+
+    @PostMapping("/issuance/enable")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void enableSandboxIssuance(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireAdmin(authorization);
+        verification.enableSandboxIssuance();
+    }
+
+    @PostMapping("/issuance/disable")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void disableIssuance(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireAdmin(authorization);
+        verification.disableIssuance();
     }
 
     private void requireAdmin(String authorization) {
