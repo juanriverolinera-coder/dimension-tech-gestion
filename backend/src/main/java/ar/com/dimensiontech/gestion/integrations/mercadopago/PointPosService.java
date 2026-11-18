@@ -172,7 +172,7 @@ public class PointPosService {
                 rs.getObject("sale_id", UUID.class), rs.getObject("sucursal_id", UUID.class)), operationId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Operación Point no encontrada");
         CancelIntent prior = rows.get(0);
-        auth.requirePermission(actor, "ventas.anular", prior.branchId());
+        auth.requirePermission(actor, "ventas.crear", prior.branchId());
         if (!"MERCADO_PAGO".equalsIgnoreCase(prior.provider())
                 || !"prueba".equalsIgnoreCase(prior.environment())
                 || !properties.accountReference().equals(prior.accountReference())) {
