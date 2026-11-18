@@ -66,6 +66,12 @@ jobs:
             echo "Applying $migration to full-schema validation database"
             psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f "$migration"
           done
+      - name: Validate versioned tariff integrity and temporal rules
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0001_tariff_versioning_integrity.sql
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0019_tariff_catalog_integrity.sql
       - name: Validate sales refund payment allocation schema
         env:
           PGPASSWORD: dimension_test_password
