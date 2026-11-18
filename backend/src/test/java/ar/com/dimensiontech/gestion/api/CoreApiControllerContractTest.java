@@ -223,14 +223,40 @@ class CoreApiControllerContractTest {
                         {"cashSessionId":"90000000-0000-4000-8000-000000000001",
                          "warehouseId":"90000000-0000-4000-8000-000000000002",
                          "customerId":"90000000-0000-4000-8000-000000000003",
-                         "paymentMethodId":"90000000-0000-4000-8000-000000000004",
                          "idempotencyKey":"api-sale-001",
+                         "payments":[
+                           {"paymentMethodId":"90000000-0000-4000-8000-000000000004","amount":60.00},
+                           {"paymentMethodId":"90000000-0000-4000-8000-000000000006","amount":40.00}],
                          "lines":[{"productId":"90000000-0000-4000-8000-000000000005",
                                    "quantity":1.0000}]}
                         """))
                 .andExpect(status().isCreated());
 
         verify(sales).createCashSale(eq(actor), any(SalesService.CreateSale.class));
+    }
+
+    @Test
+    void productExchangeMapsReturnedAndReplacementProductsAndSplitDifferencePayment() throws Exception {
+        mvc.perform(post("/api/v1/sales/90000000-0000-4000-8000-000000000010/exchanges")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"cashSessionId":"90000000-0000-4000-8000-000000000001",
+                         "warehouseId":"90000000-0000-4000-8000-000000000002",
+                         "reason":"Cambio por decisión del cliente",
+                         "idempotencyKey":"api-exchange-001",
+                         "returnLines":[{"saleDetailId":"90000000-0000-4000-8000-000000000011",
+                                         "quantity":1.0000,"productCondition":"BUENO"}],
+                         "replacementLines":[{"productId":"90000000-0000-4000-8000-000000000012",
+                                              "quantity":1.0000}],
+                         "payments":[{"paymentMethodId":"90000000-0000-4000-8000-000000000013",
+                                      "amount":250.00}]}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(salesExchanges).exchange(eq(actor), eq(UUID.fromString(
+                "90000000-0000-4000-8000-000000000010")),
+                any(ar.com.dimensiontech.gestion.sales.SalesExchangeService.ExchangeCommand.class));
     }
 
     @Test
