@@ -30,7 +30,9 @@ public class PointTerminalDiscoveryService {
     public TerminalPage list(int offset, int limit) {
         requireSandbox();
         if (offset < 0 || limit < 1 || limit > 50) {
-            throw new org.springframework.web.server.ResponseStatusException(\n                    org.springframework.http.HttpStatus.BAD_REQUEST,\n                    "La paginación de terminales debe usar offset >= 0 y limit entre 1 y 50");
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "La paginación de terminales debe usar offset >= 0 y limit entre 1 y 50");
         }
         JsonNode response = http.get().uri(uri -> uri.path("/terminals/v1/list")
                         .queryParam("offset", offset).queryParam("limit", limit).build())
