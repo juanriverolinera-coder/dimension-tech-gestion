@@ -108,17 +108,58 @@ public class ArcaWsaaClient {
 
     private void requireSandbox() {
         if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.wsaaUrl() == null || properties.wsaaUrl().isBlank()
                 || properties.certificateSecretReference() == null
                 || properties.privateKeySecretReference() == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "ARCA WSAA no está habilitado en ambiente de homologación");
         }
+        requireSandboxEndpoint();
+    }
+
+    private void requireSandboxEndpoint() {
+        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.wsaaUrl() == null || properties.wsaaUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "La verificación de ARCA solo admite homologación");
+        }
         String host = java.net.URI.create(properties.wsaaUrl()).getHost();
         if (host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("homo")) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Se bloqueó la conexión: el endpoint configurado no corresponde a homologación");
+        }
+    }
+
+    /** Performs a fresh WSAA login with the credentials stored for this installation. */
+    public Ticket accessTicketForVerification(String service, String certificatePem, String privateKeyPem) {
+        requireSandboxEndpoint();
+        if (service == null || !service.matches("[a-z][a-z0-9_]{1,63}")
+                || certificatePem == null || privateKeyPem == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Faltan datos para verificar WSAA");
+        }
+        try {
+            X509Certificate certificate = readCertificate(certificatePem);
+            certificate.checkValidity();
+            PrivateKey privateKey = readPrivateKey(privateKeyPem);
+            Instant now = Instant.now();
+            long uniqueId = uniqueIds.updateAndGet(previous -> Math.max(now.getEpochSecond(), previous + 1));
+            String tra = buildLoginTicketRequest(service, now, uniqueId);
+            String cms = signCms(tra, certificate, privateKey);
+            String soap = soapRequest(cms);
+            String response = http.post().uri(properties.wsaaUrl())
+                    .contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
+                    .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
+                    .header("SOAPAction", "\\"\\"")
+                    .body(soap).retrieve().body(String.class);
+            Ticket ticket = parseTicket(response);
+            if (!ticket.expiresAt().isAfter(Instant.now())) {
+                throw new IllegalStateException("ARCA devolvió un ticket vencido");
+            }
+            return ticket;
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "No se pudo verificar la autenticación WSAA de ARCA en homologación");
         }
     }
 
