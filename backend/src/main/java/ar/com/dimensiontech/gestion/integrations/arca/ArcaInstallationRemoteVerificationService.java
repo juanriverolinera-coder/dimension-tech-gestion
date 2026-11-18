@@ -82,7 +82,7 @@ public class ArcaInstallationRemoteVerificationService {
             return new VerificationResult(true, true, true, true, false,
                     "VERIFICADA", lastAuthorized,
                     "ARCA respondió correctamente en homologación. La emisión sigue deshabilitada.");
-        } catch (RuntimeException ex) {
+        } catch (Exception ex) {
             jdbc.update("""
                     UPDATE dimension_tech.arca_instalacion_configuracion
                        SET certificado_verificado = FALSE, clave_verificada = FALSE,
