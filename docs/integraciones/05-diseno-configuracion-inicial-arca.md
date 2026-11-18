@@ -72,12 +72,23 @@ El archivo `frontend/prototipos/configuracion-inicial-arca.html` es una maqueta 
 
 Todas las acciones requieren sesión válida y rol administrador. La pantalla no debe enviar claves privadas por ningún endpoint distinto del de carga, ni intentar guardar credenciales en el navegador.
 
-## Trabajo restante
+## Renovación segura y conexión de la pantalla
 
-- Implementar la retirada segura de referencias antiguas después de verificar correctamente un reemplazo, incluyendo recuperación ante fallos entre el vault y la base.
-- Ejecutar una homologación real con certificado de prueba generado por el titular desde ARCA WSASS y asociado al servicio WSFEv1.
-- Validar el formato exacto del CUIT en el sujeto del certificado emitido para la instalación y ajustar la extracción si ARCA usa una variante de DN.
-- Mantener la prueba real pendiente hasta disponer de credenciales de homologación. No se requieren ni deben compartirse en el repositorio o en el chat.
+- La carga de un certificado nuevo crea referencias pendientes independientes; no reemplaza ni invalida las credenciales activas.
+- La verificación remota utiliza el par pendiente cuando existe. Solo después de validar vigencia, CUIT, WSAA y WSFEv1 se promueve el nuevo par a referencias activas.
+- Las referencias activas anteriores se registran en `arca_secretos_pendientes_limpieza`. La limpieza se ejecuta después del commit; si falla, el registro permanece con contador de intentos y puede reintentarse desde la pantalla.
+- Si falla la verificación del candidato, las credenciales activas se conservan. El administrador puede volver a verificar o descartar el candidato; al descartarlo, sus referencias pasan por la misma cola de limpieza.
+- La promoción deshabilita la emisión. El administrador debe volver a habilitar expresamente la emisión de prueba luego de revisar el estado.
+- La pantalla existente conserva su estructura de cuatro pasos. Ahora usa `arca-setup.js`, inicia sesión mediante `/api/v1/auth/login`, mantiene el token solo en memoria y consume los endpoints administrativos.
+- La pantalla permite guardar datos, cargar/reemplazar el par, verificar, descartar una renovación, reintentar limpieza, bloquear emisión y habilitar emisión de homologación con confirmación explícita.
+- No se guarda token, contraseña, certificado ni clave privada en localStorage/sessionStorage. La clave privada se transmite únicamente al endpoint multipart autenticado y nunca se devuelve.
+
+## Pendiente externo
+
+- Ejecutar homologación real con certificado de prueba generado por el titular desde ARCA WSASS y asociado al servicio WSFEv1.
+- Confirmar el formato exacto del CUIT en el sujeto del certificado real de la instalación; la extracción actual requiere validación con el certificado de homologación.
+- Configurar el archivo JCEKS y su contraseña directamente en el servidor de cada instalación, fuera del repositorio.
+- La pantalla está conectada al contrato backend, pero todavía debe servirse desde el mismo origen del backend o desde un frontend con proxy/CORS seguro. No hay aún una aplicación frontend general ni se debe publicar este prototipo como pantalla productiva.
 
 ## Criterios de aceptación
 - Un usuario sin rol administrador no puede consultar ni modificar la configuración.
