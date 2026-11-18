@@ -340,7 +340,7 @@ public class PointPosService {
                  WHERE it.sucursal_id = ? AND it.caja_id = ? AND it.activo = true
                    AND upper(ci.proveedor) = 'MERCADO_PAGO'
                    AND upper(ci.producto) = 'POINT'
-                   AND lower(ci.ambiente) = 'prueba'
+                   AND lower(ci.ambiente) IN ('prueba','sandbox')
                    AND upper(ci.estado) IN ('ACTIVO','ACTIVA')
                    AND ci.cuenta_externa_ref = ?
                 """, (rs, n) -> new Terminal(rs.getObject("id", UUID.class),
