@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/webhooks/mercado-pago")
-public class MercadoPagoWebhookController {\n    private static final int MAX_WEBHOOK_BODY_LENGTH = 65_536;
+public class MercadoPagoWebhookController {
+    private static final int MAX_WEBHOOK_BODY_LENGTH = 65_536;
     private final IntegrationProperties.MercadoPago properties;
     private final PointWebhookSignatureVerifier signatures;
     private final MercadoPagoWebhookInbox inbox;
@@ -37,9 +38,13 @@ public class MercadoPagoWebhookController {\n    private static final int MAX_WE
                 || !"sandbox".equalsIgnoreCase(properties.environment())) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
+        if (properties.accountReference() == null || properties.accountReference().isBlank()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
         if (queryDataId == null || queryDataId.isBlank() || queryDataId.length() > 160
                 || requestId == null || requestId.isBlank() || requestId.length() > 128
-                || signature == null || rawBody == null || rawBody.isBlank()\n                || rawBody.length() > MAX_WEBHOOK_BODY_LENGTH) {
+                || signature == null || rawBody == null || rawBody.isBlank()
+                || rawBody.length() > MAX_WEBHOOK_BODY_LENGTH) {
             return ResponseEntity.badRequest().build();
         }
 
@@ -69,14 +74,12 @@ public class MercadoPagoWebhookController {\n    private static final int MAX_WE
                     .toString();
             String payloadHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(rawBody.getBytes(StandardCharsets.UTF_8)));
-            String accountReference = properties.accountReference();
-            if (accountReference != null && accountReference.isBlank()) accountReference = null;
-            inbox.registerVerifiedEvent(accountReference, requestId, queryDataId,
+            inbox.registerVerifiedEvent(properties.accountReference(), requestId, queryDataId,
                     eventType, payloadHash, sanitized);
-            // A duplicate delivery is also acknowledged; the unique event key prevents reprocessing.
+            // Duplicate delivery is acknowledged; the unique account/event key prevents reprocessing.
             return ResponseEntity.accepted().build();
         } catch (Exception failure) {
-            // Provider retries on server errors; do not expose internal exception details.
+            // Provider retries on server errors; internal details are never exposed.
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
     }
