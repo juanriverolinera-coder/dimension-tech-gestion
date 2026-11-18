@@ -97,6 +97,29 @@ public class PointTerminalAssignmentService {
                 discovered.model(), discovered.operatingMode(), "VERIFICADA", true);
     }
 
+    @Transactional(readOnly = true)
+    public List<Assignment> listAssignments(SessionUser actor) {
+        auth.requireAdministrator(actor);
+        requireSandbox();
+        return jdbc.query("""
+                SELECT it.id, it.sucursal_id, it.caja_id, it.terminal_id_externo,
+                       it.modelo, it.operating_mode, it.estado_vinculacion, it.activo
+                  FROM dimension_tech.integraciones_terminales it
+                  JOIN dimension_tech.configuracion_integraciones ci
+                    ON ci.id = it.configuracion_integracion_id
+                 WHERE it.activo = true
+                   AND upper(ci.proveedor) = 'MERCADO_PAGO'
+                   AND upper(ci.producto) = 'POINT'
+                   AND lower(ci.ambiente) IN ('prueba','sandbox')
+                   AND ci.cuenta_externa_ref = ?
+                 ORDER BY it.sucursal_id, it.caja_id
+                """, (rs, n) -> new Assignment(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getObject("caja_id", UUID.class),
+                rs.getString("terminal_id_externo"), rs.getString("modelo"),
+                rs.getString("operating_mode"), rs.getString("estado_vinculacion"),
+                rs.getBoolean("activo")), properties.accountReference());
+    }
+
     @Transactional
     public void unlink(SessionUser actor, String externalTerminalId) {
         auth.requireAdministrator(actor);
