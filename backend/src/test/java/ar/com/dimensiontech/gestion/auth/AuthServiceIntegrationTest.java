@@ -1070,10 +1070,14 @@ class AuthServiceIntegrationTest {
                                 cashMethod, new java.math.BigDecimal("50000.00")),
                         new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
                                 transferMethod, new java.math.BigDecimal("30000.00"))));
-        var sale = sales.createCashSale(adminSession, request);
+        var saleFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> sales.createCashSale(adminSession, request));
+        var replayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> sales.createCashSale(adminSession, request));
+        var sale = saleFuture.join();
+        var replay = replayFuture.join();
         assertEquals("CONFIRMADA", sale.state());
         assertEquals(new java.math.BigDecimal("80000.00"), sale.total());
-        var replay = sales.createCashSale(adminSession, request);
         assertEquals(sale.id(), replay.id());
         assertEquals(new java.math.BigDecimal("3.0000"),
                 inventory.getStock(adminSession, product, warehouse).available());
@@ -1092,8 +1096,12 @@ class AuthServiceIntegrationTest {
                 "MISMO_MEDIO", "Devolución parcial de prueba", "refund-partial-001", session.id(),
                 List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
                         sale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO")));
-        var partialRefund = salesReturns.refund(adminSession, sale.id(), partialRefundCommand);
-        var refundReplay = salesReturns.refund(adminSession, sale.id(), partialRefundCommand);
+        var refundFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesReturns.refund(adminSession, sale.id(), partialRefundCommand));
+        var refundReplayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesReturns.refund(adminSession, sale.id(), partialRefundCommand));
+        var partialRefund = refundFuture.join();
+        var refundReplay = refundReplayFuture.join();
         assertEquals(partialRefund.id(), refundReplay.id());
         assertEquals(new java.math.BigDecimal("40000.00"), partialRefund.amount());
         assertEquals(2, jdbc.queryForObject(
@@ -1113,8 +1121,12 @@ class AuthServiceIntegrationTest {
                         replacementProduct, java.math.BigDecimal.ONE)),
                 List.of(new ar.com.dimensiontech.gestion.sales.SalesExchangeService.PaymentInput(
                         cashMethod, new java.math.BigDecimal("5000.00"))));
-        var exchange = salesExchanges.exchange(adminSession, sale.id(), exchangeCommand);
-        var exchangeReplay = salesExchanges.exchange(adminSession, sale.id(), exchangeCommand);
+        var exchangeFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesExchanges.exchange(adminSession, sale.id(), exchangeCommand));
+        var exchangeReplayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesExchanges.exchange(adminSession, sale.id(), exchangeCommand));
+        var exchange = exchangeFuture.join();
+        var exchangeReplay = exchangeReplayFuture.join();
         assertEquals(exchange.id(), exchangeReplay.id());
         assertEquals(new java.math.BigDecimal("40000.00"), exchange.returnedValue());
         assertEquals(new java.math.BigDecimal("45000.00"), exchange.replacementValue());
@@ -1133,8 +1145,12 @@ class AuthServiceIntegrationTest {
         var cancelCommand = new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelCommand(
                 "MISMO_MEDIO", "Anulación integral de la venta de reemplazo",
                 "cancel-replacement-001", session.id());
-        var cancelled = salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand);
-        var cancellationReplay = salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand);
+        var cancellationFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand));
+        var cancellationReplayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand));
+        var cancelled = cancellationFuture.join();
+        var cancellationReplay = cancellationReplayFuture.join();
         assertEquals(cancelled.id(), cancellationReplay.id());
         assertEquals(new java.math.BigDecimal("45000.00"), cancelled.amount());
         assertEquals("ANULADA", jdbc.queryForObject(
