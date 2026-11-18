@@ -117,5 +117,10 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0020_webhook_worker_claim_recovery.sql
+      - name: Validate Point payment lifecycle and cash close protection
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0021_point_payment_lifecycle.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
