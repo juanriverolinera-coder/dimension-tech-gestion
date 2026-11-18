@@ -1,6 +1,6 @@
 # Tarifas de mano de obra — reglas operativas
 
-Estado: especificación funcional. La estructura técnica versionada se define en docs/arquitectura/decision-modelo-versionado-tarifas.md. Los importes concretos se importarán desde la planilla original; no se inventan valores.
+Estado: motor base implementado en backend y sujeto a CI. La estructura técnica versionada se define en docs/arquitectura/decision-modelo-versionado-tarifas.md. Los importes concretos se importarán desde la planilla original; no se inventan valores.
 
 ## 1. Alcance
 
@@ -42,14 +42,23 @@ Ver: docs/arquitectura/decision-modelo-versionado-tarifas.md.
 - No alterar autorizaciones previas al crear una nueva versión del presupuesto.
 - Auditar cambios y accesos administrativos relevantes.
 
-## 6. Datos reales pendientes
+## 6. Alcance técnico del motor y límites pendientes
+
+- Catálogo de cuatro modalidades: Particular, Taller/Local, Comisión y Gremio; Taller/Local es la predeterminada.
+- Inicialización del catálogo idempotente, administración de versiones por administrador y consulta de tarifas vigentes por sucursal.
+- Publicación de importes directos con moneda ISO, trabajos y ámbito opcional por tipo/marca/modelo.
+- Cierre automático de la versión anterior al comenzar la nueva, programación futura y rechazo de vigencias fuera de secuencia o superpuestas.
+- Presupuestos pueden pedir la modalidad; el servidor resuelve su versión vigente y guarda snapshots de modalidad, versión, moneda, conceptos y precios.
+- En esta entrega solo se habilitan importes directos. Las fórmulas porcentuales o controladas quedan bloqueadas hasta tener una base de cálculo definida y probada.
+
+## 7. Datos reales pendientes
 
 - Recuperar la planilla original de mano de obra.
 - Verificar importes de las cuatro modalidades, moneda, trabajos y posibles excepciones por equipo/modelo.
 - Importar solo los valores comprobados; no inventar tarifas faltantes.
 - Confirmar si la planilla representa un único corte vigente o incluye historial.
 
-## 7. Casos de prueba
+## 8. Casos de prueba
 
 1. Crear las cuatro modalidades y cargar sus valores verificados.
 2. Emitir presupuesto con Taller/Local y comprobar versión y snapshots.
