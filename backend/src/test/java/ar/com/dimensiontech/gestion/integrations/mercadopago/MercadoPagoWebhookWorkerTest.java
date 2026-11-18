@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
@@ -11,33 +12,38 @@ import org.junit.jupiter.api.Test;
 
 class MercadoPagoWebhookWorkerTest {
     @Test
-    void verifiesCurrentProviderOrderBeforeAcknowledgingEventAsProcessed() {
-        var properties = new IntegrationProperties(null,
-                new IntegrationProperties.MercadoPago(true, "sandbox", null,
-                        null, null, "sandbox-account", "sandbox-terminal"));
+    void reconcilesProviderOrderAndPostsMatchedPaymentBeforeAcknowledgingEvent() {
+        var properties = properties();
         var inbox = mock(MercadoPagoWebhookInbox.class);
         var gateway = mock(PointOrderGateway.class);
+        var settlement = mock(PointPaymentSettlementService.class);
         UUID eventId = UUID.randomUUID();
-        when(inbox.claimBatch(anyString(), eq(20), eq(Duration.ofMinutes(2))))
-                .thenReturn(List.of(new MercadoPagoWebhookInbox.WebhookEvent(eventId, "order-123", 1)));
-        when(gateway.get("order-123")).thenReturn(new PointOrderGateway.PointOrder(
+        UUID operationId = UUID.randomUUID();
+        var event = new MercadoPagoWebhookInbox.WebhookEvent(eventId, "order-123", 1);
+        var order = new PointOrderGateway.PointOrder(
                 "order-123", "processed", "accredited", "internal-ref",
-                new BigDecimal("100.00"), "ARS", "terminal-1", "processed"));
+                new BigDecimal("100.00"), "ARS", "terminal-1", "processed");
+        when(inbox.claimBatch(anyString(), eq(20), eq(Duration.ofMinutes(2))))
+                .thenReturn(List.of(event));
+        when(gateway.get("order-123")).thenReturn(order);
+        when(settlement.findOperationId("sandbox-account", "order-123")).thenReturn(operationId);
+        when(inbox.associatePaymentOperation(eventId, anyString(), eq(operationId))).thenReturn(true);
+        when(settlement.confirm(operationId, "sandbox-account", order)).thenReturn(true);
 
-        new MercadoPagoWebhookWorker(properties, inbox, gateway).processPendingEvents();
+        new MercadoPagoWebhookWorker(properties, inbox, gateway, settlement).processPendingEvents();
 
         verify(gateway).get("order-123");
+        verify(settlement).findOperationId("sandbox-account", "order-123");
+        verify(settlement).confirm(operationId, "sandbox-account", order);
         verify(inbox).markProcessed(eq(eventId), anyString());
         verify(inbox, never()).scheduleRetry(any(), anyString(), anyString());
     }
 
     @Test
     void retriesWhenProviderOrderDoesNotMatchNotificationResource() {
-        var properties = new IntegrationProperties(null,
-                new IntegrationProperties.MercadoPago(true, "sandbox", null,
-                        null, null, "sandbox-account", "sandbox-terminal"));
         var inbox = mock(MercadoPagoWebhookInbox.class);
         var gateway = mock(PointOrderGateway.class);
+        var settlement = mock(PointPaymentSettlementService.class);
         var event = new MercadoPagoWebhookInbox.WebhookEvent(UUID.randomUUID(), "order-123", 2);
         when(inbox.claimBatch(anyString(), anyInt(), any()))
                 .thenReturn(List.of(event));
@@ -45,9 +51,16 @@ class MercadoPagoWebhookWorkerTest {
                 "other-order", "processed", "accredited", "internal-ref",
                 new BigDecimal("100.00"), "ARS", "terminal-1", "processed"));
 
-        new MercadoPagoWebhookWorker(properties, inbox, gateway).processPendingEvents();
+        new MercadoPagoWebhookWorker(properties(), inbox, gateway, settlement).processPendingEvents();
 
         verify(inbox).scheduleRetry(eq(event), anyString(), contains("No se pudo"));
         verify(inbox, never()).markProcessed(any(), anyString());
+        verifyNoInteractions(settlement);
+    }
+
+    private static IntegrationProperties properties() {
+        return new IntegrationProperties(null,
+                new IntegrationProperties.MercadoPago(true, "sandbox", null,
+                        null, null, "sandbox-account", "sandbox-terminal"));
     }
 }
