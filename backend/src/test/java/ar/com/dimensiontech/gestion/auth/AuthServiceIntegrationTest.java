@@ -2400,7 +2400,10 @@ class AuthServiceIntegrationTest {
         var pending = pointPos.start(adminSession, firstCommand);
         assertEquals("PENDIENTE_CONFIRMACION", pending.state());
         assertEquals(new java.math.BigDecimal("3.0000"),
-                inventory.getStock(adminSession, product, warehouse).available());
+                jdbc.queryForObject("""
+                        SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                         WHERE producto_id = ? AND deposito_id = ?
+                        """, java.math.BigDecimal.class, product, warehouse));
         assertEquals(new java.math.BigDecimal("5.0000"), jdbc.queryForObject("""
                 SELECT cantidad_fisica FROM dimension_tech.inventario_existencias
                  WHERE producto_id = ? AND deposito_id = ?
@@ -2419,7 +2422,10 @@ class AuthServiceIntegrationTest {
         assertEquals("CONFIRMADA", jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.operaciones_pago WHERE id = ?", String.class, pending.operationId()));
         assertEquals(new java.math.BigDecimal("3.0000"),
-                inventory.getStock(adminSession, product, warehouse).available());
+                jdbc.queryForObject("""
+                        SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                         WHERE producto_id = ? AND deposito_id = ?
+                        """, java.math.BigDecimal.class, product, warehouse));
         assertEquals(new java.math.BigDecimal("3.0000"), jdbc.queryForObject("""
                 SELECT cantidad_fisica FROM dimension_tech.inventario_existencias
                  WHERE producto_id = ? AND deposito_id = ?
@@ -2455,7 +2461,10 @@ class AuthServiceIntegrationTest {
         var secondPending = pointPos.start(adminSession, secondCommand);
         assertEquals("PENDIENTE_CONFIRMACION", secondPending.state());
         assertEquals(new java.math.BigDecimal("2.0000"),
-                inventory.getStock(adminSession, product, warehouse).available());
+                jdbc.queryForObject("""
+                        SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                         WHERE producto_id = ? AND deposito_id = ?
+                        """, java.math.BigDecimal.class, product, warehouse));
         var cancelled = pointPos.cancel(adminSession, secondPending.operationId(),
                 new PointPosService.CancelCommand("point-cancel-key-002", "El cliente desistió antes de pagar"));
         assertEquals("CANCELADA", cancelled.state());
@@ -2464,7 +2473,10 @@ class AuthServiceIntegrationTest {
         assertEquals("CANCELADA", jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.operaciones_pago WHERE id = ?", String.class, secondPending.operationId()));
         assertEquals(new java.math.BigDecimal("3.0000"),
-                inventory.getStock(adminSession, product, warehouse).available());
+                jdbc.queryForObject("""
+                        SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                         WHERE producto_id = ? AND deposito_id = ?
+                        """, java.math.BigDecimal.class, product, warehouse));
         var cancelReplay = pointPos.cancel(adminSession, secondPending.operationId(),
                 new PointPosService.CancelCommand("point-cancel-key-002", "El cliente desistió antes de pagar"));
         assertEquals("CANCELADA", cancelReplay.state());
@@ -2480,7 +2492,10 @@ class AuthServiceIntegrationTest {
         assertEquals("ANULADA", jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.ventas WHERE id = ?", String.class, rejected.saleId()));
         assertEquals(new java.math.BigDecimal("3.0000"),
-                inventory.getStock(adminSession, product, warehouse).available());
+                jdbc.queryForObject("""
+                        SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                         WHERE producto_id = ? AND deposito_id = ?
+                        """, java.math.BigDecimal.class, product, warehouse));
         assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
         assertEquals(1, jdbc.queryForObject(
@@ -2492,7 +2507,10 @@ class AuthServiceIntegrationTest {
         var uncertain = pointPos.start(adminSession, timeoutCommand);
         assertEquals("RESULTADO_INCIERTO", uncertain.state());
         assertEquals(new java.math.BigDecimal("2.0000"),
-                inventory.getStock(adminSession, product, warehouse).available());
+                jdbc.queryForObject("""
+                        SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                         WHERE producto_id = ? AND deposito_id = ?
+                        """, java.math.BigDecimal.class, product, warehouse));
         var retry = pointPos.start(adminSession, timeoutCommand);
         assertEquals("PENDIENTE_CONFIRMACION", retry.state());
         assertEquals(uncertain.saleId(), retry.saleId());
@@ -2501,7 +2519,10 @@ class AuthServiceIntegrationTest {
         var timeoutReplay = pointPos.start(adminSession, timeoutCommand);
         assertEquals("CONFIRMADA", timeoutReplay.state());
         assertEquals(new java.math.BigDecimal("2.0000"),
-                inventory.getStock(adminSession, product, warehouse).available());
+                jdbc.queryForObject("""
+                        SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                         WHERE producto_id = ? AND deposito_id = ?
+                        """, java.math.BigDecimal.class, product, warehouse));
         assertEquals(2, jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
         assertEquals(2, jdbc.queryForObject(
