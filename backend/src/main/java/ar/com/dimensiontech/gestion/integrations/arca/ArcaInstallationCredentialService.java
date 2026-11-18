@@ -48,16 +48,6 @@ public class ArcaInstallationCredentialService {
         String privateKeyRef = null;
         try {
             privateKeyRef = secrets.put(scope, "private-key-" + suffix, privateKeyPem);
-            String oldCertificateRef = jdbc.queryForObject("""
-                    SELECT certificado_secret_ref
-                      FROM dimension_tech.arca_instalacion_configuracion
-                     WHERE id = 1
-                    """, String.class);
-            String oldPrivateKeyRef = jdbc.queryForObject("""
-                    SELECT clave_privada_secret_ref
-                      FROM dimension_tech.arca_instalacion_configuracion
-                     WHERE id = 1
-                    """, String.class);
             jdbc.update("""
                     UPDATE dimension_tech.arca_instalacion_configuracion
                        SET certificado_secret_ref = ?, clave_privada_secret_ref = ?,
