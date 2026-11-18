@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Safety net for missed webhooks and uncertain provider responses.
@@ -68,6 +69,15 @@ public class PointOrderReconciliationWorker {
                 }
                 if (item.providerOrderId() == null) attachOrder(item.operationId(), order);
                 reconcileFinalState(item, order);
+            } catch (RestClientResponseException failure) {
+                int statusCode = failure.getStatusCode().value();
+                if (item.providerOrderId() == null
+                        && java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
+                    settlement.rejectUncreatedOperation(item.operationId(),
+                            properties.accountReference(), statusCode);
+                } else {
+                    markUncertain(item.operationId());
+                }
             } catch (RuntimeException failure) {
                 markUncertain(item.operationId());
             }
