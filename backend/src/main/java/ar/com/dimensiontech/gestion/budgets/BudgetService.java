@@ -24,11 +24,20 @@ public class BudgetService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final ObjectMapper mapper;
+    private final TariffService tariffs;
 
-    public BudgetService(JdbcTemplate jdbc, AuthService auth, ObjectMapper mapper) {
+    public BudgetService(JdbcTemplate jdbc, AuthService auth, ObjectMapper mapper, TariffService tariffs) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.mapper = mapper;
+        this.tariffs = tariffs;
+    }
+
+    @Transactional
+    public Budget createVersionForCurrentTariff(SessionUser actor, UUID orderId, UUID tariffId,
+                                                List<BudgetLine> lines, Instant validUntil, String conditions) {
+        UUID currentVersionId = tariffs.resolveCurrentVersion(tariffId);
+        return createVersion(actor, orderId, new CreateBudget(currentVersionId, lines, validUntil, conditions));
     }
 
     @Transactional
@@ -194,6 +203,10 @@ public class BudgetService {
     }
 
     private PricedLine priceLine(BudgetLine line, Tariff tariff) {
+        if (!List.of("IMPORTE_DIRECTO", "IMPORTE_FIJO", "FIJO").contains(tariff.formulaType())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La modalidad tarifaria utiliza una fórmula todavía no habilitada para presupuestos");
+        }
         if ("REPUESTO".equalsIgnoreCase(line.type())) {
             if (line.productId() == null || line.tariffDetailId() != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Un renglón REPUESTO requiere producto y no tarifa de mano de obra");
@@ -243,13 +256,14 @@ public class BudgetService {
 
     private Tariff loadTariff(UUID id) {
         List<Tariff> rows = jdbc.query("""
-                SELECT tv.id, tv.moneda
+                SELECT tv.id, tv.moneda, tv.formula_tipo
                   FROM dimension_tech.tarifas_versiones tv
                   JOIN dimension_tech.tarifas t ON t.id = tv.tarifa_id
                  WHERE tv.id = ? AND t.activa = true
                    AND tv.vigente_desde <= now()
                    AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > now())
-                """, (rs, row) -> new Tariff(rs.getObject("id", UUID.class), rs.getString("moneda").trim()), id);
+                """, (rs, row) -> new Tariff(rs.getObject("id", UUID.class), rs.getString("moneda").trim(),
+                rs.getString("formula_tipo")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La versión de tarifa no existe o no está vigente");
         return rows.get(0);
     }
@@ -334,7 +348,7 @@ public class BudgetService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
     private record OrderScope(UUID branchId, String orderNumber, boolean finalState) {}
-    private record Tariff(UUID id, String currency) {}
+    private record Tariff(UUID id, String currency, String formulaType) {}
     private record ProductPrice(String name, BigDecimal price, BigDecimal cost, String currency) {}
     private record LaborPrice(String description, BigDecimal amount, BigDecimal percentage) {}
     private record PricedLine(String type, String description, BigDecimal quantity, BigDecimal cost,
