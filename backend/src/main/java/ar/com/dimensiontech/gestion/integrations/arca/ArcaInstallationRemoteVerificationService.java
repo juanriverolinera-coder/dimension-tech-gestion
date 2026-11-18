@@ -11,9 +11,12 @@ import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Remote ARCA checks for one installation. It never authorizes fiscal issuance. */
+/** Remote ARCA checks. A pending certificate is promoted only after all remote checks pass. */
 @Service
 public class ArcaInstallationRemoteVerificationService {
     private static final Pattern CUIT_IN_SUBJECT =
@@ -31,80 +34,148 @@ public class ArcaInstallationRemoteVerificationService {
         this.wsfe = wsfe;
     }
 
+    @Transactional
     public VerificationResult verify() {
         List<Setup> rows = jdbc.query("""
                 SELECT cuit_emisor, punto_venta, certificado_secret_ref,
-                       clave_privada_secret_ref, certificado_valido_hasta
+                       clave_privada_secret_ref, certificado_pendiente_secret_ref,
+                       clave_privada_pendiente_secret_ref,
+                       certificado_pendiente_numero_serie,
+                       certificado_pendiente_valido_hasta,
+                       certificado_valido_hasta
                   FROM dimension_tech.arca_instalacion_configuracion
                  WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                 FOR UPDATE
                 """, (rs, n) -> new Setup(rs.getString("cuit_emisor"),
                 (Integer) rs.getObject("punto_venta"), rs.getString("certificado_secret_ref"),
-                rs.getString("clave_privada_secret_ref"),
+                rs.getString("clave_privada_secret_ref"), rs.getString("certificado_pendiente_secret_ref"),
+                rs.getString("clave_privada_pendiente_secret_ref"),
+                rs.getString("certificado_pendiente_numero_serie"),
+                rs.getObject("certificado_pendiente_valido_hasta", java.time.OffsetDateTime.class),
                 rs.getObject("certificado_valido_hasta", java.time.OffsetDateTime.class)));
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Primero guardá los datos fiscales de ARCA");
         Setup setup = rows.get(0);
+        boolean rotation = setup.pendingCertificateRef() != null || setup.pendingPrivateKeyRef() != null;
+        String certificateRef = rotation ? setup.pendingCertificateRef() : setup.activeCertificateRef();
+        String privateKeyRef = rotation ? setup.pendingPrivateKeyRef() : setup.activePrivateKeyRef();
         if (setup.cuit() == null || !setup.cuit().matches("[0-9]{11}")
                 || setup.pointOfSale() == null || setup.pointOfSale() < 1
-                || setup.certificateRef() == null || setup.privateKeyRef() == null) {
+                || certificateRef == null || privateKeyRef == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Faltan datos fiscales o credenciales para verificar ARCA");
         }
 
+        final String certificateCuit;
+        final X509Certificate certificate;
+        final long lastAuthorized;
         try {
-            String certificatePem = secrets.require(setup.certificateRef());
-            String privateKeyPem = secrets.require(setup.privateKeyRef());
-            X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
-                    .generateCertificate(new ByteArrayInputStream(
-                            certificatePem.getBytes(StandardCharsets.UTF_8)));
+            String certificatePem = secrets.require(certificateRef);
+            String privateKeyPem = secrets.require(privateKeyRef);
+            certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(certificatePem.getBytes(StandardCharsets.UTF_8)));
             certificate.checkValidity();
-            String certificateCuit = extractCuit(certificate);
+            certificateCuit = extractCuit(certificate);
             if (!setup.cuit().equals(certificateCuit)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "El CUIT del certificado no coincide con el CUIT fiscal configurado");
             }
-
-            ArcaWsaaClient.Ticket ticket = wsaa.accessTicketForVerification(
-                    "wsfe", certificatePem, privateKeyPem);
-            long lastAuthorized = wsfe.verifyConnection(setup.pointOfSale(), setup.cuit(), ticket);
-
-            jdbc.update("""
-                    UPDATE dimension_tech.arca_instalacion_configuracion
-                       SET certificado_cuit = ?, certificado_valido_desde = ?,
-                           certificado_valido_hasta = ?, certificado_verificado = TRUE,
-                           clave_verificada = TRUE, wsaa_verificado = TRUE,
-                           wsfev1_verificado = TRUE, estado = 'VERIFICADA',
-                           ultima_verificacion_en = now(), emision_habilitada = FALSE,
-                           actualizado_en = now()
-                     WHERE id = 1
-                    """, certificateCuit, certificate.getNotBefore().toInstant(),
-                    certificate.getNotAfter().toInstant());
-            audit("VERIFICACION_REMOTA_OK",
-                    "Certificado, CUIT, WSAA y WSFEv1 verificados; emisión continúa bloqueada");
-            return new VerificationResult(true, true, true, true, false,
-                    "VERIFICADA", lastAuthorized,
-                    "ARCA respondió correctamente en homologación. La emisión sigue deshabilitada.");
+            ArcaWsaaClient.Ticket ticket = wsaa.accessTicketForVerification("wsfe", certificatePem, privateKeyPem);
+            lastAuthorized = wsfe.verifyConnection(setup.pointOfSale(), setup.cuit(), ticket);
         } catch (Exception ex) {
-            jdbc.update("""
-                    UPDATE dimension_tech.arca_instalacion_configuracion
-                       SET certificado_verificado = FALSE, clave_verificada = FALSE,
-                           wsaa_verificado = FALSE, wsfev1_verificado = FALSE,
-                           estado = 'ERROR', emision_habilitada = FALSE,
-                           ultima_verificacion_en = now(), actualizado_en = now()
-                     WHERE id = 1
-                    """);
-            audit("VERIFICACION_REMOTA_ERROR",
-                    "La verificación no se completó; revisar credenciales, certificado y conexión");
-            if (ex instanceof ResponseStatusException status
-                    && (status.getStatusCode().is4xxClientError()
-                        || status.getStatusCode().is5xxServerError())) {
-                throw status;
+            audit(rotation ? "RENOVACION_CERTIFICADO_VERIFICACION_ERROR" : "VERIFICACION_REMOTA_ERROR",
+                    "La verificación no se completó; las credenciales activas se conservaron");
+            if (!rotation) {
+                jdbc.update("""
+                        UPDATE dimension_tech.arca_instalacion_configuracion
+                           SET certificado_verificado = FALSE, clave_verificada = FALSE,
+                               wsaa_verificado = FALSE, wsfev1_verificado = FALSE,
+                               estado = 'ERROR', emision_habilitada = FALSE,
+                               ultima_verificacion_en = now(), actualizado_en = now()
+                         WHERE id = 1
+                        """);
             }
+            if (ex instanceof ResponseStatusException status) throw status;
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "No se pudo completar la verificación remota de ARCA en homologación");
         }
+
+        if (rotation) {
+            if (setup.activeCertificateRef() != null) enqueueRetirement(setup.activeCertificateRef());
+            if (setup.activePrivateKeyRef() != null) enqueueRetirement(setup.activePrivateKeyRef());
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.arca_instalacion_configuracion
+                   SET certificado_secret_ref = CASE WHEN ? THEN certificado_pendiente_secret_ref ELSE certificado_secret_ref END,
+                       clave_privada_secret_ref = CASE WHEN ? THEN clave_privada_pendiente_secret_ref ELSE clave_privada_secret_ref END,
+                       certificado_numero_serie = CASE WHEN ? THEN certificado_pendiente_numero_serie ELSE certificado_numero_serie END,
+                       certificado_valido_desde = ?,
+                       certificado_valido_hasta = ?,
+                       certificado_pendiente_secret_ref = NULL,
+                       clave_privada_pendiente_secret_ref = NULL,
+                       certificado_pendiente_numero_serie = NULL,
+                       certificado_pendiente_valido_desde = NULL,
+                       certificado_pendiente_valido_hasta = NULL,
+                       certificado_cuit = ?, certificado_verificado = TRUE,
+                       clave_verificada = TRUE, wsaa_verificado = TRUE,
+                       wsfev1_verificado = TRUE, estado = 'VERIFICADA',
+                       ultima_verificacion_en = now(), emision_habilitada = FALSE,
+                       actualizado_en = now()
+                 WHERE id = 1
+                """, rotation, rotation, rotation, certificate.getNotBefore().toInstant(),
+                certificate.getNotAfter().toInstant(), certificateCuit);
+        audit(rotation ? "RENOVACION_CERTIFICADO_PROMOVIDA" : "VERIFICACION_REMOTA_OK",
+                "Certificado, CUIT, WSAA y WSFEv1 verificados; emisión continúa bloqueada");
+        scheduleRetiredSecretCleanup();
+        return new VerificationResult(true, true, true, true, false,
+                "VERIFICADA", lastAuthorized,
+                rotation
+                    ? "El nuevo certificado fue verificado y activado. La emisión continúa bloqueada hasta habilitación administrativa."
+                    : "ARCA respondió correctamente en homologación. La emisión sigue deshabilitada.");
     }
 
+    /** Retry durable cleanup; failed deletes remain queued for the next attempt. */
+    public int cleanupRetiredSecrets() {
+        List<RetiredSecret> pending = jdbc.query("""
+                SELECT id, secret_ref FROM dimension_tech.arca_secretos_pendientes_limpieza
+                 ORDER BY creado_en ASC LIMIT 50
+                """, (rs, n) -> new RetiredSecret(rs.getObject("id", java.util.UUID.class),
+                rs.getString("secret_ref")));
+        int removed = 0;
+        for (RetiredSecret item : pending) {
+            try {
+                secrets.delete(item.reference());
+                jdbc.update("DELETE FROM dimension_tech.arca_secretos_pendientes_limpieza WHERE id = ?",
+                        item.id());
+                removed++;
+            } catch (RuntimeException ex) {
+                jdbc.update("""
+                        UPDATE dimension_tech.arca_secretos_pendientes_limpieza
+                           SET intentos = intentos + 1, ultimo_intento_en = now(),
+                               ultimo_error = 'No se pudo retirar del almacén seguro'
+                         WHERE id = ?
+                        """, item.id());
+            }
+        }
+        return removed;
+    }
+
+    private void enqueueRetirement(String reference) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.arca_secretos_pendientes_limpieza (secret_ref)
+                VALUES (?) ON CONFLICT (secret_ref) DO NOTHING
+                """, reference);
+    }
+
+    private void scheduleRetiredSecretCleanup() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { cleanupRetiredSecrets(); }
+            });
+        }
+    }
+
+    @Transactional
     public void enableSandboxIssuance() {
         Integer ready = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
@@ -117,10 +188,12 @@ public class ArcaInstallationRemoteVerificationService {
                    AND certificado_secret_ref LIKE 'jceks://sha256/%'
                    AND clave_privada_secret_ref LIKE 'jceks://sha256/%'
                    AND certificado_valido_hasta > now()
+                   AND certificado_pendiente_secret_ref IS NULL
+                   AND clave_privada_pendiente_secret_ref IS NULL
                 """, Integer.class);
         if (ready == null || ready != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "No se puede habilitar: faltan verificaciones válidas de certificado, CUIT, WSAA o WSFEv1");
+                    "No se puede habilitar: faltan verificaciones válidas o hay una renovación pendiente");
         }
         jdbc.update("""
                 UPDATE dimension_tech.arca_instalacion_configuracion
@@ -131,6 +204,7 @@ public class ArcaInstallationRemoteVerificationService {
                 "Habilitación administrativa explícita; producción continúa bloqueada");
     }
 
+    @Transactional
     public void disableIssuance() {
         jdbc.update("""
                 UPDATE dimension_tech.arca_instalacion_configuracion
@@ -155,15 +229,18 @@ public class ArcaInstallationRemoteVerificationService {
                 INSERT INTO dimension_tech.arca_configuracion_auditoria
                     (evento, resultado, codigo_correlacion, detalle_saneado)
                 VALUES (?, ?, gen_random_uuid(), ?)
-                """, event, event.endsWith("_OK") || event.equals("EMISION_HOMOLOGACION_HABILITADA")
+                """, event, event.endsWith("_OK") || event.equals("RENOVACION_CERTIFICADO_PROMOVIDA")
+                        || event.equals("EMISION_HOMOLOGACION_HABILITADA")
                         || event.equals("EMISION_DESHABILITADA") ? "OK" : "ERROR", detail);
     }
 
-    private record Setup(String cuit, Integer pointOfSale, String certificateRef,
-            String privateKeyRef, java.time.OffsetDateTime certificateValidUntil) {}
+    private record Setup(String cuit, Integer pointOfSale, String activeCertificateRef,
+            String activePrivateKeyRef, String pendingCertificateRef, String pendingPrivateKeyRef,
+            String pendingSerial, java.time.OffsetDateTime pendingValidUntil,
+            java.time.OffsetDateTime activeValidUntil) {}
+    private record RetiredSecret(java.util.UUID id, String reference) {}
 
     public record VerificationResult(boolean certificateVerified, boolean keyVerified,
             boolean wsaaVerified, boolean wsfev1Verified, boolean issuanceEnabled,
-            String status, long lastAuthorizedVoucher,
-            String message) {}
+            String status, long lastAuthorizedVoucher, String message) {}
 }
