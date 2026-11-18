@@ -36,6 +36,8 @@ public class BudgetService {
     @Transactional
     public Budget createVersionForCurrentTariff(SessionUser actor, UUID orderId, UUID tariffId,
                                                 List<BudgetLine> lines, Instant validUntil, String conditions) {
+        OrderScope order = loadOrder(orderId);
+        auth.requirePermission(actor, "presupuestos.crear", order.branchId());
         UUID currentVersionId = tariffs.resolveCurrentVersion(tariffId);
         return createVersion(actor, orderId, new CreateBudget(currentVersionId, lines, validUntil, conditions));
     }
