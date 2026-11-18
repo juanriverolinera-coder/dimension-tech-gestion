@@ -55,13 +55,16 @@ Implementado:
 - Configuración separada de homologación/producción, desactivada por defecto.
 - Cliente WSAA LoginCms en sandbox: genera TRA para el servicio `wsfe`, firma CMS/PKCS#7 con certificado X.509 y clave privada PEM, invoca SOAP y extrae Token/Sign y vencimiento.
 - Caché de tickets solo en memoria, por servicio, con renovación anticipada; no se guardan tickets, certificados ni claves en tablas o logs.
+- Cliente SOAP WSFEv1 inicial para consultar último comprobante, autorizar un comprobante individual y consultar el resultado por punto de venta/tipo/número.
+- Validación previa de importes, condición IVA numérica, documento receptor, concepto y desglose de alícuotas; maneja IVA 0% y agrupa bases/impuestos por código de alícuota.
+- Ante timeout no reintenta la emisión: devuelve instrucción de consultar el comprobante para evitar duplicar una factura.
 - Bloqueo explícito de endpoints que no sean de homologación. Las referencias de secretos por defecto esperan `ARCA_CERTIFICATE_PEM` y `ARCA_PRIVATE_KEY_PEM`; CUIT continúa como referencia externa.
 - Pruebas unitarias de generación del TRA, formato SOAP y lectura de ticket.
 
 Pendiente:
 - Implementar cliente SOAP WSFEv1 compatible con manual oficial vigente 4.8 y condición IVA explícita del receptor.
-- Implementar cliente SOAP WSFEv1 compatible con manual oficial vigente 4.8 y condición IVA explícita del receptor.
-- Persistencia de solicitud/respuesta saneadas, secuenciación transaccional por punto de venta/tipo, consulta de último número y recuperación ante resultado desconocido.
+- Completar la integración WSFEv1 con consulta del catálogo oficial de condiciones IVA y alícuotas, mapeo fiscal configurable y soporte de tributos/operaciones especiales. El cliente actual rechaza tributos adicionales no desglosados.
+- Implementar persistencia de solicitud/respuesta saneadas, secuenciación transaccional por punto de venta/tipo e idempotencia local antes de emitir; ante resultado desconocido consultar antes de reintentar.
 - Notas de crédito/débito relacionadas con el comprobante original.
 - Pruebas de homologación de catálogo, último número, emisión, consulta, rechazo, timeout y recuperación.
 
@@ -164,3 +167,12 @@ El bloque solo se cierra cuando:
 - El TRA utiliza una ventana de diez minutos antes y después de la hora de generación, siguiendo el manual de ARCA.
 - El CMS incluye el contenido firmado y el certificado del firmante. La respuesta SOAP se analiza con DTD y entidades externas deshabilitadas.
 - No se habilitó WSFEv1 ni se emiten comprobantes todavía. La siguiente parte es el cliente SOAP WSFEv1, secuenciación y persistencia idempotente; después se probará contra homologación con certificado y autorización reales.
+
+
+### ARCA WSFEv1 — primera capa SOAP
+
+- Implementados los métodos de consulta de último comprobante (`FECompUltimoAutorizado`), emisión individual (`FECAESolicitar`) y consulta (`FECompConsultar`) usando el ticket WSAA.
+- El cliente solo admite ambiente sandbox y endpoint cuyo host sea de homologación; no hay ruta de emisión a producción.
+- Se exige condición IVA del receptor, tipo/número de documento, concepto, moneda, cotización e importes consistentes. El desglose de IVA se agrupa por código de alícuota, incluido el caso de IVA 0%.
+- El gateway rechaza importes de tributos adicionales hasta que exista el detalle tributario completo. No genera comprobantes de crédito/débito todavía.
+- La capa SOAP no reemplaza la persistencia fiscal ni la secuenciación local. Esos componentes deben guardar la intención antes de enviar, controlar concurrencia por punto de venta/tipo y consultar el comprobante si la respuesta se pierde.
