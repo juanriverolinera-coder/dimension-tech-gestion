@@ -30,10 +30,29 @@ BEGIN
         UPDATE dimension_tech.arca_instalacion_configuracion
            SET emision_habilitada = TRUE
          WHERE id = 1;
-        RAISE EXCEPTION 'La emisión no debe poder habilitarse en esta etapa';
+        RAISE EXCEPTION 'La emisión no debe poder habilitarse sin verificaciones';
     EXCEPTION WHEN check_violation THEN
         NULL;
     END;
+
+    UPDATE dimension_tech.arca_instalacion_configuracion
+       SET certificado_secret_ref = 'jceks://sha256/' || repeat('a', 64),
+           clave_privada_secret_ref = 'jceks://sha256/' || repeat('b', 64),
+           certificado_valido_hasta = now() + interval '30 days',
+           certificado_cuit = '20123456789',
+           certificado_verificado = TRUE, clave_verificada = TRUE,
+           wsaa_verificado = TRUE, wsfev1_verificado = TRUE,
+           estado = 'VERIFICADA'
+     WHERE id = 1;
+
+    UPDATE dimension_tech.arca_instalacion_configuracion
+       SET emision_habilitada = TRUE
+     WHERE id = 1;
+
+    IF NOT EXISTS (SELECT 1 FROM dimension_tech.arca_instalacion_configuracion
+                    WHERE id = 1 AND emision_habilitada = TRUE) THEN
+        RAISE EXCEPTION 'La emisión de homologación debería poder habilitarse tras verificar todo';
+    END IF;
 
     BEGIN
         UPDATE dimension_tech.arca_instalacion_configuracion
