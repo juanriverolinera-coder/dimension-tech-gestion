@@ -112,9 +112,10 @@ public class ArcaFiscalIssuanceService {
                    AND wsaa_verificado = TRUE
                    AND wsfev1_verificado = TRUE
                    AND certificado_cuit = cuit_emisor
+                   AND cuit_emisor IS NOT NULL
                    AND certificado_valido_hasta > now()
-                   AND certificado_secret_ref IS NOT NULL
-                   AND clave_privada_secret_ref IS NOT NULL
+                   AND certificado_secret_ref LIKE 'jceks://sha256/%'
+                   AND clave_privada_secret_ref LIKE 'jceks://sha256/%'
                    AND punto_venta = ?
                 """, Integer.class, c.arcaPointOfSale());
         if (ready == null || ready != 1) {
