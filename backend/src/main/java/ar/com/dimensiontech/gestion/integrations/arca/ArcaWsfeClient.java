@@ -52,6 +52,57 @@ public class ArcaWsfeClient implements ArcaGateway {
     }
 
     @Override
+    public java.util.List<FiscalCatalogEntry> vatRates() {
+        requireSandbox();
+        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
+        Element result = invoke("FEParamGetTiposIva",
+                "<ar:FEParamGetTiposIva>" + auth(ticket, requireCuit()) + "</ar:FEParamGetTiposIva>",
+                "FEParamGetTiposIvaResult");
+        checkErrors(result);
+        return catalogEntries(result, "IvaTipo", false);
+    }
+
+    @Override
+    public java.util.List<FiscalCatalogEntry> receiverVatConditions(String voucherClass) {
+        requireSandbox();
+        if (voucherClass != null && !java.util.Set.of("A", "ALEY", "B", "C", "M", "BU", "49")
+                .contains(voucherClass.toUpperCase(java.util.Locale.ROOT))) {
+            throw badRequest("Clase de comprobante inválida para consultar condición IVA");
+        }
+        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
+        String classXml = voucherClass == null || voucherClass.isBlank()
+                ? "" : "<ar:ClaseCmp>" + xml(voucherClass.toUpperCase(java.util.Locale.ROOT)) + "</ar:ClaseCmp>";
+        String body = "<ar:FEParamGetCondicionFrenteIvaReceptor>" + auth(ticket, requireCuit())
+                + classXml + "</ar:FEParamGetCondicionFrenteIvaReceptor>";
+        Element result = invoke("FEParamGetCondicionIvaReceptor", body,
+                "FEParamGetCondicionIvaReceptorResult");
+        checkErrors(result);
+        return catalogEntries(result, "CondicionIvaReceptor", true);
+    }
+
+    private java.util.List<FiscalCatalogEntry> catalogEntries(Element result, String elementName,
+            boolean includeVoucherClass) {
+        var nodes = result.getElementsByTagNameNS("*", elementName);
+        if (nodes.getLength() == 0) nodes = result.getElementsByTagName(elementName);
+        java.util.List<FiscalCatalogEntry> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element item = (Element) nodes.item(i);
+            String rawId = ArcaWsaaClient.childText(item, "Id");
+            try {
+                entries.add(new FiscalCatalogEntry(Integer.parseInt(rawId),
+                        ArcaWsaaClient.childText(item, "Desc"),
+                        blankToNull(ArcaWsaaClient.childText(item, "FchDesde")),
+                        blankToNull(ArcaWsaaClient.childText(item, "FchHasta")),
+                        includeVoucherClass ? blankToNull(ArcaWsaaClient.childText(item, "Cmp_Clase")) : null));
+            } catch (NumberFormatException ex) {
+                throw providerFailure("ARCA devolvió un identificador de catálogo inválido");
+            }
+        }
+        if (entries.isEmpty()) throw providerFailure("ARCA devolvió un catálogo vacío");
+        return java.util.List.copyOf(entries);
+    }
+
+    @Override
     public AuthorizationResult authorize(AuthorizeVoucher command) {
         requireSandbox();
         validate(command);
