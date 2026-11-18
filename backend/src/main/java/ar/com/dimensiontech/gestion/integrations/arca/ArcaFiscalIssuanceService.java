@@ -27,16 +27,19 @@ public class ArcaFiscalIssuanceService {
     private final JdbcTemplate jdbc;
     private final ArcaGateway gateway;
     private final TransactionTemplate transactions;
+    private final ArcaFiscalCatalogService catalogs;
 
     public ArcaFiscalIssuanceService(JdbcTemplate jdbc, ArcaGateway gateway,
-            PlatformTransactionManager transactionManager) {
+            ArcaFiscalCatalogService catalogs, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.gateway = gateway;
+        this.catalogs = catalogs;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
     public IssuanceResult issue(EmissionCommand command) {
         validate(command);
+        catalogs.validate(command.voucher());
         String payloadHash = payloadHash(command.voucher());
         IssuanceResult existing = findByIdempotency(command.configurationId(), command.idempotencyKey());
         if (existing != null) {
