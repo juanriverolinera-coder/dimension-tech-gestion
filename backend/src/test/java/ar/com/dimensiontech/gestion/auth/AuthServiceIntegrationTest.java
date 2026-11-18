@@ -1123,8 +1123,12 @@ class AuthServiceIntegrationTest {
         assertEquals(new java.math.BigDecimal("0.00"), exchange.remainingCredit());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_cambios", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.documentos_compensaciones", Integer.class));
-        assertEquals(new java.math.BigDecimal("5.0000"),
+        assertEquals(new java.math.BigDecimal("1.0000"),
                 inventory.getStock(adminSession, replacementProduct, warehouse).available());
+        assertEquals(new java.math.BigDecimal("5.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("40000.00"),
+                cash.getSession(adminSession, session.id()).theoreticalCash());
     }
 
     @Test
