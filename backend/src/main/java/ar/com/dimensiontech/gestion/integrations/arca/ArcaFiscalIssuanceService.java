@@ -44,6 +44,7 @@ public class ArcaFiscalIssuanceService {
             requireSamePayload(existing.payloadHash(), payloadHash);
             if ("INCIERTA".equals(existing.status()) || "ENVIANDO".equals(existing.status())) existing = recover(existing.fiscalDocumentId());
             if ("NO_AUTORIZADO".equals(existing.status())) {
+                validateFiscalContext(command);
                 catalogs.validate(command.voucher());
                 gateway.validateVoucher(command.voucher());
                 return retrySameNumber(existing, command, payloadHash);
@@ -51,6 +52,7 @@ public class ArcaFiscalIssuanceService {
             return existing;
         }
 
+        validateFiscalContext(command);
         catalogs.validate(command.voucher());
         gateway.validateVoucher(command.voucher());
         ArcaGateway.LastAuthorizedVoucher remote = gateway.lastAuthorizedVoucher(
@@ -91,6 +93,29 @@ public class ArcaFiscalIssuanceService {
         return findById(fiscalDocumentId);
     }
 
+    private void validateFiscalContext(EmissionCommand c) {
+        Integer matches = jdbc.queryForObject("""
+                SELECT count(*)
+                  FROM dimension_tech.configuracion_fiscal cf
+                  JOIN dimension_tech.puntos_venta_fiscales pv
+                    ON pv.configuracion_fiscal_id = cf.id
+                 WHERE cf.id = ? AND pv.id = ?
+                   AND lower(cf.ambiente) IN ('sandbox','homologacion','prueba')
+                   AND lower(pv.ambiente) IN ('sandbox','homologacion','prueba')
+                   AND upper(cf.estado) IN ('ACTIVA','ACTIVO','HABILITADA')
+                   AND pv.activo = true
+                   AND pv.numero_punto_venta = ?
+                   AND cf.vigente_desde <= current_date
+                   AND (cf.vigente_hasta IS NULL OR cf.vigente_hasta >= current_date)
+                   AND pv.vigente_desde <= current_date
+                   AND (pv.vigente_hasta IS NULL OR pv.vigente_hasta >= current_date)
+                """, Integer.class, c.configurationId(), c.fiscalPointId(), c.arcaPointOfSale());
+        if (matches == null || matches != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La configuración y el punto de venta fiscal no están activos en homologación o no coinciden");
+        }
+    }
+
     private void validate(EmissionCommand c) {
         if (c == null || c.configurationId() == null || c.fiscalPointId() == null
                 || c.arcaPointOfSale() < 1 || c.idempotencyKey() == null
@@ -116,6 +141,7 @@ public class ArcaFiscalIssuanceService {
     }
 
     private Reservation reserveInTransaction(EmissionCommand c, long remoteLastNumber, String payloadHash) {
+        validateFiscalContext(c);
         String voucherType = Integer.toString(c.voucher().voucherType());
         Reservation alreadyCreated = findReservation(c.configurationId(), c.idempotencyKey());
         if (alreadyCreated != null) { requireSamePayload(alreadyCreated.payloadHash(), payloadHash); return alreadyCreated; }
