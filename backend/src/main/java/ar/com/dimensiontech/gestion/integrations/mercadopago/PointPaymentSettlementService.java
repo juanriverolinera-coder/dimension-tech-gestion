@@ -31,7 +31,7 @@ public class PointPaymentSettlementService {
                   JOIN dimension_tech.terminal_operaciones terminal
                     ON terminal.id = op.terminal_operacion_id
                  WHERE op.proveedor = 'MERCADO_PAGO'
-                   AND op.ambiente = 'sandbox'
+                   AND op.ambiente = 'prueba'
                    AND op.cuenta_proveedor_ref = ?
                    AND terminal.orden_externa_id = ?
                  ORDER BY op.creado_en DESC
@@ -99,7 +99,7 @@ public class PointPaymentSettlementService {
         }
 
         requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
-        requireEquals("sandbox", payment.environment(), "ambiente");
+        requireEquals("prueba", payment.environment(), "ambiente");
         requireEquals(accountReference, payment.accountReference(), "cuenta del proveedor");
         requireEquals(payment.providerOrderId(), order.id(), "orden externa");
         requireEquals(payment.internalReference(), order.externalReference(), "referencia interna");
@@ -114,6 +114,10 @@ public class PointPaymentSettlementService {
                 || !"accredited".equalsIgnoreCase(order.statusDetail())) {
             throw new IllegalStateException("Mercado Pago todavía no informa un cobro acreditado");
         }
+
+        // El inventario se consume dentro de la misma transacción que la liquidación.
+        // Si cualquier asiento falla, también se revierte el consumo.
+        consumeSaleReservations(payment);
 
         Integer alreadyApplied = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.pagos_aplicaciones
@@ -193,6 +197,234 @@ public class PointPaymentSettlementService {
         return true;
     }
 
+
+    /**
+     * Consumes every stock reservation linked to the exact sale line. The database
+     * reservation transition trigger verifies the inventory ledger before closing it.
+     */
+    private void consumeSaleReservations(Payment payment) {
+        Integer controlledLines = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.ventas_detalles detail
+                  JOIN dimension_tech.productos product ON product.id = detail.producto_id
+                 WHERE detail.venta_id = ? AND product.controla_stock = true
+                """, Integer.class, payment.saleId());
+        List<StockReservation> reservations = jdbc.query("""
+                SELECT reservation.id, reservation.producto_id, reservation.deposito_id,
+                       reservation.cantidad, reservation.venta_detalle_id,
+                       detail.costo_unitario_snapshot, product.moneda_costo_referencia
+                  FROM dimension_tech.inventario_reservas reservation
+                  JOIN dimension_tech.ventas_detalles detail
+                    ON detail.id = reservation.venta_detalle_id
+                  JOIN dimension_tech.productos product ON product.id = detail.producto_id
+                 WHERE reservation.venta_id = ? AND reservation.estado = 'activa'
+                 ORDER BY reservation.producto_id, reservation.deposito_id, reservation.id
+                 FOR UPDATE OF reservation
+                """, (rs, row) -> new StockReservation(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getObject("deposito_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getObject("venta_detalle_id", UUID.class),
+                rs.getBigDecimal("costo_unitario_snapshot"),
+                rs.getString("moneda_costo_referencia")), payment.saleId());
+        if (controlledLines == null || reservations.size() != controlledLines) {
+            throw new IllegalStateException("La venta no tiene una reserva activa por cada renglón con control de stock");
+        }
+        for (StockReservation reservation : reservations) {
+            StockBalance stock = jdbc.queryForObject("""
+                    SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada, version
+                      FROM dimension_tech.inventario_existencias
+                     WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
+                    """, (rs, row) -> new StockBalance(rs.getBigDecimal("cantidad_fisica"),
+                    rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
+                    rs.getLong("version")), reservation.productId(), reservation.warehouseId());
+            BigDecimal alreadyConsumed = jdbc.queryForObject("""
+                    SELECT COALESCE(sum(cantidad), 0)
+                      FROM dimension_tech.inventario_movimientos
+                     WHERE reserva_id = ? AND tipo_movimiento = 'venta'
+                    """, BigDecimal.class, reservation.id());
+            BigDecimal remaining = reservation.quantity().subtract(alreadyConsumed == null
+                    ? BigDecimal.ZERO : alreadyConsumed);
+            if (remaining.signum() <= 0) {
+                throw new IllegalStateException("La reserva Point ya fue consumida o no tiene remanente");
+            }
+            if (stock.physical().compareTo(remaining) < 0 || stock.reserved().compareTo(remaining) < 0) {
+                throw new IllegalStateException("El saldo físico/reservado no permite consumir la reserva Point");
+            }
+            BigDecimal physical = stock.physical().subtract(remaining);
+            BigDecimal reserved = stock.reserved().subtract(remaining);
+            BigDecimal available = physical.subtract(reserved).subtract(stock.blocked());
+            int updated = jdbc.update("""
+                    UPDATE dimension_tech.inventario_existencias
+                       SET cantidad_fisica = ?, cantidad_reservada = ?, cantidad_disponible = ?,
+                           actualizado_en = now(), version = version + 1
+                     WHERE producto_id = ? AND deposito_id = ? AND version = ?
+                    """, physical, reserved, available, reservation.productId(),
+                    reservation.warehouseId(), stock.version());
+            if (updated != 1) throw new IllegalStateException("El inventario cambió durante la liquidación Point");
+            UUID movementId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_movimientos
+                        (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                         costo_unitario_snapshot, moneda_costo, venta_detalle_id, reserva_id,
+                         referencia, confirmado_por, confirmado_en, idempotencia)
+                    VALUES (?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, ?, now(), ?)
+                    """, movementId, reservation.productId(), reservation.warehouseId(),
+                    remaining, reservation.unitCost(), reservation.costCurrency(),
+                    reservation.saleDetailId(), reservation.id(), payment.saleNumber(),
+                    payment.createdBy(), "point-sale-stock-" + reservation.saleDetailId());
+            jdbc.update("""
+                    UPDATE dimension_tech.ventas_detalles
+                       SET movimiento_stock_id = ?
+                     WHERE id = ? AND movimiento_stock_id IS NULL
+                    """, movementId, reservation.saleDetailId());
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_reservas
+                       SET estado = 'consumida'
+                     WHERE id = ? AND estado = 'activa'
+                    """, reservation.id());
+        }
+    }
+
+    /**
+     * A pending sale is cancelled only after the provider itself reports a final
+     * non-payment status. Reservations are released exactly once.
+     */
+    @Transactional
+    public boolean resolveFinalNonPayment(UUID operationId, String accountReference,
+            PointOrderGateway.PointOrder order) {
+        if (order == null || order.id() == null) throw new IllegalArgumentException("Falta la orden Point");
+        String providerState = order.status() == null ? "" : order.status().toLowerCase(java.util.Locale.ROOT);
+        String operationState;
+        if (java.util.Set.of("cancelled", "canceled", "expired").contains(providerState)) {
+            operationState = "CANCELADA";
+        } else if ("rejected".equals(providerState)) {
+            operationState = "RECHAZADA";
+        } else {
+            return false;
+        }
+        List<Payment> rows = jdbc.query("""
+                SELECT op.id, op.estado, op.proveedor, op.ambiente, op.cuenta_proveedor_ref,
+                       op.referencia_interna, op.importe, op.moneda, op.medio_pago_id,
+                       op.cuenta_tesoreria_id, op.venta_id, op.caja_sesion_id,
+                       op.terminal_operacion_id, op.creado_por, terminal.orden_externa_id,
+                       terminal.terminal_id_externo, terminal.importe AS importe_terminal,
+                       terminal.moneda AS moneda_terminal, sale.numero_venta,
+                       sale.total AS total_venta, sale.moneda AS moneda_venta,
+                       sale.caja_id, document.id AS documento_id
+                  FROM dimension_tech.operaciones_pago op
+                  JOIN dimension_tech.terminal_operaciones terminal ON terminal.id = op.terminal_operacion_id
+                  JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
+                  JOIN dimension_tech.caja_sesiones session ON session.id = op.caja_sesion_id
+                  JOIN dimension_tech.documentos_cuenta_corriente document
+                    ON document.venta_id = sale.id AND document.tipo = 'deuda_cliente'
+                 WHERE op.id = ?
+                 FOR UPDATE OF op, terminal, session, sale
+                """, (rs, row) -> new Payment(
+                rs.getObject("id", UUID.class), rs.getString("estado"), rs.getString("proveedor"),
+                rs.getString("ambiente"), rs.getString("cuenta_proveedor_ref"),
+                rs.getString("referencia_interna"), rs.getBigDecimal("importe"),
+                rs.getString("moneda").trim(), rs.getObject("medio_pago_id", UUID.class),
+                rs.getObject("cuenta_tesoreria_id", UUID.class), rs.getObject("venta_id", UUID.class),
+                rs.getObject("caja_sesion_id", UUID.class), rs.getObject("terminal_operacion_id", UUID.class),
+                rs.getObject("creado_por", UUID.class), rs.getString("orden_externa_id"),
+                rs.getString("terminal_id_externo"), rs.getBigDecimal("importe_terminal"),
+                rs.getString("moneda_terminal").trim(), rs.getString("numero_venta"),
+                rs.getBigDecimal("total_venta"), rs.getString("moneda_venta").trim(),
+                rs.getObject("caja_id", UUID.class), rs.getObject("documento_id", UUID.class)), operationId);
+        if (rows.isEmpty()) throw new IllegalStateException("No se encontró la operación Point completa");
+        Payment payment = rows.get(0);
+        if ("CANCELADA".equalsIgnoreCase(payment.state()) || "RECHAZADA".equalsIgnoreCase(payment.state())) return true;
+        if (!"PENDIENTE_CONFIRMACION".equalsIgnoreCase(payment.state())
+                && !"RESULTADO_INCIERTO".equalsIgnoreCase(payment.state())) {
+            throw new IllegalStateException("No se puede cancelar un cobro que ya fue liquidado o cerrado");
+        }
+        requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
+        requireEquals("prueba", payment.environment(), "ambiente");
+        requireEquals(accountReference, payment.accountReference(), "cuenta del proveedor");
+        requireEquals(payment.providerOrderId(), order.id(), "orden externa");
+        requireEquals(payment.internalReference(), order.externalReference(), "referencia interna");
+        requireEquals(payment.terminalId(), order.terminalId(), "terminal");
+        requireAmount(payment.amount(), payment.terminalAmount(), "importe de la orden interna");
+        requireAmount(payment.amount(), order.amount(), "importe informado por Mercado Pago");
+        requireEquals(payment.currency(), payment.terminalCurrency(), "moneda de la orden interna");
+        requireEquals(payment.currency(), order.currency(), "moneda informada por Mercado Pago");
+
+        releaseSaleReservations(payment);
+        jdbc.update("""
+                UPDATE dimension_tech.operaciones_pago
+                   SET estado = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, operationState, operationId);
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET estado = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, operationState, payment.terminalOperationId());
+        jdbc.update("""
+                UPDATE dimension_tech.ventas
+                   SET estado = 'ANULADA', anulada_en = now(),
+                       motivo_anulacion = 'Orden Point finalizada sin cobro'
+                 WHERE id = ? AND estado = 'PENDIENTE_PAGO'
+                """, payment.saleId());
+        jdbc.update("""
+                UPDATE dimension_tech.documentos_cuenta_corriente
+                   SET estado = 'anulado' WHERE id = ? AND estado = 'pendiente'
+                """, payment.documentId());
+        return true;
+    }
+
+    private void releaseSaleReservations(Payment payment) {
+        List<StockReservation> reservations = jdbc.query("""
+                SELECT reservation.id, reservation.producto_id, reservation.deposito_id,
+                       reservation.cantidad, reservation.venta_detalle_id,
+                       detail.costo_unitario_snapshot, product.moneda_costo_referencia
+                  FROM dimension_tech.inventario_reservas reservation
+                  JOIN dimension_tech.ventas_detalles detail ON detail.id = reservation.venta_detalle_id
+                  JOIN dimension_tech.productos product ON product.id = detail.producto_id
+                 WHERE reservation.venta_id = ? AND reservation.estado = 'activa'
+                 ORDER BY reservation.producto_id, reservation.deposito_id, reservation.id
+                 FOR UPDATE OF reservation
+                """, (rs, row) -> new StockReservation(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getObject("deposito_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getObject("venta_detalle_id", UUID.class), rs.getBigDecimal("costo_unitario_snapshot"),
+                rs.getString("moneda_costo_referencia")), payment.saleId());
+        for (StockReservation reservation : reservations) {
+            BigDecimal consumed = jdbc.queryForObject("""
+                    SELECT COALESCE(sum(cantidad), 0)
+                      FROM dimension_tech.inventario_movimientos
+                     WHERE reserva_id = ? AND tipo_movimiento = 'venta'
+                    """, BigDecimal.class, reservation.id());
+            BigDecimal remaining = reservation.quantity().subtract(consumed == null ? BigDecimal.ZERO : consumed);
+            if (remaining.signum() <= 0) {
+                throw new IllegalStateException("No se puede liberar una reserva ya consumida");
+            }
+            StockBalance stock = jdbc.queryForObject("""
+                    SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada, version
+                      FROM dimension_tech.inventario_existencias
+                     WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
+                    """, (rs, row) -> new StockBalance(rs.getBigDecimal("cantidad_fisica"),
+                    rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
+                    rs.getLong("version")), reservation.productId(), reservation.warehouseId());
+            if (stock.reserved().compareTo(remaining) < 0) {
+                throw new IllegalStateException("El inventario reservado no coincide con la reserva pendiente");
+            }
+            BigDecimal reserved = stock.reserved().subtract(remaining);
+            BigDecimal available = stock.physical().subtract(reserved).subtract(stock.blocked());
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_existencias
+                       SET cantidad_reservada = ?, cantidad_disponible = ?,
+                           actualizado_en = now(), version = version + 1
+                     WHERE producto_id = ? AND deposito_id = ? AND version = ?
+                    """, reserved, available, reservation.productId(), reservation.warehouseId(), stock.version());
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_reservas
+                       SET estado = 'liberada', liberada_en = now(),
+                           motivo_liberacion = 'Orden Point cancelada/rechazada/vencida'
+                     WHERE id = ? AND estado = 'activa'
+                    """, reservation.id());
+        }
+    }
+
     private static void requireEquals(String expected, String actual, String field) {
         if (expected == null || actual == null || !expected.equalsIgnoreCase(actual)) {
             throw new IllegalStateException("No coincide " + field + " entre el cobro interno y Mercado Pago");
@@ -204,6 +436,10 @@ public class PointPaymentSettlementService {
             throw new IllegalStateException("No coincide el " + field + " con el cobro interno");
         }
     }
+
+    private record StockReservation(UUID id, UUID productId, UUID warehouseId, BigDecimal quantity,
+            UUID saleDetailId, BigDecimal unitCost, String costCurrency) {}
+    private record StockBalance(BigDecimal physical, BigDecimal reserved, BigDecimal blocked, long version) {}
 
     private record Payment(UUID id, String state, String provider, String environment,
             String accountReference, String internalReference, BigDecimal amount, String currency,
