@@ -264,21 +264,37 @@ public class SupplierService {
         if (c == null || c.treasuryAccountId() == null || blank(c.externalReference())
                 || blank(c.idempotencyKey()) || c.idempotencyKey().length() > 128)
             throw bad("Cuenta de tesorería, referencia externa y clave idempotente son obligatorias");
+        lockKey(c.idempotencyKey().trim());
         PaymentScope p = loadPaymentForUpdate(paymentId);
-        if ("CONFIRMADO".equals(p.state())) return paymentInternal(paymentId);
-        if (!"APROBADO".equals(p.state())) throw conflict("El pago debe estar aprobado");
         String currency = p.currency().trim();
+        List<ExistingPaymentOperation> existing = jdbc.query("""
+            SELECT id, tipo_operacion, cuenta_tesoreria_id, id_externo, importe, moneda
+              FROM dimension_tech.operaciones_pago
+             WHERE clave_idempotencia = ?
+            """, (rs,n) -> new ExistingPaymentOperation(rs.getObject("id", UUID.class),
+                rs.getString("tipo_operacion"), rs.getObject("cuenta_tesoreria_id", UUID.class),
+                rs.getString("id_externo"), rs.getBigDecimal("importe"), rs.getString("moneda").trim()),
+            c.idempotencyKey().trim());
+        if (!existing.isEmpty()) {
+            ExistingPaymentOperation prior = existing.get(0);
+            boolean sameOperation = "PAGO_PROVEEDOR".equals(prior.type())
+                    && p.operationId() != null && p.operationId().equals(prior.id())
+                    && c.treasuryAccountId().equals(prior.accountId())
+                    && c.externalReference().trim().equals(prior.externalReference())
+                    && p.amount().compareTo(prior.amount()) == 0
+                    && currency.equalsIgnoreCase(prior.currency());
+            if ("CONFIRMADO".equals(p.state()) && sameOperation) return paymentInternal(paymentId);
+            throw conflict("La clave idempotente ya fue utilizada o el pago fue confirmado con otros datos");
+        }
+        if ("CONFIRMADO".equals(p.state()))
+            throw conflict("El pago ya fue confirmado con otra clave idempotente");
+        if (!"APROBADO".equals(p.state())) throw conflict("El pago debe estar aprobado");
         TreasuryAccount account = jdbc.query("""
             SELECT id, moneda FROM dimension_tech.tesoreria_cuentas
              WHERE id = ? AND activa = true AND lower(tipo) = 'banco' FOR UPDATE
             """, (rs,n) -> new TreasuryAccount(rs.getObject(1, UUID.class), rs.getString(2).trim()),
             c.treasuryAccountId()).stream().findFirst().orElseThrow(() -> notFound("Cuenta bancaria no encontrada o inactiva"));
         if (!account.currency().equalsIgnoreCase(currency)) throw conflict("La cuenta bancaria y el pago deben tener la misma moneda");
-        lockKey(c.idempotencyKey());
-        String hash = hash(paymentId + "|" + account.id() + "|" + p.amount().toPlainString() + "|" + c.externalReference());
-        List<UUID> existing = jdbc.query("SELECT id FROM dimension_tech.operaciones_pago WHERE clave_idempotencia = ?",
-                (rs,n) -> rs.getObject(1, UUID.class), c.idempotencyKey());
-        if (!existing.isEmpty()) throw conflict("La clave de idempotencia ya fue utilizada");
         UUID operationId = UUID.randomUUID();
         Instant now = Instant.now();
         jdbc.update("""
@@ -589,6 +605,8 @@ public class SupplierService {
     private record PaymentScope(UUID supplierId, String state, BigDecimal amount, String currency,
                                 UUID operationId) {}
     private record TreasuryAccount(UUID id, String currency) {}
+    private record ExistingPaymentOperation(UUID id, String type, UUID accountId,
+                                            String externalReference, BigDecimal amount, String currency) {}
     private record OriginalAllocation(UUID id, UUID paymentId, UUID invoiceId, BigDecimal amount,
                                       String currency, UUID ccAllocationId, UUID reversalOf) {}
 }
