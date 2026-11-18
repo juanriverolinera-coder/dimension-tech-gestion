@@ -89,7 +89,7 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 - [x] Prueba PostgreSQL de conciliación con cobro vinculado: registra comisión (incluida financiación), impuestos (incluido impuesto de telecomunicaciones) y envío como tres egresos separados; reimportar no duplica los movimientos.
 - [x] Prueba de línea duplicada del mismo cobro dentro de un reporte: queda observada y no genera egresos adicionales.
 - [x] Pruebas de diferencias por bruto/neto: el reporte queda con diferencias y no crea nuevos egresos.
-- [x] Prueba de concurrencia de dos importaciones simultáneas del mismo reporte: queda una sola cabecera y un solo detalle.
+- [x] Prueba de concurrencia de dos importaciones simultáneas del mismo reporte: queda una sola cabecera, un solo detalle y una sola serie de egresos de comisión, impuestos y envío.
 - [x] Verificar cuenta del proveedor incorrecta, moneda distinta, cobro aún no confirmado y fecha de liquidación fuera del período: todos quedan observados sin asientos.
 - [ ] Probar importaciones simultáneas de reportes diferentes que contengan el mismo cobro y validar que los egresos idempotentes se compartan sin duplicarse.
 - [ ] Ejecutar homologación real de Point con cuenta y terminal de prueba cuando estén disponibles; el gateway simulado no sustituye esa validación.
