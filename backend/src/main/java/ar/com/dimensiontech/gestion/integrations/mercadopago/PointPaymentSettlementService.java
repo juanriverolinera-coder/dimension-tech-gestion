@@ -296,7 +296,7 @@ public class PointPaymentSettlementService {
         String operationState;
         if (java.util.Set.of("cancelled", "canceled", "expired").contains(providerState)) {
             operationState = "CANCELADA";
-        } else if ("rejected".equals(providerState)) {
+        } else if ("failed".equals(providerState) || "rejected".equals(providerState)) {
             operationState = "RECHAZADA";
         } else {
             return false;
