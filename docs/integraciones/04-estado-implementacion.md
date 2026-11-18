@@ -49,13 +49,20 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 Esta lista concentra las tareas que quedan fuera de la base inicial y deben retomarse antes de cerrar el bloque:
 
 ### Prioridad 1 — Mercado Pago Point
-- [ ] Crear migraciones y persistencia de órdenes Point, estados, intentos e identificadores del proveedor.
-- [ ] Crear inbox durable de webhooks con deduplicación por evento y procesamiento asíncrono seguro.
+- [ ] Implementar en backend el repositorio/servicio transaccional para órdenes Point, vinculando la operación interna con terminal y proveedor.
+- [ ] Implementar la recepción HTTP del webhook y guardar eventos verificados en el inbox; la migración 0033 ya agrega request ID, hash, validación de firma, reintentos, bloqueo temporal, worker, correlación y vínculo a la operación.
+- [ ] Implementar worker asíncrono con bloqueo concurrente, reintentos escalonados y recuperación de eventos abandonados.
 - [ ] Implementar endpoint de notificaciones, validar firma y responder sin procesar operaciones pesadas en la petición.
 - [ ] Consultar la orden al proveedor antes de confirmar un cobro y comparar cuenta, terminal, referencia, moneda, importe y estado.
 - [ ] Implementar cancelaciones y reembolsos con idempotencia y trazabilidad.
 - [ ] Conciliar cobros, comisiones y liquidaciones con tesorería; evitar duplicar ingresos en caja.
 - [ ] Agregar pruebas de contrato, errores, reintentos, eventos duplicados y tardíos.
+
+
+Base de datos preparada en esta rama:
+- Migración 0033 para ampliar el inbox existente, sin duplicar la tabla `webhook_eventos`.
+- Prueba SQL 0019 para verificar columnas, restricciones e índices del procesamiento durable.
+- CI actualizada para ejecutar esa prueba sobre PostgreSQL 16.
 
 ### Prioridad 2 — ARCA
 - [ ] Implementar WSAA LoginCms con certificado X.509, firma CMS y caché/renovación segura del Ticket de Acceso.
