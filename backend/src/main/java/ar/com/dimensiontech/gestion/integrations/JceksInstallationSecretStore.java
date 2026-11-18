@@ -42,14 +42,8 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
     }
 
     JceksInstallationSecretStore(String path, char[] password) {
-        if (path == null || path.isBlank()) {
-            throw new IllegalStateException("Falta configurar la ruta externa del almacén seguro");
-        }
-        this.file = Path.of(path).toAbsolutePath().normalize();
-        if (password == null || password.length < 24) {
-            throw new IllegalStateException("La contraseña del almacén seguro debe tener al menos 24 caracteres");
-        }
-        this.password = password.clone();
+        this.file = path == null || path.isBlank() ? null : Path.of(path).toAbsolutePath().normalize();
+        this.password = password == null ? new char[0] : password.clone();
     }
 
     @Override
@@ -58,6 +52,7 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
                 || value == null || value.isBlank()) {
             throw new IllegalArgumentException("El alcance, nombre y valor del secreto son obligatorios");
         }
+        ensureConfigured();
         String reference = reference(scope, name);
         synchronized (lock) {
             try {
@@ -79,6 +74,7 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
         if (reference == null || !reference.startsWith(PREFIX) || reference.length() != PREFIX.length() + 64) {
             throw new IllegalArgumentException("La referencia del secreto no es válida");
         }
+        ensureConfigured();
         synchronized (lock) {
             try {
                 KeyStore store = load();
@@ -113,6 +109,12 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
             } catch (GeneralSecurityException | IOException ex) {
                 throw new IllegalStateException("No se pudo actualizar el almacén seguro", ex);
             }
+        }
+    }
+
+    private void ensureConfigured() {
+        if (file == null || password.length < 24) {
+            throw new IllegalStateException("El almacén seguro requiere una ruta externa y una contraseña de al menos 24 caracteres");
         }
     }
 
