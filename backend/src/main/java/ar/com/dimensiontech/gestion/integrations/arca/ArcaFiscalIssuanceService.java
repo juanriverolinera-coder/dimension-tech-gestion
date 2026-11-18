@@ -159,7 +159,7 @@ public class ArcaFiscalIssuanceService {
         Integer inFlight = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.comprobantes_fiscales
                  WHERE configuracion_fiscal_id = ? AND punto_venta_fiscal_id = ?
-                   AND tipo_comprobante = ? AND estado IN ('PENDIENTE','ENVIANDO','INCIERTA')
+                   AND tipo_comprobante = ? AND estado IN ('PENDIENTE','ENVIANDO','INCIERTA','RECHAZADO')
                 """, Integer.class, c.configurationId(), c.fiscalPointId(), voucherType);
         if (inFlight != null && inFlight > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
