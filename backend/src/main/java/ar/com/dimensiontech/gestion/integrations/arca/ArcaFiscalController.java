@@ -2,7 +2,6 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -47,7 +46,7 @@ public class ArcaFiscalController {
     }
 
     @PostMapping("/fiscal-issuances")
-    @ResponseStatus(HttpStatus.ACCEPTED)
+    @ResponseStatus(HttpStatus.OK)
     public ArcaFiscalIssuanceService.IssuanceResult issue(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody ArcaFiscalIssuanceService.EmissionCommand command) {
