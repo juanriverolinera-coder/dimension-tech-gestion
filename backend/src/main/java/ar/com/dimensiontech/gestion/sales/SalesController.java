@@ -17,10 +17,12 @@ import org.springframework.web.bind.annotation.*;
 public class SalesController {
     private final SalesService sales;
     private final AuthService auth;
+    private final SalesReturnsService returns;
 
-    public SalesController(SalesService sales, AuthService auth) {
+    public SalesController(SalesService sales, AuthService auth, SalesReturnsService returns) {
         this.sales = sales;
         this.auth = auth;
+        this.returns = returns;
     }
 
     @PostMapping
@@ -36,6 +38,27 @@ public class SalesController {
                         request.customerId(), request.paymentMethodId(), request.idempotencyKey(), lines,
                         request.payments() == null ? null : request.payments().stream()
                                 .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount())).toList()));
+    }
+
+    @PostMapping("/{saleId}/returns")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SalesReturnsService.ReturnResult refund(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID saleId, @Valid @RequestBody RefundRequest request) {
+        return returns.refund(auth.authenticate(bearer(authorization)), saleId,
+                new SalesReturnsService.RefundCommand(request.refundType(), request.reason(),
+                        request.idempotencyKey(), request.cashSessionId(),
+                        request.lines().stream().map(line -> new SalesReturnsService.RefundLineInput(
+                                line.saleDetailId(), line.quantity(), line.productCondition())).toList()));
+    }
+
+    @PostMapping("/{saleId}/cancel")
+    public SalesReturnsService.ReturnResult cancel(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID saleId, @Valid @RequestBody CancelRequest request) {
+        return returns.cancel(auth.authenticate(bearer(authorization)), saleId,
+                new SalesReturnsService.CancelCommand(request.refundType(), request.reason(),
+                        request.idempotencyKey(), request.cashSessionId()));
     }
 
     @GetMapping("/{saleId}")
@@ -59,4 +82,12 @@ public class SalesController {
                                            @NotNull @jakarta.validation.constraints.DecimalMin("0.01") BigDecimal amount) {}
     public record SaleLineRequest(@NotNull UUID productId,
                                   @NotNull @jakarta.validation.constraints.DecimalMin("0.0001") BigDecimal quantity) {}
+    public record RefundRequest(@NotBlank String refundType, @NotBlank @Size(max = 500) String reason,
+                                @NotBlank @Size(max = 128) String idempotencyKey, UUID cashSessionId,
+                                @NotEmpty List<@Valid RefundLineRequest> lines) {}
+    public record RefundLineRequest(@NotNull UUID saleDetailId,
+                                    @NotNull @jakarta.validation.constraints.DecimalMin("0.0001") BigDecimal quantity,
+                                    @NotBlank String productCondition) {}
+    public record CancelRequest(@NotBlank String refundType, @NotBlank @Size(max = 500) String reason,
+                                @NotBlank @Size(max = 128) String idempotencyKey, UUID cashSessionId) {}
 }
