@@ -39,3 +39,21 @@ dimension-tech:
     lock-minutes: ${AUTH_LOCK_MINUTES:15}
     session-hours: ${AUTH_SESSION_HOURS:8}
     temporary-credential-hours: ${AUTH_TEMPORARY_CREDENTIAL_HOURS:24}
+
+integrations:
+  arca:
+    enabled: ${ARCA_ENABLED:false}
+    environment: ${ARCA_ENVIRONMENT:sandbox}
+    wsaa-url: ${ARCA_WSAA_URL:https://wsaahomo.afip.gov.ar/ws/services/LoginCms}
+    wsfe-url: ${ARCA_WSFE_URL:https://wswhomo.afip.gov.ar/wsfev1/service.asmx}
+    certificate-secret-reference: ${ARCA_CERTIFICATE_SECRET_REF:ARCA_CERTIFICATE_P12}
+    private-key-secret-reference: ${ARCA_PRIVATE_KEY_SECRET_REF:ARCA_PRIVATE_KEY}
+    cuit-reference: ${ARCA_CUIT_SECRET_REF:ARCA_CUIT}
+  mercado-pago:
+    enabled: ${MP_POINT_ENABLED:false}
+    environment: ${MP_POINT_ENVIRONMENT:sandbox}
+    api-base-url: ${MP_API_BASE_URL:https://api.mercadopago.com}
+    access-token-secret-reference: ${MP_ACCESS_TOKEN_SECRET_REF:MP_ACCESS_TOKEN}
+    webhook-secret-reference: ${MP_WEBHOOK_SECRET_REF:MP_WEBHOOK_SECRET}
+    account-reference: ${MP_ACCOUNT_REFERENCE:}
+    terminal-reference: ${MP_TERMINAL_REFERENCE:}
