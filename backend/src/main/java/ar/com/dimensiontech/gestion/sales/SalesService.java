@@ -42,6 +42,14 @@ public class SalesService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada renglón requiere producto y cantidad positiva");
             }
         }
+        if (command.payments() != null) {
+            for (PaymentAllocationInput allocation : command.payments()) {
+                if (allocation == null || allocation.paymentMethodId() == null || allocation.amount() == null
+                        || allocation.amount().signum() <= 0 || allocation.amount().scale() > 2) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Distribución de pagos inválida");
+                }
+            }
+        }
         String key = normalizeKey(command.idempotencyKey());
         String payload = payloadHash(command);
         lockIdempotencyKey(key);
@@ -308,10 +316,13 @@ public class SalesService {
 
     private UUID loadConfiguredPaymentAccount(UUID paymentMethodId, UUID branchId, String currency) {
         List<UUID> rows = jdbc.query("""
-                SELECT cuenta_tesoreria_id
-                  FROM dimension_tech.medios_pago_cuentas
-                 WHERE medio_pago_id = ? AND sucursal_id = ? AND moneda = ?
-                   AND activo = true
+                SELECT mpc.cuenta_tesoreria_id
+                  FROM dimension_tech.medios_pago_cuentas mpc
+                  JOIN dimension_tech.tesoreria_cuentas tc ON tc.id = mpc.cuenta_tesoreria_id
+                 WHERE mpc.medio_pago_id = ? AND mpc.sucursal_id = ? AND mpc.moneda = ?
+                   AND mpc.activo = true AND tc.activa = true
+                   AND tc.moneda = mpc.moneda
+                   AND (tc.sucursal_id IS NULL OR tc.sucursal_id = mpc.sucursal_id)
                 """, (rs, row) -> rs.getObject(1, UUID.class), paymentMethodId, branchId, currency);
         if (rows.size() != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
