@@ -167,6 +167,8 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     "bank-transfer-reversal-" + f.tag());
             assertEquals(reversed.id(), treasury.reverseBankTransfer(actor, transfer.id(),
                     "bank-transfer-reversal-" + f.tag()).id());
+            // Force deferred cyclic transfer/movement foreign keys to be checked before rollback.
+            jdbc.execute("SET CONSTRAINTS ALL IMMEDIATE");
             assertAmount("400.00", bankBalance(jdbc, bankA.id()));
             assertAmount("0.00", bankBalance(jdbc, bankB.id()));
 
