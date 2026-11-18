@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Validates and stores a certificate/key pair without writing credential bytes to SQL. */
@@ -31,6 +32,7 @@ public class ArcaInstallationCredentialService {
         this.secrets = secrets;
     }
 
+    @Transactional
     public CredentialStatus replace(MultipartFile certificateFile, MultipartFile privateKeyFile) {
         byte[] certificateBytes = readBounded(certificateFile, "certificado");
         byte[] privateKeyBytes = readBounded(privateKeyFile, "clave privada");
@@ -75,8 +77,8 @@ public class ArcaInstallationCredentialService {
                     VALUES ('CERTIFICADO_Y_CLAVE_REEMPLAZADOS', 'PENDIENTE_VERIFICACION',
                             gen_random_uuid(), 'Par criptográfico validado localmente; falta verificar ARCA')
                     """);
-            if (oldCertificateRef != null && !oldCertificateRef.equals(certificateRef)) secrets.delete(oldCertificateRef);
-            if (oldPrivateKeyRef != null && !oldPrivateKeyRef.equals(privateKeyRef)) secrets.delete(oldPrivateKeyRef);
+            // Previous references are deliberately retained until a separate ARCA
+            // verification succeeds; local key-pair validation alone is not enough.
             return new CredentialStatus(certificate.getSerialNumber().toString(16),
                     certificate.getNotAfter().toInstant().toString(), true, false,
                     "PENDIENTE_VERIFICACION");
