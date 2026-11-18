@@ -40,6 +40,7 @@ public class ArcaFiscalIssuanceService {
     public IssuanceResult issue(EmissionCommand command) {
         validate(command);
         catalogs.validate(command.voucher());
+        gateway.validateVoucher(command.voucher());
         String payloadHash = payloadHash(command.voucher());
         IssuanceResult existing = findByIdempotency(command.configurationId(), command.idempotencyKey());
         if (existing != null) {
