@@ -13,6 +13,13 @@ ALTER TABLE dimension_tech.arca_instalacion_configuracion
         OR (certificado_pendiente_secret_ref IS NOT NULL AND clave_privada_pendiente_secret_ref IS NOT NULL)
     );
 
+ALTER TABLE dimension_tech.arca_instalacion_configuracion
+    ADD CONSTRAINT ck_arca_emision_sin_renovacion_pendiente
+    CHECK (NOT emision_habilitada OR (
+        certificado_pendiente_secret_ref IS NULL
+        AND clave_privada_pendiente_secret_ref IS NULL
+    ));
+
 CREATE TABLE IF NOT EXISTS dimension_tech.arca_secretos_pendientes_limpieza (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     secret_ref VARCHAR(100) NOT NULL UNIQUE,
