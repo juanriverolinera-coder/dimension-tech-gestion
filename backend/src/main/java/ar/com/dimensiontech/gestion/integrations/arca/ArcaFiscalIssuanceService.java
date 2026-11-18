@@ -220,24 +220,27 @@ public class ArcaFiscalIssuanceService {
         boolean approved = "A".equalsIgnoreCase(response.result()) && response.cae() != null;
         boolean rejected = "R".equalsIgnoreCase(response.result()) && response.cae() == null;
         String state = approved ? "AUTORIZADO" : rejected ? "RECHAZADO" : "INCIERTA";
-        jdbc.update("""
-                UPDATE dimension_tech.comprobantes_fiscales
-                   SET estado = ?, ultimo_estado_arca = ?, cae = ?, cae_vencimiento = ?,
-                       autorizado_en = CASE WHEN ? THEN now() ELSE autorizado_en END,
-                       sincronizado_arca_en = now()
-                 WHERE id = ?
-                """, state, state, response.cae(), response.caeDueDate(), approved, id);
-        jdbc.update("""
-                UPDATE dimension_tech.solicitudes_fiscales
-                   SET estado = ?, response_saneada = jsonb_build_object(
-                       'resultado', ?, 'numero', ?, 'cae', ?, 'vencimientoCae', ?,
-                       'codigoError', ?, 'mensaje', ?),
-                       codigo_error = ?, detalle_error = ?, finalizada_en = now()
-                 WHERE comprobante_fiscal_id = ? AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
-                """, state, response.result(), response.voucherNumber(), response.cae(),
-                response.caeDueDate() == null ? null : response.caeDueDate().toString(),
-                response.errorCode(), safeText(response.sanitizedMessage()),
-                response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+        transactions.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    UPDATE dimension_tech.comprobantes_fiscales
+                       SET estado = ?, ultimo_estado_arca = ?, cae = ?, cae_vencimiento = ?,
+                           autorizado_en = CASE WHEN ? THEN now() ELSE autorizado_en END,
+                           sincronizado_arca_en = now()
+                     WHERE id = ?
+                    """, state, state, response.cae(), response.caeDueDate(), approved, id);
+            jdbc.update("""
+                    UPDATE dimension_tech.solicitudes_fiscales
+                       SET estado = ?, response_saneada = jsonb_build_object(
+                           'resultado', ?, 'numero', ?, 'cae', ?, 'vencimientoCae', ?,
+                           'codigoError', ?, 'mensaje', ?),
+                           codigo_error = ?, detalle_error = ?, finalizada_en = now()
+                     WHERE comprobante_fiscal_id = ? AND numero_intento = (
+                         SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
+                    """, state, response.result(), response.voucherNumber(), response.cae(),
+                    response.caeDueDate() == null ? null : response.caeDueDate().toString(),
+                    response.errorCode(), safeText(response.sanitizedMessage()),
+                    response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+        });
     }
 
     private IssuanceResult retrySameNumber(IssuanceResult existing, EmissionCommand command, String hash) {
@@ -276,45 +279,51 @@ public class ArcaFiscalIssuanceService {
     }
 
     private void markNotAuthorized(UUID id, AuthorizationResult response) {
-        jdbc.update("""
-                UPDATE dimension_tech.comprobantes_fiscales
-                   SET estado = 'NO_AUTORIZADO', ultimo_estado_arca = 'NO_AUTORIZADO',
-                       sincronizado_arca_en = now()
-                 WHERE id = ?
-                """, id);
-        jdbc.update("""
-                UPDATE dimension_tech.solicitudes_fiscales
-                   SET estado = 'NO_AUTORIZADO', resultado_consulta = ?,
-                       response_saneada = jsonb_build_object('resultadoConsulta', ?,
-                           'numero', ?, 'codigoError', ?, 'mensaje', ?),
-                       finalizada_en = now()
-                 WHERE comprobante_fiscal_id = ?
-                   AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
-                """, response.result(), response.result(), response.voucherNumber(),
-                response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+        transactions.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    UPDATE dimension_tech.comprobantes_fiscales
+                       SET estado = 'NO_AUTORIZADO', ultimo_estado_arca = 'NO_AUTORIZADO',
+                           sincronizado_arca_en = now()
+                     WHERE id = ?
+                    """, id);
+            jdbc.update("""
+                    UPDATE dimension_tech.solicitudes_fiscales
+                       SET estado = 'NO_AUTORIZADO', resultado_consulta = ?,
+                           response_saneada = jsonb_build_object('resultadoConsulta', ?,
+                               'numero', ?, 'codigoError', ?, 'mensaje', ?),
+                           finalizada_en = now()
+                     WHERE comprobante_fiscal_id = ?
+                       AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
+                    """, response.result(), response.result(), response.voucherNumber(),
+                    response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+        });
     }
 
     private void markUncertain(UUID id, String reason) {
-        jdbc.update("""
-                UPDATE dimension_tech.comprobantes_fiscales
-                   SET estado = 'INCIERTA', ultimo_estado_arca = 'INCIERTA'
-                 WHERE id = ?
-                """, id);
-        jdbc.update("""
-                UPDATE dimension_tech.solicitudes_fiscales
-                   SET estado = 'INCIERTA', detalle_error = ?, finalizada_en = now()
-                 WHERE comprobante_fiscal_id = ? AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
-                """, reason, id, id);
+        transactions.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    UPDATE dimension_tech.comprobantes_fiscales
+                       SET estado = 'INCIERTA', ultimo_estado_arca = 'INCIERTA'
+                     WHERE id = ?
+                    """, id);
+            jdbc.update("""
+                    UPDATE dimension_tech.solicitudes_fiscales
+                       SET estado = 'INCIERTA', detalle_error = ?, finalizada_en = now()
+                     WHERE comprobante_fiscal_id = ? AND numero_intento = (
+                         SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
+                    """, reason, id, id);
+        });
     }
 
     private void recordConsultation(UUID id, AuthorizationResult response) {
-        jdbc.update("""
+        transactions.executeWithoutResult(tx -> jdbc.update("""
                 UPDATE dimension_tech.solicitudes_fiscales
                    SET resultado_consulta = ?, response_saneada = jsonb_build_object(
                        'resultado', ?, 'numero', ?, 'codigoError', ?, 'mensaje', ?)
-                 WHERE comprobante_fiscal_id = ? AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
+                 WHERE comprobante_fiscal_id = ? AND numero_intento = (
+                     SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
                 """, response.result(), response.result(), response.voucherNumber(),
-                response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+                response.errorCode(), safeText(response.sanitizedMessage()), id, id));
     }
 
     private Reservation findReservation(UUID configurationId, String key) {
