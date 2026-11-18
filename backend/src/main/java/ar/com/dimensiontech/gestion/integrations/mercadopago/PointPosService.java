@@ -310,11 +310,11 @@ public class PointPosService {
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió; reintentá la operación");
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_reservas
-                    (id, producto_id, deposito_id, cantidad, venta_id, estado,
+                    (id, producto_id, deposito_id, cantidad, venta_id, venta_detalle_id, estado,
                      reservada_por, reservada_en, idempotencia)
-                VALUES (?, ?, ?, ?, ?, 'activa', ?, now(), ?)
+                VALUES (?, ?, ?, ?, ?, ?, 'activa', ?, now(), ?)
                 """, UUID.randomUUID(), line.product().id(), warehouseId, line.quantity(),
-                saleId, actorId, "point-res-" + saleId + "-" + detailId);
+                saleId, detailId, actorId, "point-res-" + saleId + "-" + detailId);
     }
 
     private void attachOrder(Intent intent, PointOrderGateway.PointOrder order) {
