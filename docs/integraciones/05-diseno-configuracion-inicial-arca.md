@@ -34,7 +34,19 @@ El archivo `frontend/prototipos/configuracion-inicial-arca.html` es una maqueta 
 - Error de conexión (con mensaje saneado y código de correlación).
 - Configuración lista, emisión aún bloqueada hasta habilitación administrativa.
 
-## Contrato backend sugerido para la siguiente implementación
+## Implementación backend incorporada en esta rama
+
+- `GET /api/v1/admin/integrations/arca/configuration`: consulta administrativa del estado y metadatos no secretos.
+- `PUT /api/v1/admin/integrations/arca/configuration`: guarda datos fiscales y fuerza el estado `PENDIENTE_VERIFICACION`; cualquier cambio reinicia las verificaciones y mantiene la emisión deshabilitada.
+- La migración `0040_arca_installation_admin_configuration.sql` crea la configuración aislada por base de datos y su auditoría. La tabla no almacena certificados ni claves: solo se prevén referencias opacas.
+- `InstallationSecretStore` define el contrato de almacenamiento de secretos.
+- `JceksInstallationSecretStore` implementa un almacén local cifrado JCEKS, con archivo fuera del repositorio, contraseña externa de al menos 24 caracteres, escritura atómica, permisos de propietario en sistemas POSIX y referencias SHA-256 que no revelan el nombre del secreto.
+- La implementación se activa solo al configurar `INTEGRATIONS_KEYSTORE_PATH`; su contraseña debe inyectarse directamente como `INTEGRATIONS_KEYSTORE_PASSWORD` desde el gestor de secretos del servidor. No completar estos valores en Git ni enviar la contraseña por chat.
+- Se agregó una prueba automatizada para persistencia, separación por instalación/ambiente, reemplazo, borrado y referencias inválidas.
+
+**Alcance todavía pendiente:** los endpoints de carga de certificado/clave, validación de correspondencia entre ambos, verificación real WSAA/WSFEv1, renovación transaccional y bloqueo de emisión conectado al estado de esta nueva configuración. Por eso la interfaz sigue siendo prototipo y no se deben cargar credenciales reales. La capa JCEKS aún requiere ejecución de CI y validación en el sistema operativo de instalación antes de considerarse lista para producción.
+
+## Contrato backend restante
 - `GET /api/v1/admin/integrations/arca/configuration`: devolver estado y metadatos no sensibles; nunca devolver secretos ni material privado.
 - `PUT /api/v1/admin/integrations/arca/configuration`: guardar datos fiscales, punto de venta y ambiente permitido.
 - `POST /api/v1/admin/integrations/arca/credentials/certificate`: recibir certificado público y almacenar el material en el proveedor seguro.
