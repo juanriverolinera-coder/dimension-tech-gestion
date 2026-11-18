@@ -18,6 +18,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
@@ -57,6 +58,7 @@ public class ArcaWsaaClient {
     private final IntegrationProperties.Arca properties;
     private final SecretProvider secrets;
     private final ConcurrentHashMap<String, Ticket> tickets = new ConcurrentHashMap<>();
+    private final AtomicLong uniqueIds = new AtomicLong();
 
     public ArcaWsaaClient(RestClient.Builder builder, IntegrationProperties integrationProperties,
             SecretProvider secrets) {
@@ -79,7 +81,9 @@ public class ArcaWsaaClient {
             String privateKeyPem = secrets.requireSecret(properties.privateKeySecretReference());
             X509Certificate certificate = readCertificate(certificatePem);
             PrivateKey privateKey = readPrivateKey(privateKeyPem);
-            String tra = buildLoginTicketRequest(service, Instant.now());
+            Instant now = Instant.now();
+            long uniqueId = uniqueIds.updateAndGet(previous -> Math.max(now.getEpochSecond(), previous + 1));
+            String tra = buildLoginTicketRequest(service, now, uniqueId);
             String cms = signCms(tra, certificate, privateKey);
             String soap = soapRequest(cms);
             String response = http.post().uri(properties.wsaaUrl())
@@ -119,8 +123,11 @@ public class ArcaWsaaClient {
     }
 
     static String buildLoginTicketRequest(String service, Instant now) {
+        return buildLoginTicketRequest(service, now, now.getEpochSecond());
+    }
+
+    static String buildLoginTicketRequest(String service, Instant now, long uniqueId) {
         LocalDateTime localNow = LocalDateTime.ofInstant(now, AR_ZONE);
-        long uniqueId = now.getEpochSecond();
         return "<loginTicketRequest version=\"1.0\"><header><uniqueId>" + uniqueId
                 + "</uniqueId><generationTime>" + TRA_TIME.format(localNow.minusMinutes(10))
                 + "</generationTime><expirationTime>" + TRA_TIME.format(localNow.plusMinutes(10))
