@@ -315,7 +315,7 @@ public class SupplierService {
                  importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
             VALUES (?, ?, ?, 'pago_proveedor', 'egreso', ?, ?, ?, ?, ?, ?, ?)
             """, movementId, account.id(), operationId, p.amount(), currency,
-                Timestamp.from(now), c.externalReference(), actor.userId(), Timestamp.from(now), "supplier-payment-" + paymentId);
+                Timestamp.from(now), externalReference, actor.userId(), Timestamp.from(now), "supplier-payment-" + paymentId);
         jdbc.update("""
             UPDATE dimension_tech.proveedor_pagos
                SET estado = 'CONFIRMADO', operacion_pago_id = ?, confirmado_en = now()
