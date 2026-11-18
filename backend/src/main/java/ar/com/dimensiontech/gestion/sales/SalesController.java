@@ -33,7 +33,9 @@ public class SalesController {
                 .toList();
         return sales.createCashSale(auth.authenticate(bearer(authorization)),
                 new SalesService.CreateSale(request.cashSessionId(), request.warehouseId(),
-                        request.customerId(), request.paymentMethodId(), request.idempotencyKey(), lines));
+                        request.customerId(), request.paymentMethodId(), request.idempotencyKey(), lines,
+                        request.payments() == null ? null : request.payments().stream()
+                                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount())).toList()));
     }
 
     @GetMapping("/{saleId}")
@@ -49,9 +51,12 @@ public class SalesController {
     }
 
     public record CreateSaleRequest(@NotNull UUID cashSessionId, @NotNull UUID warehouseId,
-                                    @NotNull UUID customerId, @NotNull UUID paymentMethodId,
+                                    @NotNull UUID customerId, UUID paymentMethodId,
                                     @NotBlank @Size(max = 128) String idempotencyKey,
-                                    @NotEmpty List<@Valid SaleLineRequest> lines) {}
+                                    @NotEmpty List<@Valid SaleLineRequest> lines,
+                                    List<@Valid PaymentAllocationRequest> payments) {}
+    public record PaymentAllocationRequest(@NotNull UUID paymentMethodId,
+                                           @NotNull @jakarta.validation.constraints.DecimalMin("0.01") BigDecimal amount) {}
     public record SaleLineRequest(@NotNull UUID productId,
                                   @NotNull @jakarta.validation.constraints.DecimalMin("0.0001") BigDecimal quantity) {}
 }
