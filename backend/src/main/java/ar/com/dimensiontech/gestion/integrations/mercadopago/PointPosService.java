@@ -70,7 +70,7 @@ public class PointPosService {
                 return result(attached, "CONFIRMADA");
             }
             if (settlement.resolveFinalNonPayment(intent.operationId(), properties.accountReference(), order)) {
-                return result(attached, "CANCELADA");
+                return result(attached, "failed".equalsIgnoreCase(order.status()) ? "RECHAZADA" : "CANCELADA");
             }
             return result(attached, "PENDIENTE_CONFIRMACION");
         } catch (RuntimeException failure) {
@@ -226,7 +226,7 @@ public class PointPosService {
                 return result(intent, "CONFIRMADA");
             }
             if (settlement.resolveFinalNonPayment(intent.operationId(), properties.accountReference(), current)) {
-                return result(intent, "CANCELADA");
+                return result(intent, "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
             }
             return result(intent, "PENDIENTE_CONFIRMACION");
         } catch (RuntimeException failure) {
