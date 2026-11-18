@@ -1,7 +1,13 @@
 package ar.com.dimensiontech.gestion.auth;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway;
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import java.util.UUID;
 import java.util.List;
@@ -9,10 +15,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
+@TestPropertySource(properties = {
+        "integrations.mercado-pago.enabled=true",
+        "integrations.mercado-pago.environment=sandbox",
+        "integrations.mercado-pago.account-reference=sandbox-account",
+        "integrations.mercado-pago.access-token-secret-reference=TEST_POINT_TOKEN",
+        "integrations.mercado-pago.webhook-secret-reference=TEST_POINT_WEBHOOK",
+        "integrations.mercado-pago.reconciliation-delay-ms=3600000",
+        "integrations.mercado-pago.webhook-worker-delay-ms=3600000"
+})
 class AuthServiceIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AuthService auth;
@@ -33,6 +50,8 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesExchangeService salesExchanges;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
     @Autowired private ar.com.dimensiontech.gestion.suppliers.SupplierService suppliers;
+    @Autowired private PointPosService pointPos;
+    @MockBean private PointOrderGateway pointGateway;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -185,6 +204,36 @@ class AuthServiceIntegrationTest {
                     iniciado_en TIMESTAMPTZ, confirmado_en TIMESTAMPTZ, creado_por UUID,
                     creado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ,
                     venta_id UUID, caja_sesion_id UUID
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.configuracion_integraciones (
+                    id UUID PRIMARY KEY, proveedor VARCHAR(40), producto VARCHAR(40),
+                    ambiente VARCHAR(16), cuenta_externa_ref VARCHAR(128),
+                    referencia_secreto VARCHAR(128), endpoint_base VARCHAR(255),
+                    estado VARCHAR(16), configurada_por UUID, creada_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.integraciones_terminales (
+                    id UUID PRIMARY KEY, configuracion_integracion_id UUID,
+                    sucursal_id UUID, caja_id UUID, terminal_id_externo VARCHAR(128),
+                    pos_id_externo VARCHAR(128), store_id_externo VARCHAR(128),
+                    modelo VARCHAR(48), operating_mode VARCHAR(24),
+                    estado_vinculacion VARCHAR(16), verificado_en TIMESTAMPTZ, activo BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.terminal_operaciones (
+                    id UUID PRIMARY KEY, integracion_terminal_id UUID, proveedor VARCHAR(32),
+                    ambiente VARCHAR(12), orden_externa_id VARCHAR(128), terminal_id_externo VARCHAR(128),
+                    referencia_externa VARCHAR(64), clave_idempotencia VARCHAR(128),
+                    importe NUMERIC(18,2), moneda CHAR(3), estado VARCHAR(24),
+                    expira_en TIMESTAMPTZ, solicitado_en TIMESTAMPTZ, actualizado_en TIMESTAMPTZ,
+                    request_saneado JSONB NOT NULL, response_saneada JSONB,
+                    venta_id UUID, caja_sesion_id UUID, cancel_idempotency_key VARCHAR(128),
+                    cancel_payload_hash CHAR(64), cancel_requested_en TIMESTAMPTZ,
+                    cancel_reason TEXT, cancel_response_saneada JSONB
                 )
                 """);
         jdbc.execute("""
@@ -486,7 +535,8 @@ class AuthServiceIntegrationTest {
                     id UUID PRIMARY KEY, producto_id UUID, deposito_id UUID, cantidad NUMERIC(18,4),
                     orden_id UUID, venta_id UUID, estado VARCHAR(16), reservada_por UUID,
                     reservada_en TIMESTAMPTZ, vence_en TIMESTAMPTZ, liberada_en TIMESTAMPTZ,
-                    motivo_liberacion TEXT, idempotencia VARCHAR(128) UNIQUE
+                    motivo_liberacion TEXT, idempotencia VARCHAR(128) UNIQUE,
+                    venta_detalle_id UUID
                 )
                 """);
         jdbc.execute("""
