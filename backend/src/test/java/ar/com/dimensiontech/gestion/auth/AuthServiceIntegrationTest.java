@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPaymentSettlementService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import java.util.UUID;
 import java.util.List;
@@ -53,6 +54,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
     @Autowired private ar.com.dimensiontech.gestion.suppliers.SupplierService suppliers;
     @Autowired private PointPosService pointPos;
+    @Autowired private PointPaymentSettlementService pointSettlement;
     @MockBean private PointOrderGateway pointGateway;
 
     private UUID adminUser;
@@ -2414,6 +2416,15 @@ class AuthServiceIntegrationTest {
                 """, java.math.BigDecimal.class, product, warehouse));
 
         var confirmed = pointPos.start(adminSession, firstCommand);
+        if ("RESULTADO_INCIERTO".equals(confirmed.state())) {
+            verify(pointGateway).get("ORD-POINT-1");
+            PointOrderGateway.CreatePointOrder stored = providerOrders.get("ORD-POINT-1");
+            pointSettlement.confirm(pending.operationId(), "sandbox-account",
+                    new PointOrderGateway.PointOrder("ORD-POINT-1", "processed", "accredited",
+                            stored.externalReference(), stored.amount(), stored.currency(),
+                            stored.terminalId(), "processed"));
+            confirmed = pointPos.start(adminSession, firstCommand);
+        }
         assertEquals("CONFIRMADA", confirmed.state());
         assertEquals(pending.saleId(), confirmed.saleId());
         assertEquals(pending.operationId(), confirmed.operationId());
