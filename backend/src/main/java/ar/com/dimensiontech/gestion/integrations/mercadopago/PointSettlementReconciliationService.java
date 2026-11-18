@@ -429,7 +429,7 @@ public class PointSettlementReconciliationService {
         } catch (Exception ex) { throw new IllegalStateException("No se pudo calcular la huella del reporte", ex); }
     }
 
-    private record CsvRow(String sourceId, String orderId, String externalReference,
+    record CsvRow(String sourceId, String orderId, String externalReference,
             String recordType, String description, Instant settlementDate, String currency,
             BigDecimal gross, BigDecimal mpFee, BigDecimal financingFee, BigDecimal shippingFee,
             BigDecimal taxes, BigDecimal telcoTax, BigDecimal netCredit, BigDecimal netDebit,
