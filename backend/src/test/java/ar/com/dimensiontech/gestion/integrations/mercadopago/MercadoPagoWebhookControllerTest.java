@@ -11,7 +11,7 @@ import org.springframework.http.HttpStatus;
 
 class MercadoPagoWebhookControllerTest {
     private static final String BODY =
-            "{\\"type\\":\\"payment\\",\\"action\\":\\"payment.created\\",\\"data\\":{\\"id\\":\\"12345\\"}}";
+            "{\"type\":\"payment\",\"action\":\"payment.created\",\"data\":{\"id\":\"12345\"}}";
 
     @Test
     void acceptsVerifiedNotificationAndStoresOnlySanitizedPayload() {
@@ -27,7 +27,7 @@ class MercadoPagoWebhookControllerTest {
         assertEquals(HttpStatus.ACCEPTED, response.getStatusCode());
         verify(inbox).registerVerifiedEvent(eq("sandbox-account"), eq("request-1"), eq("12345"),
                 eq("payment.created"), matches("[a-f0-9]{64}"),
-                eq("{\\"type\\":\\"payment\\",\\"action\\":\\"payment.created\\",\\"dataId\\":\\"12345\\"}"));
+                eq("{\"type\":\"payment\",\"action\":\"payment.created\",\"dataId\":\"12345\"}"));
     }
 
     @Test
