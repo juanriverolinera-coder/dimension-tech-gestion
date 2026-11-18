@@ -44,7 +44,9 @@ import org.springframework.web.server.ResponseStatusException;
         ar.com.dimensiontech.gestion.inventory.InventoryController.class,
         ar.com.dimensiontech.gestion.purchases.PurchaseController.class,
         ar.com.dimensiontech.gestion.cash.CashController.class,
-        ar.com.dimensiontech.gestion.sales.SalesController.class
+        ar.com.dimensiontech.gestion.sales.SalesController.class,
+        ar.com.dimensiontech.gestion.budgets.BudgetController.class,
+        ar.com.dimensiontech.gestion.budgets.TariffController.class
 })
 class CoreApiControllerContractTest {
 
