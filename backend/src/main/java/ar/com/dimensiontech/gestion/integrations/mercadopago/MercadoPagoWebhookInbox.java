@@ -73,6 +73,16 @@ public class MercadoPagoWebhookInbox {
     }
 
     @Transactional
+    public boolean associatePaymentOperation(UUID eventId, String workerId, UUID operationId) {
+        return jdbc.update("""
+                UPDATE dimension_tech.webhook_eventos
+                   SET operacion_pago_id = ?, actualizado_en = now()
+                 WHERE id = ? AND estado_procesamiento = 'procesando'
+                   AND worker_id = ? AND procesado_en IS NULL
+                """, operationId, eventId, workerId) == 1;
+    }
+
+    @Transactional
     public boolean markProcessed(UUID eventId, String workerId) {
         return jdbc.update("""
                 UPDATE dimension_tech.webhook_eventos
