@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizeVoucher;
 import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizationResult;
 import java.time.LocalDate;
+import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -23,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class ArcaFiscalIssuanceService {
+    private static final Duration ARCA_RECONCILIATION_GRACE = Duration.ofMinutes(2);
     private final JdbcTemplate jdbc;
     private final ArcaGateway gateway;
     private final TransactionTemplate transactions;
@@ -87,7 +89,7 @@ public class ArcaFiscalIssuanceService {
         } else {
             ArcaGateway.LastAuthorizedVoucher last = gateway.lastAuthorizedVoucher(
                     coordinates.pointOfSale(), coordinates.voucherType());
-            if (last.number() < coordinates.number()) markNotAuthorized(fiscalDocumentId, response);
+            if (last.number() < coordinates.number() && reconciliationGraceElapsed(fiscalDocumentId)) markNotAuthorized(fiscalDocumentId, response);
             else recordConsultation(fiscalDocumentId, response);
         }
         return findById(fiscalDocumentId);
@@ -309,6 +311,15 @@ public class ArcaFiscalIssuanceService {
             markUncertain(existing.fiscalDocumentId(), safeError(ex));
         }
         return findById(existing.fiscalDocumentId());
+    }
+
+    private boolean reconciliationGraceElapsed(UUID id) {
+        java.time.OffsetDateTime started = jdbc.queryForObject("""
+                SELECT max(iniciada_en) FROM dimension_tech.solicitudes_fiscales
+                 WHERE comprobante_fiscal_id = ?
+                """, java.time.OffsetDateTime.class, id);
+        return started != null && !started.plus(ARCA_RECONCILIATION_GRACE)
+                .isAfter(java.time.OffsetDateTime.now());
     }
 
     private void markNotAuthorized(UUID id, AuthorizationResult response) {
