@@ -274,6 +274,10 @@ public class PointPosService {
                 rs.getString("estado"), rs.getString("operation_state")), key);
         if (!prior.isEmpty()) {
             Intent existing = prior.get(0);
+            UUID existingBranch = jdbc.queryForObject(
+                    "SELECT sucursal_id FROM dimension_tech.ventas WHERE id = ?",
+                    UUID.class, existing.saleId());
+            auth.requirePermission(actor, "ventas.crear", existingBranch);
             String storedHash = jdbc.queryForObject(
                     "SELECT payload_hash FROM dimension_tech.ventas WHERE idempotencia = ?",
                     String.class, key);
