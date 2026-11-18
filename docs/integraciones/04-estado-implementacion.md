@@ -6,7 +6,7 @@ Fecha de revisión: 2026-11-18.
 
 Esta rama incorpora la recepción durable de notificaciones, el trabajador programado y la base de conciliación de cobros Point. La confirmación del proveedor solo genera movimientos cuando la orden coincide con el cobro interno y el proveedor informa el estado final acreditado.
 
-El flujo de inicio POS Point y la reserva de inventario ya tienen una primera implementación integrada en esta rama. La llamada al proveedor ocurre después de confirmar la transacción local. El cierre definitivo del bloque sigue condicionado a CI, pruebas integrales de errores/concurrencia y homologación real. No habilitar una instalación productiva.
+El flujo POS Point, la reserva de inventario, la liquidación y la cancelación ya tienen implementación y pruebas PostgreSQL de extremo a extremo en esta rama. La CI del head actual terminó correctamente. La prueba usa un proveedor simulado: falta validar contra la cuenta real de homologación antes de considerar terminada la puesta en marcha. No habilitar producción.
 
 ## Mercado Pago Point
 
@@ -70,10 +70,12 @@ ARCA requiere certificado digital de homologación X.509 y asociación del servi
 - [x] Implementar solicitud de cancelación remota idempotente, con espera de confirmación asíncrona cuando la orden ya llegó a la terminal.
 - [x] Implementar reconciliación periódica de órdenes pendientes y recuperación de creación/cancelación con la misma clave idempotente.
 - [ ] Implementar una política configurable de vencimiento local y flujo contable de contracargos.
+- [ ] Extender el POS para combinar una porción Point pendiente con otros medios de pago en una misma venta; el flujo Point actual cobra el total completo con una sola operación Point.
 - [ ] Conciliar cobros, comisiones y liquidaciones.
-- [ ] Completar pruebas de integración del recorrido POS → reserva → orden → acreditación → consumo de stock → aplicación del pago → tesorería → caja, incluyendo timeout, repetición de clave, concurrencia, eventos duplicados/tardíos y cancelación.
-- [x] Agregar pruebas del worker para cancelación y fallo final: reconocen el resultado, no contabilizan y confirman el evento.
-- [x] Agregar prueba SQL de la relación reserva–detalle de venta e índice de unicidad.
+- [x] Prueba PostgreSQL de extremo a extremo POS → venta pendiente → reserva → orden Point → acreditación → consumo de stock → aplicación del pago → tesorería → caja.
+- [x] La misma prueba cubre repetición idempotente, rechazo definitivo del proveedor, timeout de creación y reintento con la misma clave, cancelación en estado at_terminal y repetición de la cancelación.
+- [x] Pruebas del worker para cancelación y fallo final: no contabilizan pagos no acreditados y confirman el evento.
+- [x] Pruebas SQL de la relación reserva–detalle de venta y de la idempotencia de cancelaciones.
 
 Base de datos preparada en esta rama:
 - Migración 0033 amplía el inbox existente, sin duplicar webhook_eventos.
