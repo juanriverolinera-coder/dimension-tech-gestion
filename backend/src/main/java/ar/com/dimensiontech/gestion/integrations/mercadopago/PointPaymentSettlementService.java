@@ -89,6 +89,10 @@ public class PointPaymentSettlementService {
         }
         Payment payment = rows.get(0);
         if ("CONFIRMADA".equalsIgnoreCase(payment.state())) return true;
+        if (payment.treasuryAccountId() == null || payment.paymentMethodId() == null
+                || payment.createdBy() == null) {
+            throw new IllegalStateException("El cobro no tiene medio, cuenta de tesorería o usuario configurado");
+        }
         if (!"PENDIENTE_CONFIRMACION".equalsIgnoreCase(payment.state())
                 && !"RESULTADO_INCIERTO".equalsIgnoreCase(payment.state())) {
             throw new IllegalStateException("El cobro no está pendiente de confirmación");
