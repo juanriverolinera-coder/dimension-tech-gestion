@@ -47,6 +47,7 @@ public class PointTerminalController {
             @PathVariable String terminalId,
             @Valid @RequestBody LinkTerminalRequest request) {
         AuthService.SessionUser actor = auth.authenticate(bearer(authorization));
+        auth.requireAdministrator(actor);
         PointTerminalDiscoveryService.Terminal terminal = findDiscoveredTerminal(terminalId);
         return assignments.link(actor,
                 new PointTerminalAssignmentService.LinkCommand(request.branchId(), request.boxId()), terminal);
