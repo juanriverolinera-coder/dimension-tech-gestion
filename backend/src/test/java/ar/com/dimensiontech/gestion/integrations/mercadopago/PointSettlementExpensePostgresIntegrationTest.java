@@ -91,10 +91,10 @@ class PointSettlementExpensePostgresIntegrationTest {
                     INSERT INTO dimension_tech.operaciones_pago
                         (id, tipo_operacion, estado, cuenta_tesoreria_id, proveedor,
                          ambiente, cuenta_proveedor_ref, referencia_interna, importe,
-                         moneda, creado_por, creado_en, actualizado_en)
+                         moneda, iniciado_en, creado_por, creado_en, actualizado_en)
                     VALUES (?, 'COBRO', 'CONFIRMADA', ?, 'MERCADO_PAGO',
                             'prueba', 'mp-expense-ci', ?, 10000.00,
-                            'ARS', ?, now(), now())
+                            'ARS', now(), ?, now(), now())
                     """, operationId, treasuryAccountId, "external-" + tag, userId);
 
             AuthService.SessionUser actor = new AuthService.SessionUser(
