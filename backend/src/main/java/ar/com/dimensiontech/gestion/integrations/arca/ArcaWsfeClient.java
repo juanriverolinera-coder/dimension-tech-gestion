@@ -165,12 +165,12 @@ public class ArcaWsfeClient implements ArcaGateway {
         if (expected.compareTo(c.totalAmount().setScale(2, RoundingMode.HALF_UP)) != 0) {
             throw badRequest("El total no coincide con neto, no gravado, exento e IVA");
         }
-        if (c.taxAmount().signum() > 0) {
+        if (c.taxAmount().signum() > 0 || c.netAmount().signum() > 0) {
             if (c.lines() == null || c.lines().isEmpty()) throw badRequest("Falta el desglose de alícuotas de IVA");
             BigDecimal bases = BigDecimal.ZERO;
             BigDecimal taxes = BigDecimal.ZERO;
             for (VoucherLine line : c.lines()) {
-                if (line == null || line.ivaRateId() < 3 || line.ivaRateId() > 9
+                if (line == null || !java.util.Set.of(3, 4, 5, 6, 8, 9).contains(line.ivaRateId())
                         || !nonNegative(line.taxableBase()) || !nonNegative(line.taxAmount())) {
                     throw badRequest("El desglose de IVA contiene una alícuota o importe inválido");
                 }
@@ -184,7 +184,7 @@ public class ArcaWsfeClient implements ArcaGateway {
     }
 
     private String vatBreakdown(AuthorizeVoucher command) {
-        if (command.taxAmount().signum() == 0) return "";
+        if (command.lines() == null || command.lines().isEmpty()) return "";
         Map<Integer, Totals> byRate = new TreeMap<>();
         for (VoucherLine line : command.lines()) {
             Totals current = byRate.getOrDefault(line.ivaRateId(), new Totals(BigDecimal.ZERO, BigDecimal.ZERO));
@@ -246,13 +246,14 @@ public class ArcaWsfeClient implements ArcaGateway {
 
     private String sanitize(String value) {
         if (value == null) return null;
-        return value.replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ")
-                .replaceAll("[0-9]{8,11}", "[dato]").substring(0, Math.min(240,
-                        value.replaceAll("[0-9]{8,11}", "[dato]").length()));
+        String sanitized = value.replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ")
+                .replaceAll("[0-9]{8,11}", "[dato]");
+        return sanitized.substring(0, Math.min(240, sanitized.length()));
     }
 
     private String amount(String name, BigDecimal value) {
-        return "<ar:" + name + ">" + value.setScale(2, RoundingMode.HALF_UP).toPlainString()
+        int scale = "MonCotiz".equals(name) ? 6 : 2;
+        return "<ar:" + name + ">" + value.setScale(scale, RoundingMode.HALF_UP).toPlainString()
                 + "</ar:" + name + ">";
     }
 
