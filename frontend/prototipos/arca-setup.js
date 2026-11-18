@@ -153,7 +153,7 @@
     } catch (err) { status(err.message, "error"); }
     finally { next.disabled = false; }
   });
-  steps.forEach(s => s.addEventListener("click", () => show(Number(s.dataset.step))));
+  steps.forEach(s => s.addEventListener("click", () => { const target = Number(s.dataset.step); if (target <= current) show(target); }));
   document.getElementById("cert").addEventListener("change", e => document.getElementById("cert-name").textContent = e.target.files[0]?.name || "No se seleccionó ningún certificado");
   document.getElementById("key").addEventListener("change", e => document.getElementById("key-name").textContent = e.target.files[0]?.name || "No se seleccionó ninguna clave");
 
