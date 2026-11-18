@@ -368,10 +368,14 @@ public class SalesService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El saldo a favor no corresponde al cliente, moneda o estado de la operación");
         }
         BigDecimal applied = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(importe), 0)
-                  FROM dimension_tech.documentos_compensaciones
-                 WHERE documento_credito_id = ?
-                """, BigDecimal.class, documentId);
+                SELECT
+                    COALESCE((SELECT SUM(importe) FROM dimension_tech.documentos_compensaciones
+                               WHERE documento_credito_id = ?), 0)
+                    - COALESCE((SELECT SUM(r.importe)
+                                  FROM dimension_tech.documentos_compensaciones_reversas r
+                                  JOIN dimension_tech.documentos_compensaciones c ON c.id = r.compensacion_id
+                                 WHERE c.documento_credito_id = ?), 0)
+                """, BigDecimal.class, documentId, documentId);
         return new CreditDocument(credit.id(), credit.customerId(), credit.amount(),
                 credit.currency(), credit.state(), applied == null ? BigDecimal.ZERO : applied);
     }
