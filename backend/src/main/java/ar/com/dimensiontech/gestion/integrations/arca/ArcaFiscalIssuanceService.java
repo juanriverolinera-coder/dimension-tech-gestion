@@ -98,7 +98,7 @@ public class ArcaFiscalIssuanceService {
                 || !c.idempotencyKey().matches("[A-Za-z0-9._:-]{8,128}")
                 || c.voucher() == null || c.voucher().pointOfSale() != c.arcaPointOfSale()
                 || !c.idempotencyKey().equals(c.voucher().idempotencyReference())
-                || c.voucher().issueDate() == null || c.voucher().currency() == null
+                || c.voucher().issueDate() == null || c.voucher().currency() == null || c.voucher().voucherClass() == null
                 || c.voucher().exchangeRate() == null || c.voucher().receiverTaxCondition() == null
                 || c.voucher().receiverDocumentType() == null || c.voucher().receiverDocumentNumber() == null
                 || c.voucher().netAmount() == null || c.voucher().nonTaxedAmount() == null
@@ -393,7 +393,7 @@ public class ArcaFiscalIssuanceService {
     private AuthorizeVoucher withReservedNumber(AuthorizeVoucher v, long number) {
         return new AuthorizeVoucher(v.idempotencyReference(), v.concept(), v.pointOfSale(),
                 v.voucherType(), number, v.issueDate(), v.currency(), v.exchangeRate(),
-                v.receiverTaxCondition(), v.receiverDocumentType(), v.receiverDocumentNumber(),
+                v.voucherClass(), v.receiverTaxCondition(), v.receiverDocumentType(), v.receiverDocumentNumber(),
                 v.netAmount(), v.nonTaxedAmount(), v.exemptAmount(), v.taxAmount(),
                 v.otherTaxAmount(), v.totalAmount(), v.lines());
     }
@@ -405,7 +405,7 @@ public class ArcaFiscalIssuanceService {
                     .append(v.pointOfSale()).append('|').append(v.voucherType()).append('|')
                     .append(v.issueDate()).append('|').append(v.currency()).append('|')
                     .append(v.exchangeRate().stripTrailingZeros().toPlainString()).append('|')
-                    .append(v.receiverTaxCondition()).append('|').append(v.receiverDocumentType()).append('|')
+                    .append(v.voucherClass()).append('|').append(v.receiverTaxCondition()).append('|').append(v.receiverDocumentType()).append('|')
                     .append(v.receiverDocumentNumber()).append('|')
                     .append(v.netAmount().stripTrailingZeros().toPlainString()).append('|')
                     .append(v.nonTaxedAmount().stripTrailingZeros().toPlainString()).append('|')
