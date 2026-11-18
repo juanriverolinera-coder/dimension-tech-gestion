@@ -5,12 +5,10 @@ import ar.com.dimensiontech.gestion.integrations.SecretProvider;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.Map;
-import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
 @Component
 public class MercadoPagoPointClient implements PointOrderGateway {
@@ -29,10 +27,12 @@ public class MercadoPagoPointClient implements PointOrderGateway {
     @Override
     public PointOrder create(CreatePointOrder command) {
         requireEnabled();
-        if (command.amount() == null || command.amount().signum() <= 0
+        if (command == null || command.amount() == null || command.amount().signum() <= 0
                 || command.currency() == null || !command.currency().matches("[A-Z]{3}")
                 || command.terminalId() == null || command.terminalId().isBlank()
-                || command.idempotencyKey() == null || command.idempotencyKey().isBlank()\n                || command.externalReference() == null\n                || !command.externalReference().matches("[A-Za-z0-9_-]{1,64}")) {
+                || command.idempotencyKey() == null || command.idempotencyKey().isBlank()
+                || command.externalReference() == null
+                || !command.externalReference().matches("[A-Za-z0-9_-]{1,64}")) {
             throw new IllegalArgumentException("La orden Point tiene datos incompletos o inválidos");
         }
         Map<String, Object> body = Map.of(
@@ -42,8 +42,7 @@ public class MercadoPagoPointClient implements PointOrderGateway {
                 "transactions", Map.of("payments", new Object[] {
                     Map.of("amount", command.amount().toPlainString())
                 }),
-                "description", "Cobro de operación " + command.operationId(),
-                "currency", command.currency());
+                "description", "Cobro de operación " + command.operationId());
         JsonNode response = http.post().uri("/v1/orders")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token())
                 .header("X-Idempotency-Key", command.idempotencyKey())
