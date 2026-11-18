@@ -11,7 +11,7 @@ WITH chosen AS (
      LIMIT 1
 )
 UPDATE dimension_tech.tarifas t
-   SET es_predeterminada = (t.id = (SELECT id FROM chosen));
+   SET es_predeterminada = COALESCE(t.id = (SELECT id FROM chosen), false);
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tarifas_unica_predeterminada
     ON dimension_tech.tarifas (es_predeterminada)
