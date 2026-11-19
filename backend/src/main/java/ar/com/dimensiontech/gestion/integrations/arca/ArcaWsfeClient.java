@@ -188,10 +188,16 @@ public class ArcaWsfeClient implements ArcaGateway {
                 + "</ar:CondicionIVAReceptorId>" + associatedVouchers(command) + taxBreakdown(command) + vatBreakdown(command)
                 + "</ar:FECAEDetRequest></ar:FeDetReq></ar:FeCAEReq></ar:FECAESolicitar>";
         Element result = invoke("FECAESolicitar", body, "FECAESolicitarResult");
+        requireResponseCoordinates(result, "FeCabResp", command.pointOfSale(), command.voucherType());
         Element detail = ArcaWsaaClient.firstElementByLocalName(result, "FECAEDetResponse");
         if (detail == null) {
             checkErrors(result);
             throw providerFailure("ARCA no devolvió el detalle del comprobante");
+        }
+        long from = parseLong(ArcaWsaaClient.childText(detail, "CbteDesde"), "número inicial autorizado");
+        long to = parseLong(ArcaWsaaClient.childText(detail, "CbteHasta"), "número final autorizado");
+        if (from != command.voucherNumber() || to != command.voucherNumber()) {
+            throw providerFailure("ARCA respondió con un rango de comprobantes distinto al reservado");
         }
         String outcome = ArcaWsaaClient.childText(detail, "Resultado");
         String cae = ArcaWsaaClient.childText(detail, "CAE");
@@ -218,8 +224,14 @@ public class ArcaWsfeClient implements ArcaGateway {
         Element voucher = ArcaWsaaClient.firstElementByLocalName(result, "ResultGet");
         if (voucher == null) {
             ErrorDetail error = firstError(result);
-            return new AuthorizationResult("R", voucherNumber, null, null,
+            return new AuthorizationResult("N", voucherNumber, null, null,
                     error == null ? null : error.code(), error == null ? "Comprobante no encontrado" : error.message());
+        }
+        requireResponseCoordinates(voucher, null, pointOfSale, voucherType);
+        long from = parseLong(ArcaWsaaClient.childText(voucher, "CbteDesde"), "número consultado");
+        long to = parseLong(ArcaWsaaClient.childText(voucher, "CbteHasta"), "número consultado");
+        if (from != voucherNumber || to != voucherNumber) {
+            throw providerFailure("ARCA devolvió un comprobante distinto al consultado");
         }
         String outcome = ArcaWsaaClient.childText(voucher, "Resultado");
         String cae = ArcaWsaaClient.childText(voucher, "CodAutorizacion");
@@ -227,6 +239,18 @@ public class ArcaWsfeClient implements ArcaGateway {
         ErrorDetail error = firstError(result);
         return new AuthorizationResult(outcome, voucherNumber, blankToNull(cae), due,
                 error == null ? null : error.code(), error == null ? null : error.message());
+    }
+
+    private void requireResponseCoordinates(Element root, String containerName,
+            int expectedPointOfSale, int expectedVoucherType) {
+        Element coordinates = containerName == null ? root
+                : ArcaWsaaClient.firstElementByLocalName(root, containerName);
+        if (coordinates == null) throw providerFailure("ARCA no devolvió la cabecera fiscal de respuesta");
+        long point = parseLong(ArcaWsaaClient.childText(coordinates, "PtoVta"), "punto de venta de respuesta");
+        long type = parseLong(ArcaWsaaClient.childText(coordinates, "CbteTipo"), "tipo de comprobante de respuesta");
+        if (point != expectedPointOfSale || type != expectedVoucherType) {
+            throw providerFailure("ARCA respondió con un punto de venta o tipo de comprobante distinto");
+        }
     }
 
     private Element invoke(String operation, String body, String resultName) {
