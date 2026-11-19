@@ -25,6 +25,20 @@ public class InventoryService {
     }
 
     @Transactional(readOnly = true)
+    public List<InventoryBranch> branches(SessionUser actor) {
+        List<InventoryBranch> branches = jdbc.query("""
+                SELECT id, codigo, nombre
+                  FROM dimension_tech.sucursales
+                 WHERE upper(estado) IN ('ACTIVO', 'ACTIVA')
+                 ORDER BY nombre
+                """, (rs, row) -> new InventoryBranch(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre")));
+        return branches.stream()
+                .filter(branch -> auth.effectivePermissions(actor, branch.id()).contains("inventario.ver"))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public InventoryCatalog catalog(SessionUser actor, UUID branchId) {
         if (branchId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La sucursal es obligatoria");
         auth.requirePermission(actor, "inventario.ver", branchId);
@@ -421,6 +435,7 @@ public class InventoryService {
     private record ReservationRow(UUID id, UUID productId, UUID warehouseId, BigDecimal quantity,
                                   UUID orderId, String state) {}
     private record Cost(BigDecimal amount, String currency) {}
+    public record InventoryBranch(UUID id, String code, String name) {}
     public record WarehouseOption(UUID id, String code, String name, String type) {}
     public record ProductOption(UUID id, String sku, String name, String type, String unit,
                                 BigDecimal salePrice, String currency, BigDecimal minimumStock) {}
