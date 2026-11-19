@@ -117,14 +117,14 @@ private fun PasswordScreen(
 private data class Module(val title: String, val description: String, val permission: String)
 
 private val modules = listOf(
-    Module("Clientes y equipos", "Fichas e historial de atención", "CLIENTES_VER"),
-    Module("Recepción y órdenes", "Ingreso y seguimiento de reparaciones", "ORDENES_VER"),
-    Module("Taller", "Diagnóstico y tareas técnicas", "INTERVENCIONES_VER"),
-    Module("Inventario", "Repuestos y movimientos", "INVENTARIO_VER"),
-    Module("Compras y proveedores", "Facturas y cuentas por pagar", "COMPRAS_VER"),
-    Module("Ventas", "Ventas y devoluciones", "VENTAS_VER"),
-    Module("Caja y cobros", "Operaciones y cierres de caja", "CAJA_VER"),
-    Module("Tesorería", "Cuentas y conciliaciones", "TESORERIA_VER")
+    Module("Clientes", "Fichas e historial de atención", "clientes.ver"),
+    Module("Equipos", "Catálogo y datos de dispositivos", "equipos.ver"),
+    Module("Recepción y órdenes", "Ingreso y seguimiento de reparaciones", "ordenes.ver"),
+    Module("Taller", "Diagnóstico y tareas técnicas", "intervenciones.ver"),
+    Module("Inventario", "Repuestos y movimientos", "inventario.ver"),
+    Module("Compras y proveedores", "Facturas y cuentas por pagar", "compras.ver"),
+    Module("Ventas", "Ventas y devoluciones", "ventas.ver"),
+    Module("Caja y cobros", "Operaciones y cierres de caja", "caja.ver")
 )
 
 @Composable
