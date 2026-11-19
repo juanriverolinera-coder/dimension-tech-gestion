@@ -77,10 +77,10 @@ public class ArcaFiscalIssuanceService {
             // Recheck after durable reservation and immediately before the external side effect.
             validateInstallationIssuanceGate(command);
             AuthorizationResult response = gateway.authorize(request);
-            persistProviderResult(reservation.id(), response);
+            persistProviderResult(reservation.id(), response, reservation.id());
             return findById(reservation.id());
         } catch (RuntimeException ex) {
-            markUncertain(reservation.id(), safeError(ex));
+            markUncertain(reservation.id(), safeError(ex), reservation.id());
             return findById(reservation.id());
         }
     }
@@ -349,7 +349,7 @@ public class ArcaFiscalIssuanceService {
                      lease_token, lease_hasta, actualizado_en)
                 VALUES (?, 'EMISION_EN_CURSO', 0, now(), ?, now() + interval '10 minutes', now())
                 ON CONFLICT (comprobante_fiscal_id) DO NOTHING
-                """, fiscalId, UUID.randomUUID());
+                """, fiscalId, fiscalId);
         return reservation;
     }
 
@@ -437,7 +437,7 @@ public class ArcaFiscalIssuanceService {
                            lease_hasta = now() + interval '10 minutes',
                            proximo_intento_en = now(), actualizado_en = now()
                      WHERE comprobante_fiscal_id = ?
-                    """, UUID.randomUUID(), existing.fiscalDocumentId());
+                    """, existing.fiscalDocumentId(), existing.fiscalDocumentId());
             return true;
         });
         if (!Boolean.TRUE.equals(prepared)) return findById(existing.fiscalDocumentId());
@@ -445,9 +445,9 @@ public class ArcaFiscalIssuanceService {
             validateInstallationIssuanceGate(command);
             AuthorizationResult immediate = gateway.authorize(
                     withReservedNumber(command.voucher(), existing.voucherNumber()));
-            persistProviderResult(existing.fiscalDocumentId(), immediate);
+            persistProviderResult(existing.fiscalDocumentId(), immediate, existing.fiscalDocumentId());
         } catch (RuntimeException ex) {
-            markUncertain(existing.fiscalDocumentId(), safeError(ex));
+            markUncertain(existing.fiscalDocumentId(), safeError(ex), existing.fiscalDocumentId());
         }
         return findById(existing.fiscalDocumentId());
     }
@@ -489,8 +489,9 @@ public class ArcaFiscalIssuanceService {
         });
     }
 
-    private void markUncertain(UUID id, String reason) {
+    private void markUncertain(UUID id, String reason, UUID recoveryClaim) {
         transactions.executeWithoutResult(tx -> {
+            if (!lockRecoveryClaim(id, recoveryClaim)) return;
             jdbc.update("""
                     UPDATE dimension_tech.comprobantes_fiscales
                        SET estado = 'INCIERTA', ultimo_estado_arca = 'INCIERTA'
