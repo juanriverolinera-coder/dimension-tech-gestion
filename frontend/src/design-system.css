@@ -1,0 +1,44 @@
+/* Dimensión Tech · Propuesta B: sistema visual Web */
+:root{
+  --dt-navy:#10243f;--dt-blue:#1769c2;--dt-blue-strong:#0f56a6;--dt-blue-soft:#eaf3ff;
+  --dt-ink:#17243a;--dt-text:#34445b;--dt-muted:#718096;--dt-border:#dce4ee;
+  --dt-surface:#fff;--dt-canvas:#f3f6fa;--dt-positive:#16865b;--dt-positive-soft:#e8f6ef;
+  --dt-radius:12px;--dt-shadow:0 8px 24px rgba(19,42,72,.06);
+}
+body{background:var(--dt-canvas);color:var(--dt-ink)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #75aef0;outline-offset:2px}
+button,.primary-button{transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+.sidebar{background:var(--dt-navy);border-right:1px solid #213b5d}
+.brand-mark{background:linear-gradient(145deg,#1769c2,#3b91e8);box-shadow:0 6px 16px #071a32}
+.nav-caption{color:#91a9c7}
+.nav-link{display:flex;align-items:center;min-height:42px;border:1px solid transparent;transition:background .15s ease,color .15s ease}
+.nav-link.active{background:#1c3d66;border-color:#2d5687;box-shadow:inset 3px 0 #4c9af0}
+.nav-link:hover:not(.active){background:#162e4e;color:#fff}
+.status-dot{background:var(--dt-positive)}
+.topbar{position:sticky;top:0;z-index:5;box-shadow:0 2px 8px rgba(20,39,64,.025)}
+.welcome{border-color:#dce7f4;background:linear-gradient(115deg,#fff 0%,#f2f7fd 100%);box-shadow:var(--dt-shadow)}
+.workspace-page{max-width:1600px;margin:30px auto;padding:0 36px}
+.workspace-heading{padding-bottom:18px;border-bottom:1px solid var(--dt-border)}
+.workspace-heading h1{letter-spacing:-.035em}
+.data-panel,.search-bar,.customer-create,.module-card,.workstation-card{border-color:var(--dt-border);border-radius:var(--dt-radius);box-shadow:var(--dt-shadow)}
+.data-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+button:not(.nav-link):not(.brand):not(.button-secondary):not(.workstation-link){border-radius:8px}
+form button,.search-controls button,.customer-form button,.primary-button{background:var(--dt-blue)}
+form button:hover,.search-controls button:hover,.customer-form button:hover,.primary-button:hover{background:var(--dt-blue-strong)}
+.button-secondary{border-color:#cfd9e6;background:#fff}
+.button-secondary:hover{border-color:#aebfd3;background:#f5f8fc}
+.success-note{color:var(--dt-positive);background:var(--dt-positive-soft);border:1px solid #c9e9d7;border-radius:8px;padding:10px 12px}
+.form-error{color:#b42318}
+.workstation-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.workstation-card{min-width:0;padding:20px;background:#fff}
+.workstation-card-heading{display:flex;align-items:flex-start;gap:13px}
+.workstation-mark{flex:0 0 38px;width:38px;height:38px;display:grid;place-items:center;border-radius:10px;background:var(--dt-blue-soft);color:var(--dt-blue);font-size:15px;font-weight:800}
+.workstation-card h3{margin:1px 0 6px;color:var(--dt-ink);font-size:15px}
+.workstation-card p{margin:0;color:var(--dt-muted);font-size:12px;line-height:1.55}
+.workstation-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-top:18px}
+.workstation-link{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:40px;padding:0 11px;border:1px solid var(--dt-border);border-radius:8px;background:#fff;color:var(--dt-text);font-size:12px;font-weight:650;text-align:left}
+.workstation-link:hover{border-color:#8db7e7;background:#f6faff;color:var(--dt-blue)}
+.module-section>.section-heading .muted{margin:8px 0 0;font-size:12px}
+@media(max-width:1050px){.app-shell{grid-template-columns:220px minmax(0,1fr)}.workspace-page{padding:0 22px}.workstation-grid{grid-template-columns:1fr}}
+@media(max-width:850px){.workspace-page{margin:22px auto;padding:0 18px}.topbar{position:relative}.workstation-grid{grid-template-columns:1fr}.workstation-actions{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.workstation-actions{grid-template-columns:1fr}.workspace-heading{align-items:flex-start;flex-direction:column}.data-panel-heading{align-items:flex-start;flex-direction:column}}
