@@ -183,6 +183,76 @@ class WorkshopServiceFullSchemaIntegrationTest {
             assertEquals(0, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.controles_calidad WHERE orden_id = ?
                     """, Integer.class, f.orderId()));
+            // A role scoped to one branch must not expose workshop data or delivery actions in another.
+            UUID scopedPerson = UUID.randomUUID(), scopedUser = UUID.randomUUID(), scopedRole = UUID.randomUUID();
+            UUID otherBranch = UUID.randomUUID(), otherOrder = UUID.randomUUID();
+            UUID organizationId = jdbc.queryForObject(
+                    "SELECT organizacion_id FROM dimension_tech.sucursales WHERE id = ?",
+                    UUID.class, f.branchId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.sucursales
+                        (id, organizacion_id, codigo, nombre, tipo, pais, zona_horaria,
+                         estado, creada_en, actualizada_en)
+                    VALUES (?, ?, ?, 'Sucursal secundaria CI', 'sucursal', 'AR',
+                            'America/Argentina/Buenos_Aires', 'activa', now(), now())
+                    """, otherBranch, organizationId, "WCI-OTHER-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.personas
+                        (id, nombres, apellidos, tipo_documento, numero_documento,
+                         pais_documento, estado, creado_en, actualizado_en)
+                    VALUES (?, 'Usuario', 'Sucursal única', 'OTRO', ?, 'AR', 'activo', now(), now())
+                    """, scopedPerson, "SCOPED-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuarios
+                        (id, persona_id, email_login, hash_credencial, estado,
+                         mfa_obligatorio, credencial_actualizada_en, creado_en)
+                    VALUES (?, ?, ?, 'HASH-SINTETICO', 'activo', false, now(), now())
+                    """, scopedUser, scopedPerson, "scoped-" + f.tag() + "@example.invalid");
+            jdbc.update("""
+                    INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
+                    VALUES (?, ?, 'Taller de una sucursal', 1, true)
+                    """, scopedRole, "CI_SCOPED_WORKSHOP_" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuario_roles
+                        (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
+                    VALUES (?, ?, ?, ?, ?, now())
+                    """, UUID.randomUUID(), scopedUser, scopedRole, f.branchId(), f.userId());
+            for (String code : new String[] {"intervenciones.ver", "ordenes.cambiar_estado"}) {
+                UUID permissionId = jdbc.queryForObject(
+                        "SELECT id FROM dimension_tech.permisos WHERE codigo = ?",
+                        UUID.class, code);
+                jdbc.update("""
+                        INSERT INTO dimension_tech.rol_permisos
+                            (id, rol_id, permiso_id, alcance, creado_en)
+                        VALUES (?, ?, ?, 'SUCURSAL', now())
+                        """, UUID.randomUUID(), scopedRole, permissionId);
+            }
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ordenes
+                        (id, numero_orden, secuencia_anual, anio, sucursal_id,
+                         cliente_id, equipo_id, estado_orden_id, prioridad, canal_ingreso,
+                         fecha_recepcion, creado_por, creado_en, actualizado_en)
+                    SELECT ?, ?, 2, 2099, ?, cliente_id, equipo_id, estado_orden_id,
+                           'normal', 'mostrador', now(), creado_por, now(), now()
+                      FROM dimension_tech.ordenes WHERE id = ?
+                    """, otherOrder, "CI-OT-OTHER-" + f.tag(), otherBranch, f.orderId());
+
+            AuthService.SessionUser scopedActor = new AuthService.SessionUser(
+                    UUID.randomUUID(), scopedUser, "scoped@example.invalid", false);
+            assertTrue(auth.effectivePermissions(scopedActor, f.branchId()).contains("intervenciones.ver"));
+            assertFalse(auth.effectivePermissions(scopedActor, otherBranch).contains("intervenciones.ver"));
+            assertEquals(1, interventions.ordersForWorkshop(scopedActor, f.branchId()).size());
+            ResponseStatusException crossBranchQueue = assertThrows(ResponseStatusException.class,
+                    () -> interventions.ordersForWorkshop(scopedActor, otherBranch));
+            assertEquals(org.springframework.http.HttpStatus.FORBIDDEN, crossBranchQueue.getStatusCode());
+            ResponseStatusException crossBranchDelivery = assertThrows(ResponseStatusException.class,
+                    () -> orders.changeStatus(scopedActor, otherOrder, "ENTREGADA", "Intento fuera de sucursal"));
+            assertEquals(org.springframework.http.HttpStatus.FORBIDDEN, crossBranchDelivery.getStatusCode());
+            assertEquals("CI-RECIBIDA-" + f.tag(), jdbc.queryForObject("""
+                    SELECT eo.codigo FROM dimension_tech.ordenes o
+                    JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                    WHERE o.id = ?
+                    """, String.class, otherOrder));
             status.setRollbackOnly();
         });
     }
