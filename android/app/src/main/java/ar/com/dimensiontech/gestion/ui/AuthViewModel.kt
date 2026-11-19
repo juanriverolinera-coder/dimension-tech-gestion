@@ -1,0 +1,89 @@
+package ar.com.dimensiontech.gestion.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import ar.com.dimensiontech.gestion.data.repository.AuthRepository
+import ar.com.dimensiontech.gestion.domain.PasswordPolicy
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+sealed interface AuthUiState {
+    data object Loading : AuthUiState
+    data object SignedOut : AuthUiState
+    data class Error(val message: String) : AuthUiState
+    data class MustChangePassword(val email: String, val error: String? = null) : AuthUiState
+    data class SignedIn(val email: String, val permissions: List<String>) : AuthUiState
+}
+
+class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
+    private val mutableState = MutableStateFlow<AuthUiState>(AuthUiState.SignedOut)
+    val state: StateFlow<AuthUiState> = mutableState.asStateFlow()
+
+    init {
+        restoreSession()
+    }
+
+    fun login(email: String, password: String) {
+        viewModelScope.launch {
+            mutableState.value = AuthUiState.Loading
+            try {
+                val mustChange = repository.login(email, password)
+                if (mustChange) {
+                    mutableState.value = AuthUiState.MustChangePassword(email)
+                } else {
+                    mutableState.value = AuthUiState.SignedIn(email, repository.permissions())
+                }
+            } catch (error: Exception) {
+                repository.clearSession()
+                mutableState.value = AuthUiState.Error(error.message ?: "No se pudo iniciar sesión.")
+            }
+        }
+    }
+
+    fun changePassword(email: String, current: String, next: String) {
+        if (!PasswordPolicy.isValid(next)) {
+            mutableState.value = AuthUiState.MustChangePassword(
+                email,
+                "La nueva contraseña debe tener 12 caracteres, mayúscula, minúscula y número."
+            )
+            return
+        }
+        viewModelScope.launch {
+            mutableState.value = AuthUiState.Loading
+            try {
+                repository.changePassword(current, next)
+                mutableState.value = AuthUiState.SignedIn(email, repository.permissions())
+            } catch (error: Exception) {
+                mutableState.value = AuthUiState.MustChangePassword(
+                    email,
+                    error.message ?: "No se pudo actualizar la contraseña."
+                )
+            }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            try {
+                repository.logout()
+            } finally {
+                mutableState.value = AuthUiState.SignedOut
+            }
+        }
+    }
+
+    private fun restoreSession() {
+        if (!repository.hasSession()) return
+        viewModelScope.launch {
+            mutableState.value = AuthUiState.Loading
+            try {
+                mutableState.value = AuthUiState.SignedIn("Sesión activa", repository.permissions())
+            } catch (_: Exception) {
+                repository.clearSession()
+                mutableState.value = AuthUiState.SignedOut
+            }
+        }
+    }
+}
