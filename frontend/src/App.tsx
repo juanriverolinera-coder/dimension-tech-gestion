@@ -21,6 +21,15 @@ const modules = [
   { id: "tesoreria", title: "Tesorería", detail: "Cuentas, transferencias y conciliaciones", permission: "compras.ver" }
 ];
 
+const workstations = [
+  { id: "reception", title: "Recepción", description: "Clientes, equipos, ingreso, fotografías, presupuestos y entregas.", modules: ["clientes", "equipos", "ordenes"] },
+  { id: "technical", title: "Taller técnico", description: "Órdenes asignadas, diagnóstico, reparación y control de calidad.", modules: ["taller", "ordenes"] },
+  { id: "inventory", title: "Inventario y compras", description: "Existencias, reservas, reposición, proveedores y recepción de compras.", modules: ["inventario", "compras"] },
+  { id: "cash", title: "Caja y ventas", description: "Punto de venta, cobros, pagos mixtos, devoluciones y cierres.", modules: ["ventas", "caja"] },
+  { id: "treasury", title: "Tesorería", description: "Cuentas, transferencias, pagos a proveedores y conciliaciones.", modules: ["tesoreria", "compras"] },
+  { id: "management", title: "Administración y supervisión", description: "Visión transversal, aprobaciones, control y seguimiento según permisos.", modules: ["clientes", "ordenes", "taller", "inventario", "compras", "ventas", "caja", "tesoreria"] }
+];
+
 function LoginScreen() {
   const { login } = useAuth();
   const [email, setEmail] = useState("");
@@ -178,24 +187,18 @@ function Dashboard() {
               <p className="muted">La plataforma está conectada al backend central. Los módulos se habilitan según los permisos de tu cuenta.</p>
             </section>
             <section className="module-section" id="modulos">
-              <div className="section-heading"><div><p className="eyebrow">ÁREAS DE TRABAJO</p><h2>Módulos disponibles</h2></div></div>
+              <div className="section-heading"><div><p className="eyebrow">PUESTOS DE TRABAJO</p><h2>Accesos según tu función</h2><p className="muted">Cada puesto reúne las herramientas necesarias. Los permisos efectivos siguen siendo validados por el servidor.</p></div></div>
               {visibleModules.length === 0
                 ? <div className="empty-state">Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos.</div>
-                : <div className="module-grid">{visibleModules.map((module, index) => (
-                  ["clientes", "equipos", "ordenes", "taller", "inventario", "ventas", "caja", "compras", "tesoreria"].includes(module.id) ? (
-                    <a className="module-card module-card-action" key={module.id} href={`#${module.id}`} onClick={(event) => { event.preventDefault(); setActiveModule(module.id); }}>
-                      <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
-                      <h3>{module.title}</h3><p>{module.detail}</p>
-                      <span className="module-status">{module.id === "ordenes" ? "Disponible · recepción y seguimiento" : module.id === "taller" ? "Disponible · intervenciones, presupuestos y calidad" : module.id === "inventario" ? "Disponible · stock, ajustes y reservas" : module.id === "ventas" ? "Disponible · ventas, cobros, devoluciones y cambios" : module.id === "caja" ? "Disponible · apertura, movimientos y cierres" : module.id === "compras" ? "Disponible · proveedores, compras y pagos" : module.id === "tesoreria" ? "Disponible · cuentas, transferencias y conciliación" : "Disponible · consultar y registrar"}</span>
-                    </a>
-                  ) : (
-                    <article className="module-card" key={module.id}>
-                      <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
-                      <h3>{module.title}</h3><p>{module.detail}</p>
-                      <span className="module-status">Integración funcional en curso</span>
-                    </article>
-                  )
-                ))}</div>}
+                : <div className="workstation-grid">{workstations.map((station) => {
+                    const available = station.modules.map((id) => modules.find((module) => module.id === id)).filter((module) => module && visibleModules.some((item) => item.id === module.id));
+                    const unique = available.filter((module, index) => available.findIndex((item) => item?.id === module?.id) === index);
+                    if (unique.length === 0) return null;
+                    return <article className="workstation-card" key={station.id}>
+                      <div className="workstation-card-heading"><span className="workstation-mark">{station.title.slice(0, 1)}</span><div><h3>{station.title}</h3><p>{station.description}</p></div></div>
+                      <div className="workstation-actions">{unique.map((module) => <button key={module!.id} className="workstation-link" onClick={() => setActiveModule(module!.id)}><span>{module!.title}</span><span aria-hidden="true">→</span></button>)}</div>
+                    </article>;
+                  })}</div>}
             </section>
             <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
           </>
