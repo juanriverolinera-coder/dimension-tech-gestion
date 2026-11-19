@@ -61,7 +61,7 @@ describe("recepción de órdenes", () => {
     renderPage(["ordenes.ver"]);
     fireEvent.click(await screen.findByRole("button", { name: "Abrir ficha" }));
 
-    expect(await screen.findByText("Comprobante de recepción")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Comprobante de recepción/ })).toBeInTheDocument();
     expect(screen.getByText("No enciende")).toBeInTheDocument();
     expect(screen.getByText("frente.jpg · FOTO · 1.0 KB")).toBeInTheDocument();
     expect(screen.queryByText("Elementos y accesorios recibidos")).not.toBeInTheDocument();
