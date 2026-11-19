@@ -174,7 +174,7 @@ public class ArcaWsfeClient implements ArcaGateway {
                 + "<ar:MonId>" + command.currency() + "</ar:MonId>"
                 + amount("MonCotiz", command.exchangeRate())
                 + "<ar:CondicionIVAReceptorId>" + command.receiverTaxCondition()
-                + "</ar:CondicionIVAReceptorId>" + vatBreakdown(command)
+                + "</ar:CondicionIVAReceptorId>" + associatedVouchers(command) + vatBreakdown(command)
                 + "</ar:FECAEDetRequest></ar:FeDetReq></ar:FeCAEReq></ar:FECAESolicitar>";
         Element result = invoke("FECAESolicitar", body, "FECAESolicitarResult");
         Element detail = ArcaWsaaClient.firstElementByLocalName(result, "FECAEDetResponse");
@@ -260,6 +260,33 @@ public class ArcaWsfeClient implements ArcaGateway {
                 || !nonNegative(c.otherTaxAmount()) || !nonNegative(c.totalAmount())) {
             throw badRequest("Los datos fiscales del comprobante están incompletos o son inválidos");
         }
+        java.util.List<ArcaGateway.AssociatedVoucher> associated =
+                c.associatedVouchers() == null ? java.util.List.of() : c.associatedVouchers();
+        boolean creditOrDebitNote = java.util.Set.of(2, 3, 7, 8, 12, 13).contains(c.voucherType());
+        if (creditOrDebitNote && associated.isEmpty()) {
+            throw badRequest("Las notas de crédito y débito deben informar el comprobante asociado");
+        }
+        if (!associated.isEmpty() && !java.util.Set.of(1, 2, 3, 6, 7, 8, 12, 13, 51, 52, 53,
+                63, 64, 201, 202, 203, 206, 207, 208, 211, 212, 213).contains(c.voucherType())) {
+            throw badRequest("El tipo de comprobante no admite comprobantes asociados");
+        }
+        java.util.Set<String> uniqueAssociations = new java.util.HashSet<>();
+        for (ArcaGateway.AssociatedVoucher a : associated) {
+            if (a == null || a.voucherType() < 1 || a.pointOfSale() < 1 || a.pointOfSale() >= 99999
+                    || a.voucherNumber() < 1 || a.voucherNumber() > 99999999
+                    || !uniqueAssociations.add(a.voucherType() + ":" + a.pointOfSale() + ":" + a.voucherNumber())) {
+                throw badRequest("La lista de comprobantes asociados contiene datos inválidos o duplicados");
+            }
+            java.util.Set<Integer> compatible = switch (c.voucherType()) {
+                case 2, 3 -> java.util.Set.of(1, 2, 3, 4, 5, 34, 39, 60, 63);
+                case 7, 8 -> java.util.Set.of(6, 7, 8, 9, 10, 35, 40, 61, 64);
+                case 12, 13 -> java.util.Set.of(11, 12, 13, 15);
+                default -> java.util.Set.of(1, 2, 3, 6, 7, 8, 11, 12, 13, 51, 52, 53, 63, 64);
+            };
+            if (!compatible.contains(a.voucherType())) {
+                throw badRequest("El tipo de comprobante asociado no es compatible con la nota");
+            }
+        }
         if (c.otherTaxAmount().signum() != 0) {
             throw badRequest("El gateway todavía no admite tributos adicionales; no se enviará un comprobante incompleto");
         }
@@ -289,6 +316,18 @@ public class ArcaWsfeClient implements ArcaGateway {
                 throw badRequest("El desglose de IVA no coincide con los totales del comprobante");
             }
         }
+    }
+
+    private String associatedVouchers(AuthorizeVoucher command) {
+        if (command.associatedVouchers() == null || command.associatedVouchers().isEmpty()) return "";
+        StringBuilder xml = new StringBuilder("<ar:CbtesAsoc>");
+        for (ArcaGateway.AssociatedVoucher associated : command.associatedVouchers()) {
+            xml.append("<ar:CbteAsoc><ar:Tipo>").append(associated.voucherType())
+                    .append("</ar:Tipo><ar:PtoVta>").append(associated.pointOfSale())
+                    .append("</ar:PtoVta><ar:Nro>").append(associated.voucherNumber())
+                    .append("</ar:Nro></ar:CbteAsoc>");
+        }
+        return xml.append("</ar:CbtesAsoc>").toString();
     }
 
     private String vatBreakdown(AuthorizeVoucher command) {
