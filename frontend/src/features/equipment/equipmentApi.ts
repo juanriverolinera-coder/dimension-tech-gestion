@@ -22,3 +22,7 @@ export function listEquipment(search: string) {
 export function createEquipment(input: CreateEquipmentInput) {
   return apiRequest<Equipment>("/equipment", { method: "POST", body: JSON.stringify(input) });
 }
+
+export function updateEquipment(id: string, input: CreateEquipmentInput) {
+  return apiRequest<Equipment>(`/equipment/${id}`, { method: "PUT", body: JSON.stringify(input) });
+}
