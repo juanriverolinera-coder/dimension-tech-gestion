@@ -125,7 +125,7 @@ public class BankReconciliationService {
         List<UUID> movements = jdbc.query("""
             SELECT id FROM dimension_tech.tesoreria_movimientos
              WHERE id = ? AND cuenta_tesoreria_id = ? AND moneda = ?
-               AND fecha_hora::date = ? AND importe = ? AND sentido = ?
+               AND (fecha_hora AT TIME ZONE 'America/Argentina/Buenos_Aires')::date = ? AND importe = ? AND sentido = ?
                AND NOT EXISTS (SELECT 1 FROM dimension_tech.conciliaciones_bancarias_detalles WHERE movimiento_tesoreria_id = ?)
              FOR UPDATE
             """, (rs,n) -> rs.getObject(1, UUID.class), movementId, scope.accountId(),
@@ -154,7 +154,8 @@ public class BankReconciliationService {
         BigDecimal bookBalance = jdbc.queryForObject("""
             SELECT COALESCE(SUM(CASE WHEN sentido = 'ingreso' THEN importe ELSE -importe END), 0)
               FROM dimension_tech.tesoreria_movimientos
-             WHERE cuenta_tesoreria_id = ? AND fecha_hora::date <= ?
+             WHERE cuenta_tesoreria_id = ?
+               AND (fecha_hora AT TIME ZONE 'America/Argentina/Buenos_Aires')::date <= ?
             """, BigDecimal.class, scope.accountId(), scope.endDate());
         BigDecimal difference = scope.closingBalance().subtract(bookBalance);
         if (difference.signum() != 0) throw conflict("El saldo del extracto no coincide con el saldo del libro");

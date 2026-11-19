@@ -66,5 +66,40 @@ jobs:
             echo "Applying $migration to full-schema validation database"
             psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f "$migration"
           done
+      - name: Validate sales refund payment allocation schema
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0012_sales_refund_payment_allocations.sql
+      - name: Validate payment method treasury account mapping
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0013_payment_method_treasury_accounts.sql
+      - name: Validate sales refund idempotency
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0014_sales_refund_idempotency.sql
+      - name: Validate sales refund payload hash
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0015_sales_refund_payload_hash.sql
+      - name: Validate sales exchanges and credit compensation
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0016_sales_exchanges_and_credit_compensation.sql
+      - name: Validate customer credit compensation reversals
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0017_credit_compensation_reversals.sql
+      - name: Validate refund source allocations
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0018_sales_refund_source_allocations.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test

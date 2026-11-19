@@ -28,6 +28,8 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.treasury.TreasuryService treasury;
     @Autowired private ar.com.dimensiontech.gestion.treasury.BankReconciliationService reconciliations;
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesService sales;
+    @Autowired private ar.com.dimensiontech.gestion.sales.SalesReturnsService salesReturns;
+    @Autowired private ar.com.dimensiontech.gestion.sales.SalesExchangeService salesExchanges;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
     @Autowired private ar.com.dimensiontech.gestion.suppliers.SupplierService suppliers;
 
@@ -135,6 +137,44 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_devoluciones (
+                    id UUID PRIMARY KEY, venta_id UUID, numero_devolucion VARCHAR(24), cliente_id UUID,
+                    estado VARCHAR(20), motivo TEXT, tipo_reintegro VARCHAR(20), aprobada_por UUID,
+                    ejecutada_en TIMESTAMPTZ, creado_en TIMESTAMPTZ, idempotencia VARCHAR(128) UNIQUE,
+                    payload_hash CHAR(64)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_devoluciones_detalles (
+                    id UUID PRIMARY KEY, devolucion_id UUID, venta_detalle_id UUID,
+                    cantidad NUMERIC(18,4), importe_reintegrado NUMERIC(18,2), estado_producto VARCHAR(20),
+                    movimiento_stock_id UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_devoluciones_pagos (
+                    id UUID PRIMARY KEY, devolucion_id UUID, operacion_pago_original_id UUID,
+                    operacion_pago_reintegro_id UUID, importe NUMERIC(18,2), moneda CHAR(3),
+                    idempotencia VARCHAR(128) UNIQUE, creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_devoluciones_origenes (
+                    id UUID PRIMARY KEY, devolucion_id UUID, tipo_origen VARCHAR(16),
+                    operacion_pago_original_id UUID, compensacion_id UUID,
+                    importe NUMERIC(18,2), moneda CHAR(3), idempotencia VARCHAR(128) UNIQUE,
+                    creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_devoluciones (
+                    id UUID PRIMARY KEY, tipo_devolucion VARCHAR(20), venta_detalle_id UUID,
+                    producto_id UUID, cantidad NUMERIC(18,4), motivo TEXT, estado VARCHAR(20),
+                    resolucion VARCHAR(24), deposito_cuarentena_id UUID, movimiento_stock_id UUID,
+                    creado_por UUID, creado_en TIMESTAMPTZ, resuelto_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.operaciones_pago (
                     id UUID PRIMARY KEY, tipo_operacion VARCHAR(32), estado VARCHAR(24),
                     medio_pago_id UUID, cuenta_tesoreria_id UUID, terminal_operacion_id UUID,
@@ -187,6 +227,43 @@ class AuthServiceIntegrationTest {
                     id UUID PRIMARY KEY, sucursal_id UUID, codigo VARCHAR(32), nombre VARCHAR(100),
                     tipo VARCHAR(20), proveedor VARCHAR(32), moneda CHAR(3),
                     identificador_externo VARCHAR(128), referencia_secreto VARCHAR(128), activa BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.medios_pago_cuentas (
+                    id UUID PRIMARY KEY, medio_pago_id UUID, sucursal_id UUID,
+                    cuenta_tesoreria_id UUID, moneda CHAR(3), activo BOOLEAN
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.documentos_compensaciones (
+                    id UUID PRIMARY KEY, documento_credito_id UUID, documento_deuda_id UUID,
+                    importe NUMERIC(18,2), moneda CHAR(3), referencia_tipo VARCHAR(24),
+                    referencia_id UUID, idempotencia VARCHAR(128) UNIQUE, aplicado_por UUID, aplicado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.documentos_compensaciones_reversas (
+                    id UUID PRIMARY KEY, compensacion_id UUID, devolucion_id UUID,
+                    importe NUMERIC(18,2), idempotencia VARCHAR(128) UNIQUE, aplicado_por UUID, aplicado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_cambios (
+                    id UUID PRIMARY KEY, numero_cambio VARCHAR(24), venta_original_id UUID,
+                    devolucion_id UUID, venta_reemplazo_id UUID, documento_credito_id UUID,
+                    documento_deuda_reemplazo_id UUID, importe_articulos_devuelto NUMERIC(18,2),
+                    importe_reemplazo NUMERIC(18,2), importe_credito_aplicado NUMERIC(18,2),
+                    diferencia_cobrada NUMERIC(18,2), saldo_favor_restante NUMERIC(18,2),
+                    estado VARCHAR(20), motivo TEXT, idempotencia VARCHAR(128), payload_hash CHAR(64),
+                    creado_por UUID, creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.ventas_cambios_detalles (
+                    id UUID PRIMARY KEY, cambio_id UUID, tipo_linea VARCHAR(12),
+                    devolucion_detalle_id UUID, venta_reemplazo_detalle_id UUID,
+                    cantidad NUMERIC(18,4), valor NUMERIC(18,2)
                 )
                 """);
         jdbc.execute("""
@@ -962,6 +1039,9 @@ class AuthServiceIntegrationTest {
         UUID customer = UUID.randomUUID();
         UUID person = UUID.randomUUID();
         UUID cashMethod = UUID.randomUUID();
+        UUID transferMethod = UUID.randomUUID();
+        UUID transferAccount = UUID.randomUUID();
+        UUID replacementProduct = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.cajas
@@ -975,6 +1055,17 @@ class AuthServiceIntegrationTest {
                 """, pos, branch, box);
         jdbc.update("INSERT INTO dimension_tech.depositos VALUES (?, ?, true)", warehouse, branch);
         jdbc.update("INSERT INTO dimension_tech.medios_pago VALUES (?, 'EFECTIVO', 'Efectivo', null, false, true, true)", cashMethod);
+        jdbc.update("INSERT INTO dimension_tech.medios_pago VALUES (?, 'TRANSFERENCIA', 'Transferencia', null, false, false, true)", transferMethod);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_cuentas
+                    (id, sucursal_id, codigo, nombre, tipo, proveedor, moneda, activa)
+                VALUES (?, ?, 'BANK-MIXED-01', 'Cuenta transferencia', 'banco', 'INTERNO', 'ARS', true)
+                """, transferAccount, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.medios_pago_cuentas
+                    (id, medio_pago_id, sucursal_id, cuenta_tesoreria_id, moneda, activo)
+                VALUES (?, ?, ?, ?, 'ARS', true)
+                """, UUID.randomUUID(), transferMethod, branch, transferAccount);
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
         jdbc.update("""
                 INSERT INTO dimension_tech.clientes
@@ -998,6 +1089,21 @@ class AuthServiceIntegrationTest {
                      cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
                 VALUES (?, ?, ?, 5, 0, 0, 5, now(), 0)
                 """, UUID.randomUUID(), product, warehouse);
+        jdbc.update("""
+                INSERT INTO dimension_tech.productos
+                    (id, sku, nombre, categoria_id, tipo_producto, unidad_medida, controla_stock,
+                     permite_stock_negativo, requiere_numero_serie, costo_referencia_actual,
+                     moneda_costo_referencia, precio_venta_actual, moneda_precio_venta,
+                     stock_minimo, estado, creado_en, actualizado_en)
+                VALUES (?, 'ACC-002', 'Producto de reemplazo', ?, 'ACCESORIO', 'UNIDAD', true,
+                        false, false, 18000, 'ARS', 45000, 'ARS', 1, 'ACTIVO', now(), now())
+                """, replacementProduct, UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_existencias
+                    (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
+                     cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
+                VALUES (?, ?, ?, 2, 0, 0, 2, now(), 0)
+                """, UUID.randomUUID(), replacementProduct, warehouse);
 
         String[] codes = {"caja.abrir", "caja.ver", "ventas.crear", "ventas.ver", "inventario.ver"};
         for (String code : codes) {
@@ -1011,26 +1117,203 @@ class AuthServiceIntegrationTest {
                 new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
                         box, pos, java.math.BigDecimal.valueOf(10000)));
         var request = new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
-                session.id(), warehouse, customer, cashMethod, "sale-key-001",
+                session.id(), warehouse, customer, null, "sale-key-001",
                 List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
-                        product, java.math.BigDecimal.valueOf(2))));
-        var sale = sales.createCashSale(adminSession, request);
+                        product, java.math.BigDecimal.valueOf(2))),
+                List.of(
+                        new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                cashMethod, new java.math.BigDecimal("50000.00")),
+                        new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                transferMethod, new java.math.BigDecimal("30000.00"))));
+        var saleFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> sales.createCashSale(adminSession, request));
+        var replayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> sales.createCashSale(adminSession, request));
+        var sale = saleFuture.join();
+        var replay = replayFuture.join();
         assertEquals("CONFIRMADA", sale.state());
         assertEquals(new java.math.BigDecimal("80000.00"), sale.total());
-        var replay = sales.createCashSale(adminSession, request);
         assertEquals(sale.id(), replay.id());
         assertEquals(new java.math.BigDecimal("3.0000"),
                 inventory.getStock(adminSession, product, warehouse).available());
         assertEquals(new java.math.BigDecimal("90000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
+
+        var invalidMixedSale = new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
+                session.id(), warehouse, customer, null, "sale-invalid-mixed-001",
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
+                        product, java.math.BigDecimal.ONE)),
+                List.of(
+                        new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                cashMethod, new java.math.BigDecimal("1000.00")),
+                        new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                transferMethod, new java.math.BigDecimal("1000.00"))));
+        assertThrows(ResponseStatusException.class, () -> sales.createCashSale(adminSession, invalidMixedSale));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
+        assertEquals(new java.math.BigDecimal("3.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
         assertThrows(ResponseStatusException.class, () -> sales.createCashSale(adminSession,
                 new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
                         session.id(), warehouse, customer, cashMethod, "sale-key-001",
                         List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
                                 product, java.math.BigDecimal.ONE)))));
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
-        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
+        var partialRefundCommand = new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
+                "MISMO_MEDIO", "Devolución parcial de prueba", "refund-partial-001", session.id(),
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                        sale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO")));
+        var refundFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesReturns.refund(adminSession, sale.id(), partialRefundCommand));
+        var refundReplayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesReturns.refund(adminSession, sale.id(), partialRefundCommand));
+        var partialRefund = refundFuture.join();
+        var refundReplay = refundReplayFuture.join();
+        assertEquals(partialRefund.id(), refundReplay.id());
+        assertEquals(new java.math.BigDecimal("40000.00"), partialRefund.amount());
+        assertThrows(ResponseStatusException.class, () -> salesReturns.refund(adminSession, sale.id(),
+                new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
+                        "MISMO_MEDIO", "Devolución parcial de prueba", "refund-partial-001", session.id(),
+                        List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                                sale.lines().get(0).id(), new java.math.BigDecimal("0.5000"), "BUENO")))));
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.ventas_devoluciones_pagos WHERE devolucion_id = ?",
+                Integer.class, partialRefund.id()));
+        assertEquals(new java.math.BigDecimal("40000.00"), jdbc.queryForObject(
+                "SELECT SUM(importe) FROM dimension_tech.ventas_devoluciones_pagos WHERE devolucion_id = ?",
+                java.math.BigDecimal.class, partialRefund.id()));
+        assertEquals(new java.math.BigDecimal("4.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+
+        var invalidExchange = new ar.com.dimensiontech.gestion.sales.SalesExchangeService.ExchangeCommand(
+                session.id(), warehouse, "Prueba de stock insuficiente", "exchange-insufficient-001",
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                        sale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO")),
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
+                        replacementProduct, java.math.BigDecimal.valueOf(3))),
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesExchangeService.PaymentInput(
+                        cashMethod, new java.math.BigDecimal("95000.00"))));
+        assertThrows(ResponseStatusException.class,
+                () -> salesExchanges.exchange(adminSession, sale.id(), invalidExchange));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_devoluciones", Integer.class));
+        assertEquals(new java.math.BigDecimal("4.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("2.0000"),
+                inventory.getStock(adminSession, replacementProduct, warehouse).available());
+
+        var exchangeCommand = new ar.com.dimensiontech.gestion.sales.SalesExchangeService.ExchangeCommand(
+                session.id(), warehouse, "Cambio por decisión del cliente", "exchange-key-001",
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                        sale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO")),
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
+                        replacementProduct, java.math.BigDecimal.ONE)),
+                List.of(new ar.com.dimensiontech.gestion.sales.SalesExchangeService.PaymentInput(
+                        cashMethod, new java.math.BigDecimal("5000.00"))));
+        var exchangeFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesExchanges.exchange(adminSession, sale.id(), exchangeCommand));
+        var exchangeReplayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesExchanges.exchange(adminSession, sale.id(), exchangeCommand));
+        var exchange = exchangeFuture.join();
+        var exchangeReplay = exchangeReplayFuture.join();
+        assertEquals(exchange.id(), exchangeReplay.id());
+        assertEquals(new java.math.BigDecimal("40000.00"), exchange.returnedValue());
+        assertEquals(new java.math.BigDecimal("45000.00"), exchange.replacementValue());
+        assertEquals(new java.math.BigDecimal("40000.00"), exchange.creditApplied());
+        assertEquals(new java.math.BigDecimal("5000.00"), exchange.differenceDue());
+        assertEquals(new java.math.BigDecimal("0.00"), exchange.remainingCredit());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_cambios", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.documentos_compensaciones", Integer.class));
+        assertEquals(new java.math.BigDecimal("1.0000"),
+                inventory.getStock(adminSession, replacementProduct, warehouse).available());
+        assertEquals(new java.math.BigDecimal("5.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("55000.00"),
+                cash.getSession(adminSession, session.id()).theoreticalCash());
+
+        var cancelCommand = new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelCommand(
+                "MISMO_MEDIO", "Anulación integral de la venta de reemplazo",
+                "cancel-replacement-001", session.id());
+        var cancellationFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand));
+        var cancellationReplayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand));
+        var cancelled = cancellationFuture.join();
+        var cancellationReplay = cancellationReplayFuture.join();
+        assertEquals(cancelled.id(), cancellationReplay.id());
+        assertEquals(new java.math.BigDecimal("45000.00"), cancelled.amount());
+        assertThrows(ResponseStatusException.class, () -> salesReturns.cancel(adminSession,
+                exchange.replacementSaleId(), new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelCommand(
+                        "MISMO_MEDIO", "Motivo distinto con la misma clave",
+                        "cancel-replacement-001", session.id())));
+        assertEquals("ANULADA", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.ventas WHERE id = ?",
+                String.class, exchange.replacementSaleId()));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.documentos_compensaciones_reversas",
+                Integer.class));
+        assertEquals("vigente", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?",
+                String.class, jdbc.queryForObject(
+                        "SELECT documento_credito_id FROM dimension_tech.documentos_compensaciones LIMIT 1",
+                        UUID.class)));
+        assertEquals(new java.math.BigDecimal("2.0000"),
+                inventory.getStock(adminSession, replacementProduct, warehouse).available());
+        assertEquals(new java.math.BigDecimal("50000.00"),
+                cash.getSession(adminSession, session.id()).theoreticalCash());
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
+        assertEquals(6, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_devoluciones", Integer.class));
+
+        var secondSale = sales.createCashSale(adminSession,
+                new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
+                        session.id(), warehouse, customer, null, "sale-credit-switch-001",
+                        List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
+                                product, java.math.BigDecimal.valueOf(2))),
+                        List.of(
+                                new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                        cashMethod, new java.math.BigDecimal("50000.00")),
+                                new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                                        transferMethod, new java.math.BigDecimal("30000.00")))));
+        var creditRefund = salesReturns.refund(adminSession, secondSale.id(),
+                new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
+                        "SALDO_FAVOR", "Primera devolución a saldo a favor", "refund-credit-first-001", null,
+                        List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                                secondSale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO"))));
+        assertEquals(new java.math.BigDecimal("40000.00"), creditRefund.amount());
+        assertEquals(2, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.ventas_devoluciones_origenes WHERE devolucion_id = ?",
+                Integer.class, creditRefund.id()));
+        assertEquals(new java.math.BigDecimal("40000.00"), jdbc.queryForObject(
+                "SELECT SUM(importe) FROM dimension_tech.ventas_devoluciones_origenes WHERE devolucion_id = ?",
+                java.math.BigDecimal.class, creditRefund.id()));
+
+        var secondMethodRefund = salesReturns.refund(adminSession, secondSale.id(),
+                new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
+                        "MISMO_MEDIO", "Segunda devolución por medios originales", "refund-method-second-001",
+                        session.id(),
+                        List.of(new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundLineInput(
+                                secondSale.lines().get(0).id(), java.math.BigDecimal.ONE, "BUENO"))));
+        assertEquals(new java.math.BigDecimal("40000.00"), secondMethodRefund.amount());
+        assertEquals(new java.math.BigDecimal("40000.00"), jdbc.queryForObject(
+                "SELECT SUM(importe) FROM dimension_tech.ventas_devoluciones_pagos WHERE devolucion_id = ?",
+                java.math.BigDecimal.class, secondMethodRefund.id()));
+        assertEquals(new java.math.BigDecimal("25000.00"), jdbc.queryForObject("""
+                SELECT SUM(vdp.importe) FROM dimension_tech.ventas_devoluciones_pagos vdp
+                JOIN dimension_tech.operaciones_pago op ON op.id = vdp.operacion_pago_original_id
+                WHERE vdp.devolucion_id = ? AND op.medio_pago_id = ?
+                """, java.math.BigDecimal.class, secondMethodRefund.id(), cashMethod));
+        assertEquals(new java.math.BigDecimal("15000.00"), jdbc.queryForObject("""
+                SELECT SUM(vdp.importe) FROM dimension_tech.ventas_devoluciones_pagos vdp
+                JOIN dimension_tech.operaciones_pago op ON op.id = vdp.operacion_pago_original_id
+                WHERE vdp.devolucion_id = ? AND op.medio_pago_id = ?
+                """, java.math.BigDecimal.class, secondMethodRefund.id(), transferMethod));
+        assertEquals(new java.math.BigDecimal("5.0000"),
+                inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("90000.00"),
+                cash.getSession(adminSession, session.id()).theoreticalCash());
+        assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
+        assertEquals(10, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.operaciones_pago", Integer.class));
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.pagos_aplicaciones", Integer.class));
+        assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas_devoluciones", Integer.class));
     }
 
     @Test
@@ -1759,7 +2042,7 @@ class AuthServiceIntegrationTest {
         UUID openingMovement = UUID.randomUUID();
         UUID expenseMovement = UUID.randomUUID();
         UUID incomeMovement = UUID.randomUUID();
-        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires"));
         jdbc.update("""
                 INSERT INTO dimension_tech.tesoreria_movimientos
                     (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
