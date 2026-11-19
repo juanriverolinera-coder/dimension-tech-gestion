@@ -96,7 +96,9 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       {detail.isError && <p className="form-error">{detail.error instanceof ApiError ? detail.error.message : "No se pudo consultar la ficha."}</p>}
       {receipt && <div className="reception-print">
         <div className="receipt-heading"><h2>Dimensión Tech · Comprobante de recepción</h2><strong>{receipt.number}</strong></div>
-        <p><strong>Recepción:</strong> {new Date(receipt.receivedAt).toLocaleString("es-AR")} · <strong>Estado:</strong> {receipt.statusName}</p>
+        <p><strong>Sucursal:</strong> {receipt.branchName} · <strong>Canal:</strong> {receipt.channel} · <strong>Estado:</strong> {receipt.statusName}</p>
+        <p><strong>Recepción:</strong> {new Date(receipt.receivedAt).toLocaleString("es-AR")} · <strong>Entrega prometida:</strong> {receipt.promisedAt ? new Date(receipt.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</p>
+        <p><strong>Recibido por:</strong> {receipt.receivedByLastName}, {receipt.receivedByFirstName}</p>
         <p><strong>Cliente:</strong> {receipt.customerLastName}, {receipt.customerFirstName} · <strong>Teléfono:</strong> {receipt.customerPhone ?? "No informado"}</p>
         <p><strong>Equipo:</strong> {receipt.brandName} {receipt.modelName ?? ""} · {receipt.color ?? "Color s/d"} · {receipt.capacity ?? "Capacidad s/d"} · <strong>Serie/IMEI:</strong> {receipt.serialNumber ?? "No informado"}</p>
         <p><strong>Falla declarada:</strong> {receipt.declaredFault}</p>
@@ -104,7 +106,8 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <p><strong>Consentimiento diagnóstico:</strong> {receipt.diagnosticConsent ? "Sí" : "No"} · <strong>Tratamiento de datos:</strong> {receipt.dataConsent ? "Sí" : "No"} · <strong>Versión:</strong> {receipt.conditionsVersion}</p>
         <h3>Elementos recibidos</h3><ul>{detailData!.receivedItems.map(x => <li key={x.id}>{x.description} · {x.quantity} · {x.condition}</li>)}</ul>
         <h3>Inspección física</h3><ul>{detailData!.physicalConditions.map(x => <li key={x.id}>{x.zone}: {x.condition}{x.detail ? ` · ${x.detail}` : ""}</li>)}</ul>
-        <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: ___________________________</p>
+        <h3>Documentación y evidencia adjunta</h3><ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {x.mimeType}</li>)}</ul>
+        <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
       </div>}
       {receipt && canCreate && <div className="reception-actions no-print">
         <div><h3>Elementos y accesorios recibidos</h3><form className="customer-form" onSubmit={(e) => { e.preventDefault(); addItem.mutate(); }}><div className="form-grid">
