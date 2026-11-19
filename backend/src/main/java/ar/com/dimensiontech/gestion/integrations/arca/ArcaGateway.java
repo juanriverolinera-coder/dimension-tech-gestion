@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 /** Internal contract for the ARCA WSFEv1 operations used by the fiscal workflow. */
 public interface ArcaGateway {
@@ -22,7 +23,18 @@ public interface ArcaGateway {
             String voucherClass, String receiverTaxCondition, String receiverDocumentType, String receiverDocumentNumber,
             BigDecimal netAmount, BigDecimal nonTaxedAmount, BigDecimal exemptAmount,
             BigDecimal taxAmount, BigDecimal otherTaxAmount, BigDecimal totalAmount,
-            List<VoucherLine> lines) {}
+            List<VoucherLine> lines, List<AssociatedVoucher> associatedVouchers) {
+        public AuthorizeVoucher(String idempotencyReference, int concept, int pointOfSale, int voucherType,
+                long voucherNumber, LocalDate issueDate, String currency, BigDecimal exchangeRate,
+                String voucherClass, String receiverTaxCondition, String receiverDocumentType, String receiverDocumentNumber,
+                BigDecimal netAmount, BigDecimal nonTaxedAmount, BigDecimal exemptAmount,
+                BigDecimal taxAmount, BigDecimal otherTaxAmount, BigDecimal totalAmount, List<VoucherLine> lines) {
+            this(idempotencyReference, concept, pointOfSale, voucherType, voucherNumber, issueDate, currency,
+                    exchangeRate, voucherClass, receiverTaxCondition, receiverDocumentType, receiverDocumentNumber,
+                    netAmount, nonTaxedAmount, exemptAmount, taxAmount, otherTaxAmount, totalAmount, lines, List.of());
+        }
+    }
+    record AssociatedVoucher(UUID originalFiscalDocumentId, int voucherType, int pointOfSale, long voucherNumber) {}
     record AuthorizationResult(String result, long voucherNumber, String cae,
             LocalDate caeDueDate, String errorCode, String sanitizedMessage) {}
 }
