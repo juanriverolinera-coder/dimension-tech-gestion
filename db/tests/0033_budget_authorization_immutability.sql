@@ -238,6 +238,14 @@ BEGIN
 
   v_rejected := FALSE;
   BEGIN
+    TRUNCATE TABLE dimension_tech.presupuesto_detalles;
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN
+    v_rejected := TRUE;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Se truncaron los renglones de presupuesto'; END IF;
+
+  v_rejected := FALSE;
+  BEGIN
     TRUNCATE TABLE dimension_tech.presupuesto_versiones CASCADE;
   EXCEPTION WHEN object_not_in_prerequisite_state THEN
     v_rejected := TRUE;
