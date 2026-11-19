@@ -174,6 +174,8 @@ class TreasuryConcurrentBankTransferIntegrationTest {
                 jdbc.update("DELETE FROM dimension_tech.tesoreria_cuentas WHERE id IN (?, ?, ?)",
                         sourceId, destinationAId, destinationBId);
                 jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id = ?", userId);
+                // Audit rows retain the actor FK; remove only this synthetic user's events.
+                jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ?", userId);
                 jdbc.update("DELETE FROM dimension_tech.usuarios WHERE id = ?", userId);
                 jdbc.update("DELETE FROM dimension_tech.personas WHERE id = ?", personId);
                 jdbc.update("DELETE FROM dimension_tech.sucursales WHERE id = ?", branchId);
