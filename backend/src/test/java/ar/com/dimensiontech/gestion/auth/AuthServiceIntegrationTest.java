@@ -1868,6 +1868,84 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
+    void qualityControlsPersistMandatoryResultsRejectDuplicatesAndRequireAuthorizedException() {
+        UUID branch = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID customer = UUID.randomUUID();
+        UUID equipmentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS-QC', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        UUID person = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
+                     moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, 'CLI-QC-1', 'MOSTRADOR', 'PARTICULAR', 0, 'ARS', 0, false, 'ACTIVO', now(), now())
+                """, customer, person);
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR-QC', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Samsung-QC', 'ACTIVO', now())", brand);
+        jdbc.update("INSERT INTO dimension_tech.equipos(id, tipo_equipo_id, marca_id, creado_en, actualizado_en) VALUES (?, ?, ?, now(), now())",
+                equipmentId, type, brand);
+        jdbc.update("""
+                INSERT INTO dimension_tech.ordenes
+                    (id, numero_orden, secuencia_anual, anio, sucursal_id, cliente_id, equipo_id,
+                     estado_orden_id, prioridad, canal_ingreso, fecha_recepcion, creado_por, creado_en, actualizado_en)
+                VALUES (?, 'OT-QC-2026-1', 1, 2026, ?, ?, ?, ?, 'NORMAL', 'MOSTRADOR', now(), ?, now(), now())
+                """, orderId, branch, customer, equipmentId, status, adminUser);
+
+        for (String code : new String[] {"calidad.crear", "calidad.ver", "calidad.registrar", "calidad.finalizar", "calidad.excepcion"}) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'CALIDAD', 'GESTIONAR', 'CONTROL')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        UUID mandatoryTest = UUID.randomUUID();
+        UUID optionalTest = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.catalogo_pruebas
+                    (id, codigo, nombre, descripcion, categoria, obligatoria_por_defecto, activa)
+                VALUES (?, 'QC-OBL-1', 'Encendido', 'Verificar encendido', 'FUNCIONAL', true, true),
+                       (?, 'QC-OPT-1', 'Audio', 'Verificar audio', 'FUNCIONAL', false, true)
+                """, mandatoryTest, optionalTest);
+
+        var first = quality.create(adminSession, orderId, null);
+        assertEquals("PENDIENTE", first.result());
+        assertEquals(2, first.results().size());
+        assertThrows(ResponseStatusException.class, () -> quality.create(adminSession, orderId, null),
+                "No debe abrirse un segundo control mientras exista uno pendiente");
+        assertEquals(1, quality.list(adminSession, orderId).size());
+
+        var mandatory = first.results().stream().filter(result -> result.mandatory()).findFirst().orElseThrow();
+        quality.recordResult(adminSession, first.id(), mandatory.id(),
+                new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Enciende correctamente"));
+        assertEquals("APROBADO", quality.finalizeControl(adminSession, first.id()).result());
+        Integer storedApproved = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.resultados_pruebas
+                 WHERE control_calidad_id = ? AND resultado = 'APROBADO'
+                """, Integer.class, first.id());
+        assertEquals(1, storedApproved);
+
+        var second = quality.create(adminSession, orderId, null);
+        var secondMandatory = second.results().stream().filter(result -> result.mandatory()).findFirst().orElseThrow();
+        quality.recordResult(adminSession, second.id(), secondMandatory.id(),
+                new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("FALLIDO", "No supera prueba"));
+        assertEquals("RECHAZADO", quality.finalizeControl(adminSession, second.id()).result());
+        assertEquals("APROBADO_EXC", quality.approveException(adminSession, second.id(),
+                "Excepción aprobada por supervisor tras verificación adicional").result());
+        assertThrows(ResponseStatusException.class, () -> quality.recordResult(adminSession, second.id(),
+                secondMandatory.id(), new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Intento posterior")),
+                "No se permite editar un control finalizado");
+        assertEquals(2, quality.list(adminSession, orderId).size());
+    }
+
+    @Test
     void orderReceptionNumbersAreAtomicPerBranchAndYear() throws Exception {
         UUID createPermission = UUID.randomUUID();
         UUID viewPermission = UUID.randomUUID();
