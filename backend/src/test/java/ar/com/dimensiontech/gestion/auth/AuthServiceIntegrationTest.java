@@ -121,6 +121,14 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_recepcion_idempotencia (
+                    sucursal_id UUID NOT NULL, idempotency_key VARCHAR(100) NOT NULL,
+                    request_hash CHAR(64) NOT NULL, orden_id UUID, creado_por UUID NOT NULL,
+                    creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    PRIMARY KEY (sucursal_id, idempotency_key), UNIQUE (orden_id)
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.catalogo_pruebas (
                     id UUID PRIMARY KEY, codigo VARCHAR(32), nombre VARCHAR(120), descripcion TEXT,
                     categoria VARCHAR(32), obligatoria_por_defecto BOOLEAN, activa BOOLEAN
