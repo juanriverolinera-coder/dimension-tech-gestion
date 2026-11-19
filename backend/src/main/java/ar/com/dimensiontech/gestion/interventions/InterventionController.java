@@ -27,6 +27,13 @@ public class InterventionController {
         return interventions.list(auth.authenticate(bearer(authorization)), orderId);
     }
 
+    @GetMapping("/branches/{branchId}/workshop/orders")
+    public java.util.List<InterventionService.WorkshopOrder> workshopOrders(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID branchId) {
+        return interventions.ordersForWorkshop(auth.authenticate(bearer(authorization)), branchId);
+    }
+
     @GetMapping("/branches/{branchId}/interventions/catalog")
     public java.util.List<InterventionService.Employee> employees(
             @RequestHeader(value = "Authorization", required = false) String authorization,
