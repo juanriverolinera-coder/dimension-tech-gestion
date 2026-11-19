@@ -37,6 +37,26 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $function$
 BEGIN
+  -- Serializa la edición de renglones con la inserción de una respuesta.
+  -- En UPDATE se bloquean ambas versiones en orden estable para evitar deadlocks.
+  IF TG_OP = 'INSERT' THEN
+    PERFORM 1
+      FROM dimension_tech.presupuesto_versiones
+     WHERE id = NEW.presupuesto_version_id
+     FOR UPDATE;
+  ELSIF TG_OP = 'DELETE' THEN
+    PERFORM 1
+      FROM dimension_tech.presupuesto_versiones
+     WHERE id = OLD.presupuesto_version_id
+     FOR UPDATE;
+  ELSE
+    PERFORM 1
+      FROM dimension_tech.presupuesto_versiones
+     WHERE id IN (OLD.presupuesto_version_id, NEW.presupuesto_version_id)
+     ORDER BY id
+     FOR UPDATE;
+  END IF;
+
   IF TG_OP IN ('UPDATE', 'DELETE') AND EXISTS (
     SELECT 1
       FROM dimension_tech.autorizaciones_presupuesto ap
@@ -69,6 +89,29 @@ CREATE TRIGGER trg_detalle_presupuesto_autorizado_inmutable
 BEFORE INSERT OR UPDATE OR DELETE ON dimension_tech.presupuesto_detalles
 FOR EACH ROW
 EXECUTE FUNCTION dimension_tech.fn_proteger_detalle_presupuesto_autorizado();
+
+
+CREATE OR REPLACE FUNCTION dimension_tech.fn_bloquear_version_antes_autorizacion()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  -- La respuesta y cualquier edición de versión se serializan sobre la misma fila.
+  PERFORM 1
+    FROM dimension_tech.presupuesto_versiones
+   WHERE id = NEW.presupuesto_version_id
+   FOR UPDATE;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_autorizacion_presupuesto_bloquear_version
+  ON dimension_tech.autorizaciones_presupuesto;
+
+CREATE TRIGGER trg_autorizacion_presupuesto_bloquear_version
+BEFORE INSERT ON dimension_tech.autorizaciones_presupuesto
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_bloquear_version_antes_autorizacion();
 
 
 CREATE OR REPLACE FUNCTION dimension_tech.fn_presupuesto_autorizacion_append_only()
