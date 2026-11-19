@@ -30,8 +30,8 @@ import java.util.UUID
 private enum class FinanceArea { SALES, CASH, PURCHASES, SUPPLIERS, TREASURY }
 
 @Composable
-fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit) {
-    var area by remember { mutableStateOf(FinanceArea.SALES) }
+fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit, initialArea: String = "SALES") {
+    var area by remember { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
