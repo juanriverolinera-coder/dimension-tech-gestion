@@ -181,6 +181,37 @@ class InventoryServiceFullSchemaIntegrationTest {
                       JOIN dimension_tech.operaciones_pago op ON op.id = tm.operacion_pago_id
                      WHERE op.tipo_operacion = 'COBRO_VENTA' AND op.referencia_interna = ?
                     """, Integer.class, sale.number()));
+            BigDecimal paymentTotal = jdbc.queryForObject("""
+                    SELECT COALESCE(SUM(importe), 0) FROM dimension_tech.operaciones_pago
+                     WHERE tipo_operacion = 'COBRO_VENTA' AND referencia_interna = ?
+                    """, BigDecimal.class, sale.number());
+            BigDecimal treasuryTotal = jdbc.queryForObject("""
+                    SELECT COALESCE(SUM(tm.importe), 0)
+                      FROM dimension_tech.tesoreria_movimientos tm
+                      JOIN dimension_tech.operaciones_pago op ON op.id = tm.operacion_pago_id
+                     WHERE op.tipo_operacion = 'COBRO_VENTA' AND op.referencia_interna = ?
+                    """, BigDecimal.class, sale.number());
+            BigDecimal cashTotal = jdbc.queryForObject("""
+                    SELECT COALESCE(SUM(tm.importe), 0)
+                      FROM dimension_tech.caja_movimientos cm
+                      JOIN dimension_tech.tesoreria_movimientos tm ON tm.id = cm.tesoreria_movimiento_id
+                     WHERE cm.caja_sesion_id = ? AND cm.tipo_movimiento = 'VENTA_PAGO'
+                    """, BigDecimal.class, session.id());
+            BigDecimal stockSaleQuantity = jdbc.queryForObject("""
+                    SELECT COALESCE(SUM(cantidad), 0) FROM dimension_tech.inventario_movimientos
+                     WHERE referencia = ? AND tipo_movimiento = 'venta'
+                    """, BigDecimal.class, sale.id().toString());
+            assertEquals(0, new BigDecimal("25000.00").compareTo(paymentTotal));
+            assertEquals(0, paymentTotal.compareTo(treasuryTotal),
+                    "El total cobrado debe coincidir con los ingresos de tesorería");
+            assertEquals(0, paymentTotal.compareTo(cashTotal),
+                    "El total cobrado debe coincidir con los movimientos de caja");
+            assertEquals(0, new BigDecimal("1.0000").compareTo(stockSaleQuantity),
+                    "La venta debe generar exactamente el egreso de stock vendido");
+            CashService.CashSession closedSession = cash.closeSession(actor, session.id(),
+                    new CashService.CloseSession(new BigDecimal("25100.00"), null));
+            assertEquals("CERRADA", closedSession.state());
+            assertEquals(0, new BigDecimal("25100.00").compareTo(closedSession.theoreticalCash()));
 
             status.setRollbackOnly();
         });
@@ -252,7 +283,7 @@ class InventoryServiceFullSchemaIntegrationTest {
 
         for (String code : new String[] {
                 "inventario.ver", "inventario.reservar", "inventario.consumir",
-                "inventario.liberar", "inventario.ajustar", "ventas.crear", "caja.abrir"
+                "inventario.liberar", "inventario.ajustar", "ventas.crear", "caja.abrir", "caja.cerrar"
         }) {
             UUID permission = UUID.randomUUID();
             jdbc.update("""
