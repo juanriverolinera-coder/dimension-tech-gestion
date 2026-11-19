@@ -8,7 +8,7 @@
 |---|---|---|
 | Web | `0fdb14d5c73ec19fe712a20d5436489e03874cc9` | CI #922 SUCCESS: pruebas, type-check y build frontend; backend SUCCESS |
 | Android | `3461d273997a09d78b287c9cca24bcc02cb90b5d` | CI #923 SUCCESS: unit tests y assembleDebug; backend SUCCESS |
-| API / PostgreSQL | `b9ac9bfeabb2db224003f0ffbb60c667bc04ad78` | Nueva ejecución CI #925 pendiente al redactar esta versión |
+| API / PostgreSQL | `127ba7893cd46f6a8aa88e3721dbf22d1e81fff8` | CI #930 SUCCESS: 146 pruebas, 0 fallas, 0 errores, 0 omitidas; PostgreSQL 16 y BUILD SUCCESS |
 
 ## Cobertura de circuitos
 
@@ -44,10 +44,9 @@ Las aserciones del nuevo escenario E2E comparan:
 
 ## Pendientes explícitos antes del cierre
 
-1. Esperar y revisar CI #925 sobre el nuevo E2E y corregir cualquier fallo.
-2. Agregar una prueba de carrera específica para dos confirmaciones simultáneas del mismo pago a proveedor.
-3. Ejecutar y aprobar la prueba concurrente de emparejamiento bancario incorporada en el commit `565314d41abe55a56c4d5cfc1d4624a6d01fa74a`.
-4. Ejecutar la auditoría final de saldos y vínculos huérfanos sobre el conjunto completo de pruebas.
-5. Registrar resultados finales de Web, Android y backend en esta matriz.
+1. CI #930 aprobó el E2E de venta/stock/caja/tesorería y la carrera de conciliación bancaria: 146 pruebas, 0 fallas, 0 errores.
+2. Agregar una prueba de carrera específica para dos confirmaciones simultáneas del mismo pago a proveedor; por ahora están cubiertos el replay idempotente, el payload distinto y la confirmación de un solo movimiento.
+3. Ejecutar una consulta final de auditoría de saldos y vínculos huérfanos sobre el conjunto completo de pruebas.
+4. Registrar cualquier resultado adicional de la validación de proveedor antes del cierre.
 
 **Criterio de cierre:** todos los trabajos CI aprobados, escenarios de concurrencia aprobados, sin diferencias entre importes operativos y movimientos financieros, y sin despliegue ni activación productiva como parte de esta validación.
