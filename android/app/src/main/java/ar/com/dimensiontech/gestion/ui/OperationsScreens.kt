@@ -41,7 +41,7 @@ import ar.com.dimensiontech.gestion.data.remote.OperationsApi
 import kotlinx.coroutines.launch
 
 @Composable
-fun CustomerScreen(api: OperationsApi, onBack: () -> Unit) {
+fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
     var first by remember { mutableStateOf("") }
@@ -50,6 +50,7 @@ fun CustomerScreen(api: OperationsApi, onBack: () -> Unit) {
     var docNumber by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
+    var editingCustomerId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -60,7 +61,7 @@ fun CustomerScreen(api: OperationsApi, onBack: () -> Unit) {
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         Text("Alta y consulta en el backend central.", color = Color(0xFF718096))
-        Text("Registrar cliente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+        Text(if (editingCustomerId == null) "Registrar cliente" else "Editar cliente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         Field("Nombre", first) { first = it }
         Field("Apellido", last) { last = it }
         Field("Tipo de documento (DNI/CUIT/PASAPORTE)", docType) { docType = it }
@@ -71,14 +72,16 @@ fun CustomerScreen(api: OperationsApi, onBack: () -> Unit) {
             busy = true; error = null; message = null
             scope.launch {
                 try {
-                    val created = api.createCustomer(CreateCustomerDto(first.trim(), last.trim(), docType.trim(), docNumber.trim(), "AR", email.ifBlank { null }, phone.ifBlank { null }))
-                    rows = listOf(created) + rows
+                    val request = CreateCustomerDto(first.trim(), last.trim(), docType.trim(), docNumber.trim(), "AR", email.ifBlank { null }, phone.ifBlank { null })
+                    val created = editingCustomerId?.let { api.updateCustomer(it, request) } ?: api.createCustomer(request)
+                    rows = if (editingCustomerId == null) listOf(created) + rows else rows.map { if (it.id == created.id) created else it }
                     first = ""; last = ""; docNumber = ""; phone = ""; email = ""
-                    message = "Cliente ${created.code} registrado."
+                    editingCustomerId = null
+                    message = "Cliente ${created.code} guardado."
                 } catch (e: Exception) { error = e.message ?: "No se pudo registrar el cliente." }
                 finally { busy = false }
             }
-        }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else "Guardar cliente") }
+        }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingCustomerId == null) "Guardar cliente" else "Guardar cambios") }
         Notice(message, error)
         Text("Clientes registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         rows.forEach { item ->
@@ -87,6 +90,7 @@ fun CustomerScreen(api: OperationsApi, onBack: () -> Unit) {
                     Text("${item.lastName}, ${item.firstName}", style = MaterialTheme.typography.titleSmall)
                     Text("${item.code} · ${item.documentType} ${item.documentNumber}", color = Color(0xFF718096))
                     Text(item.phone ?: "Sin teléfono", color = Color(0xFF718096))
+                    if (permissions.contains("clientes.editar")) OutlinedButton(onClick = { editingCustomerId = item.id; first = item.firstName; last = item.lastName; docType = item.documentType; docNumber = item.documentNumber; phone = item.phone.orEmpty(); email = item.email.orEmpty() }) { Text("Editar") }
                 }
             }
         }
@@ -94,7 +98,7 @@ fun CustomerScreen(api: OperationsApi, onBack: () -> Unit) {
 }
 
 @Composable
-fun EquipmentScreen(api: OperationsApi, onBack: () -> Unit) {
+fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.EquipmentCatalogDto?>(null) }
     var rows by remember { mutableStateOf(emptyList<EquipmentDto>()) }
@@ -105,6 +109,7 @@ fun EquipmentScreen(api: OperationsApi, onBack: () -> Unit) {
     var serial by remember { mutableStateOf("") }
     var color by remember { mutableStateOf("") }
     var capacity by remember { mutableStateOf("") }
+    var editingEquipmentId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -115,7 +120,7 @@ fun EquipmentScreen(api: OperationsApi, onBack: () -> Unit) {
             Text("Equipos", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        Text("Registrar dispositivo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+        Text(if (editingEquipmentId == null) "Registrar dispositivo" else "Editar dispositivo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         catalog?.let { data ->
             DropdownField("Tipo de equipo", data.types.map { it.id to it.name }, typeId) { typeId = it }
             DropdownField("Marca", data.brands.map { it.id to it.name }, brandId) { brandId = it; modelId = "" }
@@ -129,14 +134,16 @@ fun EquipmentScreen(api: OperationsApi, onBack: () -> Unit) {
             busy = true; error = null; message = null
             scope.launch {
                 try {
-                    val item = api.createEquipment(CreateEquipmentDto(typeId, brandId, modelId.ifBlank { null }, manufacturerModel.ifBlank { null }, color.ifBlank { null }, capacity.ifBlank { null }, serial.ifBlank { null }, null))
-                    rows = listOf(item) + rows
+                    val request = CreateEquipmentDto(typeId, brandId, modelId.ifBlank { null }, manufacturerModel.ifBlank { null }, color.ifBlank { null }, capacity.ifBlank { null }, serial.ifBlank { null }, null)
+                    val item = editingEquipmentId?.let { api.updateEquipment(it, request) } ?: api.createEquipment(request)
+                    rows = if (editingEquipmentId == null) listOf(item) + rows else rows.map { if (it.id == item.id) item else it }
+                    editingEquipmentId = null
                     manufacturerModel = ""; serial = ""; color = ""; capacity = ""
                     message = "Equipo registrado correctamente."
                 } catch (e: Exception) { error = e.message ?: "No se pudo registrar el equipo." }
                 finally { busy = false }
             }
-        }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else "Guardar equipo") }
+        }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingEquipmentId == null) "Guardar equipo" else "Guardar cambios") }
         Notice(message, error)
         Text("Equipos registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         rows.forEach { item ->
@@ -144,6 +151,7 @@ fun EquipmentScreen(api: OperationsApi, onBack: () -> Unit) {
                 Column(Modifier.padding(12.dp)) {
                     Text("${item.brandName} ${item.modelName ?: item.manufacturerModel.orEmpty()}", style = MaterialTheme.typography.titleSmall)
                     Text("${item.typeName} · ${item.serialNumber ?: "Sin serie"}", color = Color(0xFF718096))
+                    if (permissions.contains("equipos.editar")) OutlinedButton(onClick = { editingEquipmentId = item.id; typeId = item.typeId; brandId = item.brandId; modelId = item.modelId.orEmpty(); manufacturerModel = item.manufacturerModel.orEmpty(); serial = item.serialNumber.orEmpty(); color = item.color.orEmpty(); capacity = item.capacity.orEmpty() }) { Text("Editar") }
                 }
             }
         }
