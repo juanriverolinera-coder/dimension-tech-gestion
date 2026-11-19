@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -136,10 +138,28 @@ private val modules = listOf(
     Module("Tesorería", "Transferencias y conciliaciones", "*")
 )
 
+private data class Workstation(val id: String, val title: String, val description: String, val moduleTitles: List<String>)
+
+private val workstations = listOf(
+    Workstation("reception", "Recepción", "Clientes, equipos, ingreso y seguimiento de órdenes.", listOf("Clientes", "Equipos", "Recepción y órdenes")),
+    Workstation("technical", "Taller técnico", "Diagnóstico, intervenciones, presupuestos y calidad.", listOf("Taller", "Recepción y órdenes")),
+    Workstation("inventory", "Inventario y compras", "Existencias, repuestos, compras y proveedores.", listOf("Inventario", "Compras y proveedores")),
+    Workstation("cash", "Caja y ventas", "Punto de venta, cobros, cambios y devoluciones.", listOf("Ventas", "Caja y cobros")),
+    Workstation("treasury", "Tesorería", "Pagos, cuentas, transferencias y conciliaciones.", listOf("Tesorería", "Compras y proveedores")),
+    Workstation("management", "Administración y supervisión", "Visión general de los módulos habilitados para tu cuenta.", modules.map { it.title })
+)
+
 @Composable
 private fun Dashboard(email: String, permissions: List<String>, api: OperationsApi, financeApi: FinanceApi, onLogout: () -> Unit) {
     var activeScreen by remember { mutableStateOf<String?>(null) }
+    var activeWorkstationId by remember { mutableStateOf("reception") }
     val visible = modules.filter { it.permission in permissions || "*" in permissions }
+    val availableWorkstations = workstations.map { station ->
+        station.copy(moduleTitles = station.moduleTitles.filter { title -> visible.any { it.title == title } })
+    }.filter { it.moduleTitles.isNotEmpty() }
+    val activeWorkstation = availableWorkstations.firstOrNull { it.id == activeWorkstationId } ?: availableWorkstations.firstOrNull()
+    val workstationModules = activeWorkstation?.moduleTitles.orEmpty().mapNotNull { title -> visible.find { it.title == title } }.distinctBy { it.title }
+
     when (activeScreen) {
         "Clientes" -> CustomerScreen(api, permissions, onBack = { activeScreen = null })
         "Equipos" -> EquipmentScreen(api, permissions, onBack = { activeScreen = null })
@@ -150,32 +170,57 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
         "Caja y cobros" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "CASH")
         "Compras y proveedores" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "PURCHASES")
         "Tesorería" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "TREASURY")
-        else -> Column(Modifier.fillMaxSize().padding(20.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("DIMENSIÓN TECH", color = Color(0xFF1769C2), fontWeight = FontWeight.Bold)
-                    Text("Gestión del taller", style = MaterialTheme.typography.headlineSmall)
-                    Text(email, color = Color(0xFF718096))
+        else -> Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("DIMENSIÓN TECH", color = Color(0xFF1769C2), fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Gestión central", color = Color(0xFF10243F), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(email, color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(onClick = onLogout) { Text("Salir") }
                 }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = onLogout) { Text("Salir") }
             }
-            Text("Módulos disponibles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp, bottom = 12.dp))
-            if (visible.isEmpty()) {
-                Text("La cuenta inició sesión, pero todavía no tiene permisos para los módulos operativos.", color = Color(0xFF718096))
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(visible) { module ->
-                        val enabled = module.title in listOf("Clientes", "Equipos", "Recepción y órdenes", "Taller", "Inventario", "Ventas", "Caja y cobros", "Compras y proveedores", "Tesorería")
-                        Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text(module.title, fontWeight = FontWeight.SemiBold)
-                                Text(module.description, color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
-                                Button(
-                                    onClick = { activeScreen = module.title },
-                                    enabled = enabled,
-                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                                ) { Text(if (enabled) "Abrir módulo" else "Próxima entrega") }
+            Surface(color = Color(0xFF10243F), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 12.dp)) {
+                    Text("PUESTOS DE TRABAJO", color = Color(0xFFB9D5F5), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        availableWorkstations.forEach { station ->
+                            val selected = station.id == activeWorkstation?.id
+                            if (selected) {
+                                Button(onClick = { activeWorkstationId = station.id }) { Text(station.title, maxLines = 1) }
+                            } else {
+                                OutlinedButton(onClick = { activeWorkstationId = station.id }) {
+                                    Text(station.title, color = Color.White, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 18.dp)) {
+                Text(activeWorkstation?.title ?: "Sin puesto disponible", color = Color(0xFF10243F), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(activeWorkstation?.description ?: "No hay módulos autorizados para esta cuenta.", color = Color(0xFF718096), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 5.dp, bottom = 16.dp))
+                Text("Accesos de trabajo", color = Color(0xFF25354D), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (workstationModules.isEmpty()) {
+                    Text("La cuenta inició sesión, pero todavía no tiene permisos para los módulos operativos.", color = Color(0xFF718096), modifier = Modifier.padding(top = 12.dp))
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
+                        items(workstationModules) { module ->
+                            Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text(module.title, color = Color(0xFF10243F), fontWeight = FontWeight.SemiBold)
+                                        Text(module.description, color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                                    }
+                                    Button(onClick = { activeScreen = module.title }) { Text("Abrir") }
+                                }
                             }
                         }
                     }
