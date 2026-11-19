@@ -421,4 +421,45 @@ class ArcaWsfeClientTest {
         assertEquals("74123456789013", result.cae());
         server.verify();
     }
+    @Test
+    void refusesAuthorizationResponseWithDifferentPointOfSaleOrVoucherType() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FECAESolicitarResult>
+                      <FeCabResp><PtoVta>4</PtoVta><CbteTipo>1</CbteTipo></FeCabResp>
+                      <FeDetResp><FECAEDetResponse><CbteDesde>30</CbteDesde><CbteHasta>30</CbteHasta>
+                        <Resultado>A</Resultado><CAE>74123456789014</CAE><CAEFchVto>20261201</CAEFchVto>
+                      </FECAEDetResponse></FeDetResp>
+                    </FECAESolicitarResult>
+                  </FECAESolicitarResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+        var command = new ArcaGateway.AuthorizeVoucher("sale-coordinate-check", 1, 3, 1, 30,
+                LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
+                "A", "1", "80", "20111111112",
+                new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("21.00"), BigDecimal.ZERO, new BigDecimal("121.00"),
+                List.of(new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
+                        new BigDecimal("100.00"), new BigDecimal("100.00"),
+                        new BigDecimal("21.00"), 5)));
+
+        assertThrows(ResponseStatusException.class, () -> client.authorize(command));
+        server.verify();
+    }
+
 }
