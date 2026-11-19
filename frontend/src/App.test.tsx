@@ -1,0 +1,54 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import App from "./App";
+import { AuthProvider } from "./auth/AuthContext";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("inicio de sesión web", () => {
+  it("autentica, consulta permisos y muestra solo módulos autorizados", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        accessToken: "token-de-prueba",
+        sessionId: "session-id",
+        expiresAt: "2026-11-20T12:00:00Z",
+        mustChangeCredential: false
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(["CLIENTES_VER"]), {
+        status: 200, headers: { "Content-Type": "application/json" }
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AuthProvider><App /></AuthProvider>);
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Gestión del taller" })).toBeInTheDocument());
+    expect(screen.getByText("Clientes y equipos")).toBeInTheDocument();
+    expect(screen.queryByText("Inventario")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].headers.get("Authorization")).toBe("Bearer token-de-prueba");
+  });
+
+  it("presenta el cambio obligatorio de contraseña sin consultar permisos", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      accessToken: "token-temporal",
+      sessionId: "session-id",
+      expiresAt: "2026-11-20T12:00:00Z",
+      mustChangeCredential: true
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AuthProvider><App /></AuthProvider>);
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Temporary123!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Actualizá tu contraseña" })).toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
