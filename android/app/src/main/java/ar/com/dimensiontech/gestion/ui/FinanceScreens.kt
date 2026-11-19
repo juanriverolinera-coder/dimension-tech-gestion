@@ -105,13 +105,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            FinanceArea.values().forEach { item ->
+            FinanceArea.values().filter { it != FinanceArea.TREASURY || "*" in permissions }.forEach { item ->
                 OutlinedButton(onClick = { area = item }, modifier = Modifier.weight(1f)) {
                     Text(when(item) { FinanceArea.SALES -> "Ventas"; FinanceArea.CASH -> "Caja"; FinanceArea.PURCHASES -> "Compras"; FinanceArea.SUPPLIERS -> "Proveedores"; FinanceArea.TREASURY -> "Tesorería" })
                 }
             }
         }
-        FinanceButton("Cargar sucursales y proveedores", busy, true) { report("Catálogos generales cargados.") { inventoryBranches = operationsApi.inventoryBranches(); supplierOptions = api.suppliers() } }
+        FinanceButton("Cargar sucursales y proveedores", busy, true) { report("Catálogos generales cargados.") { if ("inventario.ver" in permissions || "*" in permissions) inventoryBranches = operationsApi.inventoryBranches(); if ("compras.ver" in permissions || "*" in permissions) supplierOptions = api.suppliers() } }
         when (area) {
             FinanceArea.SALES -> {
                 Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
