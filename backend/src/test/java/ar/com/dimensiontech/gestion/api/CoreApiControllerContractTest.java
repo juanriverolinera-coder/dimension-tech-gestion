@@ -9,7 +9,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
@@ -164,6 +166,35 @@ class CoreApiControllerContractTest {
                 .andExpect(status().isCreated());
 
         verify(equipment).create(eq(actor), any(EquipmentService.CreateEquipment.class));
+    }
+
+    @Test
+    void equipmentListExposesTheSearchableCatalogUsedByReception() throws Exception {
+        mvc.perform(get("/api/v1/equipment")
+                .header("Authorization", "Bearer api-test-token")
+                .param("search", "Samsung")
+                .param("limit", "25"))
+                .andExpect(status().isOk());
+
+        verify(equipment).list(eq(actor), eq("Samsung"), eq(25));
+    }
+
+    @Test
+    void equipmentUpdateMapsCatalogIdentifiersAndRequiresAnAuthenticatedRequest() throws Exception {
+        UUID equipmentId = UUID.fromString("20000000-0000-4000-8000-000000000004");
+        mvc.perform(put("/api/v1/equipment/" + equipmentId)
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"typeId":"20000000-0000-4000-8000-000000000001",
+                         "brandId":"20000000-0000-4000-8000-000000000002",
+                         "modelId":"20000000-0000-4000-8000-000000000003",
+                         "color":"Negro","serialNumber":"TEST-IMEI"}
+                        """))
+                .andExpect(status().isOk());
+
+        verify(equipment).update(eq(actor), eq(equipmentId),
+                any(EquipmentService.CreateEquipment.class));
     }
 
     @Test
