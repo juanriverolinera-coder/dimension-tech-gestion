@@ -216,7 +216,7 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
                        SET proximo_intento_en = now()
                      WHERE comprobante_fiscal_id = ?
                     """, pending.fiscalDocumentId());
-            when(gateway.consult(3, 11, 1)).thenReturn(approved(1));
+            doReturn(approved(1)).when(gateway).consult(3, 11, 1);
 
             assertEquals("AUTORIZADO", service.recover(pending.fiscalDocumentId()).status());
             verify(gateway, times(1)).authorize(any());
