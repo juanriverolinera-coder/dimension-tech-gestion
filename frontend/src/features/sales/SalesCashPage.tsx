@@ -77,7 +77,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
     if (!sale) return;
     await run(() => apiRequest(`/sales/${sale.id}/returns`, { method: "POST", body: JSON.stringify({
       refundType, reason: refundReason, idempotencyKey: crypto.randomUUID(), cashSessionId: cashSessionId || null,
-      lines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "APTO" }]
+      lines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "BUENO" }]
     }) }), "Devolución registrada con trazabilidad de stock y reintegro.");
   }
 
@@ -147,7 +147,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
             <div><label>Detalle a devolver / cambiar</label><select value={refundDetailId} onChange={e => setRefundDetailId(e.target.value)}><option value="">Seleccionar artículo</option>{sale.lines.map(line => <option key={line.id} value={line.id}>{line.description} · {line.id}</option>)}</select></div>
             <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" value={refundQty} onChange={e => setRefundQty(e.target.value)}/></div>
             <div><label>Motivo</label><input value={refundReason} onChange={e => setRefundReason(e.target.value)} required/></div>
-            <div><label>Tipo de reintegro</label><select value={refundType} onChange={e => setRefundType(e.target.value)}><option value="EFECTIVO">Efectivo</option><option value="MEDIO_ORIGINAL">Medio original</option><option value="SALDO_FAVOR">Saldo a favor</option></select></div>
+            <div><label>Tipo de reintegro</label><select value={refundType} onChange={e => setRefundType(e.target.value)}><option value="MISMO_MEDIO">Mismo medio de pago</option><option value="SALDO_FAVOR">Saldo a favor</option></select></div>
             {permissions.includes("ventas.crear") && <button disabled={busy || !refundDetailId || !refundReason.trim()} onClick={e => { e.preventDefault(); void refund(); }}>Registrar devolución</button>}
             {permissions.includes("ventas.crear") && <><div><label>Producto de reemplazo</label><select value={replacementProductId} onChange={e => setReplacementProductId(e.target.value)}><option value="">Seleccionar reemplazo</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div><div><label>Cantidad de reemplazo</label><input type="number" min="0.0001" step="0.0001" value={replacementQty} onChange={e => setReplacementQty(e.target.value)}/></div><div><label>Medio de pago de diferencia (ID)</label><input value={exchangePaymentMethodId} onChange={e => setExchangePaymentMethodId(e.target.value)} placeholder="UUID si hay diferencia"/></div><div><label>Diferencia a cobrar</label><input type="number" min="0" step="0.01" value={exchangeDifference} onChange={e => setExchangeDifference(e.target.value)}/></div><button className="button-secondary" disabled={busy || !refundDetailId || !replacementProductId || !refundReason.trim()} onClick={e => { e.preventDefault(); void exchange(); }}>Registrar cambio</button></>}
           </div>}
