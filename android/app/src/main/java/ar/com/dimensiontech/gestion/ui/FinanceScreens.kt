@@ -1,0 +1,249 @@
+package ar.com.dimensiontech.gestion.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import ar.com.dimensiontech.gestion.data.remote.*
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+private enum class FinanceArea { SALES, CASH, PURCHASES, SUPPLIERS, TREASURY }
+
+@Composable
+fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit) {
+    var area by remember { mutableStateOf(FinanceArea.SALES) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun report(success: String, action: suspend () -> Unit) {
+        scope.launch {
+            busy = true; error = null; message = null
+            try { action(); message = success } catch (e: Exception) { error = e.message ?: "No se pudo completar la operación." }
+            finally { busy = false }
+        }
+    }
+    var customerId by remember { mutableStateOf("") }
+    var sessionId by remember { mutableStateOf("") }
+    var warehouseId by remember { mutableStateOf("") }
+    var productId by remember { mutableStateOf("") }
+    var paymentMethodId by remember { mutableStateOf("") }
+    var saleQuantity by remember { mutableStateOf("1") }
+    var saleAmount by remember { mutableStateOf("") }
+    var saleId by remember { mutableStateOf("") }
+    var saleDetailId by remember { mutableStateOf("") }
+    var returnReason by remember { mutableStateOf("") }
+    var boxId by remember { mutableStateOf("") }
+    var posId by remember { mutableStateOf("") }
+    var initialFund by remember { mutableStateOf("0") }
+    var cashAmount by remember { mutableStateOf("") }
+    var cashDirection by remember { mutableStateOf("entrada") }
+    var cashReason by remember { mutableStateOf("") }
+    var countedCash by remember { mutableStateOf("") }
+    var branchId by remember { mutableStateOf("") }
+    var supplierId by remember { mutableStateOf("") }
+    var purchaseId by remember { mutableStateOf("") }
+    var purchaseLineId by remember { mutableStateOf("") }
+    var purchaseQuantity by remember { mutableStateOf("1") }
+    var purchaseCost by remember { mutableStateOf("") }
+    var receiptAccepted by remember { mutableStateOf("1") }
+    var receiptRejected by remember { mutableStateOf("0") }
+    var invoiceNumber by remember { mutableStateOf("") }
+    var invoiceNet by remember { mutableStateOf("") }
+    var invoiceTax by remember { mutableStateOf("0") }
+    var invoiceTotal by remember { mutableStateOf("") }
+    var paymentAmount by remember { mutableStateOf("") }
+    var paymentId by remember { mutableStateOf("") }
+    var treasuryAccountId by remember { mutableStateOf("") }
+    var externalReference by remember { mutableStateOf("") }
+    var destinationAccountId by remember { mutableStateOf("") }
+    var transferAmount by remember { mutableStateOf("") }
+    var reconId by remember { mutableStateOf("") }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column { Text("Operaciones comerciales", style = MaterialTheme.typography.headlineSmall); Text("Ventas · Caja · Compras · Proveedores · Tesorería", color = Color(0xFF718096)) }
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            FinanceArea.values().forEach { item ->
+                OutlinedButton(onClick = { area = item }, modifier = Modifier.weight(1f)) {
+                    Text(when(item) { FinanceArea.SALES -> "Ventas"; FinanceArea.CASH -> "Caja"; FinanceArea.PURCHASES -> "Compras"; FinanceArea.SUPPLIERS -> "Proveedores"; FinanceArea.TREASURY -> "Tesorería" })
+                }
+            }
+        }
+        when (area) {
+            FinanceArea.SALES -> {
+                Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
+                FinanceField("ID sesión de caja", sessionId) { sessionId = it }
+                FinanceField("ID cliente", customerId) { customerId = it }
+                FinanceField("ID depósito", warehouseId) { warehouseId = it }
+                FinanceField("ID producto", productId) { productId = it }
+                FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
+                FinanceField("ID medio de pago", paymentMethodId) { paymentMethodId = it }
+                FinanceField("Importe cobrado", saleAmount) { saleAmount = it }
+                FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank()) {
+                    val key = UUID.randomUUID().toString()
+                    report("Venta registrada.") {
+                        val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId, paymentMethodId, key,
+                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())),
+                            listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble()))))
+                        saleId = sale.id
+                        sale.lines.firstOrNull()?.let { saleDetailId = it.id }
+                        message = "Venta ${sale.number} · total ${sale.total} ${sale.currency}"
+                    }
+                }
+                FinanceField("ID venta para devolución/cambio", saleId) { saleId = it }
+                FinanceField("ID detalle vendido", saleDetailId) { saleDetailId = it }
+                FinanceField("Motivo", returnReason) { returnReason = it }
+                FinanceButton("Registrar devolución a saldo a favor", busy, saleId.isNotBlank() && saleDetailId.isNotBlank() && returnReason.isNotBlank()) {
+                    report("Devolución registrada.") {
+                        api.refund(saleId, RefundRequestDto("SALDO_FAVOR", returnReason, UUID.randomUUID().toString(), null,
+                            listOf(RefundLineInputDto(saleDetailId, saleQuantity.toDouble()))))
+                    }
+                }
+            }
+            FinanceArea.CASH -> {
+                Text("Apertura de caja", style = MaterialTheme.typography.titleMedium)
+                FinanceField("ID caja", boxId) { boxId = it }
+                FinanceField("ID puesto POS", posId) { posId = it }
+                FinanceField("Fondo inicial", initialFund) { initialFund = it }
+                FinanceButton("Abrir sesión", busy, boxId.isNotBlank() && posId.isNotBlank()) {
+                    report("Sesión de caja abierta.") {
+                        val result = api.openCashSession(OpenCashSessionDto(boxId, posId, initialFund.toDouble()))
+                        sessionId = result.id
+                        message = "Sesión ${result.id} · ${result.state}"
+                    }
+                }
+                Text("Movimientos y cierre", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                FinanceField("ID sesión", sessionId) { sessionId = it }
+                FinanceField("Importe", cashAmount) { cashAmount = it }
+                FinanceField("Sentido (entrada/salida)", cashDirection) { cashDirection = it }
+                FinanceField("Motivo", cashReason) { cashReason = it }
+                FinanceButton("Registrar movimiento", busy, sessionId.isNotBlank() && cashAmount.toDoubleOrNull() != null && cashReason.isNotBlank()) {
+                    report("Movimiento registrado.") { api.cashMovement(sessionId, CashMovementRequestDto(cashAmount.toDouble(), cashDirection, cashReason, UUID.randomUUID().toString())) }
+                }
+                FinanceField("Efectivo contado para cierre", countedCash) { countedCash = it }
+                FinanceButton("Cerrar sesión", busy, sessionId.isNotBlank() && countedCash.toDoubleOrNull() != null) {
+                    report("Cierre de caja realizado.") { api.closeCashSession(sessionId, CloseCashSessionDto(countedCash.toDouble(), null, null)) }
+                }
+            }
+            FinanceArea.PURCHASES -> {
+                Text("Orden de compra", style = MaterialTheme.typography.titleMedium)
+                FinanceField("ID proveedor", supplierId) { supplierId = it }
+                FinanceField("ID sucursal", branchId) { branchId = it }
+                FinanceField("ID producto", productId) { productId = it }
+                FinanceField("Cantidad", purchaseQuantity) { purchaseQuantity = it }
+                FinanceField("Costo unitario", purchaseCost) { purchaseCost = it }
+                FinanceButton("Crear orden", busy, supplierId.isNotBlank() && branchId.isNotBlank() && productId.isNotBlank() && purchaseCost.toDoubleOrNull() != null) {
+                    report("Orden de compra creada.") {
+                        val result = api.createPurchase(CreatePurchaseRequestDto(supplierId, branchId, "ARS", 0.0, null, null,
+                            listOf(PurchaseLineInputDto(productId, purchaseQuantity.toDouble(), purchaseCost.toDouble()))))
+                        purchaseId = result.id; purchaseLineId = result.lines.firstOrNull()?.id.orEmpty()
+                        message = "Orden ${result.number} · ${result.state}"
+                    }
+                }
+                FinanceField("ID orden", purchaseId) { purchaseId = it }
+                FinanceButton("Aprobar orden", busy, purchaseId.isNotBlank()) {
+                    report("Orden aprobada.") { api.approvePurchase(purchaseId) }
+                }
+                FinanceField("ID depósito recepción", warehouseId) { warehouseId = it }
+                FinanceField("ID línea de compra", purchaseLineId) { purchaseLineId = it }
+                FinanceField("Unidades aceptadas", receiptAccepted) { receiptAccepted = it }
+                FinanceField("Unidades rechazadas", receiptRejected) { receiptRejected = it }
+                FinanceButton("Registrar recepción", busy, purchaseId.isNotBlank() && warehouseId.isNotBlank() && purchaseLineId.isNotBlank()) {
+                    report("Recepción registrada; unidades aceptadas actualizan el inventario.") {
+                        api.receivePurchase(purchaseId, ReceivePurchaseRequestDto(warehouseId, null, null, UUID.randomUUID().toString(),
+                            listOf(PurchaseReceiptLineDto(purchaseLineId, receiptAccepted.toDouble()+receiptRejected.toDouble(), receiptAccepted.toDouble(), receiptRejected.toDouble(), null))))
+                    }
+                }
+            }
+            FinanceArea.SUPPLIERS -> {
+                Text("Proveedores y cuentas por pagar", style = MaterialTheme.typography.titleMedium)
+                FinanceField("ID proveedor", supplierId) { supplierId = it }
+                FinanceButton("Consultar cuenta corriente", busy, supplierId.isNotBlank()) {
+                    report("Cuenta consultada.") { val rows = api.payableAccount(supplierId); message = "Facturas pendientes: ${rows.size}" }
+                }
+                FinanceField("Número de factura", invoiceNumber) { invoiceNumber = it }
+                FinanceField("Neto", invoiceNet) { invoiceNet = it }
+                FinanceField("Impuestos", invoiceTax) { invoiceTax = it }
+                FinanceField("Total", invoiceTotal) { invoiceTotal = it }
+                FinanceButton("Registrar factura", busy, supplierId.isNotBlank() && invoiceTotal.toDoubleOrNull() != null) {
+                    report("Factura registrada.") {
+                        api.createSupplierInvoice(supplierId, UUID.randomUUID().toString(),
+                            SupplierInvoiceRequestDto(null, null, "FACTURA", null, invoiceNumber.ifBlank { null },
+                                java.time.LocalDate.now().toString(), null, "ARS", invoiceNet.toDouble(), invoiceTax.toDouble(), invoiceTotal.toDouble(), null))
+                    }
+                }
+                FinanceField("Importe a pagar", paymentAmount) { paymentAmount = it }
+                FinanceButton("Solicitar pago", busy, supplierId.isNotBlank() && paymentAmount.toDoubleOrNull() != null) {
+                    report("Solicitud de pago creada.") {
+                        api.requestSupplierPayment(supplierId, UUID.randomUUID().toString(),
+                            SupplierPaymentRequestDto(paymentAmount.toDouble(), "ARS", java.time.LocalDate.now().toString(), null))
+                    }
+                }
+                FinanceField("ID de pago", paymentId) { paymentId = it }
+                FinanceButton("Aprobar pago", busy, paymentId.isNotBlank()) { report("Pago aprobado.") { api.approveSupplierPayment(paymentId) } }
+                FinanceField("Cuenta tesorería", treasuryAccountId) { treasuryAccountId = it }
+                FinanceField("Referencia bancaria", externalReference) { externalReference = it }
+                FinanceButton("Confirmar pago", busy, paymentId.isNotBlank() && treasuryAccountId.isNotBlank() && externalReference.isNotBlank()) {
+                    report("Pago confirmado en tesorería.") { api.confirmSupplierPayment(paymentId, ConfirmSupplierPaymentDto(treasuryAccountId, externalReference, UUID.randomUUID().toString())) }
+                }
+            }
+            FinanceArea.TREASURY -> {
+                Text("Transferencias y conciliaciones (solo administradores)", style = MaterialTheme.typography.titleMedium)
+                FinanceField("ID cuenta origen", treasuryAccountId) { treasuryAccountId = it }
+                FinanceField("ID cuenta destino", destinationAccountId) { destinationAccountId = it }
+                FinanceField("Importe", transferAmount) { transferAmount = it }
+                FinanceField("Sucursal para consultar cuentas", branchId) { branchId = it }
+                FinanceButton("Consultar cuentas", busy, branchId.isNotBlank()) {
+                    report("Cuentas consultadas.") { val rows = api.treasuryAccounts(branchId); message = "Cuentas disponibles: ${rows.size}" }
+                }
+                FinanceButton("Transferir entre cuentas", busy, treasuryAccountId.isNotBlank() && destinationAccountId.isNotBlank() && transferAmount.toDoubleOrNull() != null) {
+                    report("Transferencia registrada.") { api.bankTransfer(BankTransferRequestDto(treasuryAccountId, destinationAccountId, transferAmount.toDouble(), "ARS", null, UUID.randomUUID().toString())) }
+                }
+                FinanceField("ID conciliación", reconId) { reconId = it }
+                FinanceButton("Consultar conciliación", busy, reconId.isNotBlank()) {
+                    report("Conciliación consultada.") { val result = api.reconciliation(reconId); message = "Estado: ${result.state}" }
+                }
+                FinanceButton("Cerrar conciliación", busy, reconId.isNotBlank()) {
+                    report("Conciliación cerrada.") { api.closeReconciliation(reconId) }
+                }
+            }
+        }
+        if (error != null) Text(error!!, color = Color(0xFFB42318), modifier = Modifier.padding(top = 12.dp))
+        if (message != null) Text(message!!, color = Color(0xFF168052), modifier = Modifier.padding(top = 12.dp))
+        if (busy) Text("Procesando operación…", color = Color(0xFF718096), modifier = Modifier.padding(top = 8.dp))
+        Text("Las operaciones financieras se validan en el servidor. No se simulan confirmaciones de proveedores externos.", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 22.dp))
+    }
+}
+
+@Composable
+private fun FinanceField(label: String, value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(value, onValueChange, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+}
+
+@Composable
+private fun FinanceButton(label: String, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text(label) }
+}
