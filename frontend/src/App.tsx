@@ -164,11 +164,11 @@ function Dashboard() {
                 ? <div className="empty-state">Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos.</div>
                 : <div className="module-grid">{visibleModules.map((module, index) => (
                   module.id === "clientes" ? (
-                    <button className="module-card module-card-action" key={module.id} onClick={() => setActiveModule(module.id)}>
+                    <a className="module-card module-card-action" key={module.id} href="#clientes" onClick={(event) => { event.preventDefault(); setActiveModule(module.id); }}>
                       <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
                       <h3>{module.title}</h3><p>{module.detail}</p>
                       <span className="module-status">Disponible · consultar y registrar</span>
-                    </button>
+                    </a>
                   ) : (
                     <article className="module-card" key={module.id}>
                       <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
