@@ -68,7 +68,7 @@ class ArcaWsfeClientTest {
         String response = """
                 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
                   <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
-                    <FECAESolicitarResult><FeDetResp><FECAEDetResponse>
+                    <FECAESolicitarResult><FeCabResp><PtoVta>3</PtoVta><CbteTipo>1</CbteTipo></FeCabResp><FeDetResp><FECAEDetResponse><CbteDesde>30</CbteDesde><CbteHasta>30</CbteHasta>
                       <Resultado>A</Resultado><CAE>74123456789014</CAE><CAEFchVto>20261201</CAEFchVto>
                     </FECAEDetResponse></FeDetResp></FECAESolicitarResult>
                   </FECAESolicitarResponse></soap:Body>
@@ -208,7 +208,7 @@ class ArcaWsfeClientTest {
         String response = """
                 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
                   <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
-                    <FECAESolicitarResult><FeDetResp><FECAEDetResponse>
+                    <FECAESolicitarResult><FeCabResp><PtoVta>3</PtoVta><CbteTipo>1</CbteTipo></FeCabResp><FeDetResp><FECAEDetResponse><CbteDesde>28</CbteDesde><CbteHasta>28</CbteHasta>
                       <Resultado>A</Resultado><CAE>74123456789012</CAE><CAEFchVto>20261201</CAEFchVto>
                     </FECAEDetResponse></FeDetResp></FECAESolicitarResult>
                   </FECAESolicitarResponse></soap:Body>
@@ -392,7 +392,7 @@ class ArcaWsfeClientTest {
         String response = """
                 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
                   <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
-                    <FECAESolicitarResult><FeDetResp><FECAEDetResponse>
+                    <FECAESolicitarResult><FeCabResp><PtoVta>3</PtoVta><CbteTipo>8</CbteTipo></FeCabResp><FeDetResp><FECAEDetResponse><CbteDesde>29</CbteDesde><CbteHasta>29</CbteHasta>
                       <Resultado>A</Resultado><CAE>74123456789013</CAE><CAEFchVto>20261201</CAEFchVto>
                     </FECAEDetResponse></FeDetResp></FECAESolicitarResult>
                   </FECAESolicitarResponse></soap:Body>
