@@ -114,9 +114,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
         when (area) {
             FinanceArea.SALES -> {
                 Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
-                FinanceField("ID sucursal para catálogo", branchId) { branchId = it }
+                FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
                 FinanceButton("Cargar medios y sesiones disponibles", busy, branchId.isNotBlank()) {
-                    report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty(); sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty() }
+                    report("Catálogos de venta cargados.") { customerOptions = operationsApi.customers(100); inventoryCatalog = operationsApi.inventoryCatalog(branchId); cashCatalog = api.cashCatalog(branchId); paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty(); paymentMethodId = paymentMethodOptions.firstOrNull()?.id.orEmpty(); sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty() }
                 }
                 cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
                 FinanceField("ID sesión de caja", sessionId) { sessionId = it }
@@ -207,7 +207,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             FinanceArea.PURCHASES -> {
                 Text("Orden de compra", style = MaterialTheme.typography.titleMedium)
                 FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to "${it.code} · ${it.name}" }) { supplierId = it }
-                FinanceField("ID sucursal", branchId) { branchId = it }
+                FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
                 FinanceField("ID producto", productId) { productId = it }
                 FinanceField("Cantidad", purchaseQuantity) { purchaseQuantity = it }
                 FinanceField("Costo unitario", purchaseCost) { purchaseCost = it }
