@@ -394,4 +394,11 @@ public class CashService {
     public record CashMovement(UUID id, BigDecimal amount, String direction, String currency, String description) {}
     public record CashSession(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund,
                               String currency, BigDecimal theoreticalCash, Instant openedAt, Instant closedAt) {}
+    public record CashBoxOption(UUID id, String code, String name, String currency, String state) {}
+    public record PosOption(UUID id, UUID boxId, String code, String name) {}
+    public record PaymentMethodOption(UUID id, String code, String name, String provider,
+                                      boolean requiresConfirmation, boolean affectsPhysicalCash) {}
+    public record OpenSessionOption(UUID id, UUID boxId, UUID posId, String boxCode, String posCode, String currency) {}
+    public record CashCatalog(UUID branchId, List<CashBoxOption> boxes, List<PosOption> positions,
+                              List<PaymentMethodOption> paymentMethods, List<OpenSessionOption> openSessions) {}
 }
