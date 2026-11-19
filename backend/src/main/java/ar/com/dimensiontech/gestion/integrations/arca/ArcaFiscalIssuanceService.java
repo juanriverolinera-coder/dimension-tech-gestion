@@ -1,0 +1,496 @@
+package ar.com.dimensiontech.gestion.integrations.arca;
+
+import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizeVoucher;
+import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizationResult;
+import java.time.LocalDate;
+import java.time.Duration;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Durable, idempotent fiscal issuance orchestration. External calls are deliberately
+ * outside database transactions; an uncertain response is reconciled by consultation,
+ * never by blindly repeating FECAESolicitar.
+ */
+@Service
+public class ArcaFiscalIssuanceService {
+    private static final Duration ARCA_RECONCILIATION_GRACE = Duration.ofMinutes(2);
+    private final JdbcTemplate jdbc;
+    private final ArcaGateway gateway;
+    private final TransactionTemplate transactions;
+    private final ArcaFiscalCatalogService catalogs;
+
+    public ArcaFiscalIssuanceService(JdbcTemplate jdbc, ArcaGateway gateway,
+            ArcaFiscalCatalogService catalogs, PlatformTransactionManager transactionManager) {
+        this.jdbc = jdbc;
+        this.gateway = gateway;
+        this.catalogs = catalogs;
+        this.transactions = new TransactionTemplate(transactionManager);
+    }
+
+    public IssuanceResult issue(EmissionCommand command) {
+        validate(command);
+        String payloadHash = payloadHash(command.voucher());
+        IssuanceResult existing = findByIdempotency(command.configurationId(), command.idempotencyKey());
+        if (existing != null) {
+            requireSamePayload(existing.payloadHash(), payloadHash);
+            if ("INCIERTA".equals(existing.status()) || "ENVIANDO".equals(existing.status())) existing = recover(existing.fiscalDocumentId());
+            if ("NO_AUTORIZADO".equals(existing.status())) {
+                validateFiscalContext(command);
+                catalogs.validate(command.voucher());
+                gateway.validateVoucher(command.voucher());
+                return retrySameNumber(existing, command, payloadHash);
+            }
+            return existing;
+        }
+
+        validateFiscalContext(command);
+        catalogs.validate(command.voucher());
+        gateway.validateVoucher(command.voucher());
+        ArcaGateway.LastAuthorizedVoucher remote = gateway.lastAuthorizedVoucher(
+                command.arcaPointOfSale(), command.voucher().voucherType());
+        Reservation reservation = reserve(command, remote.number(), payloadHash);
+        if (!reservation.created()) {
+            requireSamePayload(reservation.payloadHash(), payloadHash);
+            return result(reservation);
+        }
+
+        AuthorizeVoucher request = withReservedNumber(command.voucher(), reservation.number());
+        try {
+            AuthorizationResult response = gateway.authorize(request);
+            persistProviderResult(reservation.id(), response);
+            return findById(reservation.id());
+        } catch (RuntimeException ex) {
+            markUncertain(reservation.id(), safeError(ex));
+            return findById(reservation.id());
+        }
+    }
+
+    /** Reconcile an uncertain request using FECompConsultar; this method never resends it. */
+    public IssuanceResult recover(UUID fiscalDocumentId) {
+        IssuanceResult current = findById(fiscalDocumentId);
+        if (current == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Comprobante fiscal inexistente");
+        if (!"INCIERTA".equals(current.status()) && !"ENVIANDO".equals(current.status())) return current;
+        FiscalCoordinates coordinates = coordinates(fiscalDocumentId);
+        AuthorizationResult response = gateway.consult(coordinates.pointOfSale(),
+                coordinates.voucherType(), coordinates.number());
+        if (response.cae() != null && !response.cae().isBlank()) {
+            persistProviderResult(fiscalDocumentId, response);
+        } else {
+            ArcaGateway.LastAuthorizedVoucher last = gateway.lastAuthorizedVoucher(
+                    coordinates.pointOfSale(), coordinates.voucherType());
+            if (last.number() < coordinates.number() && reconciliationGraceElapsed(fiscalDocumentId)) markNotAuthorized(fiscalDocumentId, response);
+            else recordConsultation(fiscalDocumentId, response);
+        }
+        return findById(fiscalDocumentId);
+    }
+
+    private void validateFiscalContext(EmissionCommand c) {
+        Integer matches = jdbc.queryForObject("""
+                SELECT count(*)
+                  FROM dimension_tech.configuracion_fiscal cf
+                  JOIN dimension_tech.puntos_venta_fiscales pv
+                    ON pv.configuracion_fiscal_id = cf.id
+                 WHERE cf.id = ? AND pv.id = ?
+                   AND lower(cf.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                   AND lower(pv.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                   AND upper(cf.estado) IN ('ACTIVA','ACTIVO','HABILITADA')
+                   AND pv.activo = true
+                   AND pv.numero_punto_venta = ?
+                   AND cf.vigente_desde <= current_date
+                   AND (cf.vigente_hasta IS NULL OR cf.vigente_hasta >= current_date)
+                   AND pv.vigente_desde <= current_date
+                   AND (pv.vigente_hasta IS NULL OR pv.vigente_hasta >= current_date)
+                """, Integer.class, c.configurationId(), c.fiscalPointId(), c.arcaPointOfSale());
+        if (matches == null || matches != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La configuración y el punto de venta fiscal no están activos en homologación o no coinciden");
+        }
+    }
+
+    private void validate(EmissionCommand c) {
+        if (c == null || c.configurationId() == null || c.fiscalPointId() == null
+                || c.arcaPointOfSale() < 1 || c.idempotencyKey() == null
+                || !c.idempotencyKey().matches("[A-Za-z0-9._:-]{8,128}")
+                || c.voucher() == null || c.voucher().pointOfSale() != c.arcaPointOfSale()
+                || !c.idempotencyKey().equals(c.voucher().idempotencyReference())
+                || c.voucher().issueDate() == null || c.voucher().currency() == null || c.voucher().voucherClass() == null
+                || c.voucher().exchangeRate() == null || c.voucher().receiverTaxCondition() == null
+                || c.voucher().receiverDocumentType() == null || c.voucher().receiverDocumentNumber() == null
+                || c.voucher().netAmount() == null || c.voucher().nonTaxedAmount() == null
+                || c.voucher().exemptAmount() == null || c.voucher().taxAmount() == null
+                || c.voucher().otherTaxAmount() == null || c.voucher().totalAmount() == null
+                || (c.voucher().lines() != null && c.voucher().lines().stream().anyMatch(line ->
+                    line == null || line.quantity() == null || line.unitPrice() == null
+                    || line.taxableBase() == null || line.taxAmount() == null))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La solicitud fiscal no contiene claves de idempotencia o referencias válidas");
+        }
+    }
+
+    private Reservation reserve(EmissionCommand c, long remoteLastNumber, String payloadHash) {
+        return transactions.execute(status -> reserveInTransaction(c, remoteLastNumber, payloadHash));
+    }
+
+    private Reservation reserveInTransaction(EmissionCommand c, long remoteLastNumber, String payloadHash) {
+        validateFiscalContext(c);
+        String voucherType = Integer.toString(c.voucher().voucherType());
+        Reservation alreadyCreated = findReservation(c.configurationId(), c.idempotencyKey());
+        if (alreadyCreated != null) { requireSamePayload(alreadyCreated.payloadHash(), payloadHash); return alreadyCreated; }
+        Long localLast = jdbc.queryForObject("""
+                SELECT COALESCE(MAX(numero_comprobante), 0)
+                  FROM dimension_tech.comprobantes_fiscales
+                 WHERE configuracion_fiscal_id = ? AND punto_venta_fiscal_id = ?
+                   AND tipo_comprobante = ?
+                """, Long.class, c.configurationId(), c.fiscalPointId(), voucherType);
+        long baseline = Math.max(remoteLastNumber, localLast == null ? 0 : localLast);
+        jdbc.update("""
+                INSERT INTO dimension_tech.secuencias_fiscales
+                    (id, configuracion_fiscal_id, punto_venta_fiscal_id, tipo_comprobante,
+                     ultimo_numero_reservado, ultimo_numero_informado_arca, actualizado_en)
+                VALUES (?, ?, ?, ?, ?, ?, now())
+                ON CONFLICT (configuracion_fiscal_id, punto_venta_fiscal_id, tipo_comprobante)
+                DO UPDATE SET
+                    ultimo_numero_informado_arca = GREATEST(
+                        dimension_tech.secuencias_fiscales.ultimo_numero_informado_arca,
+                        EXCLUDED.ultimo_numero_informado_arca),
+                    ultimo_numero_reservado = GREATEST(
+                        dimension_tech.secuencias_fiscales.ultimo_numero_reservado,
+                        EXCLUDED.ultimo_numero_reservado),
+                    actualizado_en = now()
+                """, UUID.randomUUID(), c.configurationId(), c.fiscalPointId(),
+                voucherType, baseline, remoteLastNumber);
+
+        Long current = jdbc.queryForObject("""
+                SELECT ultimo_numero_reservado
+                  FROM dimension_tech.secuencias_fiscales
+                 WHERE configuracion_fiscal_id = ? AND punto_venta_fiscal_id = ?
+                   AND tipo_comprobante = ?
+                 FOR UPDATE
+                """, Long.class, c.configurationId(), c.fiscalPointId(), voucherType);
+        if (current == null || current == Long.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo reservar un número fiscal correlativo");
+        }
+        Reservation afterLock = findReservation(c.configurationId(), c.idempotencyKey());
+        if (afterLock != null) { requireSamePayload(afterLock.payloadHash(), payloadHash); return afterLock; }
+        Integer inFlight = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.comprobantes_fiscales
+                 WHERE configuracion_fiscal_id = ? AND punto_venta_fiscal_id = ?
+                   AND tipo_comprobante = ? AND estado IN ('PENDIENTE','ENVIANDO','INCIERTA','RECHAZADO','NO_AUTORIZADO')
+                """, Integer.class, c.configurationId(), c.fiscalPointId(), voucherType);
+        if (inFlight != null && inFlight > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Hay una emisión fiscal anterior sin confirmar. Debe conciliarse antes de reservar el siguiente número");
+        }
+        long next = current + 1;
+        jdbc.update("""
+                UPDATE dimension_tech.secuencias_fiscales
+                   SET ultimo_numero_reservado = ?, actualizado_en = now()
+                 WHERE configuracion_fiscal_id = ? AND punto_venta_fiscal_id = ?
+                   AND tipo_comprobante = ?
+                """, next, c.configurationId(), c.fiscalPointId(), voucherType);
+
+        UUID fiscalId = UUID.randomUUID();
+        List<Reservation> inserted = jdbc.query("""
+                INSERT INTO dimension_tech.comprobantes_fiscales
+                    (id, configuracion_fiscal_id, punto_venta_fiscal_id, tipo_comprobante,
+                     numero_comprobante, fecha_emision, moneda, tipo_cambio, neto, exento,
+                     no_gravado, impuestos, total, estado, creado_en,
+                     clave_idempotencia, hash_solicitud, ultimo_estado_arca)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ENVIANDO', now(), ?, ?, 'ENVIANDO')
+                ON CONFLICT (configuracion_fiscal_id, clave_idempotencia)
+                    WHERE clave_idempotencia IS NOT NULL DO NOTHING
+                RETURNING id, numero_comprobante, estado, hash_solicitud
+                """, (rs, n) -> new Reservation(rs.getObject("id", UUID.class),
+                rs.getLong("numero_comprobante"), rs.getString("estado"),
+                rs.getString("hash_solicitud"), true),
+                fiscalId, c.configurationId(), c.fiscalPointId(), voucherType, next,
+                c.voucher().issueDate(), c.voucher().currency(), c.voucher().exchangeRate(),
+                c.voucher().netAmount(), c.voucher().exemptAmount(), c.voucher().nonTaxedAmount(),
+                c.voucher().taxAmount(), c.voucher().totalAmount(),
+                c.idempotencyKey(), payloadHash);
+        if (inserted.isEmpty()) {
+            Reservation prior = jdbc.queryForObject("""
+                    SELECT id, numero_comprobante, estado, hash_solicitud
+                      FROM dimension_tech.comprobantes_fiscales
+                     WHERE configuracion_fiscal_id = ? AND clave_idempotencia = ?
+                    """, (rs, n) -> new Reservation(rs.getObject("id", UUID.class),
+                    rs.getLong("numero_comprobante"), rs.getString("estado"),
+                    rs.getString("hash_solicitud"), false), c.configurationId(), c.idempotencyKey());
+            return prior;
+        }
+        Reservation reservation = inserted.get(0);
+        jdbc.update("""
+                INSERT INTO dimension_tech.solicitudes_fiscales
+                    (id, comprobante_fiscal_id, servicio, ambiente, numero_intento,
+                     request_saneado, estado, iniciada_en, clave_idempotencia,
+                     hash_solicitud, correlacion_id)
+                VALUES (?, ?, 'WSFEV1', 'SANDBOX', 1,
+                    jsonb_build_object('tipoComprobante', ?, 'puntoVenta', ?,
+                        'numero', ?, 'fecha', ?, 'moneda', ?,
+                        'neto', ?, 'iva', ?, 'exento', ?, 'noGravado', ?, 'total', ?),
+                    'ENVIANDO', now(), ?, ?, ?)
+                """, UUID.randomUUID(), fiscalId, voucherType, c.arcaPointOfSale(), next,
+                c.voucher().issueDate().toString(), c.voucher().currency(),
+                c.voucher().netAmount(), c.voucher().taxAmount(), c.voucher().exemptAmount(),
+                c.voucher().nonTaxedAmount(), c.voucher().totalAmount(),
+                c.idempotencyKey(), payloadHash, UUID.randomUUID());
+        return reservation;
+    }
+
+    private void persistProviderResult(UUID id, AuthorizationResult response) {
+        boolean approved = "A".equalsIgnoreCase(response.result()) && response.cae() != null;
+        boolean rejected = "R".equalsIgnoreCase(response.result()) && response.cae() == null;
+        String state = approved ? "AUTORIZADO" : rejected ? "RECHAZADO" : "INCIERTA";
+        transactions.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    UPDATE dimension_tech.comprobantes_fiscales
+                       SET estado = ?, ultimo_estado_arca = ?, cae = ?, cae_vencimiento = ?,
+                           autorizado_en = CASE WHEN ? THEN now() ELSE autorizado_en END,
+                           sincronizado_arca_en = now()
+                     WHERE id = ?
+                    """, state, state, response.cae(), response.caeDueDate(), approved, id);
+            jdbc.update("""
+                    UPDATE dimension_tech.solicitudes_fiscales
+                       SET estado = ?, response_saneada = jsonb_build_object(
+                           'resultado', ?, 'numero', ?, 'cae', ?, 'vencimientoCae', ?,
+                           'codigoError', ?, 'mensaje', ?),
+                           codigo_error = ?, detalle_error = ?, finalizada_en = now()
+                     WHERE comprobante_fiscal_id = ? AND numero_intento = (
+                         SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
+                    """, state, response.result(), response.voucherNumber(), response.cae(),
+                    response.caeDueDate() == null ? null : response.caeDueDate().toString(),
+                    response.errorCode(), safeText(response.sanitizedMessage()),
+                    response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+        });
+    }
+
+    private IssuanceResult retrySameNumber(IssuanceResult existing, EmissionCommand command, String hash) {
+        Boolean prepared = transactions.execute(tx -> {
+            String state = jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.comprobantes_fiscales
+                     WHERE id = ? FOR UPDATE
+                    """, String.class, existing.fiscalDocumentId());
+            if (!"NO_AUTORIZADO".equals(state)) return false;
+            Integer attempt = jdbc.queryForObject("""
+                    SELECT COALESCE(MAX(numero_intento), 0) + 1
+                      FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?
+                    """, Integer.class, existing.fiscalDocumentId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_fiscales
+                        (id, comprobante_fiscal_id, servicio, ambiente, numero_intento,
+                         request_saneado, estado, iniciada_en, clave_idempotencia,
+                         hash_solicitud, correlacion_id)
+                    VALUES (?, ?, 'WSFEV1', 'SANDBOX', ?,
+                        jsonb_build_object('tipoComprobante', ?, 'puntoVenta', ?,
+                            'numero', ?, 'fecha', ?, 'moneda', ?,
+                            'neto', ?, 'iva', ?, 'exento', ?, 'noGravado', ?, 'total', ?),
+                        'ENVIANDO', now(), ?, ?, ?)
+                    """, UUID.randomUUID(), existing.fiscalDocumentId(), attempt,
+                    command.voucher().voucherType(), command.arcaPointOfSale(), existing.voucherNumber(),
+                    command.voucher().issueDate().toString(), command.voucher().currency(),
+                    command.voucher().netAmount(), command.voucher().taxAmount(), command.voucher().exemptAmount(),
+                    command.voucher().nonTaxedAmount(), command.voucher().totalAmount(),
+                    command.idempotencyKey(), hash, UUID.randomUUID());
+            jdbc.update("""
+                    UPDATE dimension_tech.comprobantes_fiscales
+                       SET estado = 'ENVIANDO', ultimo_estado_arca = 'ENVIANDO'
+                     WHERE id = ?
+                    """, existing.fiscalDocumentId());
+            return true;
+        });
+        if (!Boolean.TRUE.equals(prepared)) return findById(existing.fiscalDocumentId());
+        try {
+            AuthorizationResult immediate = gateway.authorize(
+                    withReservedNumber(command.voucher(), existing.voucherNumber()));
+            persistProviderResult(existing.fiscalDocumentId(), immediate);
+        } catch (RuntimeException ex) {
+            markUncertain(existing.fiscalDocumentId(), safeError(ex));
+        }
+        return findById(existing.fiscalDocumentId());
+    }
+
+    private boolean reconciliationGraceElapsed(UUID id) {
+        java.time.OffsetDateTime started = jdbc.queryForObject("""
+                SELECT max(iniciada_en) FROM dimension_tech.solicitudes_fiscales
+                 WHERE comprobante_fiscal_id = ?
+                """, java.time.OffsetDateTime.class, id);
+        return started != null && !started.plus(ARCA_RECONCILIATION_GRACE)
+                .isAfter(java.time.OffsetDateTime.now());
+    }
+
+    private void markNotAuthorized(UUID id, AuthorizationResult response) {
+        transactions.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    UPDATE dimension_tech.comprobantes_fiscales
+                       SET estado = 'NO_AUTORIZADO', ultimo_estado_arca = 'NO_AUTORIZADO',
+                           sincronizado_arca_en = now()
+                     WHERE id = ?
+                    """, id);
+            jdbc.update("""
+                    UPDATE dimension_tech.solicitudes_fiscales
+                       SET estado = 'NO_AUTORIZADO', resultado_consulta = ?,
+                           response_saneada = jsonb_build_object('resultadoConsulta', ?,
+                               'numero', ?, 'codigoError', ?, 'mensaje', ?),
+                           finalizada_en = now()
+                     WHERE comprobante_fiscal_id = ?
+                       AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
+                    """, response.result(), response.result(), response.voucherNumber(),
+                    response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+        });
+    }
+
+    private void markUncertain(UUID id, String reason) {
+        transactions.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    UPDATE dimension_tech.comprobantes_fiscales
+                       SET estado = 'INCIERTA', ultimo_estado_arca = 'INCIERTA'
+                     WHERE id = ?
+                    """, id);
+            jdbc.update("""
+                    UPDATE dimension_tech.solicitudes_fiscales
+                       SET estado = 'INCIERTA', detalle_error = ?, finalizada_en = now()
+                     WHERE comprobante_fiscal_id = ? AND numero_intento = (
+                         SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
+                    """, reason, id, id);
+        });
+    }
+
+    private void recordConsultation(UUID id, AuthorizationResult response) {
+        transactions.executeWithoutResult(tx -> jdbc.update("""
+                UPDATE dimension_tech.solicitudes_fiscales
+                   SET resultado_consulta = ?, response_saneada = jsonb_build_object(
+                       'resultado', ?, 'numero', ?, 'codigoError', ?, 'mensaje', ?)
+                 WHERE comprobante_fiscal_id = ? AND numero_intento = (
+                     SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
+                """, response.result(), response.result(), response.voucherNumber(),
+                response.errorCode(), safeText(response.sanitizedMessage()), id, id));
+    }
+
+    private Reservation findReservation(UUID configurationId, String key) {
+        List<Reservation> rows = jdbc.query("""
+                SELECT id, numero_comprobante, estado, hash_solicitud
+                  FROM dimension_tech.comprobantes_fiscales
+                 WHERE configuracion_fiscal_id = ? AND clave_idempotencia = ?
+                """, (rs, n) -> new Reservation(rs.getObject("id", UUID.class),
+                rs.getLong("numero_comprobante"), rs.getString("estado"),
+                rs.getString("hash_solicitud"), false), configurationId, key);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private IssuanceResult findByIdempotency(UUID configurationId, String key) {
+        List<IssuanceResult> rows = jdbc.query("""
+                SELECT id, numero_comprobante, estado, hash_solicitud, cae, cae_vencimiento
+                  FROM dimension_tech.comprobantes_fiscales
+                 WHERE configuracion_fiscal_id = ? AND clave_idempotencia = ?
+                """, (rs, n) -> new IssuanceResult(rs.getObject("id", UUID.class),
+                rs.getLong("numero_comprobante"), rs.getString("estado"),
+                rs.getString("hash_solicitud"), rs.getString("cae"),
+                rs.getDate("cae_vencimiento") == null ? null : rs.getDate("cae_vencimiento").toLocalDate()),
+                configurationId, key);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private IssuanceResult findById(UUID id) {
+        List<IssuanceResult> rows = jdbc.query("""
+                SELECT id, numero_comprobante, estado, hash_solicitud, cae, cae_vencimiento
+                  FROM dimension_tech.comprobantes_fiscales WHERE id = ?
+                """, (rs, n) -> new IssuanceResult(rs.getObject("id", UUID.class),
+                rs.getLong("numero_comprobante"), rs.getString("estado"),
+                rs.getString("hash_solicitud"), rs.getString("cae"),
+                rs.getDate("cae_vencimiento") == null ? null : rs.getDate("cae_vencimiento").toLocalDate()), id);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private FiscalCoordinates coordinates(UUID id) {
+        return jdbc.queryForObject("""
+                SELECT pv.numero_punto_venta, cf.tipo_comprobante::integer,
+                       cf.numero_comprobante
+                  FROM dimension_tech.comprobantes_fiscales cf
+                  JOIN dimension_tech.puntos_venta_fiscales pv ON pv.id = cf.punto_venta_fiscal_id
+                  JOIN dimension_tech.configuracion_fiscal cfg ON cfg.id = cf.configuracion_fiscal_id
+                 WHERE cf.id = ? AND lower(cfg.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                """, (rs, n) -> new FiscalCoordinates(rs.getInt(1), rs.getInt(2), rs.getLong(3)), id);
+    }
+
+    private void requireSamePayload(String existingHash, String incomingHash) {
+        if (existingHash == null || !existingHash.equalsIgnoreCase(incomingHash)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La clave de idempotencia ya fue utilizada con datos fiscales diferentes");
+        }
+    }
+
+    private IssuanceResult result(Reservation r) {
+        return new IssuanceResult(r.id(), r.number(), r.status(), r.payloadHash(), null, null);
+    }
+
+    private AuthorizeVoucher withReservedNumber(AuthorizeVoucher v, long number) {
+        return new AuthorizeVoucher(v.idempotencyReference(), v.concept(), v.pointOfSale(),
+                v.voucherType(), number, v.issueDate(), v.currency(), v.exchangeRate(),
+                v.voucherClass(), v.receiverTaxCondition(), v.receiverDocumentType(), v.receiverDocumentNumber(),
+                v.netAmount(), v.nonTaxedAmount(), v.exemptAmount(), v.taxAmount(),
+                v.otherTaxAmount(), v.totalAmount(), v.lines());
+    }
+
+    private String payloadHash(AuthorizeVoucher v) {
+        try {
+            StringBuilder canonical = new StringBuilder()
+                    .append(v.idempotencyReference()).append('|').append(v.concept()).append('|')
+                    .append(v.pointOfSale()).append('|').append(v.voucherType()).append('|')
+                    .append(v.issueDate()).append('|').append(v.currency()).append('|')
+                    .append(v.exchangeRate().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.voucherClass()).append('|').append(v.receiverTaxCondition()).append('|').append(v.receiverDocumentType()).append('|')
+                    .append(v.receiverDocumentNumber()).append('|')
+                    .append(v.netAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.nonTaxedAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.exemptAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.taxAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.otherTaxAmount().stripTrailingZeros().toPlainString()).append('|')
+                    .append(v.totalAmount().stripTrailingZeros().toPlainString());
+            if (v.lines() != null) {
+                v.lines().stream().sorted(java.util.Comparator
+                        .comparingInt(ArcaGateway.VoucherLine::ivaRateId)
+                        .thenComparing(line -> line.taxableBase().stripTrailingZeros().toPlainString())
+                        .thenComparing(line -> line.taxAmount().stripTrailingZeros().toPlainString()))
+                        .forEach(line -> canonical.append('|').append(line.description()).append('|')
+                                .append(line.quantity().stripTrailingZeros().toPlainString()).append('|')
+                                .append(line.unitPrice().stripTrailingZeros().toPlainString()).append('|')
+                                .append(line.taxableBase().stripTrailingZeros().toPlainString()).append('|')
+                                .append(line.taxAmount().stripTrailingZeros().toPlainString()).append('|')
+                                .append(line.ivaRateId()));
+            }
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
+    private String safeError(RuntimeException ex) {
+        return safeText(ex.getMessage() == null ? "Error de comunicación con ARCA" : ex.getMessage());
+    }
+
+    private String safeText(String value) {
+        if (value == null) return null;
+        String sanitized = value.replaceAll("[0-9]{8,11}", "[dato]")
+                .replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ");
+        return sanitized.substring(0, Math.min(240, sanitized.length()));
+    }
+
+    public record EmissionCommand(UUID configurationId, UUID fiscalPointId, int arcaPointOfSale,
+            String idempotencyKey, AuthorizeVoucher voucher) {}
+    public record IssuanceResult(UUID fiscalDocumentId, long voucherNumber, String status,
+            String payloadHash, String cae, LocalDate caeDueDate) {}
+    private record Reservation(UUID id, long number, String status, String payloadHash, boolean created) {}
+    private record FiscalCoordinates(int pointOfSale, int voucherType, long number) {}
+}

@@ -38,7 +38,7 @@ class FullSchemaSmokeTest {
                     "operaciones_pago", "documentos_cuenta_corriente",
                     "proveedores", "proveedor_contactos", "proveedor_facturas",
                     "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",
-                    "conciliaciones_bancarias", "conciliaciones_bancarias_detalles")) {
+                    "conciliaciones_bancarias", "conciliaciones_bancarias_detalles", "secuencias_fiscales")) {
                 assertTrue(tableExists(connection, table), "Falta tabla dimension_tech." + table);
             }
 
@@ -69,7 +69,13 @@ class FullSchemaSmokeTest {
                     new String[]{"conciliaciones_bancarias", "idempotencia"},
                     new String[]{"conciliaciones_bancarias", "saldo_final_libro"},
                     new String[]{"conciliaciones_bancarias_detalles", "movimiento_tesoreria_id"},
-                    new String[]{"conciliaciones_bancarias_detalles", "clave_externa"})) {
+                    new String[]{"conciliaciones_bancarias_detalles", "clave_externa"},
+                    new String[]{"comprobantes_fiscales", "clave_idempotencia"},
+                    new String[]{"comprobantes_fiscales", "hash_solicitud"},
+                    new String[]{"comprobantes_fiscales", "ultimo_estado_arca"},
+                    new String[]{"solicitudes_fiscales", "clave_idempotencia"},
+                    new String[]{"solicitudes_fiscales", "hash_solicitud"},
+                    new String[]{"solicitudes_fiscales", "correlacion_id"})) {
                 assertTrue(columnExists(connection, column[0], column[1]),
                         "Falta columna dimension_tech." + column[0] + "." + column[1]);
             }
@@ -129,7 +135,11 @@ class FullSchemaSmokeTest {
                     "uq_ventas_devoluciones_origenes_idempotencia",
                     "uq_documentos_compensaciones_idempotencia",
                     "uq_documentos_compensaciones_reversas_idempotencia",
-                    "uq_ventas_cambios_idempotencia")) {
+                    "uq_ventas_cambios_idempotencia",
+                    "uq_comprobante_fiscal_idempotencia",
+                    "uq_comprobante_fiscal_numero",
+                    "uq_secuencia_fiscal_contexto",
+                    "uq_solicitud_fiscal_intento")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }

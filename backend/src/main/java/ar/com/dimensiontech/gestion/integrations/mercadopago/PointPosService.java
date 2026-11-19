@@ -1,0 +1,630 @@
+package ar.com.dimensiontech.gestion.integrations.mercadopago;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.RestClientResponseException;
+
+/**
+ * POS Point orchestration. The local intent commits before the provider is called.
+ * Retrying an uncertain create always reuses the persisted provider idempotency key.
+ */
+@Service
+public class PointPosService {
+    private static final Logger log = LoggerFactory.getLogger(PointPosService.class);
+    private final JdbcTemplate jdbc;
+    private final AuthService auth;
+    private final IntegrationProperties.MercadoPago properties;
+    private final PointOrderGateway gateway;
+    private final PointPaymentSettlementService settlement;
+    private final TransactionTemplate tx;
+
+    public PointPosService(JdbcTemplate jdbc, AuthService auth, IntegrationProperties properties,
+            PointOrderGateway gateway, PointPaymentSettlementService settlement,
+            PlatformTransactionManager transactionManager) {
+        this.jdbc = jdbc;
+        this.auth = auth;
+        this.properties = properties.mercadoPago();
+        this.gateway = gateway;
+        this.settlement = settlement;
+        this.tx = new TransactionTemplate(transactionManager);
+    }
+
+    public StartResult start(SessionUser actor, StartCommand command) {
+        requireSandbox();
+        Intent intent = tx.execute(status -> persistIntent(actor, command));
+        if (intent == null) throw new IllegalStateException("No se pudo persistir la intención Point");
+        if ("CONFIRMADA".equalsIgnoreCase(intent.operationState())) return result(intent, "CONFIRMADA");
+        if (intent.providerOrderId() != null) return reconcile(intent);
+        try {
+            PointOrderGateway.PointOrder order = gateway.create(new PointOrderGateway.CreatePointOrder(
+                    intent.operationId(), intent.terminalId(), intent.amount(), intent.currency(),
+                    intent.externalReference(), intent.providerIdempotencyKey()));
+            if (order == null || order.id() == null || order.id().isBlank()
+                    || !intent.externalReference().equals(order.externalReference())
+                    || order.amount() == null || order.amount().compareTo(intent.amount()) != 0
+                    || !intent.currency().equalsIgnoreCase(order.currency())
+                    || !intent.terminalId().equals(order.terminalId())) {
+                throw new IllegalStateException("La respuesta de Point no coincide con la intención local");
+            }
+            tx.executeWithoutResult(status -> attachOrder(intent, order));
+            Intent attached = intent.withOrder(order.id());
+            if ("processed".equalsIgnoreCase(order.status())
+                    && "accredited".equalsIgnoreCase(order.statusDetail())) {
+                settlement.confirm(intent.operationId(), properties.accountReference(), order);
+                return result(attached, "CONFIRMADA");
+            }
+            if (settlement.resolveFinalNonPayment(intent.operationId(), properties.accountReference(), order)) {
+                return result(attached, "failed".equalsIgnoreCase(order.status()) ? "RECHAZADA" : "CANCELADA");
+            }
+            return result(attached, "PENDIENTE_CONFIRMACION");
+        } catch (RestClientResponseException failure) {
+            int statusCode = failure.getStatusCode().value();
+            if (java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
+                try {
+                    settlement.rejectUncreatedOperation(intent.operationId(),
+                            properties.accountReference(), statusCode);
+                    return result(intent, "RECHAZADA");
+                } catch (RuntimeException unresolved) {
+                    tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
+                    return result(intent, "RESULTADO_INCIERTO");
+                }
+            }
+            tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
+            return result(intent, "RESULTADO_INCIERTO");
+        } catch (RuntimeException failure) {
+            tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
+            return result(intent, "RESULTADO_INCIERTO");
+        }
+    }
+
+    public CancelResult cancel(SessionUser actor, UUID operationId, CancelCommand command) {
+        requireSandbox();
+        CancelIntent intent = tx.execute(status -> persistCancel(actor, operationId, command));
+        if (intent == null) throw new IllegalStateException("No se pudo persistir la solicitud de cancelación Point");
+        if ("CONFIRMADA".equalsIgnoreCase(intent.operationState())) {
+            return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
+        }
+        if ("CANCELADA".equalsIgnoreCase(intent.operationState())) {
+            return new CancelResult(operationId, intent.providerOrderId(), "CANCELADA");
+        }
+        if ("RECHAZADA".equalsIgnoreCase(intent.operationState())) {
+            return new CancelResult(operationId, intent.providerOrderId(), "RECHAZADA");
+        }
+        try {
+            PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId());
+            if (current == null || !intent.providerOrderId().equals(current.id())) {
+                throw new IllegalStateException("No se pudo verificar la orden antes de cancelarla");
+            }
+            if ("processed".equalsIgnoreCase(current.status())
+                    && "accredited".equalsIgnoreCase(current.statusDetail())) {
+                settlement.confirm(operationId, properties.accountReference(), current);
+                return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
+            }
+            if (settlement.resolveFinalNonPayment(operationId, properties.accountReference(), current)) {
+                return new CancelResult(operationId, intent.providerOrderId(),
+                        "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
+            }
+            String providerState = current.status() == null ? "" : current.status().toLowerCase(java.util.Locale.ROOT);
+            if (!"created".equals(providerState) && !"at_terminal".equals(providerState)) {
+                return new CancelResult(operationId, intent.providerOrderId(), "PENDIENTE_CONFIRMACION");
+            }
+            PointOrderGateway.PointOrder response = gateway.cancel(intent.providerOrderId(),
+                    intent.providerCancelKey(), "at_terminal".equals(providerState));
+            if (response == null || !intent.providerOrderId().equals(response.id())) {
+                throw new IllegalStateException("La respuesta de cancelación no coincide con la orden Point");
+            }
+            tx.executeWithoutResult(status -> saveCancelResponse(operationId, response));
+            if ("processed".equalsIgnoreCase(response.status())
+                    && "accredited".equalsIgnoreCase(response.statusDetail())) {
+                settlement.confirm(operationId, properties.accountReference(), response);
+                return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
+            }
+            if (settlement.resolveFinalNonPayment(operationId, properties.accountReference(), response)) {
+                return new CancelResult(operationId, intent.providerOrderId(),
+                        "failed".equalsIgnoreCase(response.status()) ? "RECHAZADA" : "CANCELADA");
+            }
+            return new CancelResult(operationId, intent.providerOrderId(), "PENDIENTE_CONFIRMACION");
+        } catch (RuntimeException failure) {
+            tx.executeWithoutResult(status -> markCancelUncertain(operationId));
+            return new CancelResult(operationId, intent.providerOrderId(), "RESULTADO_INCIERTO");
+        }
+    }
+
+    private CancelIntent persistCancel(SessionUser actor, UUID operationId, CancelCommand command) {
+        if (operationId == null || command == null || command.idempotencyKey() == null
+                || command.idempotencyKey().isBlank() || command.idempotencyKey().trim().length() > 128
+                || command.reason() == null || command.reason().isBlank()
+                || command.reason().trim().length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Motivo y clave de idempotencia de cancelación obligatorios");
+        }
+        List<CancelIntent> rows = jdbc.query("""
+                SELECT op.id, op.estado, op.proveedor, op.ambiente, op.cuenta_proveedor_ref,
+                       op.id_externo, terminal.id AS terminal_operation_id,
+                       terminal.cancel_idempotency_key, terminal.cancel_payload_hash,
+                       sale.id AS sale_id, sale.sucursal_id
+                  FROM dimension_tech.operaciones_pago op
+                  JOIN dimension_tech.terminal_operaciones terminal ON terminal.id = op.terminal_operacion_id
+                  JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
+                 WHERE op.id = ? FOR UPDATE OF op, terminal, sale
+                """, (rs, n) -> new CancelIntent(rs.getObject("id", UUID.class),
+                rs.getString("estado"), rs.getString("proveedor"), rs.getString("ambiente"),
+                rs.getString("cuenta_proveedor_ref"), rs.getString("id_externo"),
+                rs.getObject("terminal_operation_id", UUID.class),
+                rs.getString("cancel_idempotency_key"), rs.getString("cancel_payload_hash"),
+                rs.getObject("sale_id", UUID.class), rs.getObject("sucursal_id", UUID.class)), operationId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Operación Point no encontrada");
+        CancelIntent prior = rows.get(0);
+        auth.requirePermission(actor, "ventas.crear", prior.branchId());
+        if (!"MERCADO_PAGO".equalsIgnoreCase(prior.provider())
+                || !"prueba".equalsIgnoreCase(prior.environment())
+                || !properties.accountReference().equals(prior.accountReference())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La operación no pertenece a la cuenta Point de prueba configurada");
+        }
+        if ("CONFIRMADA".equalsIgnoreCase(prior.operationState())
+                || "CANCELADA".equalsIgnoreCase(prior.operationState())
+                || "RECHAZADA".equalsIgnoreCase(prior.operationState())) return prior;
+        if (!"PENDIENTE_CONFIRMACION".equalsIgnoreCase(prior.operationState())
+                && !"RESULTADO_INCIERTO".equalsIgnoreCase(prior.operationState())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La operación no admite cancelación en su estado actual");
+        }
+        if (prior.providerOrderId() == null || prior.providerOrderId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La orden todavía no tiene identificador del proveedor; primero debe resolverse su creación idempotente");
+        }
+        String requestHash = digest(operationId + "|" + command.idempotencyKey().trim()
+                + "|" + command.reason().trim());
+        String providerKey = "point-cancel-" + digest(operationId + "|" + command.idempotencyKey().trim()).substring(0, 48);
+        if (prior.cancelIdempotencyKey() != null) {
+            if (!requestHash.equals(prior.cancelPayloadHash())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La cancelación ya fue solicitada con otra clave o motivo");
+            }
+            return prior.withProviderCancelKey(prior.cancelIdempotencyKey());
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET cancel_idempotency_key = ?, cancel_payload_hash = ?,
+                       cancel_requested_en = now(), cancel_reason = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, providerKey, requestHash, command.reason().trim(), prior.terminalOperationId());
+        audit(actor.userId(), "CANCELACION_POINT_SOLICITADA", prior.saleId());
+        return prior.withProviderCancelKey(providerKey);
+    }
+
+    private void saveCancelResponse(UUID operationId, PointOrderGateway.PointOrder response) {
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET cancel_response_saneada = jsonb_build_object(
+                           'id', ?, 'status', ?, 'statusDetail', ?),
+                       actualizado_en = now()
+                 WHERE id = (SELECT terminal_operacion_id
+                               FROM dimension_tech.operaciones_pago WHERE id = ?)
+                """, response.id(), response.status(), response.statusDetail(), operationId);
+    }
+
+    private void markCancelUncertain(UUID operationId) {
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET actualizado_en = now()
+                 WHERE id = (SELECT terminal_operacion_id
+                               FROM dimension_tech.operaciones_pago WHERE id = ?)
+                """, operationId);
+    }
+
+    private StartResult reconcile(Intent intent) {
+        try {
+            PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId());
+            if (current == null || !intent.providerOrderId().equals(current.id())) {
+                throw new IllegalStateException("La consulta de Point no devolvió la orden persistida");
+            }
+            if ("processed".equalsIgnoreCase(current.status())
+                    && "accredited".equalsIgnoreCase(current.statusDetail())) {
+                settlement.confirm(intent.operationId(), properties.accountReference(), current);
+                return result(intent, "CONFIRMADA");
+            }
+            if (settlement.resolveFinalNonPayment(intent.operationId(), properties.accountReference(), current)) {
+                return result(intent, "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
+            }
+            return result(intent, "PENDIENTE_CONFIRMACION");
+        } catch (RuntimeException failure) {
+            log.warn("No se pudo conciliar la operación Point {}; se conserva el resultado incierto",
+                    intent.operationId(), failure);
+            tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
+            return result(intent, "RESULTADO_INCIERTO");
+        }
+    }
+
+    private Intent persistIntent(SessionUser actor, StartCommand command) {
+        validate(command);
+        String key = command.idempotencyKey().trim();
+        String payloadHash = payloadHash(command);
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
+
+        List<Intent> prior = jdbc.query("""
+                SELECT op.id, sale.id AS sale_id, sale.caja_sesion_id, op.importe, op.moneda,
+                       op.referencia_interna, op.clave_idempotencia, terminal.terminal_id_externo,
+                       terminal.orden_externa_id, sale.estado, op.estado AS operation_state
+                  FROM dimension_tech.ventas sale
+                  JOIN dimension_tech.operaciones_pago op ON op.venta_id = sale.id
+                  JOIN dimension_tech.terminal_operaciones terminal
+                    ON terminal.id = op.terminal_operacion_id
+                 WHERE sale.idempotencia = ?
+                """, (rs, n) -> new Intent(rs.getObject("id", UUID.class),
+                rs.getBigDecimal("importe"), rs.getString("moneda").trim(),
+                rs.getString("referencia_interna"), rs.getString("clave_idempotencia"),
+                rs.getString("terminal_id_externo"), rs.getString("orden_externa_id"),
+                rs.getObject("sale_id", UUID.class), rs.getObject("caja_sesion_id", UUID.class),
+                rs.getString("estado"), rs.getString("operation_state")), key);
+        if (!prior.isEmpty()) {
+            Intent existing = prior.get(0);
+            UUID existingBranch = jdbc.queryForObject(
+                    "SELECT sucursal_id FROM dimension_tech.ventas WHERE id = ?",
+                    UUID.class, existing.saleId());
+            auth.requirePermission(actor, "ventas.crear", existingBranch);
+            String storedHash = jdbc.queryForObject(
+                    "SELECT payload_hash FROM dimension_tech.ventas WHERE idempotencia = ?",
+                    String.class, key);
+            if (!payloadHash.equals(storedHash)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La clave de idempotencia ya fue usada con otros datos");
+            }
+            if ("ANULADA".equalsIgnoreCase(existing.saleState())
+                    || "CANCELADA".equalsIgnoreCase(existing.operationState())
+                    || "RECHAZADA".equalsIgnoreCase(existing.operationState())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La operación Point ya fue cancelada o rechazada y no puede reintentarse");
+            }
+            return existing;
+        }
+
+        CashScope cash = jdbc.query("""
+                SELECT s.caja_id, s.estado, s.moneda, c.sucursal_id
+                  FROM dimension_tech.caja_sesiones s
+                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
+                 WHERE s.id = ? FOR UPDATE OF s
+                """, (rs, n) -> new CashScope(rs.getObject("caja_id", UUID.class),
+                rs.getString("estado"), rs.getString("moneda").trim(),
+                rs.getObject("sucursal_id", UUID.class)), command.cashSessionId())
+                .stream().findFirst().orElseThrow(() ->
+                        new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesión de caja no encontrada"));
+        auth.requirePermission(actor, "ventas.crear", cash.branchId());
+        if (!"ABIERTA".equalsIgnoreCase(cash.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión de caja no está abierta");
+        }
+        Integer warehouse = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.depositos
+                 WHERE id = ? AND sucursal_id = ? AND activo = true
+                """, Integer.class, command.warehouseId(), cash.branchId());
+        if (warehouse == null || warehouse == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El depósito no pertenece a la sucursal o está inactivo");
+        }
+        UUID employeeId = jdbc.query("""
+                SELECT e.id FROM dimension_tech.usuarios u
+                  JOIN dimension_tech.empleados e ON e.id = u.empleado_id
+                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO'
+                   AND e.fecha_egreso IS NULL AND upper(e.estado_laboral) = 'ACTIVO'
+                """, (rs, n) -> rs.getObject(1, UUID.class), actor.userId())
+                .stream().findFirst().orElseThrow(() ->
+                        new ResponseStatusException(HttpStatus.FORBIDDEN, "El vendedor debe ser un empleado vigente"));
+        Integer customer = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.clientes
+                 WHERE id = ? AND upper(estado) = 'ACTIVO'
+                """, Integer.class, command.customerId());
+        if (customer == null || customer == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cliente inexistente o inactivo");
+        }
+
+        PaymentConfig payment = jdbc.query("""
+                SELECT m.id, m.proveedor, m.requiere_confirmacion, m.activo, mpc.cuenta_tesoreria_id
+                  FROM dimension_tech.medios_pago m
+                  JOIN dimension_tech.medios_pago_cuentas mpc ON mpc.medio_pago_id = m.id
+                  JOIN dimension_tech.tesoreria_cuentas tc ON tc.id = mpc.cuenta_tesoreria_id
+                 WHERE m.id = ? AND m.activo = true AND mpc.sucursal_id = ?
+                   AND mpc.moneda = ? AND mpc.activo = true AND tc.activa = true
+                   AND tc.moneda = mpc.moneda
+                   AND (tc.sucursal_id IS NULL OR tc.sucursal_id = mpc.sucursal_id)
+                """, (rs, n) -> new PaymentConfig(rs.getObject("id", UUID.class),
+                rs.getString("proveedor"), rs.getBoolean("requiere_confirmacion"),
+                rs.getBoolean("activo"), rs.getObject("cuenta_tesoreria_id", UUID.class)),
+                command.paymentMethodId(), cash.branchId(), cash.currency())
+                .stream().findFirst().orElseThrow(() ->
+                        new ResponseStatusException(HttpStatus.CONFLICT,
+                                "El medio Point no tiene una cuenta de tesorería activa para esta sucursal y moneda"));
+        if (!payment.requiresConfirmation() || !"MERCADO_PAGO".equalsIgnoreCase(payment.provider())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El medio seleccionado no es un medio Mercado Pago Point que requiera confirmación");
+        }
+
+        List<Terminal> terminal = jdbc.query("""
+                SELECT it.id, it.terminal_id_externo, ci.cuenta_externa_ref
+                  FROM dimension_tech.integraciones_terminales it
+                  JOIN dimension_tech.configuracion_integraciones ci
+                    ON ci.id = it.configuracion_integracion_id
+                 WHERE it.sucursal_id = ? AND it.caja_id = ? AND it.activo = true
+                   AND upper(ci.proveedor) = 'MERCADO_PAGO'
+                   AND upper(ci.producto) = 'POINT'
+                   AND lower(ci.ambiente) IN ('prueba','sandbox')
+                   AND upper(ci.estado) IN ('ACTIVO','ACTIVA')
+                   AND ci.cuenta_externa_ref = ?
+                """, (rs, n) -> new Terminal(rs.getObject("id", UUID.class),
+                rs.getString("terminal_id_externo"), rs.getString("cuenta_externa_ref")),
+                cash.branchId(), cash.boxId(), properties.accountReference());
+        if (terminal.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Debe existir una única terminal Point de prueba activa y vinculada a esta caja");
+        }
+        Terminal selectedTerminal = terminal.get(0);
+        List<PricedLine> lines = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (LineInput line : command.lines()) {
+            Product product = jdbc.query("""
+                    SELECT id, sku, nombre, precio_venta_actual, costo_referencia_actual,
+                           moneda_precio_venta, controla_stock
+                      FROM dimension_tech.productos
+                     WHERE id = ? AND upper(estado) = 'ACTIVO'
+                    """, (rs, n) -> new Product(rs.getObject("id", UUID.class),
+                    rs.getString("sku"), rs.getString("nombre"),
+                    rs.getBigDecimal("precio_venta_actual"), rs.getBigDecimal("costo_referencia_actual"),
+                    rs.getString("moneda_precio_venta").trim(), rs.getBoolean("controla_stock")),
+                    line.productId()).stream().findFirst().orElseThrow(() ->
+                    new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto inexistente o inactivo"));
+            if (product.price() == null || product.cost() == null || product.sku() == null
+                    || !cash.currency().equals(product.currency())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "El producto necesita SKU, costo y precio en la moneda de la caja");
+            }
+            BigDecimal lineTotal = line.quantity().multiply(product.price()).setScale(2, RoundingMode.HALF_UP);
+            lines.add(new PricedLine(product, line.quantity(), lineTotal));
+            total = total.add(lineTotal);
+        }
+        if (total.signum() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El total debe ser mayor a cero");
+
+        UUID saleId = UUID.randomUUID();
+        String saleNumber = "V-" + saleId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        String providerKey = "point-" + digest(key).substring(0, 58);
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.ventas
+                    (id, numero_venta, sucursal_id, caja_id, caja_sesion_id, cliente_id,
+                     vendedor_id, estado, moneda, subtotal, descuentos, impuestos, total,
+                     creado_en, idempotencia, payload_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDIENTE_PAGO', ?, ?, 0, 0, ?, ?, ?, ?)
+                """, saleId, saleNumber, cash.branchId(), cash.boxId(), command.cashSessionId(),
+                command.customerId(), employeeId, cash.currency(), total, total,
+                Timestamp.from(now), key, payloadHash);
+
+        UUID documentId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.documentos_cuenta_corriente
+                    (id, tipo, cliente_id, venta_id, numero_documento, creado_por,
+                     fecha_emision, importe_original, moneda, estado, creado_en)
+                VALUES (?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?)
+                """, documentId, command.customerId(), saleId, saleNumber, actor.userId(),
+                LocalDate.now(), total, cash.currency(), Timestamp.from(now));
+
+        int lineNumber = 0;
+        for (PricedLine line : lines) {
+            UUID detailId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ventas_detalles
+                        (id, venta_id, producto_id, deposito_id, descripcion_snapshot, sku_snapshot,
+                         cantidad, costo_unitario_snapshot, precio_unitario, descuento_unitario,
+                         impuesto_unitario, subtotal)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                    """, detailId, saleId, line.product().id(), command.warehouseId(),
+                    line.product().name(), line.product().sku(), line.quantity(),
+                    line.product().cost(), line.product().price(), line.subtotal());
+            if (line.product().controlsStock()) {
+                reserveStock(actor.userId(), saleId, detailId, command.warehouseId(), line);
+            }
+            lineNumber++;
+        }
+
+        UUID terminalOperationId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.terminal_operaciones
+                    (id, integracion_terminal_id, proveedor, ambiente, terminal_id_externo,
+                     referencia_externa, clave_idempotencia, importe, moneda, estado,
+                     solicitado_en, actualizado_en, request_saneado, venta_id, caja_sesion_id)
+                VALUES (?, ?, 'MERCADO_PAGO', 'prueba', ?, ?, ?, ?, ?, 'PENDIENTE_CONFIRMACION',
+                        ?, ?, jsonb_build_object('amount', ?, 'currency', ?, 'externalReference', ?, 'terminalId', ?), ?, ?)
+                """, terminalOperationId, selectedTerminal.id(), selectedTerminal.terminalId(),
+                saleNumber, providerKey, total, cash.currency(), Timestamp.from(now), Timestamp.from(now),
+                total.toPlainString(), cash.currency(), saleNumber, selectedTerminal.terminalId(),
+                saleId, command.cashSessionId());
+        jdbc.update("""
+                INSERT INTO dimension_tech.operaciones_pago
+                    (id, tipo_operacion, estado, medio_pago_id, cuenta_tesoreria_id,
+                     terminal_operacion_id, proveedor, ambiente, cuenta_proveedor_ref,
+                     referencia_interna, clave_idempotencia, importe, moneda, iniciado_en,
+                     creado_por, creado_en, actualizado_en, venta_id, caja_sesion_id)
+                VALUES (?, 'COBRO_VENTA', 'PENDIENTE_CONFIRMACION', ?, ?, ?, 'MERCADO_PAGO',
+                        'prueba', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, operationId, payment.id(), payment.treasuryAccountId(), terminalOperationId,
+                selectedTerminal.accountReference(), saleNumber, providerKey, total, cash.currency(),
+                Timestamp.from(now), actor.userId(), Timestamp.from(now), Timestamp.from(now),
+                saleId, command.cashSessionId());
+        audit(actor.userId(), "VENTA_POINT_PENDIENTE", saleId);
+        return new Intent(operationId, total, cash.currency(), saleNumber, providerKey,
+                selectedTerminal.terminalId(), null, saleId, command.cashSessionId(), "PENDIENTE_PAGO", "PENDIENTE_CONFIRMACION");
+    }
+
+    private void reserveStock(UUID actorId, UUID saleId, UUID detailId, UUID warehouseId, PricedLine line) {
+        List<Stock> stocks = jdbc.query("""
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                       cantidad_disponible, version
+                  FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
+                """, (rs, n) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
+                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
+                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")),
+                line.product().id(), warehouseId);
+        if (stocks.isEmpty() || stocks.get(0).available().compareTo(line.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock disponible insuficiente");
+        }
+        Stock stock = stocks.get(0);
+        BigDecimal reserved = stock.reserved().add(line.quantity());
+        BigDecimal available = stock.physical().subtract(reserved).subtract(stock.blocked());
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_existencias
+                   SET cantidad_reservada = ?, cantidad_disponible = ?,
+                       actualizado_en = now(), version = version + 1
+                 WHERE producto_id = ? AND deposito_id = ? AND version = ?
+                """, reserved, available, line.product().id(), warehouseId, stock.version());
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió; reintentá la operación");
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_reservas
+                    (id, producto_id, deposito_id, cantidad, venta_id, venta_detalle_id, estado,
+                     reservada_por, reservada_en, idempotencia)
+                VALUES (?, ?, ?, ?, ?, ?, 'activa', ?, now(), ?)
+                """, UUID.randomUUID(), line.product().id(), warehouseId, line.quantity(),
+                saleId, detailId, actorId, "point-res-" + saleId + "-" + detailId);
+    }
+
+    private void attachOrder(Intent intent, PointOrderGateway.PointOrder order) {
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET orden_externa_id = ?, estado = 'PENDIENTE_CONFIRMACION',
+                       response_saneada = jsonb_build_object('id', ?, 'status', ?, 'statusDetail', ?),
+                       actualizado_en = now()
+                 WHERE id = (SELECT terminal_operacion_id FROM dimension_tech.operaciones_pago WHERE id = ?)
+                """, order.id(), order.id(), order.status(), order.statusDetail(), intent.operationId());
+        jdbc.update("""
+                UPDATE dimension_tech.operaciones_pago
+                   SET id_externo = ?, estado = 'PENDIENTE_CONFIRMACION', actualizado_en = now()
+                 WHERE id = ?
+                """, order.id(), intent.operationId());
+    }
+
+    private void markUncertain(UUID operationId) {
+        jdbc.update("""
+                UPDATE dimension_tech.operaciones_pago
+                   SET estado = 'RESULTADO_INCIERTO', actualizado_en = now()
+                 WHERE id = ? AND estado = 'PENDIENTE_CONFIRMACION'
+                """, operationId);
+        jdbc.update("""
+                UPDATE dimension_tech.terminal_operaciones
+                   SET estado = 'RESULTADO_INCIERTO', actualizado_en = now()
+                 WHERE id = (SELECT terminal_operacion_id FROM dimension_tech.operaciones_pago WHERE id = ?)
+                   AND orden_externa_id IS NULL
+                """, operationId);
+    }
+
+    private void requireSandbox() {
+        if (properties == null || !properties.enabled() || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.accountReference() == null || properties.accountReference().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Mercado Pago Point no está habilitado en ambiente de prueba");
+        }
+    }
+
+    private void validate(StartCommand command) {
+        if (command == null || command.cashSessionId() == null || command.warehouseId() == null
+                || command.customerId() == null || command.paymentMethodId() == null
+                || command.lines() == null || command.lines().isEmpty()
+                || command.idempotencyKey() == null || command.idempotencyKey().isBlank()
+                || command.idempotencyKey().trim().length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Faltan datos obligatorios para iniciar el cobro Point");
+        }
+        for (LineInput line : command.lines()) {
+            if (line == null || line.productId() == null || line.quantity() == null
+                    || line.quantity().signum() <= 0 || line.quantity().scale() > 4) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada renglón requiere producto y cantidad válida");
+            }
+        }
+    }
+
+    private String payloadHash(StartCommand command) {
+        StringBuilder raw = new StringBuilder().append(command.cashSessionId()).append('|')
+                .append(command.warehouseId()).append('|').append(command.customerId()).append('|')
+                .append(command.paymentMethodId());
+        command.lines().forEach(line -> raw.append('|').append(line.productId()).append(':')
+                .append(line.quantity().stripTrailingZeros().toPlainString()));
+        return digest(raw.toString());
+    }
+
+    private String digest(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception ex) {
+            throw new IllegalStateException("No se pudo generar la huella de idempotencia", ex);
+        }
+    }
+
+    private void audit(UUID actor, String action, UUID saleId) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, ?, 'VENTAS', 'ventas', ?, 'EXITO', now())
+                """, UUID.randomUUID(), actor, action, saleId);
+    }
+
+    private StartResult result(Intent intent, String state) {
+        return new StartResult(intent.saleId(), intent.operationId(), intent.externalReference(),
+                intent.providerOrderId(), intent.amount(), intent.currency(), state);
+    }
+
+    private record CashScope(UUID boxId, String state, String currency, UUID branchId) {}
+    private record PaymentConfig(UUID id, String provider, boolean requiresConfirmation,
+                                 boolean active, UUID treasuryAccountId) {}
+    private record Terminal(UUID id, String terminalId, String accountReference) {}
+    private record Product(UUID id, String sku, String name, BigDecimal price, BigDecimal cost,
+                           String currency, boolean controlsStock) {}
+    private record PricedLine(Product product, BigDecimal quantity, BigDecimal subtotal) {}
+    private record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
+                         BigDecimal available, long version) {}
+    private record Intent(UUID operationId, BigDecimal amount, String currency, String externalReference,
+                          String providerIdempotencyKey, String terminalId, String providerOrderId,
+                          UUID saleId, UUID cashSessionId, String saleState, String operationState) {
+        Intent withOrder(String id) { return new Intent(operationId, amount, currency, externalReference,
+                providerIdempotencyKey, terminalId, id, saleId, cashSessionId, saleState, operationState); }
+    }
+    private record CancelIntent(UUID operationId, String operationState, String provider,
+            String environment, String accountReference, String providerOrderId,
+            UUID terminalOperationId, String cancelIdempotencyKey, String cancelPayloadHash,
+            UUID saleId, UUID branchId, String providerCancelKey) {
+        CancelIntent(UUID operationId, String operationState, String provider, String environment,
+                String accountReference, String providerOrderId, UUID terminalOperationId,
+                String cancelIdempotencyKey, String cancelPayloadHash, UUID saleId, UUID branchId) {
+            this(operationId, operationState, provider, environment, accountReference, providerOrderId,
+                    terminalOperationId, cancelIdempotencyKey, cancelPayloadHash, saleId, branchId,
+                    cancelIdempotencyKey);
+        }
+        CancelIntent withProviderCancelKey(String key) {
+            return new CancelIntent(operationId, operationState, provider, environment, accountReference,
+                    providerOrderId, terminalOperationId, cancelIdempotencyKey, cancelPayloadHash,
+                    saleId, branchId, key);
+        }
+    }
+    public record CancelCommand(String idempotencyKey, String reason) {}
+    public record CancelResult(UUID operationId, String providerOrderId, String state) {}
+    public record LineInput(UUID productId, BigDecimal quantity) {}
+    public record StartCommand(UUID cashSessionId, UUID warehouseId, UUID customerId,
+                               UUID paymentMethodId, String idempotencyKey, List<LineInput> lines) {}
+    public record StartResult(UUID saleId, UUID operationId, String externalReference,
+                              String providerOrderId, BigDecimal amount, String currency, String state) {}
+}

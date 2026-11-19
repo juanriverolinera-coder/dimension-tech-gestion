@@ -1,0 +1,95 @@
+package ar.com.dimensiontech.gestion.integrations.mercadopago;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Point terminal discovery and administrator-only sandbox box assignment. */
+@RestController
+@RequestMapping("/api/v1/point-terminals")
+public class PointTerminalController {
+    private final PointTerminalDiscoveryService terminals;
+    private final PointTerminalAssignmentService assignments;
+    private final AuthService auth;
+
+    public PointTerminalController(PointTerminalDiscoveryService terminals,
+            PointTerminalAssignmentService assignments, AuthService auth) {
+        this.terminals = terminals;
+        this.assignments = assignments;
+        this.auth = auth;
+    }
+
+    @GetMapping
+    public PointTerminalDiscoveryService.TerminalPage list(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(defaultValue = "0") int offset,
+            @RequestParam(defaultValue = "50") int limit) {
+        AuthService.SessionUser actor = auth.authenticate(bearer(authorization));
+        auth.requireAdministrator(actor);
+        return terminals.list(offset, limit);
+    }
+
+    @GetMapping("/assignments")
+    public java.util.List<PointTerminalAssignmentService.Assignment> assignments(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return assignments.listAssignments(auth.authenticate(bearer(authorization)));
+    }
+
+    @PostMapping("/{terminalId}/link")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PointTerminalAssignmentService.Assignment link(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String terminalId,
+            @Valid @RequestBody LinkTerminalRequest request) {
+        AuthService.SessionUser actor = auth.authenticate(bearer(authorization));
+        auth.requireAdministrator(actor);
+        PointTerminalDiscoveryService.Terminal terminal = findDiscoveredTerminal(terminalId);
+        return assignments.link(actor,
+                new PointTerminalAssignmentService.LinkCommand(request.branchId(), request.boxId()), terminal);
+    }
+
+    @DeleteMapping("/{terminalId}/link")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unlink(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable String terminalId) {
+        assignments.unlink(auth.authenticate(bearer(authorization)), terminalId);
+    }
+
+    private PointTerminalDiscoveryService.Terminal findDiscoveredTerminal(String terminalId) {
+        if (terminalId == null || terminalId.isBlank() || terminalId.length() > 128) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Identificador de terminal inválido");
+        }
+        int offset = 0;
+        while (offset < 5000) {
+            PointTerminalDiscoveryService.TerminalPage page = terminals.list(offset, 50);
+            for (PointTerminalDiscoveryService.Terminal terminal : page.terminals()) {
+                if (terminalId.equals(terminal.id())) return terminal;
+            }
+            offset += page.terminals().size();
+            if (page.terminals().isEmpty() || page.terminals().size() < 50) break;
+        }
+        throw new org.springframework.web.server.ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "La terminal no figura en el listado actual de Mercado Pago");
+    }
+
+    private String bearer(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        return authorization.substring(7).trim();
+    }
+
+    public record LinkTerminalRequest(@NotNull UUID branchId, @NotNull UUID boxId) {}
+}

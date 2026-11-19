@@ -1,0 +1,55 @@
+package ar.com.dimensiontech.gestion.integrations.arca;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+
+class ArcaWsaaClientTest {
+    @Test
+    void buildsTicketRequestWithTenMinuteWindowAndWsfeService() {
+        Instant now = Instant.parse("2026-11-18T15:00:00Z");
+        String tra = ArcaWsaaClient.buildLoginTicketRequest("wsfe", now);
+
+        assertTrue(tra.contains("<service>wsfe</service>"));
+        assertTrue(tra.contains("<generationTime>2026-11-18T11:50:00</generationTime>"));
+        assertTrue(tra.contains("<expirationTime>2026-11-18T12:10:00</expirationTime>"));
+        assertTrue(tra.contains("<uniqueId>1795014000</uniqueId>"));
+    }
+
+    @Test
+    void parsesSoapLoginCmsReturnAndTicketExpiration() throws Exception {
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><loginCmsResponse>
+                    <loginCmsReturn><![CDATA[
+                      <loginTicketResponse version="1.0">
+                        <header><expirationTime>2026-11-19T01:00:00.000-03:00</expirationTime></header>
+                        <credentials><token>token-test</token><sign>sign-test</sign></credentials>
+                      </loginTicketResponse>
+                    ]]></loginCmsReturn>
+                  </loginCmsResponse></soap:Body>
+                </soap:Envelope>
+                """;
+
+        ArcaWsaaClient.Ticket ticket = ArcaWsaaClient.parseTicket(response);
+
+        assertEquals("token-test", ticket.token());
+        assertEquals("sign-test", ticket.sign());
+        assertEquals(Instant.parse("2026-11-19T04:00:00Z"), ticket.expiresAt());
+    }
+
+    @Test
+    void rejectsMalformedOrIncompleteTicket() {
+        assertThrows(Exception.class, () -> ArcaWsaaClient.parseTicket("<Envelope/>"));
+    }
+
+    @Test
+    void wrapsCmsInSoapLoginCmsRequest() {
+        String soap = ArcaWsaaClient.soapRequest("-----BEGIN CMS-----\nabc\n-----END CMS-----");
+        assertTrue(soap.contains("<wsaa:loginCms>"));
+        assertTrue(soap.contains("<wsaa:in0><![CDATA[-----BEGIN CMS-----"));
+    }
+}

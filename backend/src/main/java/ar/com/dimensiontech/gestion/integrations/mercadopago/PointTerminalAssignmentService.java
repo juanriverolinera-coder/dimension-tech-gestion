@@ -1,0 +1,182 @@
+package ar.com.dimensiontech.gestion.integrations.mercadopago;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Administrative, sandbox-only association between a provider-discovered Point and a local cash box. */
+@Service
+public class PointTerminalAssignmentService {
+    private final JdbcTemplate jdbc;
+    private final AuthService auth;
+    private final IntegrationProperties.MercadoPago properties;
+
+    public PointTerminalAssignmentService(JdbcTemplate jdbc, AuthService auth, IntegrationProperties properties) {
+        this.jdbc = jdbc;
+        this.auth = auth;
+        this.properties = properties.mercadoPago();
+    }
+
+    @Transactional
+    public Assignment link(SessionUser actor, LinkCommand command,
+            PointTerminalDiscoveryService.Terminal discovered) {
+        auth.requireAdministrator(actor);
+        requireSandbox();
+        if (command == null || command.branchId() == null || command.boxId() == null
+                || discovered == null || discovered.id() == null || discovered.id().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sucursal, caja y terminal descubierta son obligatorias");
+        }
+
+        List<Integration> integrations = jdbc.query("""
+                SELECT id, cuenta_externa_ref
+                  FROM dimension_tech.configuracion_integraciones
+                 WHERE upper(proveedor) = 'MERCADO_PAGO'
+                   AND upper(producto) = 'POINT'
+                   AND lower(ambiente) IN ('prueba','sandbox')
+                   AND upper(estado) IN ('ACTIVO','ACTIVA')
+                   AND cuenta_externa_ref = ?
+                """, (rs, n) -> new Integration(rs.getObject("id", UUID.class),
+                        rs.getString("cuenta_externa_ref")), properties.accountReference());
+        if (integrations.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Debe existir una única configuración Mercado Pago Point activa en sandbox para esta cuenta");
+        }
+        Integration integration = integrations.get(0);
+
+        Integer boxMatches = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.cajas
+                 WHERE id = ? AND sucursal_id = ? AND upper(estado) IN ('ACTIVA','ACTIVO')
+                """, Integer.class, command.boxId(), command.branchId());
+        if (boxMatches == null || boxMatches != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La caja no existe, no está activa o no pertenece a la sucursal indicada");
+        }
+
+        Integer existing = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.integraciones_terminales
+                 WHERE configuracion_integracion_id = ? AND terminal_id_externo = ? AND activo = true
+                """, Integer.class, integration.id(), discovered.id());
+        if (existing != null && existing > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La terminal ya está vinculada a una caja. Desvinculala antes de reasignarla");
+        }
+        Integer boxOccupied = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.integraciones_terminales
+                 WHERE caja_id = ? AND activo = true
+                """, Integer.class, command.boxId());
+        if (boxOccupied != null && boxOccupied > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La caja ya tiene una terminal activa. Desvinculala antes de asignar otra");
+        }
+
+        UUID id = UUID.randomUUID();
+        try {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.integraciones_terminales
+                        (id, configuracion_integracion_id, sucursal_id, caja_id,
+                         terminal_id_externo, pos_id_externo, store_id_externo,
+                         modelo, operating_mode, estado_vinculacion, verificado_en, activo)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'VERIFICADA', now(), true)
+                    """, id, integration.id(), command.branchId(), command.boxId(),
+                    discovered.id(), discovered.posId(), discovered.storeId(),
+                    discovered.model(), discovered.operatingMode());
+        } catch (DuplicateKeyException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La terminal o la caja fue vinculada por otra operación concurrente");
+        }
+        audit(actor.userId(), "POINT_TERMINAL_VINCULADA", id, command.branchId(), command.boxId());
+        return new Assignment(id, command.branchId(), command.boxId(), discovered.id(),
+                discovered.model(), discovered.operatingMode(), "VERIFICADA", true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Assignment> listAssignments(SessionUser actor) {
+        auth.requireAdministrator(actor);
+        requireSandbox();
+        return jdbc.query("""
+                SELECT it.id, it.sucursal_id, it.caja_id, it.terminal_id_externo,
+                       it.modelo, it.operating_mode, it.estado_vinculacion, it.activo
+                  FROM dimension_tech.integraciones_terminales it
+                  JOIN dimension_tech.configuracion_integraciones ci
+                    ON ci.id = it.configuracion_integracion_id
+                 WHERE it.activo = true
+                   AND upper(ci.proveedor) = 'MERCADO_PAGO'
+                   AND upper(ci.producto) = 'POINT'
+                   AND lower(ci.ambiente) IN ('prueba','sandbox')
+                   AND ci.cuenta_externa_ref = ?
+                 ORDER BY it.sucursal_id, it.caja_id
+                """, (rs, n) -> new Assignment(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getObject("caja_id", UUID.class),
+                rs.getString("terminal_id_externo"), rs.getString("modelo"),
+                rs.getString("operating_mode"), rs.getString("estado_vinculacion"),
+                rs.getBoolean("activo")), properties.accountReference());
+    }
+
+    @Transactional
+    public void unlink(SessionUser actor, String externalTerminalId) {
+        auth.requireAdministrator(actor);
+        requireSandbox();
+        if (externalTerminalId == null || externalTerminalId.isBlank() || externalTerminalId.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Identificador de terminal inválido");
+        }
+        List<LinkedTerminal> rows = jdbc.query("""
+                SELECT it.id, it.sucursal_id, it.caja_id
+                  FROM dimension_tech.integraciones_terminales it
+                  JOIN dimension_tech.configuracion_integraciones ci
+                    ON ci.id = it.configuracion_integracion_id
+                 WHERE it.terminal_id_externo = ? AND it.activo = true
+                   AND upper(ci.proveedor) = 'MERCADO_PAGO'
+                   AND upper(ci.producto) = 'POINT'
+                   AND lower(ci.ambiente) IN ('prueba','sandbox')
+                   AND ci.cuenta_externa_ref = ?
+                 FOR UPDATE OF it
+                """, (rs, n) -> new LinkedTerminal(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getObject("caja_id", UUID.class)),
+                externalTerminalId, properties.accountReference());
+        if (rows.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No existe una vinculación activa para esa terminal");
+        }
+        LinkedTerminal linked = rows.get(0);
+        jdbc.update("""
+                UPDATE dimension_tech.integraciones_terminales
+                   SET activo = false, estado_vinculacion = 'DESVINCULADA'
+                 WHERE id = ? AND activo = true
+                """, linked.id());
+        audit(actor.userId(), "POINT_TERMINAL_DESVINCULADA", linked.id(),
+                linked.branchId(), linked.boxId());
+    }
+
+    private void requireSandbox() {
+        if (properties == null || !properties.enabled()
+                || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.accountReference() == null || properties.accountReference().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "La vinculación de terminales solo está habilitada con una cuenta Point configurada en sandbox");
+        }
+    }
+
+    private void audit(UUID actor, String action, UUID entityId, UUID branchId, UUID boxId) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id,
+                     resultado, motivo, datos_despues, ocurrido_en)
+                VALUES (?, ?, ?, 'INTEGRACIONES', 'integraciones_terminales', ?,
+                        'EXITO', 'Configuración administrativa Point sandbox',
+                        jsonb_build_object('sucursalId', ?, 'cajaId', ?), now())
+                """, UUID.randomUUID(), actor, action, entityId, branchId, boxId);
+    }
+
+    public record LinkCommand(UUID branchId, UUID boxId) {}
+    public record Assignment(UUID id, UUID branchId, UUID boxId, String terminalId,
+            String model, String operatingMode, String state, boolean active) {}
+    private record Integration(UUID id, String accountReference) {}
+    private record LinkedTerminal(UUID id, UUID branchId, UUID boxId) {}
+}

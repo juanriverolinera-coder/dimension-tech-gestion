@@ -1,0 +1,70 @@
+package ar.com.dimensiontech.gestion.integrations.mercadopago;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/point-payments")
+public class PointPosController {
+    private final PointPosService pointPos;
+    private final AuthService auth;
+
+    public PointPosController(PointPosService pointPos, AuthService auth) {
+        this.pointPos = pointPos;
+        this.auth = auth;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public PointPosService.StartResult start(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody StartPointPaymentRequest request) {
+        return pointPos.start(auth.authenticate(bearer(authorization)),
+                new PointPosService.StartCommand(request.cashSessionId(), request.warehouseId(),
+                        request.customerId(), request.paymentMethodId(), request.idempotencyKey(),
+                        request.lines().stream().map(line ->
+                                new PointPosService.LineInput(line.productId(), line.quantity())).toList()));
+    }
+
+    @PostMapping("/{operationId}/cancel")
+    public PointPosService.CancelResult cancel(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @org.springframework.web.bind.annotation.PathVariable UUID operationId,
+            @Valid @RequestBody CancelPointPaymentRequest request) {
+        return pointPos.cancel(auth.authenticate(bearer(authorization)), operationId,
+                new PointPosService.CancelCommand(request.idempotencyKey(), request.reason()));
+    }
+
+    private String bearer(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        return authorization.substring(7).trim();
+    }
+
+    public record StartPointPaymentRequest(
+            @NotNull UUID cashSessionId,
+            @NotNull UUID warehouseId,
+            @NotNull UUID customerId,
+            @NotNull UUID paymentMethodId,
+            @NotBlank @Size(max = 128) String idempotencyKey,
+            @NotEmpty List<@Valid PointLineRequest> lines) {}
+
+    public record PointLineRequest(@NotNull UUID productId,
+                                   @NotNull @DecimalMin("0.0001") BigDecimal quantity) {}
+    public record CancelPointPaymentRequest(@NotBlank @Size(max = 128) String idempotencyKey,
+                                            @NotBlank @Size(max = 500) String reason) {}
+}

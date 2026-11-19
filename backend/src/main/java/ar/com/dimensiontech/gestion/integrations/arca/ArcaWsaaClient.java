@@ -1,0 +1,232 @@
+package ar.com.dimensiontech.gestion.integrations.arca;
+
+import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
+import ar.com.dimensiontech.gestion.integrations.SecretProvider;
+import java.io.ByteArrayInputStream;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.security.PrivateKey;
+import java.security.Security;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
+import org.bouncycastle.cert.jcajce.JcaCertStore;
+import org.bouncycastle.cms.CMSProcessableByteArray;
+import org.bouncycastle.cms.CMSSignedData;
+import org.bouncycastle.cms.CMSSignedDataGenerator;
+import org.bouncycastle.cms.SignerInfoGenerator;
+import org.bouncycastle.cms.jcajce.JcaSignerInfoGeneratorBuilder;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.operator.ContentSigner;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
+import org.bouncycastle.openssl.PEMKeyPair;
+import org.bouncycastle.openssl.PEMParser;
+import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.xml.sax.InputSource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+
+/**
+ * Sandbox-only WSAA client. It signs the LoginTicketRequest in CMS and keeps
+ * short-lived access tickets in memory; credentials and tickets are never logged or persisted.
+ */
+@Service
+public class ArcaWsaaClient {
+    private static final ZoneId AR_ZONE = ZoneId.of("America/Argentina/Buenos_Aires");
+    private static final DateTimeFormatter TRA_TIME = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+    private final RestClient http;
+    private final IntegrationProperties.Arca properties;
+    private final SecretProvider secrets;
+    private final ConcurrentHashMap<String, Ticket> tickets = new ConcurrentHashMap<>();
+    private final AtomicLong uniqueIds = new AtomicLong();
+
+    public ArcaWsaaClient(RestClient.Builder builder, IntegrationProperties integrationProperties,
+            SecretProvider secrets) {
+        this.properties = integrationProperties.arca();
+        this.secrets = secrets;
+        this.http = builder.build();
+    }
+
+    public synchronized Ticket accessTicket(String service) {
+        requireSandbox();
+        if (service == null || !service.matches("[a-z][a-z0-9_]{1,63}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Identificador de servicio ARCA inválido");
+        }
+        Ticket cached = tickets.get(service);
+        if (cached != null && cached.expiresAt().isAfter(Instant.now().plus(Duration.ofMinutes(5)))) {
+            return cached;
+        }
+        try {
+            String certificatePem = secrets.requireSecret(properties.certificateSecretReference());
+            String privateKeyPem = secrets.requireSecret(properties.privateKeySecretReference());
+            X509Certificate certificate = readCertificate(certificatePem);
+            PrivateKey privateKey = readPrivateKey(privateKeyPem);
+            Instant now = Instant.now();
+            long uniqueId = uniqueIds.updateAndGet(previous -> Math.max(now.getEpochSecond(), previous + 1));
+            String tra = buildLoginTicketRequest(service, now, uniqueId);
+            String cms = signCms(tra, certificate, privateKey);
+            String soap = soapRequest(cms);
+            String response = http.post().uri(properties.wsaaUrl())
+                    .contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
+                    .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
+                    .header("SOAPAction", "\"\"")
+                    .body(soap).retrieve().body(String.class);
+            Ticket ticket = parseTicket(response);
+            if (!ticket.expiresAt().isAfter(Instant.now())) {
+                throw new IllegalStateException("ARCA devolvió un ticket vencido");
+            }
+            tickets.put(service, ticket);
+            return ticket;
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            // Do not expose provider payloads, certificate material, key contents or SOAP faults to callers.
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "No se pudo obtener el ticket de acceso de ARCA en homologación");
+        }
+    }
+
+    private void requireSandbox() {
+        if (properties == null || !properties.enabled()
+                || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.wsaaUrl() == null || properties.wsaaUrl().isBlank()
+                || properties.certificateSecretReference() == null
+                || properties.privateKeySecretReference() == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "ARCA WSAA no está habilitado en ambiente de homologación");
+        }
+        String host = java.net.URI.create(properties.wsaaUrl()).getHost();
+        if (host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("homo")) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Se bloqueó la conexión: el endpoint configurado no corresponde a homologación");
+        }
+    }
+
+    static String buildLoginTicketRequest(String service, Instant now) {
+        return buildLoginTicketRequest(service, now, now.getEpochSecond());
+    }
+
+    static String buildLoginTicketRequest(String service, Instant now, long uniqueId) {
+        LocalDateTime localNow = LocalDateTime.ofInstant(now, AR_ZONE);
+        return "<loginTicketRequest version=\"1.0\"><header><uniqueId>" + uniqueId
+                + "</uniqueId><generationTime>" + TRA_TIME.format(localNow.minusMinutes(10))
+                + "</generationTime><expirationTime>" + TRA_TIME.format(localNow.plusMinutes(10))
+                + "</expirationTime></header><service>" + service
+                + "</service></loginTicketRequest>";
+    }
+
+    static String soapRequest(String cms) {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                + "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+                + "xmlns:wsaa=\"http://wsaa.view.sua.dvadac.desein.afip.gov\">"
+                + "<soapenv:Header/><soapenv:Body><wsaa:loginCms><wsaa:in0><![CDATA["
+                + cms + "]]></wsaa:in0></wsaa:loginCms></soapenv:Body></soapenv:Envelope>";
+    }
+
+    private String signCms(String tra, X509Certificate certificate, PrivateKey privateKey) throws Exception {
+        if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
+            Security.addProvider(new BouncyCastleProvider());
+        }
+        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA")
+                .setProvider(BouncyCastleProvider.PROVIDER_NAME).build(privateKey);
+        var digestProvider = new JcaDigestCalculatorProviderBuilder()
+                .setProvider(BouncyCastleProvider.PROVIDER_NAME).build();
+        SignerInfoGenerator signerInfo = new JcaSignerInfoGeneratorBuilder(digestProvider)
+                .build(signer, certificate);
+        CMSSignedDataGenerator generator = new CMSSignedDataGenerator();
+        generator.addSignerInfoGenerator(signerInfo);
+        generator.addCertificates(new JcaCertStore(List.of(certificate)));
+        CMSSignedData signed = generator.generate(
+                new CMSProcessableByteArray(tra.getBytes(StandardCharsets.UTF_8)), true);
+        String encoded = Base64.getMimeEncoder(64, new byte[] {'\n'})
+                .encodeToString(signed.getEncoded());
+        return "-----BEGIN CMS-----\n" + encoded + "\n-----END CMS-----";
+    }
+
+    private X509Certificate readCertificate(String pem) throws Exception {
+        byte[] bytes = pem.getBytes(StandardCharsets.UTF_8);
+        return (X509Certificate) CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(bytes));
+    }
+
+    private PrivateKey readPrivateKey(String pem) throws Exception {
+        try (PEMParser parser = new PEMParser(new StringReader(pem))) {
+            Object object = parser.readObject();
+            JcaPEMKeyConverter converter = new JcaPEMKeyConverter()
+                    .setProvider(BouncyCastleProvider.PROVIDER_NAME);
+            if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
+                Security.addProvider(new BouncyCastleProvider());
+            }
+            if (object instanceof PEMKeyPair pair) return converter.getKeyPair(pair).getPrivate();
+            if (object instanceof PrivateKeyInfo keyInfo) return converter.getPrivateKey(keyInfo);
+            throw new IllegalArgumentException("La referencia no contiene una clave privada PEM compatible");
+        }
+    }
+
+    static Ticket parseTicket(String soapResponse) throws Exception {
+        Document soap = parseXml(soapResponse);
+        Element returnNode = firstElementByLocalName(soap.getDocumentElement(), "loginCmsReturn");
+        if (returnNode == null) throw new IllegalStateException("Respuesta WSAA sin loginCmsReturn");
+        Document ticketXml = parseXml(returnNode.getTextContent().trim());
+        Element root = ticketXml.getDocumentElement();
+        Element credentials = firstElementByLocalName(root, "credentials");
+        Element expiration = firstElementByLocalName(root, "expirationTime");
+        if (credentials == null || expiration == null) throw new IllegalStateException("Ticket WSAA incompleto");
+        String token = childText(credentials, "token");
+        String sign = childText(credentials, "sign");
+        String expiry = expiration.getTextContent().trim();
+        Instant expiresAt;
+        try {
+            expiresAt = OffsetDateTime.parse(expiry).toInstant();
+        } catch (java.time.format.DateTimeParseException ex) {
+            expiresAt = LocalDateTime.parse(expiry).atZone(AR_ZONE).toInstant();
+        }
+        if (token.isBlank() || sign.isBlank()) throw new IllegalStateException("Credenciales WSAA vacías");
+        return new Ticket(token, sign, expiresAt);
+    }
+
+    static Document parseXml(String xml) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        return factory.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
+    }
+
+    static Element firstElementByLocalName(Element parent, String name) {
+        var nodes = parent.getElementsByTagNameNS("*", name);
+        if (nodes.getLength() > 0) return (Element) nodes.item(0);
+        var fallback = parent.getElementsByTagName(name);
+        return fallback.getLength() > 0 ? (Element) fallback.item(0) : null;
+    }
+
+    static String childText(Element parent, String name) {
+        Element child = firstElementByLocalName(parent, name);
+        return child == null ? "" : child.getTextContent().trim();
+    }
+
+    public record Ticket(String token, String sign, Instant expiresAt) {}
+}

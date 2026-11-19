@@ -123,6 +123,15 @@ public class CashService {
         SessionScope session = loadSessionForUpdate(sessionId);
         auth.requirePermission(actor, "caja.cerrar", session.branchId());
         if (!"ABIERTA".equals(session.state())) throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión ya está cerrada");
+        Integer pendingPointPayments = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.operaciones_pago
+                 WHERE caja_sesion_id = ? AND proveedor = 'MERCADO_PAGO'
+                   AND estado IN ('PENDIENTE_CONFIRMACION', 'RESULTADO_INCIERTO')
+                """, Integer.class, sessionId);
+        if (pendingPointPayments != null && pendingPointPayments > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede cerrar la caja: hay cobros Mercado Pago pendientes de resolución");
+        }
 
         UUID cashMethod = cashPaymentMethodId();
         java.util.Map<UUID, BigDecimal> expected = new java.util.LinkedHashMap<>();
