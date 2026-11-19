@@ -2,6 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import App from "./App";
 import { AuthProvider } from "./auth/AuthContext";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+function renderApp() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } }
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider><App /></AuthProvider>
+    </QueryClientProvider>
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -22,7 +34,7 @@ describe("inicio de sesión web", () => {
       }));
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<AuthProvider><App /></AuthProvider>);
+    renderApp();
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
