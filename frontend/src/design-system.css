@@ -42,3 +42,25 @@ form button:hover,.search-controls button:hover,.customer-form button:hover,.pri
 @media(max-width:1050px){.app-shell{grid-template-columns:220px minmax(0,1fr)}.workspace-page{padding:0 22px}.workstation-grid{grid-template-columns:1fr}}
 @media(max-width:850px){.workspace-page{margin:22px auto;padding:0 18px}.topbar{position:relative}.workstation-grid{grid-template-columns:1fr}.workstation-actions{grid-template-columns:1fr 1fr}}
 @media(max-width:520px){.workstation-actions{grid-template-columns:1fr}.workspace-heading{align-items:flex-start;flex-direction:column}.data-panel-heading{align-items:flex-start;flex-direction:column}}
+
+/* Refinamiento transversal de las pantallas operativas */
+.workspace-page{width:min(100% - 72px,1560px);margin:28px auto 40px}
+.workspace-heading{padding-bottom:18px;border-bottom:1px solid var(--dt-border);margin-bottom:22px}
+.workspace-heading h1{font-size:clamp(23px,2vw,29px);line-height:1.2}
+.workspace-heading .muted{max-width:760px}
+.data-panel,.search-bar,.customer-create{background:var(--dt-surface);border:1px solid var(--dt-border);border-radius:var(--dt-radius);box-shadow:var(--dt-shadow)}
+.data-panel{padding:20px;margin-top:16px}
+.data-panel h2{font-size:15px;letter-spacing:-.01em}
+.data-table thead th{background:#f7f9fc;color:#64748b}
+.data-table tbody tr:hover{background:#f8fbff}
+.data-table td{border-bottom-color:#edf1f6}
+.form-grid input,.form-grid select,.form-grid textarea,.search-controls input,.search-controls select,.payment-actions input,.payment-actions select,.data-panel textarea{border:1px solid #cfd9e6;border-radius:8px;background:#fff;color:var(--dt-ink)}
+.form-grid input:focus,.form-grid select:focus,.form-grid textarea:focus,.search-controls input:focus,.search-controls select:focus,.payment-actions input:focus,.payment-actions select:focus,.data-panel textarea:focus{border-color:var(--dt-blue);outline:3px solid #1769c21a}
+.module-tabs{gap:4px;border-bottom-color:var(--dt-border)}
+.module-tabs .tab{padding:12px 15px;color:#64748b}
+.module-tabs .tab.active{color:var(--dt-blue);border-bottom-color:var(--dt-blue)}
+.sale-summary>div{border-color:var(--dt-border);background:#f8fafc}
+.status-pill.active{background:var(--dt-positive-soft);color:var(--dt-positive)}
+button:disabled{cursor:not-allowed;opacity:.55}
+@media(max-width:850px){.workspace-page{width:auto;margin:20px 18px 32px}.data-panel{padding:16px}}
+@media(max-width:520px){.workspace-page{margin:16px 12px 28px}.workspace-heading{gap:12px}.data-panel-heading{gap:8px}.sale-summary{grid-template-columns:1fr}}
