@@ -32,6 +32,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ar.com.dimensiontech.gestion.data.remote.NetworkModule
+import ar.com.dimensiontech.gestion.data.remote.OperationsApi
+import ar.com.dimensiontech.gestion.ui.CustomerScreen
+import ar.com.dimensiontech.gestion.ui.EquipmentScreen
+import ar.com.dimensiontech.gestion.ui.OrderIntakeScreen
 import ar.com.dimensiontech.gestion.data.repository.AuthRepository
 import ar.com.dimensiontech.gestion.data.session.TokenStore
 import ar.com.dimensiontech.gestion.ui.AuthUiState
@@ -47,7 +51,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
-                    AuthApplication(authViewModel)
+                    AuthApplication(authViewModel, NetworkModule.operationsApi(tokenStore))
                 }
             }
         }
@@ -55,7 +59,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AuthApplication(viewModel: AuthViewModel) {
+private fun AuthApplication(viewModel: AuthViewModel, operationsApi: OperationsApi) {
     val state by viewModel.state.collectAsState()
     when (val current = state) {
         AuthUiState.Loading -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center) {
@@ -70,7 +74,7 @@ private fun AuthApplication(viewModel: AuthViewModel) {
             onSubmit = { old, next -> viewModel.changePassword(current.email, old, next) },
             onLogout = viewModel::logout
         )
-        is AuthUiState.SignedIn -> Dashboard(current.email, current.permissions, viewModel::logout)
+        is AuthUiState.SignedIn -> Dashboard(current.email, current.permissions, operationsApi, viewModel::logout)
     }
 }
 
@@ -128,29 +132,40 @@ private val modules = listOf(
 )
 
 @Composable
-private fun Dashboard(email: String, permissions: List<String>, onLogout: () -> Unit) {
+private fun Dashboard(email: String, permissions: List<String>, api: OperationsApi, onLogout: () -> Unit) {
+    var activeScreen by remember { mutableStateOf<String?>(null) }
     val visible = modules.filter { it.permission in permissions || "*" in permissions }
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) {
-                Text("DIMENSIÓN TECH", color = Color(0xFF1769C2), fontWeight = FontWeight.Bold)
-                Text("Gestión del taller", style = MaterialTheme.typography.headlineSmall)
-                Text(email, color = Color(0xFF718096))
+    when (activeScreen) {
+        "Clientes" -> CustomerScreen(api, onBack = { activeScreen = null })
+        "Equipos" -> EquipmentScreen(api, onBack = { activeScreen = null })
+        "Recepción y órdenes" -> OrderIntakeScreen(api, onBack = { activeScreen = null })
+        else -> Column(Modifier.fillMaxSize().padding(20.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("DIMENSIÓN TECH", color = Color(0xFF1769C2), fontWeight = FontWeight.Bold)
+                    Text("Gestión del taller", style = MaterialTheme.typography.headlineSmall)
+                    Text(email, color = Color(0xFF718096))
+                }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = onLogout) { Text("Salir") }
             }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onLogout) { Text("Salir") }
-        }
-        Text("Módulos disponibles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp, bottom = 12.dp))
-        if (visible.isEmpty()) {
-            Text("La cuenta inició sesión, pero todavía no tiene permisos para los módulos operativos.", color = Color(0xFF718096))
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(visible) { module ->
-                    Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text(module.title, fontWeight = FontWeight.SemiBold)
-                            Text(module.description, color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
-                            Text("Integración funcional en curso", color = Color(0xFF1769C2), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
+            Text("Módulos disponibles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp, bottom = 12.dp))
+            if (visible.isEmpty()) {
+                Text("La cuenta inició sesión, pero todavía no tiene permisos para los módulos operativos.", color = Color(0xFF718096))
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(visible) { module ->
+                        val enabled = module.title in listOf("Clientes", "Equipos", "Recepción y órdenes")
+                        Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                Text(module.title, fontWeight = FontWeight.SemiBold)
+                                Text(module.description, color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                                Button(
+                                    onClick = { activeScreen = module.title },
+                                    enabled = enabled,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                                ) { Text(if (enabled) "Abrir módulo" else "Próxima entrega") }
+                            }
                         }
                     }
                 }
