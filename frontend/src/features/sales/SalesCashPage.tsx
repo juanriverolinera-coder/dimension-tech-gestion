@@ -104,7 +104,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   async function openCash(event: FormEvent) {
     event.preventDefault();
     const result = await run(() => apiRequest<CashSession>("/cash/sessions", { method: "POST", body: JSON.stringify({ boxId: activeBox, posId: activePos, initialFund: Number(initialFund) }) }), "Sesión de caja abierta.");
-    if (result) { setSession(result); setCashSessionId(result.id); }
+    if (result) { setSession(result); setCashSessionId(result.id); await cashCatalog.refetch(); }
   }
 
   async function loadCash(event: FormEvent) {
