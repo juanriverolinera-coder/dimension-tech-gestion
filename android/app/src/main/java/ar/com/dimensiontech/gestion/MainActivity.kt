@@ -138,8 +138,8 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
     var activeScreen by remember { mutableStateOf<String?>(null) }
     val visible = modules.filter { it.permission in permissions || "*" in permissions }
     when (activeScreen) {
-        "Clientes" -> CustomerScreen(api, onBack = { activeScreen = null })
-        "Equipos" -> EquipmentScreen(api, onBack = { activeScreen = null })
+        "Clientes" -> CustomerScreen(api, permissions, onBack = { activeScreen = null })
+        "Equipos" -> EquipmentScreen(api, permissions, onBack = { activeScreen = null })
         "Recepción y órdenes" -> OrderIntakeScreen(api, onBack = { activeScreen = null })
         "Taller" -> WorkshopScreen(api, permissions, onBack = { activeScreen = null })
         "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })
