@@ -1,0 +1,72 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "../../api/client";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, ordersForInventory, releaseReservation, reserveStock } from "./inventoryApi";
+
+export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+  const client = useQueryClient();
+  const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
+  const [branchId, setBranchId] = useState("");
+  const activeBranch = branchId || branches.data?.[0]?.id || "";
+  const catalog = useQuery({ queryKey: ["inventory-catalog", activeBranch], queryFn: () => inventoryCatalog(activeBranch), enabled: Boolean(activeBranch) });
+  const [productId, setProductId] = useState("");
+  const [warehouseId, setWarehouseId] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const [reason, setReason] = useState("");
+  const [reservationId, setReservationId] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
+  const activeProduct = productId || catalog.data?.products[0]?.id || "";
+  const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
+  const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
+  const product = catalog.data?.products.find((p) => p.id === activeProduct);
+  const warehouse = catalog.data?.warehouses.find((w) => w.id === activeWarehouse);
+
+  async function run(action: () => Promise<unknown>, success: string) {
+    setError(""); setMessage("");
+    try { await action(); setMessage(success); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); }
+    catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo completar la operación."); }
+  }
+
+  return <section className="workspace-page">
+    <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · EXISTENCIAS</p><h1>Inventario</h1><p className="muted">Consulta de stock, ajustes auditados y reservas vinculadas a órdenes.</p></div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
+    {branches.isPending && <p className="empty-state">Cargando sucursales autorizadas…</p>}
+    {branches.isError && <p className="form-error">No se pudieron consultar las sucursales de inventario.</p>}
+    {branches.data && <div className="data-panel"><div className="form-grid">
+      <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div>
+      <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div>
+      <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
+    </div></div>}
+    {catalog.isError && <p className="form-error">No se pudo cargar el catálogo de productos y depósitos.</p>}
+    {stock.isPending && <p className="empty-state">Consultando existencias…</p>}
+    {stock.isError && <p className="form-error">{stock.error instanceof ApiError ? stock.error.message : "No se pudo consultar el stock."}</p>}
+    {stock.data && <div className="stock-grid">
+      <div className="stock-card"><small>Existencia física</small><strong>{stock.data.physical} {product?.unit}</strong></div>
+      <div className="stock-card"><small>Reservado</small><strong>{stock.data.reserved} {product?.unit}</strong></div>
+      <div className="stock-card"><small>Bloqueado</small><strong>{stock.data.blocked} {product?.unit}</strong></div>
+      <div className="stock-card"><small>Disponible</small><strong>{stock.data.available} {product?.unit}</strong></div>
+    </div>}
+    {catalog.data && <div className="data-panel"><div className="data-panel-heading"><strong>{product?.name ?? "Producto"} · {warehouse?.name ?? "Depósito"}</strong><span>Stock mínimo: {product?.minimumStock ?? "—"}</span></div>
+      <div className="operation-row">
+        {permissions.includes("inventario.ajustar") && <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(() => adjustStock(activeProduct, activeWarehouse, Number(quantity), "entrada", reason), "Ajuste de entrada registrado."); }}>
+          <strong>Ajuste de entrada</strong><div className="form-grid"><div><label htmlFor="inventory-in-qty">Cantidad</label><input id="inventory-in-qty" type="number" min="0.0001" step="0.0001" value={quantity} onChange={(e) => setQuantity(e.target.value)}/></div><div><label htmlFor="inventory-in-reason">Motivo obligatorio</label><input id="inventory-in-reason" value={reason} onChange={(e) => setReason(e.target.value)}/></div></div><button disabled={!activeProduct || !activeWarehouse || Number(quantity) <= 0 || !reason.trim()}>Registrar entrada</button>
+        </form>}
+        {permissions.includes("inventario.ajustar") && <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(() => adjustStock(activeProduct, activeWarehouse, Number(quantity), "salida", reason), "Ajuste de salida registrado."); }}>
+          <strong>Ajuste de salida</strong><p className="muted">El servidor verifica existencia, reservas y motivo antes de confirmar.</p><button disabled={!activeProduct || !activeWarehouse || Number(quantity) <= 0 || !reason.trim()}>Registrar salida</button>
+        </form>}
+      </div>
+    </div>}
+    {permissions.includes("inventario.reservar") && catalog.data && <div className="customer-create" style={{ marginTop: 16 }}>
+      <strong>Reservar repuesto para una orden</strong>
+      {!permissions.includes("ordenes.ver") ? <p className="muted">Tu usuario no tiene permiso para consultar órdenes; solicitá ese permiso para reservar por orden.</p> :
+      <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(async () => { const reservation = await reserveStock(activeProduct, activeWarehouse, orderId, Number(quantity)); setReservationId(reservation.id); }, "Reserva creada y vinculada a la orden."); }}>
+        <div className="form-grid"><div><label htmlFor="inventory-order">Orden de reparación</label><select id="inventory-order" value={orderId} onChange={(e) => setOrderId(e.target.value)}><option value="">Seleccionar orden</option>{orders.data?.map((o) => <option key={o.id} value={o.id}>{o.number} · {o.statusCode}</option>)}</select></div><div><label htmlFor="inventory-reserve-qty">Cantidad</label><input id="inventory-reserve-qty" type="number" min="0.0001" step="0.0001" value={quantity} onChange={(e) => setQuantity(e.target.value)}/></div></div>
+        <button disabled={!orderId || !activeProduct || !activeWarehouse || Number(quantity) <= 0}>Reservar stock</button>
+      </form>}
+    </div>}
+    {reservationId && <div className="data-panel"><strong>Reserva registrada</strong><p className="muted">{reservationId}</p><button className="button-secondary" onClick={() => void run(() => releaseReservation(reservationId, "Liberación solicitada desde inventario"), "Reserva liberada.")} disabled={!permissions.includes("inventario.liberar")}>Liberar reserva</button></div>}
+    {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}
+  </section>;
+}
