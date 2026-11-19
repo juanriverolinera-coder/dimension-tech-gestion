@@ -110,6 +110,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
             }
         }
+        FinanceButton("Cargar sucursales y proveedores", busy, true) { report("Catálogos generales cargados.") { inventoryBranches = operationsApi.inventoryBranches(); supplierOptions = api.suppliers() } }
         when (area) {
             FinanceArea.SALES -> {
                 Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
@@ -119,9 +120,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
                 FinanceField("ID sesión de caja", sessionId) { sessionId = it }
-                FinanceField("ID cliente", customerId) { customerId = it }
-                FinanceField("ID depósito", warehouseId) { warehouseId = it }
-                FinanceField("ID producto", productId) { productId = it }
+                FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) { customerId = it }
+                FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
+                FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
                 FinanceField("ID medio de pago", paymentMethodId) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
@@ -235,7 +236,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             }
             FinanceArea.SUPPLIERS -> {
                 Text("Proveedores y cuentas por pagar", style = MaterialTheme.typography.titleMedium)
-                FinanceField("ID proveedor", supplierId) { supplierId = it }
+                FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to (it.code + " · " + it.name) }) { supplierId = it }
                 FinanceButton("Consultar cuenta corriente", busy, supplierId.isNotBlank()) {
                     report("Cuenta consultada.") { val rows = api.payableAccount(supplierId); message = "Facturas pendientes: ${rows.size}" }
                 }
@@ -267,8 +268,8 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             }
             FinanceArea.TREASURY -> {
                 Text("Transferencias y conciliaciones (solo administradores)", style = MaterialTheme.typography.titleMedium)
-                FinanceField("ID cuenta origen", treasuryAccountId) { treasuryAccountId = it }
-                FinanceField("ID cuenta destino", destinationAccountId) { destinationAccountId = it }
+                FinanceSelect("Cuenta origen", treasuryAccountId, treasuryAccounts.map { it.id to (it.code + " · " + it.name) }) { treasuryAccountId = it }
+                FinanceSelect("Cuenta destino", destinationAccountId, treasuryAccounts.filter { it.id != treasuryAccountId }.map { it.id to (it.code + " · " + it.name) }) { destinationAccountId = it }
                 FinanceField("Importe", transferAmount) { transferAmount = it }
                 FinanceField("Sucursal para consultar cuentas", branchId) { branchId = it }
                 FinanceButton("Consultar cuentas", busy, branchId.isNotBlank()) {
