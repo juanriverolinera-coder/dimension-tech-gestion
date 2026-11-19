@@ -20,6 +20,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -188,6 +190,15 @@ public class ReceptionEvidenceService {
                 catch (AtomicMoveNotSupportedException ex) { Files.move(temporary, destination); }
             } finally {
                 Files.deleteIfExists(temporary);
+            }
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void afterCompletion(int status) {
+                        if (status != STATUS_COMMITTED) {
+                            try { Files.deleteIfExists(destination); } catch (IOException ignored) { }
+                        }
+                    }
+                });
             }
             Instant now = Instant.now();
             jdbc.update("""
