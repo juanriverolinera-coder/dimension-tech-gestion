@@ -28,6 +28,28 @@ public class OrderService {
         this.auth = auth;
     }
 
+    @Transactional(readOnly = true)
+    public OrderCatalog catalog(SessionUser actor) {
+        List<BranchCatalog> candidates = jdbc.query("""
+                SELECT id, codigo, nombre, zona_horaria
+                  FROM dimension_tech.sucursales
+                 WHERE upper(estado) IN ('ACTIVO', 'ACTIVA')
+                 ORDER BY nombre, codigo
+                """, (rs, row) -> new BranchCatalog(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("zona_horaria")));
+        List<BranchCatalog> visibleBranches = candidates.stream().filter(branch -> {
+            List<String> permissions = auth.effectivePermissions(actor, branch.id());
+            return permissions.contains("ordenes.ver") || permissions.contains("ordenes.crear");
+        }).toList();
+        List<StatusCatalog> statuses = visibleBranches.isEmpty() ? List.of() : jdbc.query("""
+                SELECT id, codigo, nombre, es_final
+                  FROM dimension_tech.estados_orden
+                 WHERE activo = true ORDER BY orden_visual, codigo
+                """, (rs, row) -> new StatusCatalog(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getBoolean("es_final")));
+        return new OrderCatalog(visibleBranches, statuses);
+    }
+
     @Transactional
     public Order create(SessionUser actor, CreateOrder command, String idempotencyKey) {
         if (command == null || command.branchId() == null || command.customerId() == null
@@ -334,6 +356,9 @@ public class OrderService {
     private record Branch(String code, String timeZone) {}
     private record OrderStatusScope(UUID branchId, UUID statusId, String statusCode, boolean finalState) {}
     private record TargetStatus(UUID id, String code, boolean finalState) {}
+    public record BranchCatalog(UUID id, String code, String name, String timeZone) {}
+    public record StatusCatalog(UUID id, String code, String name, boolean finalState) {}
+    public record OrderCatalog(List<BranchCatalog> branches, List<StatusCatalog> statuses) {}
     public record CreateOrder(UUID branchId, UUID customerId, UUID equipmentId, UUID initialStatusId,
                               String priority, String intakeChannel, Instant promisedAt,
                               String declaredFault, String declaredHistory, String accessories,
