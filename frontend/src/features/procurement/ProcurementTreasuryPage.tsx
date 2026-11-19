@@ -7,6 +7,7 @@ type Supplier = { id: string; code: string; name: string; state: string; preferr
 type PurchaseLine = { id: string; productId: string; description: string; ordered: number; received: number; accepted: number; rejected: number; unitCost: number };
 type Purchase = { id: string; number: string; supplierId: string; branchId: string; state: string; currency: string; total: number; lines: PurchaseLine[] };
 type Account = { id: string; branchId: string; code: string; name: string; type: string; currency: string; active: boolean };
+type ReconciliationView = { id: string; state: string; difference: number; matchedCount: number; unmatchedCount: number; lines: { id: string; movementId: string | null; date: string; description: string | null; amount: number; direction: string; state: string }[] };
 type Payable = { invoiceId: string; type: string; number: string; dueDate: string; currency: string; total: number; paid: number; balance: number };
 const amount = (n: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(n);
 
@@ -58,6 +59,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const [closingBalance, setClosingBalance] = useState("0");
   const [statementLines, setStatementLines] = useState("[]");
   const [reconciliationId, setReconciliationId] = useState("");
+  const [reconciliationData, setReconciliationData] = useState<ReconciliationView | null>(null);
   const [reconciliationDetailId, setReconciliationDetailId] = useState("");
   const [treasuryMovementId, setTreasuryMovementId] = useState("");
   const [message, setMessage] = useState("");
@@ -159,19 +161,25 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
     e.preventDefault();
     let lines: unknown;
     try { lines = JSON.parse(statementLines); if (!Array.isArray(lines)) throw new Error(); } catch { setError("Los movimientos del extracto deben ser un arreglo JSON válido."); return; }
-    const result = await run(() => apiRequest<{id:string}>("/treasury/reconciliations", { method: "POST", body: JSON.stringify({
+    const result = await run(() => apiRequest<ReconciliationView>("/treasury/reconciliations", { method: "POST", body: JSON.stringify({
       accountId: reconciliationAccountId, startDate: reconStart, endDate: reconEnd, currency: bankCurrency,
       openingBalance: Number(openingBalance), closingBalance: Number(closingBalance), statementReference: null,
       idempotencyKey: crypto.randomUUID(), notes: null, lines
     }) }), "Conciliación creada y coincidencias exactas procesadas.");
-    if (result) setReconciliationId(result.id);
+    if (result) { setReconciliationId(result.id); setReconciliationData(result); setReconciliationDetailId(result.lines.find(line => !line.movementId)?.id ?? ""); }
   }
   async function matchReconciliationLine(e: FormEvent) {
     e.preventDefault();
     if (!reconciliationId || !reconciliationDetailId || !treasuryMovementId) return;
-    await run(() => apiRequest(`/treasury/reconciliations/${reconciliationId}/details/${reconciliationDetailId}/match`, {
+    const result = await run(() => apiRequest<ReconciliationView>(`/treasury/reconciliations/${reconciliationId}/details/${reconciliationDetailId}/match`, {
       method: "POST", body: JSON.stringify({ movementId: treasuryMovementId })
     }), "Renglón de extracto emparejado con el movimiento interno.");
+    if (result) { setReconciliationData(result); setReconciliationDetailId(result.lines.find(line => !line.movementId)?.id ?? ""); }
+  }
+  async function refreshReconciliation() {
+    if (!reconciliationId) return;
+    const result = await run(() => apiRequest<ReconciliationView>(`/treasury/reconciliations/${reconciliationId}`), "Conciliación actualizada.");
+    if (result) { setReconciliationData(result); setReconciliationDetailId(result.lines.find(line => !line.movementId)?.id ?? ""); }
   }
   async function closeReconciliation() {
     if (!reconciliationId) return;
@@ -208,6 +216,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
         {reconciliationId && <div className="supplier-row"><strong>Conciliación {reconciliationId}</strong><button className="button-secondary" onClick={()=>void closeReconciliation()} disabled={busy}>Intentar cierre</button></div>}
       </div>
     </>}
+      {reconciliationData && <div className="data-panel"><div className="sale-summary"><div><small>Estado</small><strong>{reconciliationData.state}</strong></div><div><small>Emparejados</small><strong>{reconciliationData.matchedCount}</strong></div><div><small>Pendientes</small><strong>{reconciliationData.unmatchedCount}</strong></div></div><button className="button-secondary" onClick={()=>void refreshReconciliation()} disabled={busy}>Actualizar conciliación</button><div className="table-scroll"><table className="data-table"><thead><tr><th>Fecha</th><th>Detalle</th><th>Importe</th><th>Sentido</th><th>Estado</th><th>ID</th></tr></thead><tbody>{reconciliationData.lines.map(line=><tr key={line.id}><td>{line.date}</td><td>{line.description || "—"}</td><td>{amount(line.amount, bankCurrency)}</td><td>{line.direction}</td><td>{line.state}</td><td><code>{line.id}</code></td></tr>)}</tbody></table></div></div>}
       {reconciliationId && <div className="data-panel"><h3>Emparejar renglón pendiente</h3><p className="field-hint">Usá los identificadores del detalle del extracto y del movimiento interno. El servidor valida importe, sentido, moneda y consistencia antes de asociarlos.</p><form className="customer-form" onSubmit={matchReconciliationLine}><div className="form-grid"><div><label>ID detalle de extracto</label><input value={reconciliationDetailId} onChange={e=>setReconciliationDetailId(e.target.value)}/></div><div><label>ID movimiento interno</label><input value={treasuryMovementId} onChange={e=>setTreasuryMovementId(e.target.value)}/></div></div><button disabled={busy || !reconciliationDetailId || !treasuryMovementId}>Emparejar movimiento</button></form></div>}
     {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}
   </section>;
