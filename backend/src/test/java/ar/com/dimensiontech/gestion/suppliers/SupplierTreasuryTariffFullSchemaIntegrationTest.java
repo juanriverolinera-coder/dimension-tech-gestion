@@ -139,9 +139,9 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                 jdbc.update("DELETE FROM dimension_tech.proveedores WHERE id = ?", f.supplierId());
                 jdbc.update("DELETE FROM dimension_tech.tesoreria_cuentas WHERE id = ?", f.bankId());
                 jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id = ?", f.base().userId());
-                jdbc.update("DELETE FROM dimension_tech.rol_permisos WHERE rol_id IN (SELECT id FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL')");
+                jdbc.update("DELETE FROM dimension_tech.rol_permisos WHERE rol_id = ?", f.base().roleId());
                 jdbc.update("DELETE FROM dimension_tech.usuarios WHERE id = ?", f.base().userId());
-                jdbc.update("DELETE FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL' AND NOT EXISTS (SELECT 1 FROM dimension_tech.usuario_roles ur WHERE ur.rol_id = roles.id)");
+                jdbc.update("DELETE FROM dimension_tech.roles WHERE id = ?", f.base().roleId());
                 jdbc.update("DELETE FROM dimension_tech.personas WHERE id = ?", f.base().personId());
                 jdbc.update("DELETE FROM dimension_tech.tesoreria_cuentas WHERE sucursal_id = ?", f.base().branchId());
                 jdbc.update("DELETE FROM dimension_tech.sucursales WHERE id = ?", f.base().branchId());
@@ -511,9 +511,9 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     """, UUID.randomUUID(), role, permissionId);
         }
 
-        return new Fixture(tag, user, branch, supplierOrganization, organization, person);
+        return new Fixture(tag, user, branch, supplierOrganization, organization, person, role);
     }
 
     private record Fixture(String tag, UUID userId, UUID branchId, UUID supplierOrganizationId,
-                           UUID organizationId, UUID personId) {}
+                           UUID organizationId, UUID personId, UUID roleId) {}
 }
