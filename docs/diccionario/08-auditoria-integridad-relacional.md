@@ -1,18 +1,18 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
+Estado actualizado: 2026-11-19. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
 
-## Estado verificado del repositorio
+## Estado verificado del repositorio — 2026-11-19
 
-- Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
-- PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago, actualmente en 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa.
-- La rama de auditoría audit/integridad-relacional apunta a 21b1cf63adf36b95c0dc7ffc56121c97c8d75354; PostgreSQL CI run 43876195226 terminó SUCCESS para ese head. PR #9 permanece abierta/en borrador.
-- La rama consolidada feature/backend-central-stage3-sync apunta a cc6bfc1793e357f36f2481326760419919c53ec0; PostgreSQL CI run 43876372999 y Backend CI run 43876373057 terminaron SUCCESS para ese head. Maven registró 44 pruebas, sin fallas, errores ni omisiones. PR #8 permanece abierta/en borrador.
-- La secuencia consolidada de PR #8 aplica migraciones 0001–0023 desde base vacía y ejecuta pruebas SQL 0001–0014. Backend CI ejecuta Maven y la integración de inventario contra PostgreSQL; el resultado registrado para ese SHA fue 44 pruebas, sin fallas ni errores.
-- PR #10 y #11 continúan abiertas/en borrador y basadas en ef59d18555787afcc1d850ee1624c1cd737d5f44; no se consideran integradas.
-- PR #2 no se reabrió; no se fusionó ninguna PR ni se desplegó o alteró producción en esta revisión.
+- `main` apunta a `314a29f0d0a09bdfd81aefd29765614994731009`, merge de PR #26. El commit `03bef80ea536d58c41a96d53ae8ba680d25d12de` recibió CI posterior a la integración; la comparación con el merge commit no mostró diferencias de archivos.
+- PR #26 está fusionada. La secuencia consolidada aplica migraciones `0001–0045`; PostgreSQL CI [44504615106](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44504615106) terminó **SUCCESS** desde una base PostgreSQL 16 vacía: 191 tablas, 191 PK, 503 FK y 129 CHECK. Ejecutó las suites SQL de tarifas, pagos, catálogo, inventario, credenciales, secuencias, compras, tesorería, ventas, conciliación, ciclo de reservas, jerarquía y campos financieros/fiscales.
+- Backend CI [44504615170](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44504615170) terminó **SUCCESS**; ejecutó pruebas SQL complementarias sobre el esquema completo y Maven registró 146 pruebas, 0 fallas, 0 errores y 0 omitidas. `InventoryServiceFullSchemaIntegrationTest` pasó contra PostgreSQL.
+- La prueba SQL `0013_inventory_reservation_lifecycle.sql` usa fixtures sintéticos y `BEGIN/ROLLBACK`; cubre reserva, consumo parcial/total, liberación, disponibilidad, stock no negativo, idempotencia, estados terminales e inmutabilidad del ledger.
+- PR #2 está cerrada y fusionada; no se reabre. PR #9 sigue abierta, pero su rama `audit/integridad-relacional` (`b99cfe6dcc8229023c2f6821140d6674a8bdd73f`) está 28 commits adelante y 733 detrás de `main`. La secuencia de esa PR se solapa con las migraciones consolidadas; no hacer merge ni rebase automático.
+- PR #30 (`fix/inventory-idempotency-replay-payload`) sigue abierta/en borrador. Su CI [44528727161](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44528727161) terminó **SUCCESS** para `c1235db0f5df4df91610567f2db676214f84ab00`: 146 pruebas Maven sin fallas; corrige el replay de una clave de consumo parcial cuando se invoca después el overload de “consumir todo”.
+- La revisión del diccionario encontró una brecha estructural explícita adicional: una versión de presupuesto y sus renglones podían modificarse/eliminarse después de registrar una respuesta. Esta rama `audit/budget-version-immutability`, basada en `main` en `314a29f`, agrega la migración `0046` y la prueba SQL `0033`. Su CI está pendiente; no se declara cerrada esta última regla hasta que ambas workflows la ejecuten correctamente.
 
-## Conclusiones actualizadas
+## Conclusiones de auditoría
 
 - El DDL ya no es solo un borrador documental: la secuencia PostgreSQL se aplica desde una base vacía en CI.
 - La secuencia auditada y la consolidada contienen las correcciones del ciclo de reservas y la protección contra ciclos de categorías; la consolidada usa migraciones 0020–0023 y pruebas 0013–0014.
@@ -91,17 +91,23 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 - Jerarquía de categorías acíclica, protegida por trigger recursivo y advisory lock transaccional (0023).
 - Vínculo caja/tesorería sin duplicación mediante índice UNIQUE sobre caja_movimientos.tesoreria_movimiento_id (DDL 0001).
 
-## Reglas que siguen dependiendo del backend o de verificación específica
+## Estado de las reglas del diccionario — revisión 2026-11-19
 
-1. Bloqueo transaccional para impedir sobreaplicación concurrente de pagos contra saldo del pago/documento.
-2. Un único movimiento financiero principal por cobro/cuenta de fondos, con comisiones, retenciones y devoluciones separados; la relación caja/tesorería ya está protegida por UNIQUE en SQL.
-3. Impedir modificaciones de una versión de presupuesto una vez vinculada a una autorización/aceptación; la FK a presupuesto_versiones ya identifica la versión exacta.
-4. Asignación de secuencias por sucursal/año mediante contador/bloqueo, además del índice único ya existente.
-5. Bloqueo de entrega ante pruebas obligatorias de calidad fallidas y auditoría de excepciones.
-6. Rechazo de confirmaciones de caja, pagos, stock definitivo y fiscalidad desde sincronización offline.
-7. Replay idempotente desde el servicio: devolver la operación original, no limitarse a rechazar una clave UNIQUE duplicada.
-8. Matriz efectiva de permisos por acción, sucursal y dato sensible; alcance global o limitado de administradores secundarios.
-9. Reconciliación periódica de existencias contra el ledger y pruebas concurrentes reales de reserva/consumo/liberación.
+### Implementadas en el backend, con alcance de prueba identificado
+
+1. **Aplicación de pagos a proveedores:** `SupplierService.applyPayment` bloquea pago y factura con `FOR UPDATE`, calcula ambos saldos dentro de una transacción y valida la clave/payload. Falta una prueba de concurrencia específica de sobreaplicación simultánea.
+2. **Caja/tesorería y cobros:** el vínculo caja–tesorería tiene UNIQUE en SQL; ventas y Point generan sus movimientos dentro de flujos transaccionales separados por medio/concepto. Reversas de contracargos y algunos estados externos siguen pendientes.
+3. **Secuencias de órdenes:** `OrderService` usa `INSERT ... ON CONFLICT ... DO UPDATE ... RETURNING` sobre (sucursal, año), evitando `MAX()+1`; la prueba SQL 0007 valida el alcance. Falta carga concurrente específica.
+4. **Control de calidad y entrega:** `QualityService` exige registrar pruebas obligatorias y bloquea el aprobado si hay fallas; `OrderService` exige el último control aprobado, presupuesto vigente autorizado, ninguna reserva activa y ninguna intervención abierta. Las excepciones requieren permiso y motivo.
+5. **Permisos por sucursal:** `AuthService.effectivePermissions` combina permisos directos y de rol, alcance global/sucursal, vencimientos y denegaciones. La visibilidad por campo sensible y el alcance de administradores secundarios todavía requieren cierre.
+
+### Brechas pendientes o en validación
+
+6. **Inmutabilidad del presupuesto:** migración 0046 y prueba SQL 0033 en esta rama; pendiente CI. Congela versión, renglones y respuesta una vez autorizada/rechazada, sin impedir crear una versión nueva.
+7. **Confirmaciones offline:** el modelo tipa los orígenes permitidos del outbox, pero falta demostrar en todos los puntos de entrada que una sincronización offline no pueda confirmar caja, pagos, stock definitivo ni fiscalidad.
+8. **Replay idempotente:** los servicios usan claves y varios persisten hash/payload. PR #30 corrige el caso detectado de consumo parcial frente al overload “consumir todo”; sigue sin fusionar y debe ampliarse la revisión a los demás endpoints.
+9. **Inventario:** faltan reconciliación periódica de existencias contra el ledger y pruebas concurrentes reales de reserva, consumo, liberación y venta sobre el mismo producto/depósito.
+10. **Concurrencia financiera:** falta prueba específica de aplicaciones simultáneas contra el mismo saldo de factura/pago, además de ampliar las pruebas de reversas y devoluciones.
 
 ## Decisiones comerciales/contables y de operación todavía abiertas
 
@@ -117,15 +123,16 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 
 ## Próximo proceso técnico
 
-1. Mantener la secuencia PostgreSQL consolidada y la rama de auditoría sincronizadas en las reglas de inventario; no duplicar PR #9 y PR #8.
-2. Añadir únicamente constraints SQL respaldados por reglas inequívocas del diccionario, con fixtures sintéticos, casos de rechazo y ROLLBACK.
-3. Cerrar la revisión de constraints pendientes; clasificar explícitamente lo que requiere bloqueo transaccional o decisión comercial.
-4. Después del cierre de integridad, completar pruebas de concurrencia y transacciones del Backend central para inventario, pagos, caja, ventas y devoluciones.
-5. Completar contratos OpenAPI, pruebas E2E, seguridad y staging antes de cualquier aceptación. Las integraciones ARCA, Mercado Pago/Point y bancos permanecen sin conexión productiva.
+1. Ejecutar CI PostgreSQL 16 y Backend CI sobre esta rama con migración 0046 y prueba 0033; corregir cualquier fallo antes de declarar cerrada la integridad relacional.
+2. Mantener PR #9 como registro histórico supersedido; no rebasarla ni fusionarla sobre la secuencia consolidada.
+3. Después del cierre de 0046, completar pruebas concurrentes de inventario y de aplicación de pagos, con PostgreSQL real y rollback.
+4. Completar la revisión de idempotencia de cada endpoint y la política de sincronización offline; no inventar expiración de reservas, stock negativo ni reglas de crédito.
+5. Completar OpenAPI versionado, pruebas E2E por rol/sucursal, seguridad, restauración de backups y staging antes de aceptar el Backend central.
+6. ARCA, Mercado Pago/Point y bancos siguen en sandbox o simulación; no conectar producción sin autorización expresa.
 
 ## Criterio de cierre
 
-La integridad de base de datos se considera cerrada cuando el esquema se crea desde una base vacía, todas las migraciones y pruebas SQL relevantes pasan en CI para el head exacto, las relaciones críticas tienen FKs/constraints tipados y no quedan brechas estructurales conocidas sin clasificar. Las reglas de concurrencia y coordinación entre módulos deben estar especificadas como contratos backend; las decisiones comerciales/contables permanecen pendientes hasta confirmación y no se codifican por inferencia.
+La integridad de base de datos se considera cerrada cuando el esquema se crea desde una base vacía, todas las migraciones y pruebas SQL relevantes pasan en CI para el head exacto, las relaciones críticas tienen FKs/constraints tipados y no quedan brechas estructurales conocidas sin clasificar. En la revisión del 19/11 se identificó la inmutabilidad de versiones de presupuesto como brecha adicional; el gate permanece abierto hasta validar migración 0046 y prueba 0033. Las reglas de concurrencia y coordinación entre módulos deben estar especificadas como contratos backend; las decisiones comerciales/contables permanecen pendientes hasta confirmación y no se codifican por inferencia.
 
 ## Integración de integridad de inventario en Etapa 3
 
