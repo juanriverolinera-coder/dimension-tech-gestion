@@ -44,6 +44,8 @@ import org.springframework.web.server.ResponseStatusException;
         ar.com.dimensiontech.gestion.customers.CustomerController.class,
         ar.com.dimensiontech.gestion.equipment.EquipmentController.class,
         ar.com.dimensiontech.gestion.orders.OrderController.class,
+        ar.com.dimensiontech.gestion.interventions.InterventionController.class,
+        ar.com.dimensiontech.gestion.quality.QualityController.class,
         ar.com.dimensiontech.gestion.orders.ReceptionEvidenceController.class,
         ar.com.dimensiontech.gestion.inventory.InventoryController.class,
         ar.com.dimensiontech.gestion.purchases.PurchaseController.class,
@@ -257,6 +259,41 @@ class CoreApiControllerContractTest {
                         """))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(receptionEvidence);
+    }
+
+    @Test
+    void orderCatalogEndpointMapsAuthorizedCatalogRequest() throws Exception {
+        mvc.perform(get("/api/v1/orders/catalog")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(orders).catalog(eq(actor));
+    }
+
+    @Test
+    void interventionListEndpointRequiresAuthenticatedOrderScope() throws Exception {
+        UUID orderId = UUID.fromString("60000000-0000-4000-8000-000000000001");
+        mvc.perform(get("/api/v1/orders/" + orderId + "/interventions")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(interventions).list(eq(actor), eq(orderId));
+    }
+
+    @Test
+    void interventionEmployeeCatalogEndpointMapsBranchScope() throws Exception {
+        UUID branchId = UUID.fromString("60000000-0000-4000-8000-000000000002");
+        mvc.perform(get("/api/v1/branches/" + branchId + "/interventions/catalog")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(interventions).listAssignableEmployees(eq(actor), eq(branchId));
+    }
+
+    @Test
+    void qualityListEndpointRequiresAuthenticatedOrderScope() throws Exception {
+        UUID orderId = UUID.fromString("60000000-0000-4000-8000-000000000003");
+        mvc.perform(get("/api/v1/orders/" + orderId + "/quality-controls")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(quality).list(eq(actor), eq(orderId));
     }
 
     @Test
