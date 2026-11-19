@@ -22,6 +22,17 @@ public class QualityService {
         this.auth = auth;
     }
 
+    @Transactional(readOnly = true)
+    public List<QualityControl> list(SessionUser actor, UUID orderId) {
+        OrderScope order = loadOrder(orderId);
+        auth.requirePermission(actor, "calidad.ver", order.branchId());
+        List<UUID> ids = jdbc.query("""
+                SELECT id FROM dimension_tech.controles_calidad
+                 WHERE orden_id = ? ORDER BY iniciado_en DESC, id DESC
+                """, (rs, row) -> rs.getObject(1, UUID.class), orderId);
+        return ids.stream().map(this::getInternal).toList();
+    }
+
     @Transactional
     public QualityControl create(SessionUser actor, UUID orderId, UUID interventionId) {
         OrderScope order = loadOrder(orderId);
