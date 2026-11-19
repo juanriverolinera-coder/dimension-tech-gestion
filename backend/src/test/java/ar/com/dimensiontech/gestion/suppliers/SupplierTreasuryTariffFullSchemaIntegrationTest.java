@@ -206,11 +206,15 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     "No se debe cerrar mientras haya un renglón sin conciliar");
             BankReconciliationService.StatementDetailView pendingLine = reconciliation.lines().stream()
                     .filter(line -> "SIN_MOVIMIENTO".equals(line.state())).findFirst().orElseThrow();
-            UUID internalTransferMovement = jdbc.queryForObject(
-                    "SELECT id FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ? AND referencia_externa = ? AND importe = 125.00 AND sentido = 'egreso'",
-                    UUID.class, bankA.id(), "Traslado sintético");
+            List<BankReconciliationService.MovementCandidate> candidates =
+                    bankReconciliation.candidates(actor, reconciliation.id(), pendingLine.id());
+            assertEquals(1, candidates.size(), "Debe ofrecer solo el movimiento exacto y aún no conciliado");
+            BankReconciliationService.MovementCandidate candidate = candidates.get(0);
+            assertEquals(new BigDecimal("125.00"), candidate.amount());
+            assertEquals("egreso", candidate.direction());
+            assertEquals(statementDate, candidate.date());
             BankReconciliationService.Reconciliation matchedReconciliation =
-                    bankReconciliation.matchLine(actor, reconciliation.id(), pendingLine.id(), internalTransferMovement);
+                    bankReconciliation.matchLine(actor, reconciliation.id(), pendingLine.id(), candidate.id());
             assertEquals(3, matchedReconciliation.matchedCount());
             assertEquals(0, matchedReconciliation.unmatchedCount());
             BankReconciliationService.Reconciliation closedReconciliation =
