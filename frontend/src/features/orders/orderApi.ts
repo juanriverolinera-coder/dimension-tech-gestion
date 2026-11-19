@@ -17,7 +17,7 @@ export type ReceptionAttachment = { id: string; name: string; mimeType: string; 
 export type ReceptionHistory = { statusCode: string; statusName: string; reason: string | null; occurredAt: string };
 export type ReceptionHeader = {
   id: string; number: string; receivedAt: string; promisedAt: string | null; priority: string; channel: string; notes: string | null;
-  statusCode: string; statusName: string; branchName: string; customerFirstName: string; customerLastName: string;
+  statusCode: string; statusName: string; branchName: string; receivedByFirstName: string; receivedByLastName: string; customerFirstName: string; customerLastName: string;
   customerPhone: string | null; customerEmail: string | null; brandName: string; modelName: string | null;
   color: string | null; capacity: string | null; serialNumber: string | null; declaredFault: string;
   declaredHistory: string | null; accessories: string | null; lockPatternDeclared: boolean;
