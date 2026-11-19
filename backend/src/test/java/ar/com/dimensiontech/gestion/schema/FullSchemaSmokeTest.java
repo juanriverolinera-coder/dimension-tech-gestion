@@ -38,7 +38,8 @@ class FullSchemaSmokeTest {
                     "operaciones_pago", "documentos_cuenta_corriente",
                     "proveedores", "proveedor_contactos", "proveedor_facturas",
                     "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",
-                    "conciliaciones_bancarias", "conciliaciones_bancarias_detalles", "secuencias_fiscales")) {
+                    "conciliaciones_bancarias", "conciliaciones_bancarias_detalles", "secuencias_fiscales",
+                    "arca_recuperaciones")) {
                 assertTrue(tableExists(connection, table), "Falta tabla dimension_tech." + table);
             }
 
@@ -75,7 +76,11 @@ class FullSchemaSmokeTest {
                     new String[]{"comprobantes_fiscales", "ultimo_estado_arca"},
                     new String[]{"solicitudes_fiscales", "clave_idempotencia"},
                     new String[]{"solicitudes_fiscales", "hash_solicitud"},
-                    new String[]{"solicitudes_fiscales", "correlacion_id"})) {
+                    new String[]{"solicitudes_fiscales", "correlacion_id"},
+                    new String[]{"arca_recuperaciones", "lease_token"},
+                    new String[]{"arca_recuperaciones", "lease_hasta"},
+                    new String[]{"arca_recuperaciones", "intentos"},
+                    new String[]{"arca_recuperaciones", "proximo_intento_en"})) {
                 assertTrue(columnExists(connection, column[0], column[1]),
                         "Falta columna dimension_tech." + column[0] + "." + column[1]);
             }
@@ -107,7 +112,29 @@ class FullSchemaSmokeTest {
                     "ck_ventas_devoluciones_detalles_cantidad_importe",
                     "ck_documentos_compensaciones_importe",
                     "ck_ventas_cambios_balance",
-                    "ck_ventas_cambios_detalles_tipo")) {
+                    "ck_ventas_cambios_detalles_tipo",
+                    "ck_arca_recuperacion_lease_pair",
+                    "ck_solicitudes_compra_detalles_cantidades",
+                    "ck_ordenes_compra_importes_no_negativos",
+                    "ck_ordenes_compra_detalles_importes_cantidades",
+                    "ck_compras_recepciones_detalles_cantidades_costos",
+                    "ck_proveedor_facturas_importes_no_negativos",
+                    "ck_ventas_importes_no_negativos",
+                    "ck_ventas_detalles_importes_cantidades",
+                    "ck_promociones_valor_usos_moneda",
+                    "ck_ventas_devoluciones_detalles_cantidad_importe",
+                    "ck_caja_sesiones_fondo_inicial_no_negativo",
+                    "ck_caja_cierres_diferencia_requiere_motivo",
+                    "ck_gastos_importe_positivo",
+                    "ck_tipos_cambio_tasa_override",
+                    "ck_puntos_venta_fiscales_numero_positivo",
+                    "ck_comprobantes_fiscales_importes_tipo_cambio",
+                    "ck_comprobantes_fiscales_detalles_cantidad_importes",
+                    "ck_solicitudes_fiscales_numero_intento_positivo",
+                    "ck_archivos_tamano_no_negativo",
+                    "ck_copias_seguridad_tamano_no_negativo",
+                    "ck_pruebas_restauracion_tiempos_no_negativos",
+                    "ck_ventas_descuentos_importe_motivo")) {
                 assertTrue(constraintExists(connection, constraint),
                         "Falta constraint " + constraint);
             }
@@ -139,7 +166,8 @@ class FullSchemaSmokeTest {
                     "uq_comprobante_fiscal_idempotencia",
                     "uq_comprobante_fiscal_numero",
                     "uq_secuencia_fiscal_contexto",
-                    "uq_solicitud_fiscal_intento")) {
+                    "uq_solicitud_fiscal_intento",
+                    "ix_arca_recuperaciones_pendientes")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }

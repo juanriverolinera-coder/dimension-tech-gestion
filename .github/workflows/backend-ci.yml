@@ -9,6 +9,7 @@ on:
     branches:
       - feature/backend-central-base
       - feature/backend-central-stage3-sync
+      - main
     paths:
       - 'backend/**'
       - 'db/**'
@@ -163,5 +164,20 @@ jobs:
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0027_arca_installation_configuration.sql
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0028_arca_safe_credential_rotation.sql
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0030_arca_credit_debit_document_relations.sql
+      - name: Validate treasury transfer movement links
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0029_treasury_transfer_deferred_movement_links.sql
+      - name: Validate durable ARCA recovery coordination
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0031_arca_durable_recovery_coordination.sql
+      - name: Validate financial and fiscal field constraints
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
