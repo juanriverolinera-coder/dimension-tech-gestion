@@ -37,3 +37,9 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 ```
 
 La app no se conecta a PostgreSQL y no confirma operaciones comerciales sin autorización del backend.
+
+## Operaciones comerciales y financieras
+
+La primera pantalla Compose de operaciones incluye accesos a ventas/devoluciones, caja, compras/recepciones, proveedores/cuentas por pagar y tesorería. Los contratos Retrofit se centralizan en `FinanceApi`. Para caja, se consulta el catálogo autorizado de sucursal (cajas, puestos, medios de pago y sesiones abiertas). Tesorería y conciliaciones siguen protegidas por la autorización de administrador en el backend.
+
+La selección de productos, clientes, proveedores y sucursales todavía requiere IDs introducidos o recuperados desde los módulos de operación; se completará la integración de catálogos antes de declarar estos flujos listos para uso diario. No se simulan cobros externos ni se activa producción.
