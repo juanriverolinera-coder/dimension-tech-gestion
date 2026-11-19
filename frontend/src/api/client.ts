@@ -39,7 +39,8 @@ type ErrorPayload = {
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
-  if (init.body !== undefined && !headers.has("Content-Type")) {
+  const isMultipart = typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (init.body !== undefined && !isMultipart && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
