@@ -141,7 +141,7 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
             var recovered = service.recover(initial.fiscalDocumentId());
 
             assertEquals("AUTORIZADO", recovered.status());
-            assertEquals("CAE-00000000000001", recovered.cae());
+            assertEquals("00000000000001", recovered.cae());
             assertEquals(1, f.jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.comprobantes_fiscales
                      WHERE configuracion_fiscal_id = ? AND tipo_comprobante = '11'
@@ -155,7 +155,7 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
 
     private static AuthorizationResult approved(long number) {
         return new AuthorizationResult("A", number,
-                String.format("CAE-%014d", number), LocalDate.now().plusDays(10), null, null);
+                String.format("%014d", number), LocalDate.now().plusDays(10), null, null);
     }
 
     private Fixture fixture() {
@@ -189,7 +189,11 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
 
         private void open() {
             tx.executeWithoutResult(status -> {
-                jdbc.update("DELETE FROM dimension_tech.arca_instalacion_configuracion WHERE id = 1");
+                Integer existingInstallation = jdbc.queryForObject(
+                        "SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion WHERE id = 1",
+                        Integer.class);
+                Assumptions.assumeTrue(existingInstallation != null && existingInstallation == 0,
+                        "ARCA integration fixture requires an isolated installation configuration row");
                 jdbc.update("""
                         INSERT INTO dimension_tech.organizaciones
                             (id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en)
