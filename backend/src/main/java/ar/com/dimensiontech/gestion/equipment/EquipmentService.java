@@ -43,6 +43,34 @@ public class EquipmentService {
         return new Catalog(types, brands, models);
     }
 
+    @Transactional(readOnly = true)
+    public List<Equipment> list(SessionUser actor, String search, int limit) {
+        auth.requirePermission(actor, "equipos.ver", null);
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        String term = search == null ? "" : search.trim();
+        return jdbc.query("""
+                SELECT e.id, e.tipo_equipo_id, t.nombre AS tipo_nombre,
+                       e.marca_id, b.nombre AS marca_nombre, e.modelo_id, m.nombre AS modelo_nombre,
+                       e.fabricante_modelo_texto, e.color, e.capacidad, e.numero_serie,
+                       e.observaciones_tecnicas
+                  FROM dimension_tech.equipos e
+                  JOIN dimension_tech.tipos_equipo t ON t.id = e.tipo_equipo_id
+                  JOIN dimension_tech.marcas b ON b.id = e.marca_id
+                  LEFT JOIN dimension_tech.modelos m ON m.id = e.modelo_id
+                 WHERE (? = '' OR b.nombre ILIKE '%' || ? || '%'
+                        OR COALESCE(m.nombre, e.fabricante_modelo_texto, '') ILIKE '%' || ? || '%'
+                        OR COALESCE(e.numero_serie, '') ILIKE '%' || ? || '%')
+                 ORDER BY b.nombre, COALESCE(m.nombre, e.fabricante_modelo_texto, '')
+                 LIMIT ?
+                """, (rs, row) -> new Equipment(rs.getObject("id", UUID.class),
+                rs.getObject("tipo_equipo_id", UUID.class), rs.getString("tipo_nombre"),
+                rs.getObject("marca_id", UUID.class), rs.getString("marca_nombre"),
+                rs.getObject("modelo_id", UUID.class), rs.getString("modelo_nombre"),
+                rs.getString("fabricante_modelo_texto"), rs.getString("color"),
+                rs.getString("capacidad"), rs.getString("numero_serie"),
+                rs.getString("observaciones_tecnicas")), term, term, term, term, safeLimit);
+    }
+
     @Transactional
     public Equipment create(SessionUser actor, CreateEquipment command) {
         auth.requirePermission(actor, "equipos.crear", null);
