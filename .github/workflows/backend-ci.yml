@@ -181,6 +181,10 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
+      - name: Validate reception attachment integrity
+        env:
+          PGPASSWORD: dimension_test_password
+        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0033_reception_attachment_integrity.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
 
