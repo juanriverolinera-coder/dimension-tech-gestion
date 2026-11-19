@@ -60,7 +60,8 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
     var cashDirection by remember { mutableStateOf("entrada") }
     var cashReason by remember { mutableStateOf("") }
     var countedCash by remember { mutableStateOf("") }
-    var branchId by remember { mutableStateOf("") }\n    var cashCatalog by remember { mutableStateOf<CashCatalogDto?>(null) }
+    var branchId by remember { mutableStateOf("") }
+    var cashCatalog by remember { mutableStateOf<CashCatalogDto?>(null) }
     var supplierId by remember { mutableStateOf("") }
     var purchaseId by remember { mutableStateOf("") }
     var purchaseLineId by remember { mutableStateOf("") }
@@ -94,7 +95,12 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
         }
         when (area) {
             FinanceArea.SALES -> {
-                Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)\n                FinanceField("ID sucursal para catálogo", branchId) { branchId = it }\n                FinanceButton("Cargar medios y sesiones disponibles", busy, branchId.isNotBlank()) {\n                    report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty(); sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty() }\n                }\n                cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
+                Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
+                FinanceField("ID sucursal para catálogo", branchId) { branchId = it }
+                FinanceButton("Cargar medios y sesiones disponibles", busy, branchId.isNotBlank()) {
+                    report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty(); sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty() }
+                }
+                cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
                 FinanceField("ID sesión de caja", sessionId) { sessionId = it }
                 FinanceField("ID cliente", customerId) { customerId = it }
                 FinanceField("ID depósito", warehouseId) { warehouseId = it }
@@ -124,7 +130,12 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
                 }
             }
             FinanceArea.CASH -> {
-                Text("Apertura de caja", style = MaterialTheme.typography.titleMedium)\n                FinanceField("ID sucursal para catálogo", branchId) { branchId = it }\n                FinanceButton("Cargar cajas y puestos POS", busy, branchId.isNotBlank()) {\n                    report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); boxId = cashCatalog?.boxes?.firstOrNull()?.id.orEmpty(); posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == boxId }?.id.orEmpty(); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty() }\n                }\n                cashCatalog?.let { Text("Cajas: " + it.boxes.joinToString { b -> b.name + " (" + b.id + ")" } + "\\nPuestos: " + it.positions.joinToString { p -> p.name + " (" + p.id + ")" }, color = Color(0xFF718096)) }
+                Text("Apertura de caja", style = MaterialTheme.typography.titleMedium)
+                FinanceField("ID sucursal para catálogo", branchId) { branchId = it }
+                FinanceButton("Cargar cajas y puestos POS", busy, branchId.isNotBlank()) {
+                    report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); boxId = cashCatalog?.boxes?.firstOrNull()?.id.orEmpty(); posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == boxId }?.id.orEmpty(); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty() }
+                }
+                cashCatalog?.let { Text("Cajas: " + it.boxes.joinToString { b -> b.name + " (" + b.id + ")" } + "\\nPuestos: " + it.positions.joinToString { p -> p.name + " (" + p.id + ")" }, color = Color(0xFF718096)) }
                 FinanceField("ID caja", boxId) { boxId = it }
                 FinanceField("ID puesto POS", posId) { posId = it }
                 FinanceField("Fondo inicial", initialFund) { initialFund = it }
