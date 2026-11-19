@@ -171,7 +171,10 @@ public class ReceptionEvidenceService {
         try { bytes = file.getBytes(); }
         catch (IOException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo leer el archivo"); }
         String mime = detectMime(bytes);
-        if (mime == null || ("FOTO".equals(safeCategory) && !mime.startsWith("image/"))) {
+        if (mime == null
+                || (("FOTO".equals(safeCategory) || "FIRMA".equals(safeCategory)) && !mime.startsWith("image/"))
+                || ("DOCUMENTO".equals(safeCategory) && !("application/pdf".equals(mime)
+                    || mime.startsWith("image/")))) {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
                     "Solo se admiten imágenes JPEG, PNG, WebP y documentos PDF");
         }
