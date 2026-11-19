@@ -101,7 +101,7 @@ public class ArcaFiscalIssuanceService {
                     && response.cae().matches("[0-9]{14}") && response.caeDueDate() != null) {
                 persistProviderResult(fiscalDocumentId, response, claim);
             } else if ("R".equalsIgnoreCase(response.result()) && (response.cae() == null || response.cae().isBlank())) {
-                persistProviderResult(fiscalDocumentId, response);
+                persistProviderResult(fiscalDocumentId, response, claim);
             } else {
                 ArcaGateway.LastAuthorizedVoucher last = gateway.lastAuthorizedVoucher(
                         coordinates.pointOfSale(), coordinates.voucherType());
