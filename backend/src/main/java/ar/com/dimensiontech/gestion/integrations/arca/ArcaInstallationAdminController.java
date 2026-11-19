@@ -66,7 +66,25 @@ public class ArcaInstallationAdminController {
     public ArcaInstallationRemoteVerificationService.VerificationResult verify(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         requireAdmin(authorization);
-        return verification.verify();
+        ArcaInstallationRemoteVerificationService.VerificationResult result = verification.verify();
+        verification.cleanupRetiredSecrets();
+        return result;
+    }
+
+    @DeleteMapping("/credentials/pending")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void discardPendingCredentials(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireAdmin(authorization);
+        verification.discardPendingCredentials();
+        verification.cleanupRetiredSecrets();
+    }
+
+    @PostMapping("/credentials/cleanup")
+    public int cleanupRetiredCredentials(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireAdmin(authorization);
+        return verification.cleanupRetiredSecrets();
     }
 
     @PostMapping("/issuance/enable")
