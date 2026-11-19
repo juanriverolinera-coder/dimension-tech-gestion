@@ -27,7 +27,8 @@ describe("inicio de sesión web", () => {
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Gestión del taller" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Recepción" })).toBeInTheDocument());
+    expect(screen.getByLabelText("Cambiar puesto de trabajo")).toHaveValue("reception");
     const customerEntry = screen.getAllByRole("button", { name: /Clientes/ })[0];
     expect(customerEntry).toBeInTheDocument();
     expect(screen.queryByText("Inventario")).not.toBeInTheDocument();
