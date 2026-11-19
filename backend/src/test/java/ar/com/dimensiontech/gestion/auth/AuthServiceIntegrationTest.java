@@ -1896,8 +1896,8 @@ class AuthServiceIntegrationTest {
                 branch, customer, equipmentId, status, "NORMAL", "MOSTRADOR", null,
                 "No enciende", "Se apagó durante el uso", "Funda y cargador",
                 false, true, true, "RECEPCION-1", "Prueba de recepción");
-        var first = orders.create(adminSession, command);
-        var second = orders.create(adminSession, command);
+        var first = orders.create(adminSession, command, "reception-first");
+        var second = orders.create(adminSession, command, "reception-second");
         assertEquals(1, first.sequence());
         assertEquals(2, second.sequence());
         assertTrue(first.number().startsWith("OT-"));
@@ -1907,14 +1907,14 @@ class AuthServiceIntegrationTest {
         var otherBranch = orders.create(adminSession,
                 new ar.com.dimensiontech.gestion.orders.OrderService.CreateOrder(
                         secondBranch, customer, equipmentId, status, "NORMAL", "MOSTRADOR", null,
-                        "No carga", null, null, false, true, true, "RECEPCION-1", null));
+                        "No carga", null, null, false, true, true, "RECEPCION-1", null), "reception-other-branch");
         assertEquals(1, otherBranch.sequence());
         assertEquals(first.year(), otherBranch.year());
 
         var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
         try {
             var tasks = java.util.stream.IntStream.range(0, 6)
-                    .mapToObj(i -> (java.util.concurrent.Callable<Long>) () -> orders.create(adminSession, command).sequence())
+                     .mapToObj(i -> (java.util.concurrent.Callable<Long>) () -> orders.create(adminSession, command, "reception-concurrent-" + i).sequence())
                     .toList();
             var results = pool.invokeAll(tasks).stream().map(future -> {
                 try { return future.get(); } catch (Exception ex) { throw new RuntimeException(ex); }
