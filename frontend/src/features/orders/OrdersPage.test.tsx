@@ -54,6 +54,7 @@ describe("recepción de órdenes", () => {
   it("permite consultar la ficha y comprobante sin mostrar acciones de edición", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify(catalog), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(["ordenes.ver"]), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify([order]), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify(reception), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
@@ -65,8 +66,9 @@ describe("recepción de órdenes", () => {
     expect(screen.getByText("No enciende")).toBeInTheDocument();
     expect(screen.getByText("frente.jpg · FOTO · 1.0 KB")).toBeInTheDocument();
     expect(screen.queryByText("Elementos y accesorios recibidos")).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock.mock.calls[2][0]).toContain("/orders/order-1/reception");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[1][0]).toContain("/auth/me/permissions?branchId=branch-1");
+    expect(fetchMock.mock.calls[3][0]).toContain("/orders/order-1/reception");
   });
 
   it("envía la clave idempotente al registrar una recepción", async () => {
