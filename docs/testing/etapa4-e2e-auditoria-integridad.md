@@ -31,7 +31,7 @@ Los fixtures se revierten al finalizar la prueba.
 `InventoryServiceFullSchemaIntegrationTest` cubre reservas, replay, consumo parcial, rechazo de consumo incompatible, liberación de remanente, consumo total, ajustes y rechazo de stock negativo. La extensión añade la venta real que descuenta existencias.
 
 ### Tesorería y conciliaciones
-`TreasuryConcurrentBankTransferIntegrationTest` ejecuta dos transferencias simultáneas de 300 contra un saldo de 500: debe prosperar exactamente una y el saldo final debe ser 200. La integración de proveedores prueba transferencias, reversión, conciliación bancaria, detección de coincidencias exactas y bloqueo de cierre con renglones pendientes.
+`TreasuryConcurrentBankTransferIntegrationTest` ejecuta dos transferencias simultáneas de 300 contra un saldo de 500: debe prosperar exactamente una y el saldo final debe ser 200. La integración de proveedores prueba transferencias, reversión, conciliación bancaria, detección de coincidencias exactas y bloqueo de cierre con renglones pendientes. Además, `TreasuryConcurrentBankTransferIntegrationTest` intenta emparejar simultáneamente el mismo renglón y movimiento desde dos transacciones: exactamente una puede confirmar el vínculo.
 
 ## Auditoría de consistencia
 
@@ -46,7 +46,7 @@ Las aserciones del nuevo escenario E2E comparan:
 
 1. Esperar y revisar CI #925 sobre el nuevo E2E y corregir cualquier fallo.
 2. Agregar una prueba de carrera específica para dos confirmaciones simultáneas del mismo pago a proveedor.
-3. Agregar una prueba de carrera para dos emparejamientos concurrentes del mismo renglón de extracto.
+3. Ejecutar y aprobar la prueba concurrente de emparejamiento bancario incorporada en el commit `565314d41abe55a56c4d5cfc1d4624a6d01fa74a`.
 4. Ejecutar la auditoría final de saldos y vínculos huérfanos sobre el conjunto completo de pruebas.
 5. Registrar resultados finales de Web, Android y backend en esta matriz.
 
