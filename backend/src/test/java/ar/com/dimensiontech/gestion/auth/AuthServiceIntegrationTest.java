@@ -1905,6 +1905,15 @@ class AuthServiceIntegrationTest {
                 "No enciende", "Se apagó durante el uso", "Funda y cargador",
                 false, true, true, "RECEPCION-1", "Prueba de recepción");
         var first = orders.create(adminSession, command, "reception-first");
+        var retry = orders.create(adminSession, command, "reception-first");
+        assertEquals(first.id(), retry.id(), "un reintento con la misma clave debe devolver la misma orden");
+        var conflictingCommand = new ar.com.dimensiontech.gestion.orders.OrderService.CreateOrder(
+                branch, customer, equipmentId, status, "NORMAL", "MOSTRADOR", null,
+                "Otro síntoma declarado", "Se apagó durante el uso", "Funda y cargador",
+                false, true, true, "RECEPCION-1", "Prueba de recepción");
+        var conflict = assertThrows(ResponseStatusException.class,
+                () -> orders.create(adminSession, conflictingCommand, "reception-first"));
+        assertEquals(409, conflict.getStatusCode().value());
         var second = orders.create(adminSession, command, "reception-second");
         assertEquals(1, first.sequence());
         assertEquals(2, second.sequence());
