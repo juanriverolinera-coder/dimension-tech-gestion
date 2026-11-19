@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, type CreateOrderInput } from "./orderApi";
+import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, type CreateOrderInput } from "./orderApi";
 
 function newIdempotencyKey() { return globalThis.crypto?.randomUUID?.() ?? `reception-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
 
@@ -32,6 +32,21 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const addItem = useMutation({ mutationFn: () => addReceivedItem(selectedOrderId, { ...item, quantity: Number(item.quantity) }), onSuccess: async () => { setItem({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" }); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Elemento recibido agregado a la ficha."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el elemento.") });
   const addCondition = useMutation({ mutationFn: () => addPhysicalCondition(selectedOrderId, physical), onSuccess: async () => { setPhysical((v) => ({ ...v, detail: "" })); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Condición física registrada."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar la condición física.") });
   const upload = useMutation({ mutationFn: (file: File) => uploadReceptionAttachment(selectedOrderId, file, attachmentCategory), onSuccess: async () => { await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Archivo guardado en la ficha de recepción."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el archivo.") });
+  async function downloadAttachment(fileId: string, fileName: string) {
+    try {
+      const blob = await downloadReceptionAttachment(selectedOrderId, fileId);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo descargar el archivo.");
+    }
+  }
   function update<K extends keyof CreateOrderInput>(key: K, value: CreateOrderInput[K]) { setForm((v) => ({ ...v, [key]: value })); }
   function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate({ input: form, key: idempotencyKey }); }
   const branchName = catalog.data?.branches.find((x) => x.id === branch)?.name ?? "";
@@ -97,9 +112,9 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
           <div className="form-span"><label htmlFor="physical-detail">Detalle</label><input id="physical-detail" value={physical.detail} onChange={e => setPhysical(v => ({...v,detail:e.target.value}))}/></div>
         </div><button disabled={addCondition.isPending}>Registrar condición</button></form></div>
         <div><h3>Fotografías y documentos</h3><div className="form-grid"><div><label htmlFor="attachment-category">Tipo de archivo</label><select id="attachment-category" value={attachmentCategory} onChange={e => setAttachmentCategory(e.target.value)}><option>FOTO</option><option>DOCUMENTO</option><option>FIRMA</option></select></div><div><label htmlFor="reception-file">Archivo (máx. 10 MB)</label><input id="reception-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e => {const file=e.target.files?.[0];if(file)upload.mutate(file);e.currentTarget.value="";}}/></div></div>
-          <ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {(x.sizeBytes/1024).toFixed(1)} KB</li>)}</ul>
         </div>
       </div>}
+      {receipt && <div className="no-print"><h3>Fotografías y documentos</h3><ul>{detailData!.attachments.map(x => <li key={x.id}><span>{x.name} · {x.category} · {(x.sizeBytes/1024).toFixed(1)} KB</span> <button type="button" className="button-secondary" onClick={() => downloadAttachment(x.id, x.name)}>Descargar</button></li>)}</ul></div>}
       {receipt && <div className="no-print"><h3>Historial de estados</h3><ul>{detailData!.statusHistory.map((x,i)=><li key={i}>{new Date(x.occurredAt).toLocaleString("es-AR")} · {x.statusName} · {x.reason ?? "Sin motivo"}</li>)}</ul></div>}
     </section>}
     {error && !selectedOrderId && <p className="form-error" role="alert">{error}</p>}
