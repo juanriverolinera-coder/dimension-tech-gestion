@@ -58,6 +58,8 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const [closingBalance, setClosingBalance] = useState("0");
   const [statementLines, setStatementLines] = useState("[]");
   const [reconciliationId, setReconciliationId] = useState("");
+  const [reconciliationDetailId, setReconciliationDetailId] = useState("");
+  const [treasuryMovementId, setTreasuryMovementId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -164,6 +166,13 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
     }) }), "Conciliación creada y coincidencias exactas procesadas.");
     if (result) setReconciliationId(result.id);
   }
+  async function matchReconciliationLine(e: FormEvent) {
+    e.preventDefault();
+    if (!reconciliationId || !reconciliationDetailId || !treasuryMovementId) return;
+    await run(() => apiRequest(`/treasury/reconciliations/${reconciliationId}/details/${reconciliationDetailId}/match`, {
+      method: "POST", body: JSON.stringify({ movementId: treasuryMovementId })
+    }), "Renglón de extracto emparejado con el movimiento interno.");
+  }
   async function closeReconciliation() {
     if (!reconciliationId) return;
     await run(() => apiRequest(`/treasury/reconciliations/${reconciliationId}/close`, { method: "POST" }), "Conciliación cerrada.");
@@ -199,6 +208,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
         {reconciliationId && <div className="supplier-row"><strong>Conciliación {reconciliationId}</strong><button className="button-secondary" onClick={()=>void closeReconciliation()} disabled={busy}>Intentar cierre</button></div>}
       </div>
     </>}
+      {reconciliationId && <div className="data-panel"><h3>Emparejar renglón pendiente</h3><p className="field-hint">Usá los identificadores del detalle del extracto y del movimiento interno. El servidor valida importe, sentido, moneda y consistencia antes de asociarlos.</p><form className="customer-form" onSubmit={matchReconciliationLine}><div className="form-grid"><div><label>ID detalle de extracto</label><input value={reconciliationDetailId} onChange={e=>setReconciliationDetailId(e.target.value)}/></div><div><label>ID movimiento interno</label><input value={treasuryMovementId} onChange={e=>setTreasuryMovementId(e.target.value)}/></div></div><button disabled={busy || !reconciliationDetailId || !treasuryMovementId}>Emparejar movimiento</button></form></div>}
     {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}
   </section>;
 }
