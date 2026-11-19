@@ -31,6 +31,17 @@ DECLARE
   v_rejected BOOLEAN;
   v_count INTEGER;
 BEGIN
+  SELECT count(*) INTO v_count
+    FROM pg_trigger t
+    JOIN pg_class c ON c.oid = t.tgrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'dimension_tech'
+     AND c.relname = 'autorizaciones_presupuesto'
+     AND t.tgname = 'trg_autorizacion_presupuesto_bloquear_version'
+     AND NOT t.tgisinternal;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'Falta el bloqueo de fila que serializa la respuesta con la edición de versión';
+  END IF;
   INSERT INTO dimension_tech.organizaciones
     (id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en)
   VALUES
