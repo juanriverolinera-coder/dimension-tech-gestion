@@ -146,7 +146,7 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
         "Recepción y órdenes" -> OrderIntakeScreen(api, permissions, onBack = { activeScreen = null })
         "Taller" -> WorkshopScreen(api, permissions, onBack = { activeScreen = null })
         "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })
-        "Ventas" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "SALES")
+        "Ventas" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "SALES")
         "Caja y cobros" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "CASH")
         "Compras y proveedores" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "PURCHASES")
         "Tesorería" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "TREASURY")
