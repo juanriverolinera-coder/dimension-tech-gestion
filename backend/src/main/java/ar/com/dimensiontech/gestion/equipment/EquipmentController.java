@@ -36,6 +36,16 @@ public class EquipmentController {
                         request.serialNumber(), request.notes()));
     }
 
+    @PutMapping("/{equipmentId}")
+    public EquipmentService.Equipment update(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID equipmentId, @Valid @RequestBody CreateEquipmentRequest request) {
+        return equipment.update(auth.authenticate(bearer(authorization)), equipmentId,
+                new EquipmentService.CreateEquipment(request.typeId(), request.brandId(), request.modelId(),
+                        request.manufacturerModel(), request.color(), request.capacity(),
+                        request.serialNumber(), request.notes()));
+    }
+
     @GetMapping
     public java.util.List<EquipmentService.Equipment> list(
             @RequestHeader(value = "Authorization", required = false) String authorization,
