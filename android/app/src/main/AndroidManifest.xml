@@ -5,7 +5,7 @@
         android:label="Dimensión Tech"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="${allowCleartextTraffic}">
         <activity
             android:name=".MainActivity"
             android:exported="true">
