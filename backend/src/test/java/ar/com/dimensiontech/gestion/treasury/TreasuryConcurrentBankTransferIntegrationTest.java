@@ -154,6 +154,19 @@ class TreasuryConcurrentBankTransferIntegrationTest {
         } finally {
             executor.shutdownNow();
             transaction.executeWithoutResult(status -> {
+                // The transfer row points back to both ledger movements. Break the
+                // deferred cycle before deleting either side of the relationship.
+                jdbc.update("""
+                        UPDATE dimension_tech.transferencias_tesoreria
+                           SET movimiento_salida_id = NULL, movimiento_entrada_id = NULL
+                         WHERE cuenta_origen_id IN (?, ?, ?) OR cuenta_destino_id IN (?, ?, ?)
+                        """, sourceId, destinationAId, destinationBId,
+                        sourceId, destinationAId, destinationBId);
+                jdbc.update("""
+                        DELETE FROM dimension_tech.transferencias_tesoreria
+                         WHERE cuenta_origen_id IN (?, ?, ?) OR cuenta_destino_id IN (?, ?, ?)
+                        """, sourceId, destinationAId, destinationBId,
+                        sourceId, destinationAId, destinationBId);
                 jdbc.update("""
                         DELETE FROM dimension_tech.tesoreria_movimientos
                          WHERE cuenta_tesoreria_id IN (?, ?, ?)
@@ -164,11 +177,6 @@ class TreasuryConcurrentBankTransferIntegrationTest {
                             )
                         """, sourceId, destinationAId, destinationBId,
                         sourceId, destinationAId, destinationBId,
-                        sourceId, destinationAId, destinationBId);
-                jdbc.update("""
-                        DELETE FROM dimension_tech.transferencias_tesoreria
-                         WHERE cuenta_origen_id IN (?, ?, ?) OR cuenta_destino_id IN (?, ?, ?)
-                        """, sourceId, destinationAId, destinationBId,
                         sourceId, destinationAId, destinationBId);
                 jdbc.update("DELETE FROM dimension_tech.tesoreria_cuentas WHERE id IN (?, ?, ?)",
                         sourceId, destinationAId, destinationBId);
