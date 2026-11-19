@@ -70,6 +70,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var cashDirection by remember { mutableStateOf("entrada") }
     var cashReason by remember { mutableStateOf("") }
     var countedCash by remember { mutableStateOf("") }
+    var countDifferenceReason by remember { mutableStateOf("") }
     var branchId by remember { mutableStateOf("") }
     var cashCatalog by remember { mutableStateOf<CashCatalogDto?>(null) }
     var supplierId by remember { mutableStateOf("") }
@@ -191,6 +192,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Movimiento registrado.") { api.cashMovement(sessionId, CashMovementRequestDto(cashAmount.toDouble(), cashDirection, cashReason, UUID.randomUUID().toString())) }
                 }
                 FinanceField("Efectivo contado para cierre", countedCash) { countedCash = it }
+                FinanceField("Motivo de diferencia (si corresponde)", countDifferenceReason) { countDifferenceReason = it }
                 FinanceField("Recuento por medios: UUID=importe,UUID=importe", paymentCountsText) { paymentCountsText = it }
                 FinanceButton("Cerrar sesión", busy, sessionId.isNotBlank() && (countedCash.toDoubleOrNull() != null || paymentCountsText.isNotBlank())) {
                     report("Cierre de caja realizado.") {
@@ -199,7 +201,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                             require(parts.size == 2 && parts[1].toDoubleOrNull() != null) { "Formato de recuento inválido. Usá UUID=importe." }
                             PaymentCountDto(parts[0].trim(), parts[1].toDouble())
                         }
-                        api.closeCashSession(sessionId, CloseCashSessionDto(if (counts == null) countedCash.toDouble() else null, null, counts))
+                        api.closeCashSession(sessionId, CloseCashSessionDto(if (counts == null) countedCash.toDouble() else null, countDifferenceReason.ifBlank { null }, counts))
                     }
                 }
             }
