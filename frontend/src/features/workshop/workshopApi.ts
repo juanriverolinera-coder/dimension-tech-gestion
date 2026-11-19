@@ -1,5 +1,5 @@
 import { apiRequest } from "../../api/client";
-import type { Branch, Order, OrderCatalog } from "../orders/orderApi";
+import type { Order, OrderCatalog } from "../orders/orderApi";
 
 export type Employee = { id: string; employeeNumber: string; firstName: string; lastName: string };
 export type Intervention = { id: string; orderId: string; type: string; description: string; state: string; priority: string; startedAt: string | null; completedAt: string | null };
