@@ -57,8 +57,18 @@ public class InterventionService {
 
     @Transactional
     public Intervention create(SessionUser actor, UUID orderId, CreateIntervention command) {
-        if (command == null || blank(command.type()) || blank(command.description())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tipo y descripción de intervención son obligatorios");
+        if (command == null || blank(command.type()) || blank(command.description())
+                || !List.of("DIAGNOSTICO", "REPARACION", "MICROELECTRONICA", "PRUEBAS")
+                    .contains(command.type().trim().toUpperCase(java.util.Locale.ROOT))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tipo y descripción de intervención válidos son obligatorios");
+        }
+        if (!blank(command.priority()) && !List.of("BAJA", "NORMAL", "ALTA", "URGENTE")
+                .contains(command.priority().trim().toUpperCase(java.util.Locale.ROOT))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Prioridad de intervención inválida");
+        }
+        if (command.estimatedStart() != null && command.estimatedEnd() != null
+                && command.estimatedEnd().isBefore(command.estimatedStart())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La fecha estimada de fin no puede ser anterior al inicio");
         }
         OrderScope order = loadOrder(orderId);
         auth.requirePermission(actor, "intervenciones.crear", order.branchId());
@@ -83,6 +93,12 @@ public class InterventionService {
         if (employeeId == null || blank(function)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Empleado y función son obligatorios");
         InterventionScope scope = loadInterventionForUpdate(interventionId);
         auth.requirePermission(actor, "intervenciones.asignar", scope.branchId());
+        if (scope.orderFinalState() || "COMPLETADA".equals(scope.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede asignar personal a una intervención u orden finalizada");
+        }
+        if (!List.of("TECNICO", "SUPERVISOR", "AYUDANTE").contains(function.trim().toUpperCase(java.util.Locale.ROOT))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Función de intervención inválida");
+        }
         Integer employeeExists = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.empleados
                  WHERE id = ? AND fecha_egreso IS NULL AND upper(estado_laboral) = 'ACTIVO'
@@ -110,6 +126,7 @@ public class InterventionService {
     public Intervention start(SessionUser actor, UUID interventionId) {
         InterventionScope scope = loadInterventionForUpdate(interventionId);
         auth.requirePermission(actor, "intervenciones.trabajar", scope.branchId());
+        if (scope.orderFinalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede trabajar sobre una orden finalizada");
         UUID employeeId = requireAssignedEmployee(actor, interventionId);
         if (!"PENDIENTE".equals(scope.state()) && !"PAUSADA".equals(scope.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La intervención no está pendiente ni pausada");
@@ -133,6 +150,7 @@ public class InterventionService {
     public Intervention pause(SessionUser actor, UUID interventionId, String reason) {
         InterventionScope scope = loadInterventionForUpdate(interventionId);
         auth.requirePermission(actor, "intervenciones.trabajar", scope.branchId());
+        if (scope.orderFinalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede pausar una intervención de una orden finalizada");
         requireAssignedEmployee(actor, interventionId);
         if (!"EN_CURSO".equals(scope.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede pausar una intervención en curso");
@@ -153,16 +171,20 @@ public class InterventionService {
     public Intervention complete(SessionUser actor, UUID interventionId, String notes) {
         InterventionScope scope = loadInterventionForUpdate(interventionId);
         auth.requirePermission(actor, "intervenciones.trabajar", scope.branchId());
+        if (scope.orderFinalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede completar una intervención de una orden finalizada");
         requireAssignedEmployee(actor, interventionId);
         if (!"EN_CURSO".equals(scope.state()) && !"PAUSADA".equals(scope.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La intervención debe estar en curso o pausada");
         }
         Instant now = Instant.now();
-        jdbc.update("""
+        int closedPeriods = jdbc.update("""
                 UPDATE dimension_tech.intervencion_periodos
                    SET fin_en = COALESCE(fin_en, ?), motivo = COALESCE(motivo, ?)
                  WHERE intervencion_id = ? AND fin_en IS NULL
                 """, Timestamp.from(now), blankToNull(notes), interventionId);
+        if ("EN_CURSO".equals(scope.state()) && closedPeriods == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No hay un período de trabajo abierto para completar");
+        }
         jdbc.update("""
                 UPDATE dimension_tech.orden_intervenciones
                    SET estado = 'COMPLETADA', completada_en = ?
@@ -208,21 +230,23 @@ public class InterventionService {
 
     private InterventionScope loadIntervention(UUID id) {
         List<InterventionScope> rows = jdbc.query("""
-                SELECT i.orden_id, i.estado, o.sucursal_id
+                SELECT i.orden_id, i.estado, o.sucursal_id, eo.es_final
                   FROM dimension_tech.orden_intervenciones i
                   JOIN dimension_tech.ordenes o ON o.id = i.orden_id
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
                  WHERE i.id = ?
                 """, (rs, row) -> new InterventionScope(rs.getObject(1, UUID.class),
-                rs.getString(2), rs.getObject(3, UUID.class)), id);
+                rs.getString(2), rs.getObject(3, UUID.class), rs.getBoolean(4)), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Intervención no encontrada");
         return rows.get(0);
     }
 
     private InterventionScope loadInterventionForUpdate(UUID id) {
         List<InterventionScope> rows = jdbc.query("""
-                SELECT i.orden_id, i.estado, o.sucursal_id
+                SELECT i.orden_id, i.estado, o.sucursal_id, eo.es_final
                   FROM dimension_tech.orden_intervenciones i
                   JOIN dimension_tech.ordenes o ON o.id = i.orden_id
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
                  WHERE i.id = ? FOR UPDATE OF i
                 """, (rs, row) -> new InterventionScope(rs.getObject(1, UUID.class),
                 rs.getString(2), rs.getObject(3, UUID.class)), id);
@@ -257,7 +281,7 @@ public class InterventionService {
     private String defaultValue(String value, String fallback) { return blank(value) ? fallback : value.trim().toUpperCase(java.util.Locale.ROOT); }
 
     private record OrderScope(UUID branchId, boolean finalState) {}
-    private record InterventionScope(UUID orderId, String state, UUID branchId) {}
+    private record InterventionScope(UUID orderId, String state, UUID branchId, boolean orderFinalState) {}
     public record Employee(UUID id, String employeeNumber, String firstName, String lastName) {}
     public record CreateIntervention(String type, String description, String priority,
                                      Instant estimatedStart, Instant estimatedEnd) {}
