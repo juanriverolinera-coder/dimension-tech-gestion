@@ -132,6 +132,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
         AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
         InterventionService interventions = new InterventionService(jdbc, auth);
         QualityService quality = new QualityService(jdbc, auth);
+        OrderService orders = new OrderService(jdbc, auth);
 
         tx.executeWithoutResult(status -> {
             Fixture f = seed(jdbc);
