@@ -9,6 +9,7 @@ on:
     branches:
       - feature/backend-central-base
       - feature/backend-central-stage3-sync
+      - main
     paths:
       - 'backend/**'
       - 'db/**'
