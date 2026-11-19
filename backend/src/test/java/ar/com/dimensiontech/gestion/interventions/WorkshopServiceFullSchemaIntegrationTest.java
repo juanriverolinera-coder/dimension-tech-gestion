@@ -196,7 +196,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
                          estado, creada_en, actualizada_en)
                     VALUES (?, ?, ?, 'Sucursal secundaria CI', 'sucursal', 'AR',
                             'America/Argentina/Buenos_Aires', 'activa', now(), now())
-                    """, otherBranch, organizationId, "WCI-OTHER-" + f.tag());
+                    """, otherBranch, organizationId, "WCI-" + f.tag());
             jdbc.update("""
                     INSERT INTO dimension_tech.personas
                         (id, nombres, apellidos, tipo_documento, numero_documento,
@@ -236,7 +236,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
                     SELECT ?, ?, 2, 2099, ?, cliente_id, equipo_id, estado_orden_id,
                            'normal', 'mostrador', now(), creado_por, now(), now()
                       FROM dimension_tech.ordenes WHERE id = ?
-                    """, otherOrder, "CI-OT-OTHER-" + f.tag(), otherBranch, f.orderId());
+                    """, otherOrder, "OT-" + f.tag(), otherBranch, f.orderId());
 
             AuthService.SessionUser scopedActor = new AuthService.SessionUser(
                     UUID.randomUUID(), scopedUser, "scoped@example.invalid", false);
