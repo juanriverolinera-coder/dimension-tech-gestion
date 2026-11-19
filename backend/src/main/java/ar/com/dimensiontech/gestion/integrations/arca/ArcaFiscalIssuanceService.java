@@ -2,6 +2,8 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 
 import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizeVoucher;
 import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizationResult;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.Duration;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class ArcaFiscalIssuanceService {
     private static final Duration ARCA_RECONCILIATION_GRACE = Duration.ofMinutes(2);
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final JdbcTemplate jdbc;
     private final ArcaGateway gateway;
     private final TransactionTemplate transactions;
@@ -314,12 +317,14 @@ public class ArcaFiscalIssuanceService {
                 VALUES (?, ?, 'WSFEV1', 'SANDBOX', 1,
                     jsonb_build_object('tipoComprobante', ?, 'puntoVenta', ?,
                         'numero', ?, 'fecha', ?, 'moneda', ?,
-                        'neto', ?, 'iva', ?, 'exento', ?, 'noGravado', ?, 'total', ?),
+                        'neto', ?, 'iva', ?, 'impTrib', ?, 'exento', ?, 'noGravado', ?, 'total', ?,
+                        'comprobantesAsociados', ?::jsonb, 'tributos', ?::jsonb),
                     'ENVIANDO', now(), ?, ?, ?)
                 """, UUID.randomUUID(), fiscalId, voucherType, c.arcaPointOfSale(), next,
                 c.voucher().issueDate().toString(), c.voucher().currency(),
-                c.voucher().netAmount(), c.voucher().taxAmount(), c.voucher().exemptAmount(),
-                c.voucher().nonTaxedAmount(), c.voucher().totalAmount(),
+                c.voucher().netAmount(), c.voucher().taxAmount(), c.voucher().otherTaxAmount(),
+                c.voucher().exemptAmount(), c.voucher().nonTaxedAmount(), c.voucher().totalAmount(),
+                jsonArray(c.voucher().associatedVouchers()), jsonArray(c.voucher().fiscalTaxes()),
                 c.idempotencyKey(), payloadHash, UUID.randomUUID());
         return reservation;
     }
@@ -370,13 +375,15 @@ public class ArcaFiscalIssuanceService {
                     VALUES (?, ?, 'WSFEV1', 'SANDBOX', ?,
                         jsonb_build_object('tipoComprobante', ?, 'puntoVenta', ?,
                             'numero', ?, 'fecha', ?, 'moneda', ?,
-                            'neto', ?, 'iva', ?, 'exento', ?, 'noGravado', ?, 'total', ?),
+                            'neto', ?, 'iva', ?, 'impTrib', ?, 'exento', ?, 'noGravado', ?, 'total', ?,
+                            'comprobantesAsociados', ?::jsonb, 'tributos', ?::jsonb),
                         'ENVIANDO', now(), ?, ?, ?)
                     """, UUID.randomUUID(), existing.fiscalDocumentId(), attempt,
                     command.voucher().voucherType(), command.arcaPointOfSale(), existing.voucherNumber(),
                     command.voucher().issueDate().toString(), command.voucher().currency(),
-                    command.voucher().netAmount(), command.voucher().taxAmount(), command.voucher().exemptAmount(),
-                    command.voucher().nonTaxedAmount(), command.voucher().totalAmount(),
+                    command.voucher().netAmount(), command.voucher().taxAmount(), command.voucher().otherTaxAmount(),
+                    command.voucher().exemptAmount(), command.voucher().nonTaxedAmount(), command.voucher().totalAmount(),
+                    jsonArray(command.voucher().associatedVouchers()), jsonArray(command.voucher().fiscalTaxes()),
                     command.idempotencyKey(), hash, UUID.randomUUID());
             jdbc.update("""
                     UPDATE dimension_tech.comprobantes_fiscales
@@ -565,6 +572,14 @@ public class ArcaFiscalIssuanceService {
                     .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
+    private String jsonArray(Object values) {
+        try {
+            return JSON.writeValueAsString(values == null ? List.of() : values);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("No se pudo sanear el detalle fiscal para persistirlo", ex);
         }
     }
 
