@@ -219,7 +219,7 @@ class CoreApiControllerContractTest {
                         """))
                 .andExpect(status().isCreated());
 
-        verify(orders).create(eq(actor), any(OrderService.CreateOrder.class));
+        verify(orders).create(eq(actor), any(OrderService.CreateOrder.class), eq("reception-contract-001"));
     }
 
     @Test
