@@ -47,6 +47,13 @@ class WorkshopServiceFullSchemaIntegrationTest {
 
             interventions.assignParticipant(actor, intervention.id(), f.employeeId(), "TECNICO");
             assertEquals(1, interventions.get(actor, intervention.id()).participants().size());
+            ResponseStatusException duplicateAssignment = assertThrows(ResponseStatusException.class,
+                    () -> interventions.assignParticipant(actor, intervention.id(), f.employeeId(), "TECNICO"));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, duplicateAssignment.getStatusCode());
+            ResponseStatusException pauseBeforeStart = assertThrows(ResponseStatusException.class,
+                    () -> interventions.pause(actor, intervention.id(), "No iniciada"));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, pauseBeforeStart.getStatusCode());
+            assertEquals("PENDIENTE", interventions.get(actor, intervention.id()).state());
 
             assertEquals("EN_CURSO", interventions.start(actor, intervention.id()).state());
             assertEquals("PAUSADA", interventions.pause(actor, intervention.id(), "Esperando repuesto").state());
@@ -64,6 +71,10 @@ class WorkshopServiceFullSchemaIntegrationTest {
 
             var control = quality.create(actor, f.orderId(), intervention.id());
             assertEquals("PENDIENTE", control.result());
+            ResponseStatusException pendingQuality = assertThrows(ResponseStatusException.class,
+                    () -> quality.finalizeControl(actor, control.id()));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, pendingQuality.getStatusCode());
+            assertEquals("PENDIENTE", quality.get(actor, control.id()).result());
             ResponseStatusException qualityGate = assertThrows(ResponseStatusException.class,
                     () -> orders.changeStatus(actor, f.orderId(), "ENTREGADA", "Prueba de bloqueo por calidad"));
             assertTrue(qualityGate.getReason().contains("control de calidad"));
@@ -76,11 +87,21 @@ class WorkshopServiceFullSchemaIntegrationTest {
             assertThrows(ResponseStatusException.class,
                     () -> quality.create(actor, f.orderId(), intervention.id()));
             var result = control.results().get(0);
+            ResponseStatusException invalidResult = assertThrows(ResponseStatusException.class,
+                    () -> quality.recordResult(actor, control.id(), result.id(),
+                            new QualityService.RecordResult("INVALIDO", "No debe persistirse")));
+            assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, invalidResult.getStatusCode());
+            assertEquals("PENDIENTE", quality.get(actor, control.id()).results().get(0).result());
             quality.recordResult(actor, control.id(), result.id(),
                     new QualityService.RecordResult("APROBADO", "Prueba funcional correcta"));
             var finalized = quality.finalizeControl(actor, control.id());
             assertEquals("APROBADO", finalized.result());
             assertNotNull(finalized.finishedAt());
+            ResponseStatusException lateResult = assertThrows(ResponseStatusException.class,
+                    () -> quality.recordResult(actor, control.id(), result.id(),
+                            new QualityService.RecordResult("FALLIDO", "No debe modificarse un control cerrado")));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, lateResult.getStatusCode());
+            assertEquals("APROBADO", quality.get(actor, control.id()).results().get(0).result());
             ResponseStatusException budgetGate = assertThrows(ResponseStatusException.class,
                     () -> orders.changeStatus(actor, f.orderId(), "ENTREGADA", "Prueba de bloqueo por presupuesto"));
             assertTrue(budgetGate.getReason().contains("presupuesto"));
@@ -110,6 +131,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
         TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(source));
         AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
         InterventionService interventions = new InterventionService(jdbc, auth);
+        QualityService quality = new QualityService(jdbc, auth);
 
         tx.executeWithoutResult(status -> {
             Fixture f = seed(jdbc);
@@ -150,6 +172,17 @@ class WorkshopServiceFullSchemaIntegrationTest {
                     UUID.randomUUID(), user, "no-workshop@example.invalid", false);
             assertThrows(ResponseStatusException.class,
                     () -> interventions.ordersForWorkshop(actor, f.branchId()));
+            assertThrows(ResponseStatusException.class,
+                    () -> interventions.create(actor, f.orderId(),
+                            new InterventionService.CreateIntervention("REPARACION", "No autorizado", "NORMAL", null, null)));
+            assertThrows(ResponseStatusException.class,
+                    () -> quality.create(actor, f.orderId(), null));
+            assertEquals(0, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.orden_intervenciones WHERE orden_id = ?
+                    """, Integer.class, f.orderId()));
+            assertEquals(0, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.controles_calidad WHERE orden_id = ?
+                    """, Integer.class, f.orderId()));
             status.setRollbackOnly();
         });
     }
