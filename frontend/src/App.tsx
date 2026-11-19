@@ -124,10 +124,10 @@ function Dashboard() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="Dimensión Tech inicio" onClick={() => setActiveModule(null)}>
+        <button type="button" className="brand" aria-label="Dimensión Tech inicio" onClick={() => setActiveModule(null)}>
           <span className="brand-mark">DT</span>
           <span><strong>Dimensión Tech</strong><small>GESTIÓN CENTRAL</small></span>
-        </a>
+        </button>
         <div className="nav-caption">OPERACIÓN</div>
         <nav aria-label="Módulos del sistema">
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
