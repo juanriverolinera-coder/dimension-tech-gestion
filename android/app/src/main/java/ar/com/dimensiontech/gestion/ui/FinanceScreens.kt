@@ -53,7 +53,8 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var paymentMethodId by remember { mutableStateOf("") }
     var saleQuantity by remember { mutableStateOf("1") }
     var saleAmount by remember { mutableStateOf("") }
-    var paymentAllocationsText by remember { mutableStateOf("") }
+    var additionalPaymentAmount by remember { mutableStateOf("") }
+    var additionalPayments by remember { mutableStateOf<List<PaymentAllocationInputDto>>(emptyList()) }
     var saleId by remember { mutableStateOf("") }
     var saleDetailId by remember { mutableStateOf("") }
     var returnReason by remember { mutableStateOf("") }
@@ -124,17 +125,15 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
-                FinanceField("ID medio de pago", paymentMethodId) { paymentMethodId = it }
+                FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
-                FinanceField("Pagos mixtos opcionales: UUIDmedio=importe,UUIDmedio=importe", paymentAllocationsText) { paymentAllocationsText = it }
-                FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && ((paymentAllocationsText.isNotBlank()) || (paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null))) {
+                FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
+                FinanceButton("Agregar otro medio de pago", busy, paymentMethodId.isNotBlank() && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) { additionalPayments = additionalPayments + PaymentAllocationInputDto(paymentMethodId, additionalPaymentAmount.toDouble()); additionalPaymentAmount = "" }
+                additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
+                FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
-                        val payments = paymentAllocationsText.takeIf { it.isNotBlank() }?.split(",")?.map { entry ->
-                            val parts = entry.trim().split("=")
-                            require(parts.size == 2 && parts[1].toDoubleOrNull() != null) { "Formato de pago inválido. Usá UUIDmedio=importe." }
-                            PaymentAllocationInputDto(parts[0].trim(), parts[1].toDouble())
-                        } ?: listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble()))
+                        val payments = listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble())) + additionalPayments
                         val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId, payments.singleOrNull()?.paymentMethodId, key,
                             listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments))
                         saleId = sale.id
@@ -152,9 +151,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
                 Text("Cambio de producto", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
-                FinanceField("ID producto de reemplazo", replacementProductId) { replacementProductId = it }
+                FinanceSelect("Producto de reemplazo", replacementProductId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { replacementProductId = it }
                 FinanceField("Cantidad de reemplazo", replacementQuantity) { replacementQuantity = it }
-                FinanceField("ID medio de pago para diferencia", differenceMethodId) { differenceMethodId = it }
+                FinanceSelect("Medio para diferencia", differenceMethodId, paymentMethodOptions.map { it.id to it.name }) { differenceMethodId = it }
                 FinanceField("Diferencia a cobrar (0 si no hay)", differenceAmount) { differenceAmount = it }
                 FinanceButton("Registrar cambio", busy, saleId.isNotBlank() && saleDetailId.isNotBlank() && replacementProductId.isNotBlank() && returnReason.isNotBlank() && (differenceAmount.toDoubleOrNull() ?: 0.0) >= 0 && ((differenceAmount.toDoubleOrNull() ?: 0.0) == 0.0 || differenceMethodId.isNotBlank())) {
                     report("Cambio registrado.") {
