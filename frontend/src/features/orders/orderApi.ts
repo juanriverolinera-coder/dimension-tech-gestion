@@ -1,4 +1,4 @@
-import { apiRequest } from "../../api/client";
+import { apiBlob, apiRequest } from "../../api/client";
 import type { Customer } from "../customers/customerApi";
 import type { Equipment } from "../equipment/equipmentApi";
 export type Branch = { id: string; code: string; name: string; timeZone: string };
@@ -48,4 +48,8 @@ export function uploadReceptionAttachment(orderId: string, file: File, category 
   body.append("category", category);
   if (description) body.append("description", description);
   return apiRequest<ReceptionAttachment>(`/orders/${orderId}/attachments`, { method: "POST", body });
+}
+
+export function downloadReceptionAttachment(orderId: string, fileId: string) {
+  return apiBlob(`/orders/${orderId}/attachments/${fileId}`);
 }
