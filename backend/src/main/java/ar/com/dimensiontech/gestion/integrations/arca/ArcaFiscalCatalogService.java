@@ -26,6 +26,10 @@ public class ArcaFiscalCatalogService {
         return catalogs().vatRates();
     }
 
+    public List<FiscalCatalogEntry> taxTypes() {
+        return catalogs().taxTypes();
+    }
+
     public List<FiscalCatalogEntry> receiverVatConditions() {
         return catalogs().receiverConditions();
     }
@@ -46,6 +50,15 @@ public class ArcaFiscalCatalogService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La condición IVA del receptor no figura en el catálogo vigente de ARCA");
         }
+        Set<Integer> taxIds = current.taxTypes().stream().map(FiscalCatalogEntry::id).collect(Collectors.toSet());
+        if (voucher.fiscalTaxes() != null) {
+            for (var tax : voucher.fiscalTaxes()) {
+                if (tax == null || !taxIds.contains(tax.id())) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "El tipo de tributo no figura en el catálogo vigente de ARCA");
+                }
+            }
+        }
         if (voucher.lines() != null) {
             for (var line : voucher.lines()) {
                 if (line == null || !rateIds.contains(line.ivaRateId())) {
@@ -64,11 +77,13 @@ public class ArcaFiscalCatalogService {
             if (current != null && current.expiresAt().isAfter(Instant.now())) return current;
             List<FiscalCatalogEntry> rates = gateway.vatRates();
             List<FiscalCatalogEntry> conditions = gateway.receiverVatConditions(null);
-            if (rates == null || rates.isEmpty() || conditions == null || conditions.isEmpty()) {
+            List<FiscalCatalogEntry> taxes = gateway.taxTypes();
+            if (rates == null || rates.isEmpty() || conditions == null || conditions.isEmpty()
+                    || taxes == null || taxes.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                         "ARCA devolvió catálogos fiscales incompletos; se bloqueó la emisión");
             }
-            snapshot = new Snapshot(List.copyOf(rates), List.copyOf(conditions), Instant.now().plus(TTL));
+            snapshot = new Snapshot(List.copyOf(rates), List.copyOf(conditions), List.copyOf(taxes), Instant.now().plus(TTL));
             return snapshot;
         }
     }
@@ -90,5 +105,5 @@ public class ArcaFiscalCatalogService {
     }
 
     private record Snapshot(List<FiscalCatalogEntry> vatRates,
-            List<FiscalCatalogEntry> receiverConditions, Instant expiresAt) {}
+            List<FiscalCatalogEntry> receiverConditions, List<FiscalCatalogEntry> taxTypes, Instant expiresAt) {}
 }

@@ -59,15 +59,62 @@ class ArcaWsfeClientTest {
     }
 
     @Test
-    void refusesAdditionalTaxesUntilTheirDetailedBreakdownIsImplemented() {
-        var command = new ArcaGateway.AuthorizeVoucher("sale-2", 1, 1, 1, 1,
+    void submitsOtherTaxesWithOfficialBreakdownAndMatchingImpTrib() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FECAESolicitarResult><FeCabResp><PtoVta>3</PtoVta><CbteTipo>1</CbteTipo></FeCabResp><FeDetResp><FECAEDetResponse><CbteDesde>30</CbteDesde><CbteHasta>30</CbteHasta>
+                      <Resultado>A</Resultado><CAE>74123456789014</CAE><CAEFchVto>20261201</CAEFchVto>
+                    </FECAEDetResponse></FeDetResp></FECAESolicitarResult>
+                  </FECAESolicitarResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("<ar:ImpTrib>7.80</ar:ImpTrib>")))
+                .andExpect(content().string(containsString("<ar:Tributos><ar:Tributo><ar:Id>2</ar:Id><ar:Desc>IIBB Pcia Bs AS</ar:Desc><ar:BaseImp>100.00</ar:BaseImp><ar:Alic>7.80</ar:Alic><ar:Importe>7.80</ar:Importe></ar:Tributo></ar:Tributos>")))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+        var command = new ArcaGateway.AuthorizeVoucher("sale-tax-1", 1, 3, 1, 30,
                 LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
                 "A", "1", "80", "20111111112",
                 new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
-                new BigDecimal("21.00"), new BigDecimal("7.80"), new BigDecimal("128.80"), List.of(
-                    new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
-                            new BigDecimal("100.00"), new BigDecimal("100.00"),
-                            new BigDecimal("21.00"), 5)));
+                new BigDecimal("21.00"), new BigDecimal("7.80"), new BigDecimal("128.80"),
+                List.of(new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
+                        new BigDecimal("100.00"), new BigDecimal("100.00"),
+                        new BigDecimal("21.00"), 5)), List.of(),
+                List.of(new ArcaGateway.FiscalTax(2, "IIBB Pcia Bs AS",
+                        new BigDecimal("100.00"), new BigDecimal("7.8"), new BigDecimal("7.80"))));
+
+        var result = client.authorize(command);
+
+        assertEquals("A", result.result());
+        assertEquals("74123456789014", result.cae());
+        server.verify();
+    }
+
+    @Test
+    void refusesOtherTaxesWhenBreakdownDoesNotMatchImpTrib() {
+        var command = new ArcaGateway.AuthorizeVoucher("sale-tax-invalid", 1, 1, 1, 1,
+                LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
+                "A", "1", "80", "20111111112",
+                new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("21.00"), new BigDecimal("7.80"), new BigDecimal("128.80"),
+                List.of(new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
+                        new BigDecimal("100.00"), new BigDecimal("100.00"),
+                        new BigDecimal("21.00"), 5)), List.of(),
+                List.of(new ArcaGateway.FiscalTax(2, "IIBB", new BigDecimal("100.00"),
+                        new BigDecimal("5.00"), new BigDecimal("5.00"))));
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
                 () -> client.authorize(command));
@@ -75,6 +122,7 @@ class ArcaWsfeClientTest {
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
         verifyNoInteractions(wsaa, secrets);
     }
+
     @Test
     void blocksProductionWsfeEndpointEvenWhenSandboxIsEnabled() {
         var arca = new IntegrationProperties.Arca(true, "sandbox",
@@ -160,7 +208,7 @@ class ArcaWsfeClientTest {
         String response = """
                 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
                   <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
-                    <FECAESolicitarResult><FeDetResp><FECAEDetResponse>
+                    <FECAESolicitarResult><FeCabResp><PtoVta>3</PtoVta><CbteTipo>1</CbteTipo></FeCabResp><FeDetResp><FECAEDetResponse><CbteDesde>28</CbteDesde><CbteHasta>28</CbteHasta>
                       <Resultado>A</Resultado><CAE>74123456789012</CAE><CAEFchVto>20261201</CAEFchVto>
                     </FECAEDetResponse></FeDetResp></FECAESolicitarResult>
                   </FECAESolicitarResponse></soap:Body>
@@ -231,6 +279,42 @@ class ArcaWsfeClientTest {
     }
 
     @Test
+    void downloadsOfficialOtherTaxTypesFromArcaCatalog() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FEParamGetTiposTributosResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FEParamGetTiposTributosResult><ResultGet>
+                      <TributoTipo><Id>2</Id><Desc>Ingresos Brutos</Desc><FchDesde>19940101</FchDesde></TributoTipo>
+                      <TributoTipo><Id>3</Id><Desc>Impuestos Municipales</Desc><FchDesde>19940101</FchDesde></TributoTipo>
+                    </ResultGet></FEParamGetTiposTributosResult>
+                  </FEParamGetTiposTributosResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("<ar:FEParamGetTiposTributos>")))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+
+        var catalog = client.taxTypes();
+
+        assertEquals(2, catalog.size());
+        assertEquals(2, catalog.get(0).id());
+        assertEquals("Ingresos Brutos", catalog.get(0).description());
+        server.verify();
+    }
+
+    @Test
     void downloadsReceiverVatConditionsForVoucherClass() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
@@ -280,6 +364,102 @@ class ArcaWsfeClientTest {
 
         assertDoesNotThrow(() -> client.validateVoucher(command));
         verifyNoInteractions(wsaa, secrets);
+    }
+
+
+    @Test
+    void refusesCreditNoteWithoutAssociatedVoucherBeforeRequestingTicket() {
+        var command = new ArcaGateway.AuthorizeVoucher("credit-note-1", 1, 3, 8, 29,
+                LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
+                "B", "5", "99", "0",
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, List.of());
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> client.authorize(command));
+
+        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+        verifyNoInteractions(wsaa, secrets);
+    }
+
+    @Test
+    void submitsCreditNoteWithAssociatedOriginalVoucher() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FECAESolicitarResult><FeCabResp><PtoVta>3</PtoVta><CbteTipo>8</CbteTipo></FeCabResp><FeDetResp><FECAEDetResponse><CbteDesde>29</CbteDesde><CbteHasta>29</CbteHasta>
+                      <Resultado>A</Resultado><CAE>74123456789013</CAE><CAEFchVto>20261201</CAEFchVto>
+                    </FECAEDetResponse></FeDetResp></FECAESolicitarResult>
+                  </FECAESolicitarResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("<ar:CbtesAsoc><ar:CbteAsoc><ar:Tipo>6</ar:Tipo><ar:PtoVta>3</ar:PtoVta><ar:Nro>28</ar:Nro></ar:CbteAsoc></ar:CbtesAsoc>")))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+        var command = new ArcaGateway.AuthorizeVoucher("credit-note-2", 1, 3, 8, 29,
+                LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
+                "B", "5", "99", "0",
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, List.of(),
+                List.of(new ArcaGateway.AssociatedVoucher(java.util.UUID.randomUUID(), 6, 3, 28)));
+
+        var result = client.authorize(command);
+
+        assertEquals("A", result.result());
+        assertEquals("74123456789013", result.cae());
+        server.verify();
+    }
+    @Test
+    void refusesAuthorizationResponseWithDifferentPointOfSaleOrVoucherType() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FECAESolicitarResult>
+                      <FeCabResp><PtoVta>4</PtoVta><CbteTipo>1</CbteTipo></FeCabResp>
+                      <FeDetResp><FECAEDetResponse><CbteDesde>30</CbteDesde><CbteHasta>30</CbteHasta>
+                        <Resultado>A</Resultado><CAE>74123456789014</CAE><CAEFchVto>20261201</CAEFchVto>
+                      </FECAEDetResponse></FeDetResp>
+                    </FECAESolicitarResult>
+                  </FECAESolicitarResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+        var command = new ArcaGateway.AuthorizeVoucher("sale-coordinate-check", 1, 3, 1, 30,
+                LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
+                "A", "1", "80", "20111111112",
+                new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("21.00"), BigDecimal.ZERO, new BigDecimal("121.00"),
+                List.of(new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
+                        new BigDecimal("100.00"), new BigDecimal("100.00"),
+                        new BigDecimal("21.00"), 5)));
+
+        assertThrows(ResponseStatusException.class, () -> client.authorize(command));
+        server.verify();
     }
 
 }

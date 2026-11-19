@@ -22,6 +22,8 @@ class ArcaFiscalCatalogServiceTest {
                 new FiscalCatalogEntry(5, "21%", "19940101", null, null)));
         when(gateway.receiverVatConditions(null)).thenReturn(List.of(
                 new FiscalCatalogEntry(1, "IVA Responsable Inscripto", null, null, "A")));
+        when(gateway.taxTypes()).thenReturn(List.of(
+                new FiscalCatalogEntry(2, "Ingresos Brutos", null, null, null)));
         ArcaFiscalCatalogService service = new ArcaFiscalCatalogService(gateway);
         var voucher = new ArcaGateway.AuthorizeVoucher("idem-key-123", 1, 1, 1, 1,
                 LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
@@ -37,6 +39,7 @@ class ArcaFiscalCatalogServiceTest {
 
         verify(gateway, times(1)).vatRates();
         verify(gateway, times(1)).receiverVatConditions(null);
+        verify(gateway, times(1)).taxTypes();
     }
 
     @Test
@@ -45,6 +48,8 @@ class ArcaFiscalCatalogServiceTest {
         when(gateway.vatRates()).thenReturn(List.of(new FiscalCatalogEntry(5, "21%", null, null, null)));
         when(gateway.receiverVatConditions(null)).thenReturn(List.of(
                 new FiscalCatalogEntry(5, "Consumidor Final", null, null, "B")));
+        when(gateway.taxTypes()).thenReturn(List.of(
+                new FiscalCatalogEntry(2, "Ingresos Brutos", null, null, null)));
         ArcaFiscalCatalogService service = new ArcaFiscalCatalogService(gateway);
         var voucher = new ArcaGateway.AuthorizeVoucher("idem-key-123", 1, 1, 1, 1,
                 LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,

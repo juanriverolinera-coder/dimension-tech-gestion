@@ -36,7 +36,7 @@ Estados internos mínimos: BORRADOR, PENDIENTE, ENVIANDO, AUTORIZADO, RECHAZADO,
 
 **Timeout crítico:** si la conexión se corta durante la autorización, el resultado es desconocido. No reenviar ciegamente la misma solicitud. Consultar el comprobante por tipo, punto de venta y número con la operación de consulta de ARCA; reconciliar primero. La autorización fiscal no se debe tratar como una operación HTTP idempotente propia.
 
-Notas de crédito/débito: emitir como documentos nuevos relacionados con el comprobante original; nunca editar ni borrar el original autorizado.
+Notas de crédito/débito: emitir como documentos nuevos relacionados con uno o varios comprobantes originales; nunca editar ni borrar el original autorizado. El adaptador WSFEv1 envía `CbtesAsoc/CbteAsoc` (Tipo, PtoVta, Nro). La implementación de la relación durable y su gate transaccional está en PR #25; su aprobación depende de CI y de pruebas adicionales.
 
 ## 4. Autenticación y certificados
 
@@ -106,7 +106,7 @@ Si el SDK no supera esa validación, conservar el adaptador y reemplazar solo su
 - `comprobantes_fiscales`: tipo, punto de venta, número, fecha, estado, moneda, cotización, subtotal, impuestos, total, CAE y vencimiento.
 - `comprobantes_fiscales_detalles`: conceptos y alícuotas cuando corresponda al modelo interno.
 - `solicitudes_fiscales`: request/response saneados, servicio, ambiente, intento, resultado, código de error y correlación.
-- `comprobantes_relaciones`: relación explícita entre comprobante original y nota de crédito/débito.
+- `comprobantes_fiscales_relaciones`: relación explícita de uno o varios comprobantes originales con una nota nueva; FK al documento original y al nuevo, coordenadas ARCA y validación de autorización/tipo compatible. El original autorizado permanece inmutable.
 
 El estado fiscal y el estado de cobro son independientes. No marcar como pagada una factura solo porque ARCA devolvió CAE.
 

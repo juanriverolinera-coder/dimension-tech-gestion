@@ -107,6 +107,17 @@ public class ArcaWsfeClient implements ArcaGateway {
     }
 
     @Override
+    public java.util.List<FiscalCatalogEntry> taxTypes() {
+        requireSandbox();
+        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
+        Element result = invoke("FEParamGetTiposTributos",
+                "<ar:FEParamGetTiposTributos>" + auth(ticket, requireCuit()) + "</ar:FEParamGetTiposTributos>",
+                "FEParamGetTiposTributosResult");
+        checkErrors(result);
+        return catalogEntries(result, "TributoTipo", false);
+    }
+
+    @Override
     public java.util.List<FiscalCatalogEntry> receiverVatConditions(String voucherClass) {
         requireSandbox();
         if (voucherClass != null && !java.util.Set.of("A", "ALEY", "B", "C", "BU", "49")
@@ -169,18 +180,24 @@ public class ArcaWsfeClient implements ArcaGateway {
                 + amount("ImpTotConc", command.nonTaxedAmount())
                 + amount("ImpNeto", command.netAmount())
                 + amount("ImpOpEx", command.exemptAmount())
-                + amount("ImpTrib", BigDecimal.ZERO)
+                + amount("ImpTrib", command.otherTaxAmount())
                 + amount("ImpIVA", command.taxAmount())
                 + "<ar:MonId>" + command.currency() + "</ar:MonId>"
                 + amount("MonCotiz", command.exchangeRate())
                 + "<ar:CondicionIVAReceptorId>" + command.receiverTaxCondition()
-                + "</ar:CondicionIVAReceptorId>" + vatBreakdown(command)
+                + "</ar:CondicionIVAReceptorId>" + associatedVouchers(command) + taxBreakdown(command) + vatBreakdown(command)
                 + "</ar:FECAEDetRequest></ar:FeDetReq></ar:FeCAEReq></ar:FECAESolicitar>";
         Element result = invoke("FECAESolicitar", body, "FECAESolicitarResult");
+        requireResponseCoordinates(result, "FeCabResp", command.pointOfSale(), command.voucherType());
         Element detail = ArcaWsaaClient.firstElementByLocalName(result, "FECAEDetResponse");
         if (detail == null) {
             checkErrors(result);
             throw providerFailure("ARCA no devolvió el detalle del comprobante");
+        }
+        long from = parseLong(ArcaWsaaClient.childText(detail, "CbteDesde"), "número inicial autorizado");
+        long to = parseLong(ArcaWsaaClient.childText(detail, "CbteHasta"), "número final autorizado");
+        if (from != command.voucherNumber() || to != command.voucherNumber()) {
+            throw providerFailure("ARCA respondió con un rango de comprobantes distinto al reservado");
         }
         String outcome = ArcaWsaaClient.childText(detail, "Resultado");
         String cae = ArcaWsaaClient.childText(detail, "CAE");
@@ -207,8 +224,14 @@ public class ArcaWsfeClient implements ArcaGateway {
         Element voucher = ArcaWsaaClient.firstElementByLocalName(result, "ResultGet");
         if (voucher == null) {
             ErrorDetail error = firstError(result);
-            return new AuthorizationResult("R", voucherNumber, null, null,
+            return new AuthorizationResult("N", voucherNumber, null, null,
                     error == null ? null : error.code(), error == null ? "Comprobante no encontrado" : error.message());
+        }
+        requireResponseCoordinates(voucher, null, pointOfSale, voucherType);
+        long from = parseLong(ArcaWsaaClient.childText(voucher, "CbteDesde"), "número consultado");
+        long to = parseLong(ArcaWsaaClient.childText(voucher, "CbteHasta"), "número consultado");
+        if (from != voucherNumber || to != voucherNumber) {
+            throw providerFailure("ARCA devolvió un comprobante distinto al consultado");
         }
         String outcome = ArcaWsaaClient.childText(voucher, "Resultado");
         String cae = ArcaWsaaClient.childText(voucher, "CodAutorizacion");
@@ -216,6 +239,18 @@ public class ArcaWsfeClient implements ArcaGateway {
         ErrorDetail error = firstError(result);
         return new AuthorizationResult(outcome, voucherNumber, blankToNull(cae), due,
                 error == null ? null : error.code(), error == null ? null : error.message());
+    }
+
+    private void requireResponseCoordinates(Element root, String containerName,
+            int expectedPointOfSale, int expectedVoucherType) {
+        Element coordinates = containerName == null ? root
+                : ArcaWsaaClient.firstElementByLocalName(root, containerName);
+        if (coordinates == null) throw providerFailure("ARCA no devolvió la cabecera fiscal de respuesta");
+        long point = parseLong(ArcaWsaaClient.childText(coordinates, "PtoVta"), "punto de venta de respuesta");
+        long type = parseLong(ArcaWsaaClient.childText(coordinates, "CbteTipo"), "tipo de comprobante de respuesta");
+        if (point != expectedPointOfSale || type != expectedVoucherType) {
+            throw providerFailure("ARCA respondió con un punto de venta o tipo de comprobante distinto");
+        }
     }
 
     private Element invoke(String operation, String body, String resultName) {
@@ -260,11 +295,42 @@ public class ArcaWsfeClient implements ArcaGateway {
                 || !nonNegative(c.otherTaxAmount()) || !nonNegative(c.totalAmount())) {
             throw badRequest("Los datos fiscales del comprobante están incompletos o son inválidos");
         }
-        if (c.otherTaxAmount().signum() != 0) {
-            throw badRequest("El gateway todavía no admite tributos adicionales; no se enviará un comprobante incompleto");
+        java.util.List<ArcaGateway.AssociatedVoucher> associated =
+                c.associatedVouchers() == null ? java.util.List.of() : c.associatedVouchers();
+        boolean creditOrDebitNote = java.util.Set.of(2, 3, 7, 8, 12, 13).contains(c.voucherType());
+        if (creditOrDebitNote && associated.isEmpty()) {
+            throw badRequest("Las notas de crédito y débito deben informar el comprobante asociado");
+        }
+        if (!associated.isEmpty() && !java.util.Set.of(1, 2, 3, 6, 7, 8, 12, 13, 51, 52, 53,
+                63, 64, 201, 202, 203, 206, 207, 208, 211, 212, 213).contains(c.voucherType())) {
+            throw badRequest("El tipo de comprobante no admite comprobantes asociados según WSFEv1");
+        }
+        java.util.Set<String> uniqueAssociations = new java.util.HashSet<>();
+        for (ArcaGateway.AssociatedVoucher a : associated) {
+            if (a == null || a.voucherType() < 1 || a.pointOfSale() < 1 || a.pointOfSale() >= 99999
+                    || a.voucherNumber() < 1 || a.voucherNumber() > 99999999
+                    || !uniqueAssociations.add(a.voucherType() + ":" + a.pointOfSale() + ":" + a.voucherNumber())) {
+                throw badRequest("La lista de comprobantes asociados contiene datos inválidos o duplicados");
+            }
+        }
+        java.util.List<ArcaGateway.FiscalTax> taxes =
+                c.fiscalTaxes() == null ? java.util.List.of() : c.fiscalTaxes();
+        BigDecimal taxTotal = BigDecimal.ZERO;
+        java.util.Set<Integer> taxIds = new java.util.HashSet<>();
+        for (ArcaGateway.FiscalTax tax : taxes) {
+            if (tax == null || tax.id() < 1 || (tax.description() != null && tax.description().length() > 80)
+                    || !nonNegative(tax.taxableBase()) || !nonNegative(tax.rate())
+                    || !nonNegative(tax.amount()) || !taxIds.add(tax.id())) {
+                throw badRequest("El desglose de tributos contiene datos inválidos o códigos repetidos");
+            }
+            taxTotal = taxTotal.add(tax.amount());
+        }
+        if (taxTotal.compareTo(c.otherTaxAmount()) != 0
+                || (taxTotal.signum() == 0 && !taxes.isEmpty())) {
+            throw badRequest("ImpTrib debe coincidir con la suma de los tributos informados");
         }
         BigDecimal expected = c.netAmount().add(c.nonTaxedAmount()).add(c.exemptAmount())
-                .add(c.taxAmount()).setScale(2, RoundingMode.HALF_UP);
+                .add(c.taxAmount()).add(c.otherTaxAmount()).setScale(2, RoundingMode.HALF_UP);
         if (expected.compareTo(c.totalAmount().setScale(2, RoundingMode.HALF_UP)) != 0) {
             throw badRequest("El total no coincide con neto, no gravado, exento e IVA");
         }
@@ -276,19 +342,47 @@ public class ArcaWsfeClient implements ArcaGateway {
                 || (c.lines() != null && !c.lines().isEmpty())) {
             if (c.lines() == null || c.lines().isEmpty()) throw badRequest("Falta el desglose de alícuotas de IVA");
             BigDecimal bases = BigDecimal.ZERO;
-            BigDecimal taxes = BigDecimal.ZERO;
+            BigDecimal ivaTaxes = BigDecimal.ZERO;
             for (VoucherLine line : c.lines()) {
                 if (line == null || line.ivaRateId() < 1
                         || !nonNegative(line.taxableBase()) || !nonNegative(line.taxAmount())) {
                     throw badRequest("El desglose de IVA contiene una alícuota o importe inválido");
                 }
                 bases = bases.add(line.taxableBase());
-                taxes = taxes.add(line.taxAmount());
+                ivaTaxes = ivaTaxes.add(line.taxAmount());
             }
-            if (bases.compareTo(c.netAmount()) != 0 || taxes.compareTo(c.taxAmount()) != 0) {
+            if (bases.compareTo(c.netAmount()) != 0 || ivaTaxes.compareTo(c.taxAmount()) != 0) {
                 throw badRequest("El desglose de IVA no coincide con los totales del comprobante");
             }
         }
+    }
+
+    private String taxBreakdown(AuthorizeVoucher command) {
+        if (command.fiscalTaxes() == null || command.fiscalTaxes().isEmpty()) return "";
+        StringBuilder xml = new StringBuilder("<ar:Tributos>");
+        for (ArcaGateway.FiscalTax tax : command.fiscalTaxes()) {
+            xml.append("<ar:Tributo><ar:Id>").append(tax.id()).append("</ar:Id>");
+            if (tax.description() != null && !tax.description().isBlank()) {
+                xml.append("<ar:Desc>").append(xml(tax.description())).append("</ar:Desc>");
+            }
+            xml.append(amount("BaseImp", tax.taxableBase()))
+                    .append(amount("Alic", tax.rate()))
+                    .append(amount("Importe", tax.amount()))
+                    .append("</ar:Tributo>");
+        }
+        return xml.append("</ar:Tributos>").toString();
+    }
+
+    private String associatedVouchers(AuthorizeVoucher command) {
+        if (command.associatedVouchers() == null || command.associatedVouchers().isEmpty()) return "";
+        StringBuilder xml = new StringBuilder("<ar:CbtesAsoc>");
+        for (ArcaGateway.AssociatedVoucher associated : command.associatedVouchers()) {
+            xml.append("<ar:CbteAsoc><ar:Tipo>").append(associated.voucherType())
+                    .append("</ar:Tipo><ar:PtoVta>").append(associated.pointOfSale())
+                    .append("</ar:PtoVta><ar:Nro>").append(associated.voucherNumber())
+                    .append("</ar:Nro></ar:CbteAsoc>");
+        }
+        return xml.append("</ar:CbtesAsoc>").toString();
     }
 
     private String vatBreakdown(AuthorizeVoucher command) {
