@@ -47,13 +47,8 @@ BEGIN
         RAISE EXCEPTION 'El comprobante original asociado no está autorizado o sus coordenadas no coinciden';
     END IF;
 
-    IF NOT (
-        (nuevo.tipo IN (2,3) AND original.tipo IN (1,2,3,4,5,34,39,60,63)) OR
-        (nuevo.tipo IN (7,8) AND original.tipo IN (6,7,8,9,10,35,40,61,64)) OR
-        (nuevo.tipo IN (12,13) AND original.tipo IN (11,12,13,15))
-    ) THEN
-        RAISE EXCEPTION 'El tipo de comprobante original no es compatible con la nota';
-    END IF;
+    -- WSFEv1 validates associated voucher types against the active official catalog.
+    -- Keep the database invariant focused on identity, issuer, authorization and coordinates.
     RETURN NEW;
 END $$;
 
