@@ -23,6 +23,13 @@ public class InventoryController {
         this.auth = auth;
     }
 
+    @GetMapping("/catalog")
+    public InventoryService.InventoryCatalog catalog(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId) {
+        return inventory.catalog(auth.authenticate(bearer(authorization)), branchId);
+    }
+
     @GetMapping("/stock")
     public InventoryService.Stock stock(
             @RequestHeader(value = "Authorization", required = false) String authorization,
