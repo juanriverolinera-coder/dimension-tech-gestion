@@ -91,15 +91,32 @@ public class ArcaFiscalIssuanceService {
         if (current == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Comprobante fiscal inexistente");
         if (!"INCIERTA".equals(current.status()) && !"ENVIANDO".equals(current.status())) return current;
         FiscalCoordinates coordinates = coordinates(fiscalDocumentId);
-        AuthorizationResult response = gateway.consult(coordinates.pointOfSale(),
-                coordinates.voucherType(), coordinates.number());
-        if (response.cae() != null && !response.cae().isBlank()) {
-            persistProviderResult(fiscalDocumentId, response);
-        } else {
-            ArcaGateway.LastAuthorizedVoucher last = gateway.lastAuthorizedVoucher(
-                    coordinates.pointOfSale(), coordinates.voucherType());
-            if (last.number() < coordinates.number() && reconciliationGraceElapsed(fiscalDocumentId)) markNotAuthorized(fiscalDocumentId, response);
-            else recordConsultation(fiscalDocumentId, response);
+        UUID claim = claimRecovery(fiscalDocumentId);
+        if (claim == null) return findById(fiscalDocumentId);
+        try {
+            AuthorizationResult response = gateway.consult(coordinates.pointOfSale(),
+                    coordinates.voucherType(), coordinates.number());
+            validateProviderResponse(coordinates, response);
+            if ("A".equalsIgnoreCase(response.result()) && response.cae() != null
+                    && response.cae().matches("[0-9]{14}") && response.caeDueDate() != null) {
+                persistProviderResult(fiscalDocumentId, response);
+            } else if ("R".equalsIgnoreCase(response.result()) && (response.cae() == null || response.cae().isBlank())) {
+                persistProviderResult(fiscalDocumentId, response);
+            } else {
+                ArcaGateway.LastAuthorizedVoucher last = gateway.lastAuthorizedVoucher(
+                        coordinates.pointOfSale(), coordinates.voucherType());
+                if (last.pointOfSale() != coordinates.pointOfSale()
+                        || last.voucherType() != coordinates.voucherType()) {
+                    throw new IllegalStateException("ARCA devolvió coordenadas distintas al conciliar");
+                }
+                if (last.number() < coordinates.number() && reconciliationGraceElapsed(fiscalDocumentId)) {
+                    markNotAuthorized(fiscalDocumentId, response);
+                } else {
+                    recordConsultation(fiscalDocumentId, response);
+                }
+            }
+        } catch (RuntimeException ex) {
+            scheduleRecoveryRetry(fiscalDocumentId, safeError(ex));
         }
         return findById(fiscalDocumentId);
     }
@@ -326,12 +343,23 @@ public class ArcaFiscalIssuanceService {
                 c.voucher().exemptAmount(), c.voucher().nonTaxedAmount(), c.voucher().totalAmount(),
                 jsonArray(c.voucher().associatedVouchers()), jsonArray(c.voucher().fiscalTaxes()),
                 c.idempotencyKey(), payloadHash, UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO dimension_tech.arca_recuperaciones
+                    (comprobante_fiscal_id, estado, intentos, proximo_intento_en,
+                     lease_token, lease_hasta, actualizado_en)
+                VALUES (?, 'EMISION_EN_CURSO', 0, now(), ?, now() + interval '10 minutes', now())
+                ON CONFLICT (comprobante_fiscal_id) DO NOTHING
+                """, fiscalId, UUID.randomUUID());
         return reservation;
     }
 
     private void persistProviderResult(UUID id, AuthorizationResult response) {
-        boolean approved = "A".equalsIgnoreCase(response.result()) && response.cae() != null;
-        boolean rejected = "R".equalsIgnoreCase(response.result()) && response.cae() == null;
+        FiscalCoordinates expected = coordinates(id);
+        validateProviderResponse(expected, response);
+        boolean approved = "A".equalsIgnoreCase(response.result())
+                && response.cae() != null && response.cae().matches("[0-9]{14}")
+                && response.caeDueDate() != null;
+        boolean rejected = "R".equalsIgnoreCase(response.result()) && (response.cae() == null || response.cae().isBlank());
         String state = approved ? "AUTORIZADO" : rejected ? "RECHAZADO" : "INCIERTA";
         transactions.executeWithoutResult(tx -> {
             jdbc.update("""
@@ -353,6 +381,14 @@ public class ArcaFiscalIssuanceService {
                     response.caeDueDate() == null ? null : response.caeDueDate().toString(),
                     response.errorCode(), safeText(response.sanitizedMessage()),
                     response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+            jdbc.update("""
+                    UPDATE dimension_tech.arca_recuperaciones
+                       SET estado = ?, lease_token = NULL, lease_hasta = NULL,
+                           ultimo_resultado = ?, ultimo_error = NULL,
+                           proximo_intento_en = now(), actualizado_en = now()
+                     WHERE comprobante_fiscal_id = ?
+                    """, approved ? "CONCILIADA" : rejected ? "RECHAZADA" : "PENDIENTE",
+                    response.result(), id);
         });
     }
 
@@ -422,6 +458,12 @@ public class ArcaFiscalIssuanceService {
                      WHERE id = ?
                     """, id);
             jdbc.update("""
+                    UPDATE dimension_tech.arca_recuperaciones
+                       SET estado = 'NO_AUTORIZADA', lease_token = NULL, lease_hasta = NULL,
+                           ultimo_resultado = ?, ultimo_error = NULL, actualizado_en = now()
+                     WHERE comprobante_fiscal_id = ?
+                    """, response.result(), id);
+            jdbc.update("""
                     UPDATE dimension_tech.solicitudes_fiscales
                        SET estado = 'NO_AUTORIZADO', resultado_consulta = ?,
                            response_saneada = jsonb_build_object('resultadoConsulta', ?,
@@ -442,6 +484,15 @@ public class ArcaFiscalIssuanceService {
                      WHERE id = ?
                     """, id);
             jdbc.update("""
+                    INSERT INTO dimension_tech.arca_recuperaciones
+                        (comprobante_fiscal_id, estado, intentos, proximo_intento_en, actualizado_en)
+                    VALUES (?, 'PENDIENTE', 0, now(), now())
+                    ON CONFLICT (comprobante_fiscal_id) DO UPDATE
+                       SET estado = 'PENDIENTE', lease_token = NULL, lease_hasta = NULL,
+                           proximo_intento_en = now(), ultimo_error = EXCLUDED.ultimo_error,
+                           actualizado_en = now()
+                    """, id);
+            jdbc.update("""
                     UPDATE dimension_tech.solicitudes_fiscales
                        SET estado = 'INCIERTA', detalle_error = ?, finalizada_en = now()
                      WHERE comprobante_fiscal_id = ? AND numero_intento = (
@@ -451,14 +502,73 @@ public class ArcaFiscalIssuanceService {
     }
 
     private void recordConsultation(UUID id, AuthorizationResult response) {
-        transactions.executeWithoutResult(tx -> jdbc.update("""
+        transactions.executeWithoutResult(tx -> {
+            jdbc.update("""
                 UPDATE dimension_tech.solicitudes_fiscales
                    SET resultado_consulta = ?, response_saneada = jsonb_build_object(
                        'resultado', ?, 'numero', ?, 'codigoError', CAST(? AS text), 'mensaje', CAST(? AS text))
                  WHERE comprobante_fiscal_id = ? AND numero_intento = (
                      SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
                 """, response.result(), response.result(), response.voucherNumber(),
-                response.errorCode(), safeText(response.sanitizedMessage()), id, id));
+                response.errorCode(), safeText(response.sanitizedMessage()), id, id);
+            jdbc.update("""
+                    UPDATE dimension_tech.arca_recuperaciones
+                       SET estado = 'PENDIENTE', lease_token = NULL, lease_hasta = NULL,
+                           ultimo_resultado = ?, ultimo_error = NULL,
+                           proximo_intento_en = now() + interval '30 seconds',
+                           actualizado_en = now()
+                     WHERE comprobante_fiscal_id = ?
+                    """, response.result(), id);
+        });
+    }
+
+    private UUID claimRecovery(UUID id) {
+        UUID token = UUID.randomUUID();
+        return transactions.execute(tx -> {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.arca_recuperaciones
+                        (comprobante_fiscal_id, estado, intentos, proximo_intento_en, actualizado_en)
+                    VALUES (?, 'PENDIENTE', 0, now(), now())
+                    ON CONFLICT (comprobante_fiscal_id) DO NOTHING
+                    """, id);
+            int claimed = jdbc.update("""
+                    UPDATE dimension_tech.arca_recuperaciones
+                       SET estado = 'EN_PROCESO', intentos = intentos + 1,
+                           ultimo_intento_en = now(), lease_token = ?,
+                           lease_hasta = now() + interval '5 minutes', actualizado_en = now()
+                     WHERE comprobante_fiscal_id = ?
+                       AND estado IN ('PENDIENTE','EMISION_EN_CURSO','EN_PROCESO')
+                       AND proximo_intento_en <= now()
+                       AND (lease_hasta IS NULL OR lease_hasta < now())
+                    """, token, id);
+            return claimed == 1 ? token : null;
+        });
+    }
+
+    private void scheduleRecoveryRetry(UUID id, String error) {
+        transactions.executeWithoutResult(tx -> jdbc.update("""
+                UPDATE dimension_tech.arca_recuperaciones
+                   SET estado = 'PENDIENTE', lease_token = NULL, lease_hasta = NULL,
+                       ultimo_error = ?, proximo_intento_en = now() +
+                           make_interval(secs => LEAST(1800, 30 * power(2, LEAST(intentos, 6)))::integer),
+                       actualizado_en = now()
+                 WHERE comprobante_fiscal_id = ?
+                """, error, id));
+    }
+
+    private void validateProviderResponse(FiscalCoordinates expected, AuthorizationResult response) {
+        if (response == null || response.voucherNumber() != expected.number()) {
+            throw new IllegalStateException("ARCA devolvió un número de comprobante distinto al reservado");
+        }
+        if ("A".equalsIgnoreCase(response.result())
+                && (response.cae() == null || !response.cae().matches("[0-9]{14}")
+                    || response.caeDueDate() == null)) {
+            throw new IllegalStateException("ARCA devolvió una autorización sin CAE o vencimiento válido");
+        }
+        if (!"A".equalsIgnoreCase(response.result()) && response.cae() != null
+                && !response.cae().isBlank()) {
+            throw new IllegalStateException("ARCA devolvió un CAE para una respuesta no autorizada");
+        }
     }
 
     private Reservation findReservation(UUID configurationId, String key) {
