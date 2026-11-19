@@ -35,7 +35,7 @@ public class QualityService {
 
     @Transactional
     public QualityControl create(SessionUser actor, UUID orderId, UUID interventionId) {
-        OrderScope order = loadOrder(orderId);
+        OrderScope order = loadOrderForUpdate(orderId);
         auth.requirePermission(actor, "calidad.crear", order.branchId());
         if (order.finalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede abrir un control de calidad sobre una orden finalizada");
         Integer openControls = jdbc.queryForObject("""
@@ -211,6 +211,18 @@ public class QualityService {
                 rs.getObject("probado_por", UUID.class), rs.getTimestamp("probado_en").toInstant()), resultId);
     }
 
+    private OrderScope loadOrderForUpdate(UUID orderId) {
+        List<OrderScope> rows = jdbc.query("""
+                SELECT o.sucursal_id, eo.es_final
+                  FROM dimension_tech.ordenes o
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE o.id = ? FOR UPDATE OF o
+                """, (rs, row) -> new OrderScope(rs.getObject(1, UUID.class),
+                rs.getBoolean(2)), orderId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        return rows.get(0);
+    }
+
     private OrderScope loadOrder(UUID orderId) {
         List<OrderScope> rows = jdbc.query("""
                 SELECT o.sucursal_id, eo.es_final
@@ -244,7 +256,7 @@ public class QualityService {
                   FROM dimension_tech.controles_calidad c
                   JOIN dimension_tech.ordenes o ON o.id = c.orden_id
                   JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
-                 WHERE c.id = ? FOR UPDATE OF c
+                 WHERE c.id = ? FOR UPDATE OF c, o
                 """, (rs, row) -> new ControlScope(rs.getObject("orden_id", UUID.class),
                 rs.getString("resultado_general"),
                 rs.getTimestamp("finalizado_en") == null ? null : rs.getTimestamp("finalizado_en").toInstant(),
