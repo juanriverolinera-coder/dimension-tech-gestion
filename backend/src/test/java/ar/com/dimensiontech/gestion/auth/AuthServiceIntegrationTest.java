@@ -1990,6 +1990,11 @@ class AuthServiceIntegrationTest {
         interventions.assignParticipant(adminSession, intervention.id(), adminEmployee, "TECNICO");
         interventions.start(adminSession, intervention.id());
 
+        ResponseStatusException blockedByBudget = assertThrows(ResponseStatusException.class,
+                () -> orders.changeStatus(adminSession, orderId, "ENTREGADA", "Intento sin presupuesto autorizado"));
+        assertEquals(409, blockedByBudget.getStatusCode().value());
+        assertTrue(blockedByBudget.getReason().contains("presupuesto"));
+
         var tariff = tariffs.initializeCatalog(adminSession).get(0);
         var tariffVersion = tariffs.createVersion(adminSession, tariff.id(),
                 new ar.com.dimensiontech.gestion.budgets.TariffService.CreateTariffVersion(
@@ -2010,6 +2015,20 @@ class AuthServiceIntegrationTest {
         assertTrue(blockedByWorkshop.getReason().contains("intervenciones técnicas"));
 
         interventions.complete(adminSession, intervention.id(), "Reparación y pruebas finalizadas");
+        UUID reservationId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_reservas
+                    (id, producto_id, deposito_id, cantidad, orden_id, estado, reservada_por, reservada_en, idempotencia)
+                VALUES (?, ?, ?, 1, ?, 'ACTIVA', ?, now(), ?)
+                """, reservationId, UUID.randomUUID(), UUID.randomUUID(), orderId,
+                adminUser, "workshop-delivery-reservation-" + reservationId);
+        ResponseStatusException blockedByInventory = assertThrows(ResponseStatusException.class,
+                () -> orders.changeStatus(adminSession, orderId, "ENTREGADA", "Intento con repuesto reservado"));
+        assertEquals(409, blockedByInventory.getStatusCode().value());
+        assertTrue(blockedByInventory.getReason().contains("repuestos"));
+        jdbc.update("UPDATE dimension_tech.inventario_reservas SET estado = 'LIBERADA', liberada_en = now() WHERE id = ?",
+                reservationId);
+
         var delivered = orders.changeStatus(adminSession, orderId, "ENTREGADA", "Control final y entrega autorizada");
         assertEquals("ENTREGADA", delivered.statusCode());
         Integer statusHistory = jdbc.queryForObject(
