@@ -639,6 +639,7 @@ class AuthServiceIntegrationTest {
                 CREATE TABLE dimension_tech.empleados (
                     id UUID PRIMARY KEY,
                     persona_id UUID NOT NULL,
+                    legajo VARCHAR(24),
                     fecha_egreso DATE,
                     estado_laboral VARCHAR(20)
                 )
@@ -1850,10 +1851,16 @@ class AuthServiceIntegrationTest {
                         "DIAGNOSTICO", "Diagnóstico inicial", "NORMAL", null, null));
         assertEquals("PENDIENTE", created.state());
         interventions.assignParticipant(adminSession, created.id(), adminEmployee, "TECNICO");
+        var assigned = interventions.get(adminSession, created.id());
+        assertEquals(1, assigned.participants().size());
+        assertEquals(adminEmployee, assigned.participants().get(0).employeeId());
         assertEquals("EN_CURSO", interventions.start(adminSession, created.id()).state());
         assertEquals("PAUSADA", interventions.pause(adminSession, created.id(), "Esperando repuesto").state());
         assertEquals("EN_CURSO", interventions.start(adminSession, created.id()).state());
-        assertEquals("COMPLETADA", interventions.complete(adminSession, created.id(), "Pruebas finalizadas").state());
+        var completed = interventions.complete(adminSession, created.id(), "Pruebas finalizadas");
+        assertEquals("COMPLETADA", completed.state());
+        assertEquals(2, completed.workPeriods().size());
+        assertTrue(completed.workPeriods().stream().allMatch(period -> period.finishedAt() != null));
         Integer periods = jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.intervencion_periodos WHERE intervencion_id = ? AND fin_en IS NOT NULL",
                 Integer.class, created.id());
