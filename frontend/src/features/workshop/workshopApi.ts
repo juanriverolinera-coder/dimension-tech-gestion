@@ -3,7 +3,9 @@ import type { OrderCatalog } from "../orders/orderApi";
 
 export type WorkshopOrder = { id: string; number: string; statusCode: string; priority: string; receivedAt: string; promisedAt: string | null };
 export type Employee = { id: string; employeeNumber: string; firstName: string; lastName: string };
-export type Intervention = { id: string; orderId: string; type: string; description: string; state: string; priority: string; startedAt: string | null; completedAt: string | null };
+export type InterventionParticipant = { employeeId: string; employeeNumber: string; firstName: string; lastName: string; function: string; assignedAt: string; unassignedAt: string | null };
+export type InterventionWorkPeriod = { employeeId: string; firstName: string; lastName: string; startedAt: string; finishedAt: string | null; type: string; reason: string | null };
+export type Intervention = { id: string; orderId: string; type: string; description: string; state: string; priority: string; startedAt: string | null; completedAt: string | null; participants: InterventionParticipant[]; workPeriods: InterventionWorkPeriod[] };
 export type QualityResult = { id: string; catalogTestId: string; code: string; name: string; result: string; mandatory: boolean; notes: string | null; testedBy: string | null; testedAt: string | null };
 export type QualityControl = { id: string; orderId: string; interventionId: string | null; type: string; result: string; reviewerEmployeeId: string; exceptionApprovedBy: string | null; exceptionReason: string | null; startedAt: string; finishedAt: string | null; results: QualityResult[] };
 export type TariffDetail = { id: string; workCode: string; description: string; equipmentTypeId: string | null; brandId: string | null; modelId: string | null; amount: number; active: boolean };
