@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { apiRequest, clearAccessToken, setAccessToken } from "../api/client";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { apiRequest, clearAccessToken, setAccessToken, setUnauthorizedHandler } from "../api/client";
 
 type LoginResult = {
   accessToken: string;
@@ -26,6 +26,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState | null>(null);
 
+  useEffect(() => {
+    setUnauthorizedHandler(() => setState(null));
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
   const login = useCallback(async (email: string, password: string) => {
     const result = await apiRequest<LoginResult>("/auth/login", {
       method: "POST",
@@ -47,6 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await apiRequest<void>("/auth/logout", { method: "POST" });
+    } catch {
+      // La sesión local se cierra incluso si el servidor no está disponible.
     } finally {
       clearAccessToken();
       setState(null);
@@ -58,10 +65,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: "POST",
       body: JSON.stringify({ currentPassword, newPassword })
     });
-    const permissions = await apiRequest<string[]>("/auth/me/permissions");
-    setState((current) => current
-      ? { ...current, mustChangeCredential: false, permissions }
-      : current);
+    try {
+      const permissions = await apiRequest<string[]>("/auth/me/permissions");
+      setState((current) => current
+        ? { ...current, mustChangeCredential: false, permissions }
+        : current);
+    } catch {
+      // La contraseña ya cambió en el servidor: se fuerza un nuevo login en lugar de repetir la clave provisional.
+      clearAccessToken();
+      setState(null);
+    }
   }, []);
 
   const value = useMemo<AuthContextValue>(() => ({
