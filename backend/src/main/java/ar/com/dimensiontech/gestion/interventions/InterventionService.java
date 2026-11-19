@@ -225,7 +225,7 @@ public class InterventionService {
 
     private record OrderScope(UUID branchId, boolean finalState) {}
     private record InterventionScope(UUID orderId, String state, UUID branchId) {}
-    public record CreateIntervention(String type, String description, String priority,
+    public record EmployeeOption(UUID id, String employeeNumber, String firstName, String lastName) {}\n    public record CreateIntervention(String type, String description, String priority,
                                      Instant estimatedStart, Instant estimatedEnd) {}
     public record Intervention(UUID id, UUID orderId, String type, String description,
                                String state, String priority, Instant startedAt, Instant completedAt) {}
