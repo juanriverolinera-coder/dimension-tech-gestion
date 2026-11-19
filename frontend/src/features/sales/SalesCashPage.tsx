@@ -56,7 +56,9 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
   const activeCustomer = customerId || customerQuery.data?.[0]?.id || "";
-  const activeMethod = paymentMethodId || cashCatalog.data?.paymentMethods[0]?.id || "";\n  const activeBox = boxId || cashCatalog.data?.boxes[0]?.id || "";\n  const activePos = posId || cashCatalog.data?.positions.find(p => p.boxId === activeBox)?.id || "";
+  const activeMethod = paymentMethodId || cashCatalog.data?.paymentMethods[0]?.id || "";
+  const activeBox = boxId || cashCatalog.data?.boxes[0]?.id || "";
+  const activePos = posId || cashCatalog.data?.positions.find(p => p.boxId === activeBox)?.id || "";
 
   async function run<T>(action: () => Promise<T>, success: string): Promise<T | undefined> {
     setBusy(true); setError(""); setMessage("");
