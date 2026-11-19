@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, type CreateOrderInput } from "./orderApi";
 
+function newIdempotencyKey() { return globalThis.crypto?.randomUUID?.() ?? `reception-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
+
 const initial: CreateOrderInput = { branchId: "", customerId: "", equipmentId: "", initialStatusId: "", priority: "NORMAL", intakeChannel: "MOSTRADOR", promisedAt: null, declaredFault: "", declaredHistory: "", accessories: "", lockPatternDeclared: false, diagnosticConsent: false, dataConsent: false, conditionsVersion: "RECEPCION-1", generalNotes: "" };
 
 export function OrdersPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -10,6 +12,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const canCreate = permissions.includes("ordenes.crear");
   const canView = permissions.includes("ordenes.ver");
   const [form, setForm] = useState(initial);
+  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [branch, setBranch] = useState("");
@@ -25,12 +28,12 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const detail = useQuery({ queryKey: ["reception-detail", selectedOrderId], queryFn: () => getReceptionDetail(selectedOrderId), enabled: Boolean(selectedOrderId) && canView });
   useEffect(() => { if (!branch && catalog.data?.branches.length) { setBranch(catalog.data.branches[0].id); setForm((v) => ({ ...v, branchId: catalog.data!.branches[0].id })); } }, [branch, catalog.data]);
   useEffect(() => { const received = catalog.data?.statuses.find((x) => x.code === "RECIBIDA"); if (received && !form.initialStatusId) setForm((v) => ({ ...v, initialStatusId: received.id })); }, [catalog.data, form.initialStatusId]);
-  const create = useMutation({ mutationFn: createOrder, onSuccess: async (order) => { setNotice(`Orden ${order.number} recibida correctamente.`); setError(""); setForm((v) => ({ ...initial, branchId: v.branchId, initialStatusId: v.initialStatusId })); setSelectedOrderId(order.id); await client.invalidateQueries({ queryKey: ["orders"] }); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo registrar la recepción.") });
+  const create = useMutation({ mutationFn: ({ input, key }: { input: CreateOrderInput; key: string }) => createOrder(input, key), onSuccess: async (order) => { setIdempotencyKey(newIdempotencyKey()); setNotice(`Orden ${order.number} recibida correctamente.`); setError(""); setForm((v) => ({ ...initial, branchId: v.branchId, initialStatusId: v.initialStatusId })); setSelectedOrderId(order.id); await client.invalidateQueries({ queryKey: ["orders"] }); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo registrar la recepción.") });
   const addItem = useMutation({ mutationFn: () => addReceivedItem(selectedOrderId, { ...item, quantity: Number(item.quantity) }), onSuccess: async () => { setItem({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" }); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Elemento recibido agregado a la ficha."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el elemento.") });
   const addCondition = useMutation({ mutationFn: () => addPhysicalCondition(selectedOrderId, physical), onSuccess: async () => { setPhysical((v) => ({ ...v, detail: "" })); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Condición física registrada."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar la condición física.") });
   const upload = useMutation({ mutationFn: (file: File) => uploadReceptionAttachment(selectedOrderId, file, attachmentCategory), onSuccess: async () => { await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Archivo guardado en la ficha de recepción."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el archivo.") });
   function update<K extends keyof CreateOrderInput>(key: K, value: CreateOrderInput[K]) { setForm((v) => ({ ...v, [key]: value })); }
-  function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate(form); }
+  function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate({ input: form, key: idempotencyKey }); }
   const branchName = catalog.data?.branches.find((x) => x.id === branch)?.name ?? "";
   const detailData = detail.data;
   const receipt = detailData?.order;
