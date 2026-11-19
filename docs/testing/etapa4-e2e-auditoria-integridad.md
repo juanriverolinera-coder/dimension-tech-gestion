@@ -8,7 +8,7 @@
 |---|---|---|
 | Web | `0fdb14d5c73ec19fe712a20d5436489e03874cc9` | CI #922 SUCCESS: pruebas, type-check y build frontend; backend SUCCESS |
 | Android | `3461d273997a09d78b287c9cca24bcc02cb90b5d` | CI #923 SUCCESS: unit tests y assembleDebug; backend SUCCESS |
-| API / PostgreSQL | `127ba7893cd46f6a8aa88e3721dbf22d1e81fff8` | CI #930 SUCCESS: 146 pruebas, 0 fallas, 0 errores, 0 omitidas; PostgreSQL 16 y BUILD SUCCESS |
+| API / PostgreSQL | `c9f9d3e04de0ab7268b175bf1bb831cc10e983e3` | CI #936 SUCCESS: 147 pruebas, 0 fallas, 0 errores, 0 omitidas; PostgreSQL 16 y BUILD SUCCESS |
 
 ## Cobertura de circuitos
 
@@ -25,7 +25,7 @@ Se amplió `InventoryServiceFullSchemaIntegrationTest` para ejecutar una venta m
 Los fixtures se revierten al finalizar la prueba.
 
 ### Compras → cuentas por pagar → pagos → tesorería
-`SupplierTreasuryTariffFullSchemaIntegrationTest` cubre alta y validación de factura, generación de saldo por pagar, solicitud y aprobación de pago, confirmación idempotente, rechazo de replay con datos distintos, movimiento bancario, aplicación y reversión de pagos, y conciliación de saldos.
+`SupplierTreasuryTariffFullSchemaIntegrationTest` cubre alta y validación de factura, generación de saldo por pagar, solicitud y aprobación de pago, confirmación idempotente, rechazo de replay con datos distintos, movimiento bancario, aplicación y reversión de pagos, y conciliación de saldos. Su segundo escenario crea un pago aprobado y dispara dos confirmaciones simultáneas con claves idempotentes diferentes: exactamente una confirma, se genera una única operación y un único egreso de tesorería, y el saldo bancario pasa de 500 a 400.
 
 ### Inventario
 `InventoryServiceFullSchemaIntegrationTest` cubre reservas, replay, consumo parcial, rechazo de consumo incompatible, liberación de remanente, consumo total, ajustes y rechazo de stock negativo. La extensión añade la venta real que descuenta existencias.
@@ -45,8 +45,12 @@ Las aserciones del nuevo escenario E2E comparan:
 ## Pendientes explícitos antes del cierre
 
 1. CI #930 aprobó el E2E de venta/stock/caja/tesorería y la carrera de conciliación bancaria: 146 pruebas, 0 fallas, 0 errores.
-2. Agregar una prueba de carrera específica para dos confirmaciones simultáneas del mismo pago a proveedor; por ahora están cubiertos el replay idempotente, el payload distinto y la confirmación de un solo movimiento.
-3. Ejecutar una consulta final de auditoría de saldos y vínculos huérfanos sobre el conjunto completo de pruebas.
-4. Registrar cualquier resultado adicional de la validación de proveedor antes del cierre.
+2. La carrera de dos confirmaciones simultáneas del mismo pago a proveedor quedó aprobada en CI #936: una confirmación ganadora, una rechazada, una operación y un egreso.
+3. Ejecutar la auditoría SQL de solo lectura `docs/testing/etapa4-auditoria-integridad.sql` en un entorno de validación con datos completos y registrar sus siete consultas sin anomalías.
+4. Registrar cualquier diferencia detectada en la auditoría de saldos/vínculos antes del cierre.
 
 **Criterio de cierre:** todos los trabajos CI aprobados, escenarios de concurrencia aprobados, sin diferencias entre importes operativos y movimientos financieros, y sin despliegue ni activación productiva como parte de esta validación.
+
+## Auditoría SQL reproducible
+
+Se agregó `docs/testing/etapa4-auditoria-integridad.sql`, un conjunto de siete consultas de solo lectura para comprobar pagos de proveedores, operaciones de pago, movimientos de tesorería, vínculos de caja, egresos de stock, documentos de deuda y cierres de conciliación. Cada consulta debe devolver cero filas. Este archivo aún requiere ejecutarse sobre una base de validación poblada; CI valida los escenarios sintéticos mediante las pruebas de integración, pero no se afirma que la auditoría global de datos reales ya se haya ejecutado.
