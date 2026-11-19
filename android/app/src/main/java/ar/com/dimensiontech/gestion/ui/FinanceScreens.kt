@@ -94,6 +94,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var reconId by remember { mutableStateOf("") }
     var reconciliationDetailId by remember { mutableStateOf("") }
     var treasuryMovementId by remember { mutableStateOf("") }
+    var treasuryMovementOptions by remember { mutableStateOf<List<TreasuryMovementCandidateDto>>(emptyList()) }
     var customerOptions by remember { mutableStateOf<List<CustomerDto>>(emptyList()) }
     var inventoryBranches by remember { mutableStateOf<List<InventoryBranchDto>>(emptyList()) }
     var inventoryCatalog by remember { mutableStateOf<InventoryCatalogDto?>(null) }
@@ -288,12 +289,31 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 FinanceField("ID conciliación", reconId) { reconId = it }
                 FinanceButton("Consultar conciliación", busy, reconId.isNotBlank()) {
-                    report("Conciliación consultada.") { val result = api.reconciliation(reconId); reconciliationDetailId = result.lines.firstOrNull { it.movementId == null }?.id.orEmpty(); message = "Estado: " + result.state + " · pendientes: " + result.unmatchedCount }
+                    report("Conciliación consultada.") {
+                        val result = api.reconciliation(reconId)
+                        reconciliationDetailId = result.lines.firstOrNull { it.movementId == null }?.id.orEmpty()
+                        treasuryMovementOptions = if (reconciliationDetailId.isNotBlank()) api.reconciliationCandidates(reconId, reconciliationDetailId) else emptyList()
+                        treasuryMovementId = ""
+                        message = "Estado: " + result.state + " · pendientes: " + result.unmatchedCount
+                    }
                 }
                 FinanceField("ID renglón de extracto pendiente", reconciliationDetailId) { reconciliationDetailId = it }
-                FinanceField("ID movimiento interno compatible", treasuryMovementId) { treasuryMovementId = it }
+                FinanceSelect(
+                    "Movimiento interno compatible",
+                    treasuryMovementId,
+                    treasuryMovementOptions.map { it.id to "${it.date} · ${it.direction} · ${it.amount} · ${it.reference ?: it.type}" }
+                ) { treasuryMovementId = it }
+                if (treasuryMovementOptions.isEmpty() && reconciliationDetailId.isNotBlank()) {
+                    Text("No hay movimientos internos con coincidencia exacta para este renglón.", color = Color(0xFF718096))
+                }
                 FinanceButton("Emparejar renglón", busy, reconId.isNotBlank() && reconciliationDetailId.isNotBlank() && treasuryMovementId.isNotBlank()) {
-                    report("Renglón emparejado.") { val updated = api.matchReconciliationLine(reconId, reconciliationDetailId, MatchMovementDto(treasuryMovementId)); reconciliationDetailId = updated.lines.firstOrNull { it.movementId == null }?.id.orEmpty(); message = "Pendientes: " + updated.unmatchedCount }
+                    report("Renglón emparejado.") {
+                        val updated = api.matchReconciliationLine(reconId, reconciliationDetailId, MatchMovementDto(treasuryMovementId))
+                        reconciliationDetailId = updated.lines.firstOrNull { it.movementId == null }?.id.orEmpty()
+                        treasuryMovementOptions = if (reconciliationDetailId.isNotBlank()) api.reconciliationCandidates(reconId, reconciliationDetailId) else emptyList()
+                        treasuryMovementId = ""
+                        message = "Pendientes: " + updated.unmatchedCount
+                    }
                 }
                 FinanceButton("Cerrar conciliación", busy, reconId.isNotBlank()) {
                     report("Validando conciliación antes del cierre.") {
