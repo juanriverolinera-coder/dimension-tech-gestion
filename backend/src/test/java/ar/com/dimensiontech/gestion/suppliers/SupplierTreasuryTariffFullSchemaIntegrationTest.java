@@ -110,7 +110,9 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             boolean secondConfirmed = second.get(30, TimeUnit.SECONDS);
             assertNotEquals(firstConfirmed, secondConfirmed,
                     "Exactly one concurrent confirmation with a distinct idempotency key may succeed");
-            assertEquals("CONFIRMADO", suppliers.getPayment(f.actor(), f.paymentId()).state());
+            assertEquals("CONFIRMADO", jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.proveedor_pagos WHERE id = ?
+                    """, String.class, f.paymentId()));
             assertEquals(1, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.operaciones_pago
                      WHERE referencia_interna = ? AND tipo_operacion = 'PAGO_PROVEEDOR'
@@ -509,8 +511,9 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     """, UUID.randomUUID(), role, permissionId);
         }
 
-        return new Fixture(tag, user, branch, supplierOrganization);
+        return new Fixture(tag, user, branch, supplierOrganization, organization, person);
     }
 
-    private record Fixture(String tag, UUID userId, UUID branchId, UUID supplierOrganizationId) {}
+    private record Fixture(String tag, UUID userId, UUID branchId, UUID supplierOrganizationId,
+                           UUID organizationId, UUID personId) {}
 }
