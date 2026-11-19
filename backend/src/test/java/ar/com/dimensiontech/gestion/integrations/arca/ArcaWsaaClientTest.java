@@ -3,6 +3,13 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
+import ar.com.dimensiontech.gestion.integrations.SecretProvider;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+import static org.mockito.Mockito.mock;
 
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -44,6 +51,21 @@ class ArcaWsaaClientTest {
     @Test
     void rejectsMalformedOrIncompleteTicket() {
         assertThrows(Exception.class, () -> ArcaWsaaClient.parseTicket("<Envelope/>"));
+    }
+
+    @Test
+    void remoteVerificationRejectsNonHomologationHostEvenWhenIntegrationIsDisabled() {
+        var arca = new IntegrationProperties.Arca(false, "sandbox",
+                "https://servicios1.afip.gov.ar/ws/services/LoginCms",
+                "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                null, null, null);
+        var client = new ArcaWsaaClient(RestClient.builder(),
+                new IntegrationProperties(arca, null), mock(SecretProvider.class));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> client.accessTicketForVerification("wsfe", "not-a-certificate", "not-a-key"));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.getStatusCode());
     }
 
     @Test

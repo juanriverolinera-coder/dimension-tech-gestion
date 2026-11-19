@@ -2,6 +2,9 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 
 import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
 import ar.com.dimensiontech.gestion.integrations.SecretProvider;
+import ar.com.dimensiontech.gestion.integrations.InstallationSecretStore;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import java.io.ByteArrayInputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
@@ -57,13 +60,23 @@ public class ArcaWsaaClient {
     private final RestClient http;
     private final IntegrationProperties.Arca properties;
     private final SecretProvider secrets;
+    private final JdbcTemplate jdbc;
+    private final InstallationSecretStore installationSecrets;
     private final ConcurrentHashMap<String, Ticket> tickets = new ConcurrentHashMap<>();
     private final AtomicLong uniqueIds = new AtomicLong();
 
     public ArcaWsaaClient(RestClient.Builder builder, IntegrationProperties integrationProperties,
             SecretProvider secrets) {
+        this(builder, integrationProperties, secrets, null, null);
+    }
+
+    @Autowired
+    public ArcaWsaaClient(RestClient.Builder builder, IntegrationProperties integrationProperties,
+            SecretProvider secrets, JdbcTemplate jdbc, InstallationSecretStore installationSecrets) {
         this.properties = integrationProperties.arca();
         this.secrets = secrets;
+        this.jdbc = jdbc;
+        this.installationSecrets = installationSecrets;
         this.http = builder.build();
     }
 
@@ -72,14 +85,43 @@ public class ArcaWsaaClient {
         if (service == null || !service.matches("[a-z][a-z0-9_]{1,63}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Identificador de servicio ARCA inválido");
         }
-        Ticket cached = tickets.get(service);
+        String certificateReference = properties.certificateSecretReference();
+        String privateKeyReference = properties.privateKeySecretReference();
+        if (installationSecrets != null && jdbc != null) {
+            List<CredentialReferences> configured = jdbc.query("""
+                    SELECT certificado_secret_ref, clave_privada_secret_ref
+                      FROM dimension_tech.arca_instalacion_configuracion
+                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                       AND certificado_secret_ref IS NOT NULL
+                       AND clave_privada_secret_ref IS NOT NULL
+                    """, (rs, n) -> new CredentialReferences(
+                    rs.getString("certificado_secret_ref"), rs.getString("clave_privada_secret_ref")));
+            if (configured.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "La instalación no tiene credenciales ARCA configuradas");
+            }
+            certificateReference = configured.get(0).certificateReference();
+            privateKeyReference = configured.get(0).privateKeyReference();
+            if (!certificateReference.startsWith("jceks://")
+                    || !privateKeyReference.startsWith("jceks://")) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "Las credenciales fiscales no están guardadas en el almacén seguro de esta instalación");
+            }
+        }
+        String cacheKey = service + ":" + certificateReference + ":" + privateKeyReference;
+        Ticket cached = tickets.get(cacheKey);
         if (cached != null && cached.expiresAt().isAfter(Instant.now().plus(Duration.ofMinutes(5)))) {
             return cached;
         }
         try {
-            String certificatePem = secrets.requireSecret(properties.certificateSecretReference());
-            String privateKeyPem = secrets.requireSecret(properties.privateKeySecretReference());
+            String certificatePem = installationSecrets != null && certificateReference.startsWith("jceks://")
+                    ? installationSecrets.require(certificateReference)
+                    : secrets.requireSecret(certificateReference);
+            String privateKeyPem = installationSecrets != null && privateKeyReference.startsWith("jceks://")
+                    ? installationSecrets.require(privateKeyReference)
+                    : secrets.requireSecret(privateKeyReference);
             X509Certificate certificate = readCertificate(certificatePem);
+            certificate.checkValidity();
             PrivateKey privateKey = readPrivateKey(privateKeyPem);
             Instant now = Instant.now();
             long uniqueId = uniqueIds.updateAndGet(previous -> Math.max(now.getEpochSecond(), previous + 1));
@@ -95,7 +137,7 @@ public class ArcaWsaaClient {
             if (!ticket.expiresAt().isAfter(Instant.now())) {
                 throw new IllegalStateException("ARCA devolvió un ticket vencido");
             }
-            tickets.put(service, ticket);
+            tickets.put(cacheKey, ticket);
             return ticket;
         } catch (ResponseStatusException ex) {
             throw ex;
@@ -107,18 +149,74 @@ public class ArcaWsaaClient {
     }
 
     private void requireSandbox() {
-        if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.wsaaUrl() == null || properties.wsaaUrl().isBlank()
-                || properties.certificateSecretReference() == null
-                || properties.privateKeySecretReference() == null) {
+        boolean installationConfigurationAvailable = false;
+        if (installationSecrets != null && jdbc != null) {
+            Integer configured = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
+                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                       AND certificado_secret_ref IS NOT NULL
+                       AND clave_privada_secret_ref IS NOT NULL
+                    """, Integer.class);
+            installationConfigurationAvailable = configured != null && configured == 1;
+        }
+        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
+                || (!installationConfigurationAvailable && (!properties.enabled()
+                    || properties.certificateSecretReference() == null
+                    || properties.privateKeySecretReference() == null))) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "ARCA WSAA no está habilitado en ambiente de homologación");
         }
-        String host = java.net.URI.create(properties.wsaaUrl()).getHost();
-        if (host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("homo")) {
+        requireSandboxEndpoint();
+    }
+
+    private void requireSandboxEndpoint() {
+        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.wsaaUrl() == null || properties.wsaaUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "La verificación de ARCA solo admite homologación");
+        }
+        java.net.URI endpoint = java.net.URI.create(properties.wsaaUrl());
+        String host = endpoint.getHost();
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
+                || !"wsaahomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null
+                || (endpoint.getPort() != -1 && endpoint.getPort() != 443)
+                || endpoint.getQuery() != null || endpoint.getFragment() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Se bloqueó la conexión: el endpoint configurado no corresponde a homologación");
+        }
+    }
+
+    /** Performs a fresh WSAA login with the credentials stored for this installation. */
+    public Ticket accessTicketForVerification(String service, String certificatePem, String privateKeyPem) {
+        requireSandboxEndpoint();
+        if (service == null || !service.matches("[a-z][a-z0-9_]{1,63}")
+                || certificatePem == null || privateKeyPem == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Faltan datos para verificar WSAA");
+        }
+        try {
+            X509Certificate certificate = readCertificate(certificatePem);
+            certificate.checkValidity();
+            PrivateKey privateKey = readPrivateKey(privateKeyPem);
+            Instant now = Instant.now();
+            long uniqueId = uniqueIds.updateAndGet(previous -> Math.max(now.getEpochSecond(), previous + 1));
+            String tra = buildLoginTicketRequest(service, now, uniqueId);
+            String cms = signCms(tra, certificate, privateKey);
+            String soap = soapRequest(cms);
+            String response = http.post().uri(properties.wsaaUrl())
+                    .contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
+                    .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
+                    .header("SOAPAction", "\"\"")
+                    .body(soap).retrieve().body(String.class);
+            Ticket ticket = parseTicket(response);
+            if (!ticket.expiresAt().isAfter(Instant.now())) {
+                throw new IllegalStateException("ARCA devolvió un ticket vencido");
+            }
+            return ticket;
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "No se pudo verificar la autenticación WSAA de ARCA en homologación");
         }
     }
 
@@ -227,6 +325,8 @@ public class ArcaWsaaClient {
         Element child = firstElementByLocalName(parent, name);
         return child == null ? "" : child.getTextContent().trim();
     }
+
+    private record CredentialReferences(String certificateReference, String privateKeyReference) {}
 
     public record Ticket(String token, String sign, Instant expiresAt) {}
 }

@@ -46,6 +46,7 @@ public class ArcaFiscalIssuanceService {
             requireSamePayload(existing.payloadHash(), payloadHash);
             if ("INCIERTA".equals(existing.status()) || "ENVIANDO".equals(existing.status())) existing = recover(existing.fiscalDocumentId());
             if ("NO_AUTORIZADO".equals(existing.status())) {
+                validateInstallationIssuanceGate(command);
                 validateFiscalContext(command);
                 catalogs.validate(command.voucher());
                 gateway.validateVoucher(command.voucher());
@@ -54,6 +55,7 @@ public class ArcaFiscalIssuanceService {
             return existing;
         }
 
+        validateInstallationIssuanceGate(command);
         validateFiscalContext(command);
         catalogs.validate(command.voucher());
         gateway.validateVoucher(command.voucher());
@@ -67,6 +69,8 @@ public class ArcaFiscalIssuanceService {
 
         AuthorizeVoucher request = withReservedNumber(command.voucher(), reservation.number());
         try {
+            // Recheck after durable reservation and immediately before the external side effect.
+            validateInstallationIssuanceGate(command);
             AuthorizationResult response = gateway.authorize(request);
             persistProviderResult(reservation.id(), response);
             return findById(reservation.id());
@@ -93,6 +97,31 @@ public class ArcaFiscalIssuanceService {
             else recordConsultation(fiscalDocumentId, response);
         }
         return findById(fiscalDocumentId);
+    }
+
+    private void validateInstallationIssuanceGate(EmissionCommand c) {
+        Integer ready = jdbc.queryForObject("""
+                SELECT count(*)
+                  FROM dimension_tech.arca_instalacion_configuracion
+                 WHERE id = 1
+                   AND ambiente = 'HOMOLOGACION'
+                   AND emision_habilitada = TRUE
+                   AND estado = 'VERIFICADA'
+                   AND certificado_verificado = TRUE
+                   AND clave_verificada = TRUE
+                   AND wsaa_verificado = TRUE
+                   AND wsfev1_verificado = TRUE
+                   AND certificado_cuit = cuit_emisor
+                   AND cuit_emisor IS NOT NULL
+                   AND certificado_valido_hasta > now()
+                   AND certificado_secret_ref LIKE 'jceks://sha256/%'
+                   AND clave_privada_secret_ref LIKE 'jceks://sha256/%'
+                   AND punto_venta = ?
+                """, Integer.class, c.arcaPointOfSale());
+        if (ready == null || ready != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Emisión bloqueada: la configuración de ARCA no está verificada y habilitada en homologación");
+        }
     }
 
     private void validateFiscalContext(EmissionCommand c) {
@@ -143,6 +172,7 @@ public class ArcaFiscalIssuanceService {
     }
 
     private Reservation reserveInTransaction(EmissionCommand c, long remoteLastNumber, String payloadHash) {
+        validateInstallationIssuanceGate(c);
         validateFiscalContext(c);
         String voucherType = Integer.toString(c.voucher().voucherType());
         Reservation alreadyCreated = findReservation(c.configurationId(), c.idempotencyKey());
@@ -311,6 +341,7 @@ public class ArcaFiscalIssuanceService {
         });
         if (!Boolean.TRUE.equals(prepared)) return findById(existing.fiscalDocumentId());
         try {
+            validateInstallationIssuanceGate(command);
             AuthorizationResult immediate = gateway.authorize(
                     withReservedNumber(command.voucher(), existing.voucherNumber()));
             persistProviderResult(existing.fiscalDocumentId(), immediate);

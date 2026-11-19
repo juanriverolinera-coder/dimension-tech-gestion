@@ -125,11 +125,11 @@ public class ArcaInstallationCredentialService {
     private void verifyPair(X509Certificate certificate, PrivateKey privateKey) {
         try {
             certificate.checkValidity();
-            String algorithm = switch (certificate.getPublicKey().getAlgorithm().toUpperCase()) {
-                case "RSA" -> "SHA256withRSA";
-                case "EC" -> "SHA256withECDSA";
-                default -> throw new IllegalArgumentException("Algoritmo de certificado no admitido");
-            };
+            if (!"RSA".equalsIgnoreCase(certificate.getPublicKey().getAlgorithm())
+                    || !"RSA".equalsIgnoreCase(privateKey.getAlgorithm())) {
+                throw new IllegalArgumentException("ARCA WSAA requiere un par de claves RSA");
+            }
+            String algorithm = "SHA256withRSA";
             byte[] challenge = new byte[48];
             new java.security.SecureRandom().nextBytes(challenge);
             Signature signer = Signature.getInstance(algorithm);

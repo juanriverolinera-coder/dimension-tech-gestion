@@ -2,6 +2,8 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 
 import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
 import ar.com.dimensiontech.gestion.integrations.SecretProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -27,13 +29,49 @@ public class ArcaWsfeClient implements ArcaGateway {
     private final IntegrationProperties.Arca properties;
     private final SecretProvider secrets;
     private final ArcaWsaaClient wsaa;
+    private final JdbcTemplate jdbc;
 
     public ArcaWsfeClient(RestClient.Builder builder, IntegrationProperties integrationProperties,
             SecretProvider secrets, ArcaWsaaClient wsaa) {
+        this(builder, integrationProperties, secrets, wsaa, null);
+    }
+
+    @Autowired
+    public ArcaWsfeClient(RestClient.Builder builder, IntegrationProperties integrationProperties,
+            SecretProvider secrets, ArcaWsaaClient wsaa, JdbcTemplate jdbc) {
         this.properties = integrationProperties.arca();
         this.secrets = secrets;
         this.wsaa = wsaa;
+        this.jdbc = jdbc;
         this.http = builder.build();
+    }
+
+    /** Verifies the homologation WSFEv1 endpoint and the configured point of sale. */
+    public long verifyConnection(int pointOfSale, String cuit, ArcaWsaaClient.Ticket ticket) {
+        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.wsfeUrl() == null || properties.wsfeUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "La verificación WSFEv1 solo admite homologación");
+        }
+        java.net.URI endpoint = java.net.URI.create(properties.wsfeUrl());
+        String host = endpoint.getHost();
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
+                || !"wswhomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null
+                || (endpoint.getPort() != -1 && endpoint.getPort() != 443)
+                || endpoint.getQuery() != null || endpoint.getFragment() != null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Se bloqueó la conexión: WSFEv1 no apunta a homologación");
+        }
+        if (pointOfSale < 1 || pointOfSale > 99998 || cuit == null || !cuit.matches("[0-9]{11}")
+                || ticket == null || !ticket.expiresAt().isAfter(java.time.Instant.now())) {
+            throw badRequest("Los datos de verificación WSFEv1 son inválidos");
+        }
+        String body = "<ar:FECompUltimoAutorizado>" + auth(ticket, cuit)
+                + "<ar:PtoVta>" + pointOfSale + "</ar:PtoVta>"
+                + "<ar:CbteTipo>11</ar:CbteTipo></ar:FECompUltimoAutorizado>";
+        Element result = invoke("FECompUltimoAutorizado", body, "FECompUltimoAutorizadoResult");
+        checkErrors(result);
+        return parseLong(ArcaWsaaClient.childText(result, "CbteNro"), "número autorizado");
     }
 
     @Override
@@ -274,7 +312,21 @@ public class ArcaWsfeClient implements ArcaGateway {
     }
 
     private String requireCuit() {
-        String cuit = secrets.requireSecret(properties.cuitReference());
+        String cuit;
+        if (jdbc != null) {
+            java.util.List<String> configured = jdbc.query("""
+                    SELECT cuit_emisor FROM dimension_tech.arca_instalacion_configuracion
+                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                       AND cuit_emisor IS NOT NULL
+                    """, (rs, n) -> rs.getString("cuit_emisor"));
+            if (configured.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "La instalación no tiene CUIT fiscal configurado para ARCA");
+            }
+            cuit = configured.get(0);
+        } else {
+            cuit = secrets.requireSecret(properties.cuitReference());
+        }
         if (cuit == null || !cuit.matches("[0-9]{11}")) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "La referencia de CUIT configurada para ARCA no contiene un identificador válido");
@@ -283,14 +335,28 @@ public class ArcaWsfeClient implements ArcaGateway {
     }
 
     private void requireSandbox() {
-        if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.wsfeUrl() == null || properties.wsfeUrl().isBlank()) {
+        boolean installationConfigurationAvailable = false;
+        if (jdbc != null) {
+            Integer configured = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
+                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                       AND certificado_secret_ref IS NOT NULL
+                       AND clave_privada_secret_ref IS NOT NULL
+                    """, Integer.class);
+            installationConfigurationAvailable = configured != null && configured == 1;
+        }
+        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
+                || properties.wsfeUrl() == null || properties.wsfeUrl().isBlank()
+                || (!installationConfigurationAvailable && !properties.enabled())) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "ARCA WSFEv1 no está habilitado en ambiente de homologación");
         }
-        String host = java.net.URI.create(properties.wsfeUrl()).getHost();
-        if (host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("homo")) {
+        java.net.URI endpoint = java.net.URI.create(properties.wsfeUrl());
+        String host = endpoint.getHost();
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
+                || !"wswhomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null
+                || (endpoint.getPort() != -1 && endpoint.getPort() != 443)
+                || endpoint.getQuery() != null || endpoint.getFragment() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Se bloqueó la conexión: el endpoint WSFEv1 no corresponde a homologación");
         }
