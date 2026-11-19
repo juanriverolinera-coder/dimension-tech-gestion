@@ -1,18 +1,42 @@
-# Frontend
+# Aplicación web — Dimensión Tech
 
-Aquí se desarrollará la interfaz web del sistema para computadoras y celulares.
+Cliente web React + TypeScript para operar el sistema de gestión del taller.
 
-Pantallas previstas:
-- Panel principal.
-- Alta de cliente y recepción de dispositivo.
-- Detalle y seguimiento de orden de trabajo.
-- Inventario y movimientos de repuestos.
+## Estado de esta entrega
 
-## Prototipos conectados
+Primera base funcional de Etapa 4:
+- Inicio de sesión contra `POST /api/v1/auth/login`.
+- Consulta de permisos efectivos mediante `GET /api/v1/auth/me/permissions`.
+- Cambio obligatorio de contraseña provisional.
+- Cierre de sesión contra `POST /api/v1/auth/logout`.
+- Sesión bearer mantenida exclusivamente en memoria del navegador.
+- Navegación que muestra módulos según permisos devueltos por el backend.
+- Diseño adaptable a escritorio y móvil, con identidad azul, blanco y negro.
 
-- [Configuración inicial de ARCA](prototipos/configuracion-inicial-arca.html): asistente de cuatro pasos para datos fiscales, certificado, homologación y verificación.
-- [Cliente administrativo ARCA](prototipos/arca-setup.js): inicio de sesión contra el backend, consulta/guardado de configuración, carga de credenciales, verificación remota, renovación segura y controles de emisión.
+Los módulos operativos se incorporarán en entregas sucesivas. No se muestran saldos, operaciones ni datos ficticios.
 
-El asistente conserva el diseño original. Para utilizarlo, servilo desde el mismo origen que el backend (o detrás de un proxy HTTPS que enrute `/api` al backend). No abrir el HTML mediante `file://` ni publicarlo directamente en Internet como pantalla de producción. El token de sesión se mantiene solo en memoria y no se escribe en almacenamiento del navegador.
+## Desarrollo local
 
-La tecnología definitiva del frontend general aún no está establecida. Este cliente es una integración funcional del prototipo con el contrato backend actual, no una aplicación frontend completa.
+Requisitos: Node.js 22 y npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Vite reenvía `/api` a `http://localhost:8080` por defecto. Se puede cambiar mediante `VITE_BACKEND_TARGET`. La aplicación usa `/api/v1` en el mismo origen por defecto.
+
+## Verificaciones
+
+```bash
+npm run lint
+npm run test
+npm run build
+```
+
+## Seguridad
+
+- El backend es la autoridad de autenticación, permisos y reglas de negocio.
+- No se persisten tokens en localStorage ni sessionStorage; al recargar la página se requiere iniciar sesión otra vez.
+- Las operaciones financieras, fiscales y de inventario no se confirman sin respuesta del servidor.
+- No se incluyen credenciales, certificados ni datos reales.
