@@ -3,6 +3,8 @@ import { ApiError } from "./api/client";
 import { CustomerPage } from "./features/customers/CustomerPage";
 import { EquipmentPage } from "./features/equipment/EquipmentPage";
 import { OrdersPage } from "./features/orders/OrdersPage";
+import { EquipmentPage } from "./features/equipment/EquipmentPage";
+import { OrdersPage } from "./features/orders/OrdersPage";
 import { useAuth } from "./auth/AuthContext";
 
 const modules = [
@@ -137,7 +139,7 @@ function Dashboard() {
             <button key={module.id}
               className={activeModule === module.id ? "nav-link active" : "nav-link"}
               onClick={() => setActiveModule(module.id)}
-              disabled={module.id !== "clientes"}>
+              disabled={!["clientes", "equipos", "ordenes"].includes(module.id)}>
               {module.title}
             </button>
           ))}
@@ -153,6 +155,10 @@ function Dashboard() {
         </header>
         {activeModule === "clientes" ? (
           <CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} />
+        ) : activeModule === "equipos" ? (
+          <EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} />
+        ) : activeModule === "ordenes" ? (
+          <OrdersPage permissions={permissions} onBack={() => setActiveModule(null)} />
         ) : (
           <>
             <section className="welcome">
