@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError } from "../../api/client";
+import { ApiError, apiRequest } from "../../api/client";
 import {
   orderCatalog, ordersForBranch, employeesForBranch, listInterventions, createIntervention,
   assignEmployee, startIntervention, pauseIntervention, completeIntervention, listQuality,
@@ -10,7 +10,8 @@ import {
 
 export function WorkshopPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
   const client = useQueryClient();
-  const catalog = useQuery({ queryKey: ["workshop-catalog"], queryFn: orderCatalog });
+  const canLoadCatalog = ["ordenes.ver", "intervenciones.ver", "intervenciones.crear"].some(code => permissions.includes(code));
+  const catalog = useQuery({ queryKey: ["workshop-catalog"], queryFn: orderCatalog, enabled: canLoadCatalog });
   const [branchId, setBranchId] = useState("");
   const [orderId, setOrderId] = useState("");
   const [interventionType, setInterventionType] = useState("DIAGNOSTICO");
@@ -24,16 +25,24 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
   const [conditions, setConditions] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [busyAction, setBusyAction] = useState(false);
 
   const branches = catalog.data?.branches ?? [];
   const activeBranch = branchId || branches[0]?.id || "";
-  const orders = useQuery({ queryKey: ["workshop-orders", activeBranch], queryFn: () => ordersForBranch(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
+  const branchPermissions = useQuery({
+    queryKey: ["workshop-permissions", activeBranch],
+    queryFn: () => apiRequest<string[]>(`/auth/me/permissions?branchId=${encodeURIComponent(activeBranch)}`),
+    enabled: Boolean(activeBranch)
+  });
+  const effectivePermissions = activeBranch ? branchPermissions.data ?? [] : permissions;
+  const hasPermission = (code: string) => effectivePermissions.includes(code);
+  const orders = useQuery({ queryKey: ["workshop-orders", activeBranch], queryFn: () => ordersForBranch(activeBranch), enabled: Boolean(activeBranch) && branchPermissions.isSuccess && hasPermission("intervenciones.ver") });
   const activeOrder = orderId || orders.data?.[0]?.id || "";
-  const interventions = useQuery({ queryKey: ["interventions", activeOrder], queryFn: () => listInterventions(activeOrder), enabled: Boolean(activeOrder) && permissions.includes("intervenciones.ver") });
-  const employees = useQuery({ queryKey: ["intervention-employees", activeBranch], queryFn: () => employeesForBranch(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("intervenciones.asignar") });
-  const quality = useQuery({ queryKey: ["quality", activeOrder], queryFn: () => listQuality(activeOrder), enabled: Boolean(activeOrder) && permissions.includes("calidad.ver") });
-  const tariffs = useQuery({ queryKey: ["tariffs", activeBranch], queryFn: () => tariffsForBranch(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("presupuestos.crear") });
-  const budget = useQuery({ queryKey: ["budget", activeOrder], queryFn: () => getBudget(activeOrder), enabled: Boolean(activeOrder) && permissions.includes("presupuestos.ver"), retry: false });
+  const interventions = useQuery({ queryKey: ["interventions", activeOrder], queryFn: () => listInterventions(activeOrder), enabled: Boolean(activeOrder) && hasPermission("intervenciones.ver") });
+  const employees = useQuery({ queryKey: ["intervention-employees", activeBranch], queryFn: () => employeesForBranch(activeBranch), enabled: Boolean(activeBranch) && hasPermission("intervenciones.asignar") });
+  const quality = useQuery({ queryKey: ["quality", activeOrder], queryFn: () => listQuality(activeOrder), enabled: Boolean(activeOrder) && hasPermission("calidad.ver") });
+  const tariffs = useQuery({ queryKey: ["tariffs", activeBranch], queryFn: () => tariffsForBranch(activeBranch), enabled: Boolean(activeBranch) && hasPermission("presupuestos.crear") });
+  const budget = useQuery({ queryKey: ["budget", activeOrder], queryFn: () => getBudget(activeOrder), enabled: Boolean(activeOrder) && hasPermission("presupuestos.ver"), retry: false });
 
   const refresh = async () => {
     await Promise.all([
@@ -44,8 +53,11 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
   };
   const run = async (action: () => Promise<unknown>, success: string) => {
     setError(""); setNotice("");
+    if (busyAction) return;
+    setBusyAction(true);
     try { await action(); await refresh(); setNotice(success); }
     catch (reason) { setError(reason instanceof ApiError ? reason.message : "No se pudo completar la operación."); }
+    finally { setBusyAction(false); }
   };
 
   const createInterventionMutation = useMutation({
@@ -63,36 +75,45 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
 
   return <section className="workspace-page">
     <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · TALLER</p><h1>Seguimiento técnico</h1><p className="muted">Intervenciones, presupuestos y controles de calidad por orden.</p></div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
+    {catalog.isPending && <p className="empty-state">Cargando sucursales autorizadas…</p>}
     {catalog.isError && <p className="form-error">No se pudo cargar el catálogo de sucursales.</p>}
+    {branchPermissions.isError && <p className="form-error">No se pudieron verificar los permisos para la sucursal seleccionada.</p>}
+    {orders.isError && <p className="form-error">{orders.error instanceof ApiError ? orders.error.message : "No se pudo cargar la cola del taller."}</p>}
+    {activeBranch && branchPermissions.isPending && <p className="empty-state">Verificando permisos de la sucursal…</p>}
     {catalog.data && <div className="data-panel">
       <div className="form-grid">
         <div><label htmlFor="workshop-branch">Sucursal</label><select id="workshop-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setOrderId(""); }}><option value="">Seleccionar</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
         <div><label htmlFor="workshop-order">Orden</label><select id="workshop-order" value={activeOrder} onChange={(e) => setOrderId(e.target.value)}><option value="">Seleccionar orden</option>{orders.data?.map((o) => <option key={o.id} value={o.id}>{o.number} · {o.statusCode}</option>)}</select></div>
       </div>
     </div>}
-    {!activeOrder && <p className="empty-state">Seleccioná una orden para administrar su trabajo técnico.</p>}
+    {activeBranch && orders.isPending && <p className="empty-state">Cargando cola del taller…</p>}
+    {!activeOrder && !orders.isPending && <p className="empty-state">No hay órdenes pendientes de taller para esta sucursal.</p>}
     {activeOrder && <>
-      {permissions.includes("intervenciones.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
+      {hasPermission("intervenciones.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
         <strong>Crear intervención</strong><form className="customer-form" onSubmit={(e) => { e.preventDefault(); createInterventionMutation.mutate(); }}>
           <div className="form-grid"><div><label htmlFor="intervention-type">Tipo</label><select id="intervention-type" value={interventionType} onChange={(e) => setInterventionType(e.target.value)}><option>DIAGNOSTICO</option><option>REPARACION</option><option>MICROELECTRONICA</option><option>PRUEBAS</option></select></div>
             <div className="form-span"><label htmlFor="intervention-description">Descripción del trabajo *</label><textarea id="intervention-description" required value={description} onChange={(e) => setDescription(e.target.value)}/></div></div>
-          <button disabled={createInterventionMutation.isPending || !description.trim()}>Crear intervención</button>
+          <button disabled={createInterventionMutation.isPending || !description.trim() || !activeOrder}>Crear intervención</button>
         </form>
       </div>}
       <div className="data-panel"><div className="data-panel-heading"><strong>Intervenciones</strong><span>{interventions.data?.length ?? 0}</span></div>
         {interventions.isPending && <p className="empty-state">Cargando intervenciones…</p>}
-        {interventions.isError && <p className="form-error">No se pudieron cargar las intervenciones.</p>}
+        {interventions.isError && <p className="form-error">{interventions.error instanceof ApiError ? interventions.error.message : "No se pudieron cargar las intervenciones."}</p>}
+        {!interventions.isPending && interventions.data?.length === 0 && <p className="empty-state">La orden todavía no tiene intervenciones registradas.</p>}
         {interventions.data?.map((item: Intervention) => <div className="operation-row" key={item.id}>
           <div><strong>{item.type} · {item.state}</strong><p>{item.description}</p></div>
           <div className="operation-actions">
-            {permissions.includes("intervenciones.asignar") && <><select aria-label="Técnico asignado" value={employeeByIntervention[item.id] ?? ""} onChange={(e) => setEmployeeByIntervention((v) => ({ ...v, [item.id]: e.target.value }))}><option value="">Seleccionar técnico</option>{employees.data?.map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {x.employeeNumber}</option>)}</select><button className="button-secondary compact" onClick={() => void run(() => assignEmployee(item.id, employeeByIntervention[item.id]), "Técnico asignado.")} disabled={!employeeByIntervention[item.id]}>Asignar</button></>}
-            {permissions.includes("intervenciones.trabajar") && item.state !== "COMPLETADA" && <><button className="button-secondary compact" onClick={() => void run(() => startIntervention(item.id), "Intervención iniciada.")}>Iniciar</button><button className="button-secondary compact" onClick={() => void run(() => pauseIntervention(item.id, "Pausa operativa"), "Intervención pausada.")}>Pausar</button><button className="button-secondary compact" onClick={() => void run(() => completeIntervention(item.id, notes), "Intervención completada.")}>Completar</button></>}
+            {hasPermission("intervenciones.asignar") && item.state !== "COMPLETADA" && <><select aria-label="Técnico asignado" value={employeeByIntervention[item.id] ?? ""} onChange={(e) => setEmployeeByIntervention((v) => ({ ...v, [item.id]: e.target.value }))}><option value="">Seleccionar técnico</option>{employees.data?.map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {x.employeeNumber}</option>)}</select><button className="button-secondary compact" onClick={() => void run(() => assignEmployee(item.id, employeeByIntervention[item.id]), "Técnico asignado.")} disabled={!employeeByIntervention[item.id] || busyAction}>Asignar</button></>}
+            {hasPermission("intervenciones.trabajar") && item.state === "PENDIENTE" && <button className="button-secondary compact" onClick={() => void run(() => startIntervention(item.id), "Intervención iniciada.")} disabled={busyAction}>Iniciar</button>}
+            {hasPermission("intervenciones.trabajar") && item.state === "PAUSADA" && <button className="button-secondary compact" onClick={() => void run(() => startIntervention(item.id), "Intervención reanudada.")} disabled={busyAction}>Reanudar</button>}
+            {hasPermission("intervenciones.trabajar") && item.state === "EN_CURSO" && <button className="button-secondary compact" onClick={() => void run(() => pauseIntervention(item.id, "Pausa operativa"), "Intervención pausada.")} disabled={busyAction}>Pausar</button>}
+            {hasPermission("intervenciones.trabajar") && ["EN_CURSO", "PAUSADA"].includes(item.state) && <button className="button-secondary compact" onClick={() => void run(() => completeIntervention(item.id, notes), "Intervención completada.")} disabled={busyAction}>Completar</button>}
           </div>
         </div>)}
-        {permissions.includes("intervenciones.trabajar") && <div className="search-bar"><label htmlFor="work-notes">Nota de cierre / pausa</label><input id="work-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500}/></div>}
+        {hasPermission("intervenciones.trabajar") && <div className="search-bar"><label htmlFor="work-notes">Nota de cierre / pausa</label><input id="work-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500}/></div>}
       </div>
 
-      {permissions.includes("presupuestos.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
+      {hasPermission("presupuestos.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
         <strong>Presupuesto de mano de obra</strong>
         {tariffs.isPending ? <p className="empty-state">Cargando tarifas vigentes…</p> : tariffs.isError ? <p className="form-error">No se pudo consultar la tarifa autorizada.</p> : <>
           <p className="muted">{currentTariff ? `${currentTariff.name} · ${currentTariff.currentVersion?.currency}` : "No hay tarifa vigente disponible."}</p>
@@ -104,19 +125,20 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
           </form>
         </>}
       </div>}
-      {permissions.includes("presupuestos.ver") && <div className="data-panel"><div className="data-panel-heading"><strong>Presupuesto vigente</strong><span>{budget.data?.status ?? "Sin presupuesto"}</span></div>
-        {budget.isError ? <p className="empty-state">Todavía no hay presupuesto registrado para esta orden.</p> : budget.data && <><p><strong>{budget.data.number} · versión {budget.data.version}</strong></p><h2>{budget.data.total.toLocaleString("es-AR", { style: "currency", currency: budget.data.currency })}</h2><ul>{budget.data.lines.map((line, i) => <li key={i}>{line.description} · {line.quantity} × {line.price}</li>)}</ul>
-          {permissions.includes("presupuestos.autorizar") && budget.data.status !== "AUTORIZADO" && <div className="operation-actions"><button onClick={() => void run(() => authorizeBudget(budget.data!.id, budget.data!.versionId, true), "Presupuesto autorizado.")}>Autorizar</button><button className="button-secondary" onClick={() => void run(() => authorizeBudget(budget.data!.id, budget.data!.versionId, false), "Presupuesto rechazado.")}>Rechazar</button></div>}
+      {hasPermission("presupuestos.ver") && <div className="data-panel"><div className="data-panel-heading"><strong>Presupuesto vigente</strong><span>{budget.data?.status ?? "Sin presupuesto"}</span></div>
+        {budget.isError && budget.error instanceof ApiError && budget.error.status === 404 ? <p className="empty-state">Todavía no hay presupuesto registrado para esta orden.</p> : budget.isError ? <p className="form-error">{budget.error instanceof ApiError ? budget.error.message : "No se pudo consultar el presupuesto."}</p> : budget.data && <><p><strong>{budget.data.number} · versión {budget.data.version}</strong></p><h2>{budget.data.total.toLocaleString("es-AR", { style: "currency", currency: budget.data.currency })}</h2><ul>{budget.data.lines.map((line, i) => <li key={i}>{line.description} · {line.quantity} × {line.price}</li>)}</ul>
+          {hasPermission("presupuestos.autorizar") && budget.data.status !== "AUTORIZADO" && <div className="operation-actions"><button onClick={() => void run(() => authorizeBudget(budget.data!.id, budget.data!.versionId, true), "Presupuesto autorizado.")}>Autorizar</button><button className="button-secondary" onClick={() => void run(() => authorizeBudget(budget.data!.id, budget.data!.versionId, false), "Presupuesto rechazado.")}>Rechazar</button></div>}
         </>}
       </div>}
 
-      {permissions.includes("calidad.crear") && <div className="customer-create" style={{ marginTop: 16 }}><strong>Control de calidad</strong><p className="muted">Crea el control con el catálogo de pruebas activo en el servidor.</p><button onClick={() => createQualityMutation.mutate()} disabled={createQualityMutation.isPending}>Iniciar control pre-entrega</button></div>}
-      {permissions.includes("calidad.ver") && <div className="data-panel"><div className="data-panel-heading"><strong>Controles de calidad</strong><span>{quality.data?.length ?? 0}</span></div>
+      {hasPermission("calidad.crear") && <div className="customer-create" style={{ marginTop: 16 }}><strong>Control de calidad</strong><p className="muted">Crea el control con el catálogo de pruebas activo en el servidor.</p><button onClick={() => createQualityMutation.mutate()} disabled={createQualityMutation.isPending || quality.isPending || Boolean(quality.data?.some(control => !control.finishedAt))}>Iniciar control pre-entrega</button></div>}
+      {hasPermission("calidad.ver") && <div className="data-panel"><div className="data-panel-heading"><strong>Controles de calidad</strong><span>{quality.data?.length ?? 0}</span></div>
+        {quality.isError && <p className="form-error">{quality.error instanceof ApiError ? quality.error.message : "No se pudieron cargar los controles de calidad."}</p>}
         {quality.data?.map((control: QualityControl) => <div className="quality-control" key={control.id}><div className="data-panel-heading"><strong>{control.type} · {control.result}</strong><span>{control.finishedAt ? "Finalizado" : "Pendiente"}</span></div>
           {control.results.map((test) => <div className="quality-test" key={test.id}><div><strong>{test.name}{test.mandatory ? " *" : ""}</strong><small>{test.code} · {test.result}</small></div>
-            {permissions.includes("calidad.registrar") && !control.finishedAt && <div className="operation-actions"><select aria-label={`Resultado ${test.name}`} value={selectedTestResults[test.id] ?? ""} onChange={(e) => setSelectedTestResults((v) => ({ ...v, [test.id]: e.target.value }))}><option value="">Seleccionar resultado</option><option value="APROBADO">Aprobado</option><option value="FALLIDO">Fallido</option><option value="NO_APLICA">No aplica</option></select><input aria-label={`Observaciones ${test.name}`} value={qualityNotes[test.id] ?? test.notes ?? ""} onChange={(e) => setQualityNotes((v) => ({ ...v, [test.id]: e.target.value }))} placeholder="Observaciones"/><button className="button-secondary compact" onClick={() => void run(() => recordQuality(control.id, test.id, selectedTestResults[test.id], qualityNotes[test.id] ?? ""), "Resultado registrado.")} disabled={!selectedTestResults[test.id]}>Guardar</button></div>}
+            {hasPermission("calidad.registrar") && !control.finishedAt && <div className="operation-actions"><select aria-label={`Resultado ${test.name}`} value={selectedTestResults[test.id] ?? ""} onChange={(e) => setSelectedTestResults((v) => ({ ...v, [test.id]: e.target.value }))}><option value="">Seleccionar resultado</option><option value="APROBADO">Aprobado</option><option value="FALLIDO">Fallido</option><option value="NO_APLICA">No aplica</option></select><input aria-label={`Observaciones ${test.name}`} value={qualityNotes[test.id] ?? test.notes ?? ""} onChange={(e) => setQualityNotes((v) => ({ ...v, [test.id]: e.target.value }))} placeholder="Observaciones"/><button className="button-secondary compact" onClick={() => void run(() => recordQuality(control.id, test.id, selectedTestResults[test.id], qualityNotes[test.id] ?? ""), "Resultado registrado.")} disabled={!selectedTestResults[test.id]}>Guardar</button></div>}
           </div>)}
-          {permissions.includes("calidad.finalizar") && !control.finishedAt && <button onClick={() => void run(() => finalizeQuality(control.id), "Control de calidad finalizado.")}>Finalizar control</button>}
+          {hasPermission("calidad.finalizar") && !control.finishedAt && <button onClick={() => void run(() => finalizeQuality(control.id), "Control de calidad finalizado.")}>Finalizar control</button>}
         </div>)}
       </div>}
     </>}
