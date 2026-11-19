@@ -196,7 +196,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
                          estado, creada_en, actualizada_en)
                     VALUES (?, ?, ?, 'Sucursal secundaria CI', 'sucursal', 'AR',
                             'America/Argentina/Buenos_Aires', 'activa', now(), now())
-                    """, otherBranch, organizationId, "WCI-" + f.tag());
+                    """, otherBranch, organizationId, "WCO-" + f.tag());
             jdbc.update("""
                     INSERT INTO dimension_tech.personas
                         (id, nombres, apellidos, tipo_documento, numero_documento,
