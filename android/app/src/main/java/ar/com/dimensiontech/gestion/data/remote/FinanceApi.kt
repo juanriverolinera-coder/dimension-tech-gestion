@@ -106,7 +106,15 @@ data class ReconciliationRequestDto(
     val openingBalance: Double, val closingBalance: Double, val statementReference: String?,
     val idempotencyKey: String, val notes: String?, val lines: List<BankStatementLineDto>
 )
-data class ReconciliationDto(val id: String, val state: String)
+data class ReconciliationLineDto(val id: String, val movementId: String?, val externalKey: String, val date: String, val description: String?, val amount: Double, val direction: String, val state: String)
+data class ReconciliationDto(
+    val id: String, val accountId: String, val startDate: String, val endDate: String,
+    val currency: String, val openingBalance: Double, val closingBalance: Double,
+    val bookBalance: Double, val difference: Double, val statementReference: String?,
+    val state: String, val lines: List<ReconciliationLineDto>,
+    val matchedCount: Int, val unmatchedCount: Int
+)
+data class MatchMovementDto(val movementId: String)
 
 interface FinanceApi {
     @GET("api/v1/cash/catalog")
@@ -175,6 +183,8 @@ interface FinanceApi {
     suspend fun createReconciliation(@Body request: ReconciliationRequestDto): ReconciliationDto
     @GET("api/v1/treasury/reconciliations/{reconciliationId}")
     suspend fun reconciliation(@Path("reconciliationId") reconciliationId: String): ReconciliationDto
+    @POST("api/v1/treasury/reconciliations/{reconciliationId}/details/{detailId}/match")
+    suspend fun matchReconciliationLine(@Path("reconciliationId") reconciliationId: String, @Path("detailId") detailId: String, @Body request: MatchMovementDto): ReconciliationDto
     @POST("api/v1/treasury/reconciliations/{reconciliationId}/close")
     suspend fun closeReconciliation(@Path("reconciliationId") reconciliationId: String): ReconciliationDto
 }
