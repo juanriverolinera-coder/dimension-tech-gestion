@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { ApiError } from "./api/client";
 import { CustomerPage } from "./features/customers/CustomerPage";
+import { EquipmentPage } from "./features/equipment/EquipmentPage";
+import { OrdersPage } from "./features/orders/OrdersPage";
 import { useAuth } from "./auth/AuthContext";
 
 const modules = [
@@ -146,7 +148,7 @@ function Dashboard() {
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <div><span className="topbar-label">PANEL DE CONTROL</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : "Resumen operativo"}</strong></div>
+          <div><span className="topbar-label">PANEL DE CONTROL</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : "Resumen operativo"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
         </header>
         {activeModule === "clientes" ? (
@@ -163,11 +165,11 @@ function Dashboard() {
               {visibleModules.length === 0
                 ? <div className="empty-state">Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos.</div>
                 : <div className="module-grid">{visibleModules.map((module, index) => (
-                  module.id === "clientes" ? (
-                    <a className="module-card module-card-action" key={module.id} href="#clientes" onClick={(event) => { event.preventDefault(); setActiveModule(module.id); }}>
+                  ["clientes", "equipos", "ordenes"].includes(module.id) ? (
+                    <a className="module-card module-card-action" key={module.id} href={`#${module.id}`} onClick={(event) => { event.preventDefault(); setActiveModule(module.id); }}>
                       <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
                       <h3>{module.title}</h3><p>{module.detail}</p>
-                      <span className="module-status">Disponible · consultar y registrar</span>
+                      <span className="module-status">{module.id === "ordenes" ? "Disponible · recepción y seguimiento" : "Disponible · consultar y registrar"}</span>
                     </a>
                   ) : (
                     <article className="module-card" key={module.id}>
