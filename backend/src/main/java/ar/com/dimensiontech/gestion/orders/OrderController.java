@@ -25,13 +25,14 @@ public class OrderController {
     @ResponseStatus(HttpStatus.CREATED)
     public OrderService.Order create(
             @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreateOrderRequest request) {
         return orders.create(auth.authenticate(bearer(authorization)),
                 new OrderService.CreateOrder(request.branchId(), request.customerId(), request.equipmentId(),
                         request.initialStatusId(), request.priority(), request.intakeChannel(),
                         request.promisedAt(), request.declaredFault(), request.declaredHistory(),
                         request.accessories(), request.lockPatternDeclared(), request.diagnosticConsent(),
-                        request.dataConsent(), request.conditionsVersion(), request.generalNotes()));
+                        request.dataConsent(), request.conditionsVersion(), request.generalNotes()), idempotencyKey);
     }
 
     @PatchMapping("/{orderId}/status")
