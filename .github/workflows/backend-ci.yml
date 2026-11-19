@@ -198,6 +198,8 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: npm install
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high
       - name: Type-check
         run: npm run lint
       - name: Run frontend tests
