@@ -1704,7 +1704,7 @@ class AuthServiceIntegrationTest {
         assertEquals(2, tariffs.listVersions(adminSession, workshopTariff).size());
 
         UUID branch = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'TAR', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'TAR', 'Caseros tarifas', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         UUID permission = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'presupuestos.crear', 'PRESUPUESTOS', 'CREAR', 'PRESUPUESTO')",
                 permission);
@@ -2451,7 +2451,7 @@ class AuthServiceIntegrationTest {
         UUID treasuryAccount = UUID.randomUUID();
         UUID integrationId = UUID.randomUUID();
         UUID terminalLinkId = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'POINT', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'POINT', 'Caseros Point', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.cajas
                     (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
