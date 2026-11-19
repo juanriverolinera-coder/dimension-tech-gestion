@@ -26,17 +26,11 @@ public class InterventionService {
     public List<Intervention> list(SessionUser actor, UUID orderId) {
         OrderScope order = loadOrder(orderId);
         auth.requirePermission(actor, "intervenciones.ver", order.branchId());
-        return jdbc.query("""
-                SELECT id, orden_id, tipo_intervencion, descripcion, estado, prioridad,
-                       iniciada_en, completada_en
-                  FROM dimension_tech.orden_intervenciones
-                 WHERE orden_id = ?
-                 ORDER BY creado_en, id
-                """, (rs, row) -> new Intervention(rs.getObject("id", UUID.class),
-                rs.getObject("orden_id", UUID.class), rs.getString("tipo_intervencion"),
-                rs.getString("descripcion"), rs.getString("estado"), rs.getString("prioridad"),
-                rs.getTimestamp("iniciada_en") == null ? null : rs.getTimestamp("iniciada_en").toInstant(),
-                rs.getTimestamp("completada_en") == null ? null : rs.getTimestamp("completada_en").toInstant()), orderId);
+        List<UUID> ids = jdbc.query("""
+                SELECT id FROM dimension_tech.orden_intervenciones
+                 WHERE orden_id = ? ORDER BY creado_en, id
+                """, (rs, row) -> rs.getObject(1, UUID.class), orderId);
+        return ids.stream().map(this::getInternal).toList();
     }
 
     @Transactional(readOnly = true)
@@ -68,9 +62,14 @@ public class InterventionService {
                  WHERE e.fecha_egreso IS NULL
                    AND upper(e.estado_laboral) = 'ACTIVO'
                    AND upper(u.estado) = 'ACTIVO'
+                   AND EXISTS (
+                       SELECT 1 FROM dimension_tech.usuario_roles ur
+                        WHERE ur.usuario_id = u.id AND ur.revocado_en IS NULL
+                          AND (ur.sucursal_id = ? OR ur.sucursal_id IS NULL)
+                   )
                  ORDER BY p.apellidos, p.nombres, e.legajo
                 """, (rs, row) -> new Employee(rs.getObject("id", UUID.class),
-                rs.getString("legajo"), rs.getString("nombres"), rs.getString("apellidos")));
+                rs.getString("legajo"), rs.getString("nombres"), rs.getString("apellidos")), branchId);
     }
 
     @Transactional
@@ -273,17 +272,45 @@ public class InterventionService {
     }
 
     private Intervention getInternal(UUID id) {
-        List<Intervention> rows = jdbc.query("""
+        List<InterventionHeader> rows = jdbc.query("""
                 SELECT id, orden_id, tipo_intervencion, descripcion, estado, prioridad,
                        iniciada_en, completada_en
                   FROM dimension_tech.orden_intervenciones WHERE id = ?
-                """, (rs, row) -> new Intervention(rs.getObject("id", UUID.class),
+                """, (rs, row) -> new InterventionHeader(rs.getObject("id", UUID.class),
                 rs.getObject("orden_id", UUID.class), rs.getString("tipo_intervencion"),
                 rs.getString("descripcion"), rs.getString("estado"), rs.getString("prioridad"),
                 rs.getTimestamp("iniciada_en") == null ? null : rs.getTimestamp("iniciada_en").toInstant(),
                 rs.getTimestamp("completada_en") == null ? null : rs.getTimestamp("completada_en").toInstant()), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Intervención no encontrada");
-        return rows.get(0);
+        InterventionHeader header = rows.get(0);
+        List<Participant> participants = jdbc.query("""
+                SELECT e.id AS empleado_id, e.legajo, p.nombres, p.apellidos,
+                       ip.funcion, ip.asignado_en, ip.desasignado_en
+                  FROM dimension_tech.intervencion_participantes ip
+                  JOIN dimension_tech.empleados e ON e.id = ip.empleado_id
+                  JOIN dimension_tech.personas p ON p.id = e.persona_id
+                 WHERE ip.intervencion_id = ?
+                 ORDER BY ip.asignado_en, ip.id
+                """, (rs, row) -> new Participant(rs.getObject("empleado_id", UUID.class),
+                rs.getString("legajo"), rs.getString("nombres"), rs.getString("apellidos"),
+                rs.getString("funcion"), rs.getTimestamp("asignado_en").toInstant(),
+                rs.getTimestamp("desasignado_en") == null ? null : rs.getTimestamp("desasignado_en").toInstant()), id);
+        List<WorkPeriod> periods = jdbc.query("""
+                SELECT e.id AS empleado_id, p.nombres, p.apellidos,
+                       ip.inicio_en, ip.fin_en, ip.tipo_periodo, ip.motivo
+                  FROM dimension_tech.intervencion_periodos ip
+                  JOIN dimension_tech.empleados e ON e.id = ip.empleado_id
+                  JOIN dimension_tech.personas p ON p.id = e.persona_id
+                 WHERE ip.intervencion_id = ?
+                 ORDER BY ip.inicio_en, ip.id
+                """, (rs, row) -> new WorkPeriod(rs.getObject("empleado_id", UUID.class),
+                rs.getString("nombres"), rs.getString("apellidos"),
+                rs.getTimestamp("inicio_en").toInstant(),
+                rs.getTimestamp("fin_en") == null ? null : rs.getTimestamp("fin_en").toInstant(),
+                rs.getString("tipo_periodo"), rs.getString("motivo")), id);
+        return new Intervention(header.id(), header.orderId(), header.type(), header.description(),
+                header.state(), header.priority(), header.startedAt(), header.completedAt(),
+                participants, periods);
     }
 
     private void audit(UUID actor, String action, UUID interventionId) {
@@ -305,6 +332,13 @@ public class InterventionService {
     public record Employee(UUID id, String employeeNumber, String firstName, String lastName) {}
     public record CreateIntervention(String type, String description, String priority,
                                      Instant estimatedStart, Instant estimatedEnd) {}
+    private record InterventionHeader(UUID id, UUID orderId, String type, String description,
+                                       String state, String priority, Instant startedAt, Instant completedAt) {}
+    public record Participant(UUID employeeId, String employeeNumber, String firstName, String lastName,
+                              String function, Instant assignedAt, Instant unassignedAt) {}
+    public record WorkPeriod(UUID employeeId, String firstName, String lastName, Instant startedAt,
+                             Instant finishedAt, String type, String reason) {}
     public record Intervention(UUID id, UUID orderId, String type, String description,
-                               String state, String priority, Instant startedAt, Instant completedAt) {}
+                               String state, String priority, Instant startedAt, Instant completedAt,
+                               List<Participant> participants, List<WorkPeriod> workPeriods) {}
 }
