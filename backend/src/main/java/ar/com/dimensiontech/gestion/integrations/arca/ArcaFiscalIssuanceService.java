@@ -489,9 +489,9 @@ public class ArcaFiscalIssuanceService {
                     VALUES (?, 'PENDIENTE', 0, now(), now())
                     ON CONFLICT (comprobante_fiscal_id) DO UPDATE
                        SET estado = 'PENDIENTE', lease_token = NULL, lease_hasta = NULL,
-                           proximo_intento_en = now(), ultimo_error = EXCLUDED.ultimo_error,
+                           proximo_intento_en = now(), ultimo_error = ?,
                            actualizado_en = now()
-                    """, id);
+                    """, id, reason);
             jdbc.update("""
                     UPDATE dimension_tech.solicitudes_fiscales
                        SET estado = 'INCIERTA', detalle_error = ?, finalizada_en = now()
