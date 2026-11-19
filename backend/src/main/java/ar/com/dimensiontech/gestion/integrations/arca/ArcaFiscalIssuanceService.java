@@ -516,7 +516,7 @@ public class ArcaFiscalIssuanceService {
                 v.voucherType(), number, v.issueDate(), v.currency(), v.exchangeRate(),
                 v.voucherClass(), v.receiverTaxCondition(), v.receiverDocumentType(), v.receiverDocumentNumber(),
                 v.netAmount(), v.nonTaxedAmount(), v.exemptAmount(), v.taxAmount(),
-                v.otherTaxAmount(), v.totalAmount(), v.lines(), v.associatedVouchers());
+                v.otherTaxAmount(), v.totalAmount(), v.lines(), v.associatedVouchers(), v.fiscalTaxes());
     }
 
     private String payloadHash(AuthorizeVoucher v) {
@@ -540,6 +540,14 @@ public class ArcaFiscalIssuanceService {
                         .forEach(a -> canonical.append("|ASOC|").append(a.originalFiscalDocumentId())
                                 .append('|').append(a.voucherType()).append('|').append(a.pointOfSale())
                                 .append('|').append(a.voucherNumber()));
+            }
+            if (v.fiscalTaxes() != null) {
+                v.fiscalTaxes().stream().sorted(java.util.Comparator.comparingInt(ArcaGateway.FiscalTax::id))
+                        .forEach(tax -> canonical.append("|TRIB|").append(tax.id()).append('|')
+                                .append(tax.description()).append('|')
+                                .append(tax.taxableBase().stripTrailingZeros().toPlainString()).append('|')
+                                .append(tax.rate().stripTrailingZeros().toPlainString()).append('|')
+                                .append(tax.amount().stripTrailingZeros().toPlainString()));
             }
             if (v.lines() != null) {
                 v.lines().stream().sorted(java.util.Comparator
