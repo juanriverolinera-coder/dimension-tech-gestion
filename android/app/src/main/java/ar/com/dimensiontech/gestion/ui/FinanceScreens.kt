@@ -167,13 +167,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             }
             FinanceArea.CASH -> {
                 Text("Apertura de caja", style = MaterialTheme.typography.titleMedium)
-                FinanceField("ID sucursal para catálogo", branchId) { branchId = it }
+                FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
                 FinanceButton("Cargar cajas y puestos POS", busy, branchId.isNotBlank()) {
                     report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); boxId = cashCatalog?.boxes?.firstOrNull()?.id.orEmpty(); posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == boxId }?.id.orEmpty(); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty() }
                 }
                 cashCatalog?.let { Text("Cajas: " + it.boxes.joinToString { b -> b.name + " (" + b.id + ")" } + "\\nPuestos: " + it.positions.joinToString { p -> p.name + " (" + p.id + ")" }, color = Color(0xFF718096)) }
-                FinanceField("ID caja", boxId) { boxId = it }
-                FinanceField("ID puesto POS", posId) { posId = it }
+                FinanceSelect("Caja", boxId, cashCatalog?.boxes.orEmpty().map { it.id to (it.code + " · " + it.name) }) { boxId = it; posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == it }?.id.orEmpty() }
+                FinanceSelect("Puesto POS", posId, cashCatalog?.positions.orEmpty().filter { it.boxId == boxId }.map { it.id to (it.code + " · " + it.name) }) { posId = it }
                 FinanceField("Fondo inicial", initialFund) { initialFund = it }
                 FinanceButton("Abrir sesión", busy, boxId.isNotBlank() && posId.isNotBlank()) {
                     report("Sesión de caja abierta.") {
@@ -207,7 +207,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 Text("Orden de compra", style = MaterialTheme.typography.titleMedium)
                 FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to "${it.code} · ${it.name}" }) { supplierId = it }
                 FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
-                FinanceField("ID producto", productId) { productId = it }
+                FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", purchaseQuantity) { purchaseQuantity = it }
                 FinanceField("Costo unitario", purchaseCost) { purchaseCost = it }
                 FinanceButton("Crear orden", busy, supplierId.isNotBlank() && branchId.isNotBlank() && productId.isNotBlank() && purchaseCost.toDoubleOrNull() != null) {
@@ -222,7 +222,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceButton("Aprobar orden", busy, purchaseId.isNotBlank()) {
                     report("Orden aprobada.") { api.approvePurchase(purchaseId) }
                 }
-                FinanceField("ID depósito recepción", warehouseId) { warehouseId = it }
+                FinanceSelect("Depósito de recepción", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
                 FinanceField("ID línea de compra", purchaseLineId) { purchaseLineId = it }
                 FinanceField("Unidades aceptadas", receiptAccepted) { receiptAccepted = it }
                 FinanceField("Unidades rechazadas", receiptRejected) { receiptRejected = it }
