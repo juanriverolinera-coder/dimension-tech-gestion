@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.quality.QualityService;
+import ar.com.dimensiontech.gestion.orders.OrderService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.util.UUID;
@@ -31,6 +32,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
         AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
         InterventionService interventions = new InterventionService(jdbc, auth);
         QualityService quality = new QualityService(jdbc, auth);
+        OrderService orders = new OrderService(jdbc, auth);
 
         tx.executeWithoutResult(status -> {
             Fixture f = seed(jdbc);
@@ -62,6 +64,14 @@ class WorkshopServiceFullSchemaIntegrationTest {
 
             var control = quality.create(actor, f.orderId(), intervention.id());
             assertEquals("PENDIENTE", control.result());
+            ResponseStatusException qualityGate = assertThrows(ResponseStatusException.class,
+                    () -> orders.changeStatus(actor, f.orderId(), "ENTREGADA", "Prueba de bloqueo por calidad"));
+            assertTrue(qualityGate.getReason().contains("control de calidad"));
+            assertEquals("CI-RECIBIDA-" + f.tag(), jdbc.queryForObject("""
+                    SELECT eo.codigo FROM dimension_tech.ordenes o
+                    JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                    WHERE o.id = ?
+                    """, String.class, f.orderId()));
             assertEquals(1, control.results().size());
             assertThrows(ResponseStatusException.class,
                     () -> quality.create(actor, f.orderId(), intervention.id()));
@@ -71,7 +81,9 @@ class WorkshopServiceFullSchemaIntegrationTest {
             var finalized = quality.finalizeControl(actor, control.id());
             assertEquals("APROBADO", finalized.result());
             assertNotNull(finalized.finishedAt());
-
+            ResponseStatusException budgetGate = assertThrows(ResponseStatusException.class,
+                    () -> orders.changeStatus(actor, f.orderId(), "ENTREGADA", "Prueba de bloqueo por presupuesto"));
+            assertTrue(budgetGate.getReason().contains("presupuesto"));
             assertEquals("CI-RECIBIDA-" + f.tag(), jdbc.queryForObject("""
                     SELECT eo.codigo FROM dimension_tech.ordenes o
                     JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
@@ -149,7 +161,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
         UUID role = UUID.randomUUID(), customerPerson = UUID.randomUUID(), customer = UUID.randomUUID();
         UUID deviceType = UUID.randomUUID(), brand = UUID.randomUUID(), model = UUID.randomUUID();
         UUID equipment = UUID.randomUUID(), orderState = UUID.randomUUID(), order = UUID.randomUUID();
-        UUID test = UUID.randomUUID();
+        UUID test = UUID.randomUUID(), deliveredState = UUID.randomUUID();
 
         jdbc.update("""
                 INSERT INTO dimension_tech.organizaciones
@@ -190,7 +202,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
                 VALUES (?, ?, ?, NULL, ?, now())
                 """, UUID.randomUUID(), user, role, user);
         for (String code : new String[] {"intervenciones.ver", "intervenciones.crear",
-                "intervenciones.asignar", "intervenciones.trabajar", "calidad.ver",
+                "intervenciones.asignar", "intervenciones.trabajar", "calidad.ver", "ordenes.cambiar_estado",
                 "calidad.crear", "calidad.registrar", "calidad.finalizar"}) {
             UUID permission = UUID.randomUUID();
             jdbc.update("""
@@ -248,6 +260,11 @@ class WorkshopServiceFullSchemaIntegrationTest {
                 VALUES (?, ?, 1, 2099, ?, ?, ?, ?, 'normal', 'mostrador',
                         now(), ?, now(), now())
                 """, order, "CI-OT-" + tag, branch, customer, equipment, orderState, user);
+        jdbc.update("""
+                INSERT INTO dimension_tech.estados_orden
+                    (id, codigo, nombre, orden_visual, es_final, activo)
+                VALUES (?, 'ENTREGADA', 'Entregada', 99, true, true)
+                """, deliveredState);
         jdbc.update("""
                 INSERT INTO dimension_tech.catalogo_pruebas
                     (id, codigo, nombre, categoria, obligatoria_por_defecto, activa)
