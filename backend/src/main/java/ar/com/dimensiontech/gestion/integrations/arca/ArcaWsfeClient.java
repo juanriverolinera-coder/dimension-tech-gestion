@@ -318,16 +318,16 @@ public class ArcaWsfeClient implements ArcaGateway {
                 || (c.lines() != null && !c.lines().isEmpty())) {
             if (c.lines() == null || c.lines().isEmpty()) throw badRequest("Falta el desglose de alícuotas de IVA");
             BigDecimal bases = BigDecimal.ZERO;
-            BigDecimal taxes = BigDecimal.ZERO;
+            BigDecimal ivaTaxes = BigDecimal.ZERO;
             for (VoucherLine line : c.lines()) {
                 if (line == null || line.ivaRateId() < 1
                         || !nonNegative(line.taxableBase()) || !nonNegative(line.taxAmount())) {
                     throw badRequest("El desglose de IVA contiene una alícuota o importe inválido");
                 }
                 bases = bases.add(line.taxableBase());
-                taxes = taxes.add(line.taxAmount());
+                ivaTaxes = ivaTaxes.add(line.taxAmount());
             }
-            if (bases.compareTo(c.netAmount()) != 0 || taxes.compareTo(c.taxAmount()) != 0) {
+            if (bases.compareTo(c.netAmount()) != 0 || ivaTaxes.compareTo(c.taxAmount()) != 0) {
                 throw badRequest("El desglose de IVA no coincide con los totales del comprobante");
             }
         }
