@@ -11,6 +11,7 @@ export class ApiError extends Error {
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(/\/$/, "");
 let accessToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
@@ -18,6 +19,10 @@ export function setAccessToken(token: string | null): void {
 
 export function clearAccessToken(): void {
   accessToken = null;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
 }
 
 export function hasAccessToken(): boolean {
@@ -52,7 +57,10 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as ErrorPayload | null;
-    if (response.status === 401) clearAccessToken();
+    if (response.status === 401) {
+      clearAccessToken();
+      unauthorizedHandler?.();
+    }
     throw new ApiError(
       response.status,
       payload?.detail ?? payload?.message ?? payload?.title ?? "No se pudo completar la operación",
