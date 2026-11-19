@@ -17,11 +17,13 @@ type CashCatalog = {
 const money = (value: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(value);
 
 export function SalesCashPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
-  const [section, setSection] = useState<"sales" | "cash">("sales");
+  const canViewSales = permissions.includes("ventas.ver") || permissions.includes("ventas.crear");
+  const canViewCash = permissions.includes("caja.ver");
+  const [section, setSection] = useState<"sales" | "cash">(canViewSales ? "sales" : "cash");
   const branchQuery = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const branchId = branchQuery.data?.[0]?.id ?? "";
-  const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) });
-  const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => listCustomers("") });
+  const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) && canViewSales });
+  const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => listCustomers(""), enabled: canViewSales });
   const cashCatalog = useQuery({ queryKey: ["cash-catalog", branchId], queryFn: () => apiRequest<CashCatalog>(`/cash/catalog?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) && permissions.includes("caja.ver") });
   const [customerId, setCustomerId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
