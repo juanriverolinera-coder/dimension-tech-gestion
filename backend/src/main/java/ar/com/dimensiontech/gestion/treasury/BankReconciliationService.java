@@ -108,7 +108,7 @@ public class BankReconciliationService {
         return getInternal(id);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<MovementCandidate> candidates(SessionUser actor, UUID reconciliationId, UUID detailId) {
         auth.requireAdministrator(actor);
         ReconciliationScope scope = loadForUpdate(reconciliationId);
