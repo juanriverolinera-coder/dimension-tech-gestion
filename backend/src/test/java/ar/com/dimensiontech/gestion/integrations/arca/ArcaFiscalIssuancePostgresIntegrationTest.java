@@ -410,6 +410,7 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
         private void close() {
             tx.executeWithoutResult(status -> {
                 jdbc.update("DELETE FROM dimension_tech.comprobantes_fiscales_relaciones WHERE comprobante_nuevo_id IN (SELECT id FROM dimension_tech.comprobantes_fiscales WHERE configuracion_fiscal_id = ?) OR comprobante_original_id IN (SELECT id FROM dimension_tech.comprobantes_fiscales WHERE configuracion_fiscal_id = ?)", configurationId, configurationId);
+                jdbc.update("DELETE FROM dimension_tech.arca_recuperaciones WHERE comprobante_fiscal_id IN (SELECT id FROM dimension_tech.comprobantes_fiscales WHERE configuracion_fiscal_id = ?)", configurationId);
                 jdbc.update("DELETE FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id IN (SELECT id FROM dimension_tech.comprobantes_fiscales WHERE configuracion_fiscal_id = ?)", configurationId);
                 jdbc.update("DELETE FROM dimension_tech.comprobantes_fiscales WHERE configuracion_fiscal_id = ?", configurationId);
                 jdbc.update("DELETE FROM dimension_tech.secuencias_fiscales WHERE configuracion_fiscal_id = ?", configurationId);
