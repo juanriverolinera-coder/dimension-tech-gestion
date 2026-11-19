@@ -58,9 +58,7 @@ ALTER TABLE dimension_tech.promociones
     AND (tipo <> 'importe_fijo' OR NULLIF(btrim(moneda), '') IS NOT NULL)
   );
 
-ALTER TABLE dimension_tech.ventas_devoluciones_detalles
-  ADD CONSTRAINT ck_ventas_devoluciones_detalles_cantidad_importe
-  CHECK (cantidad > 0 AND importe_reintegrado >= 0);
+-- La restricción de cantidades/importes de devoluciones ya existe desde 0025.
 
 ALTER TABLE dimension_tech.caja_sesiones
   ADD CONSTRAINT ck_caja_sesiones_fondo_inicial_no_negativo
