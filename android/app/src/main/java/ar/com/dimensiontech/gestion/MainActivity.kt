@@ -140,7 +140,7 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
     when (activeScreen) {
         "Clientes" -> CustomerScreen(api, permissions, onBack = { activeScreen = null })
         "Equipos" -> EquipmentScreen(api, permissions, onBack = { activeScreen = null })
-        "Recepción y órdenes" -> OrderIntakeScreen(api, onBack = { activeScreen = null })
+        "Recepción y órdenes" -> OrderIntakeScreen(api, permissions, onBack = { activeScreen = null })
         "Taller" -> WorkshopScreen(api, permissions, onBack = { activeScreen = null })
         "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })
         else -> Column(Modifier.fillMaxSize().padding(20.dp)) {
