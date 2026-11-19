@@ -71,4 +71,41 @@ class TreasuryServicePolicyTest {
         assertThrows(ResponseStatusException.class, () -> treasury.transferCashToBank(cashier, command));
         verifyNoInteractions(auth, jdbc);
     }
+    @Test
+    void bankTransferRejectsSameAccountAndMalformedCurrencyBeforeDatabaseAccess() {
+        UUID account = UUID.randomUUID();
+        assertThrows(ResponseStatusException.class, () -> treasury.transferBetweenBanks(cashier,
+                new TreasuryService.BankTransfer(account, account, new BigDecimal("10.00"),
+                        "ARS", "self-transfer", "bank-transfer-policy-1")));
+        assertThrows(ResponseStatusException.class, () -> treasury.transferBetweenBanks(cashier,
+                new TreasuryService.BankTransfer(UUID.randomUUID(), UUID.randomUUID(),
+                        new BigDecimal("10.00"), "PESO", "bad-currency", "bank-transfer-policy-2")));
+        verifyNoInteractions(auth, jdbc);
+    }
+
+    @Test
+    void bankTransferRequiresAdministratorBeforeDatabaseAccess() {
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+                .when(auth).requireAdministrator(cashier);
+        var command = new TreasuryService.BankTransfer(UUID.randomUUID(), UUID.randomUUID(),
+                new BigDecimal("100.00"), "ARS", "transfer", "bank-transfer-policy-3");
+
+        assertThrows(ResponseStatusException.class, () -> treasury.transferBetweenBanks(cashier, command));
+        verify(auth).requireAdministrator(cashier);
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void bankTransferRejectsNonPositiveAmountAndOversizedIdempotencyKey() {
+        UUID source = UUID.randomUUID();
+        UUID destination = UUID.randomUUID();
+        assertThrows(ResponseStatusException.class, () -> treasury.transferBetweenBanks(cashier,
+                new TreasuryService.BankTransfer(source, destination, BigDecimal.ZERO,
+                        "ARS", null, "bank-transfer-policy-4")));
+        assertThrows(ResponseStatusException.class, () -> treasury.transferBetweenBanks(cashier,
+                new TreasuryService.BankTransfer(source, destination, new BigDecimal("1.00"),
+                        "ARS", null, "x".repeat(129))));
+        verifyNoInteractions(auth, jdbc);
+    }
+
 }
