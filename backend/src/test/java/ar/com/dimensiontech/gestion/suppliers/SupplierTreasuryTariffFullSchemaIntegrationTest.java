@@ -192,15 +192,27 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     List.of(
                             new BankReconciliationService.StatementLine("BANK-REF-" + f.tag(),
                                     statementDate, "Pago a proveedor", new BigDecimal("100.00"), "egreso"),
-                            new BankReconciliationService.StatementLine("Traslado sintético",
+                            new BankReconciliationService.StatementLine("EXTRACTO-REF-DISTINTA-" + f.tag(),
                                     statementDate, "Transferencia saliente", new BigDecimal("125.00"), "egreso"),
                             new BankReconciliationService.StatementLine("REVERSA:" + transfer.id(),
                                     statementDate, "Reversión recibida", new BigDecimal("125.00"), "ingreso")));
             BankReconciliationService.Reconciliation reconciliation =
                     bankReconciliation.create(actor, statement);
-            assertEquals(3, reconciliation.matchedCount());
-            assertEquals(0, reconciliation.unmatchedCount());
+            assertEquals(2, reconciliation.matchedCount());
+            assertEquals(1, reconciliation.unmatchedCount());
             assertAmount("400.00", reconciliation.bookBalance());
+            assertThrows(ResponseStatusException.class,
+                    () -> bankReconciliation.close(actor, reconciliation.id()),
+                    "No se debe cerrar mientras haya un renglón sin conciliar");
+            BankReconciliationService.StatementDetailView pendingLine = reconciliation.lines().stream()
+                    .filter(line -> "SIN_MOVIMIENTO".equals(line.state())).findFirst().orElseThrow();
+            UUID internalTransferMovement = jdbc.queryForObject(
+                    "SELECT id FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ? AND referencia_externa = ? AND importe = 125.00 AND sentido = 'egreso'",
+                    UUID.class, bankA.id(), "Traslado sintético");
+            BankReconciliationService.Reconciliation matchedReconciliation =
+                    bankReconciliation.matchLine(actor, reconciliation.id(), pendingLine.id(), internalTransferMovement);
+            assertEquals(3, matchedReconciliation.matchedCount());
+            assertEquals(0, matchedReconciliation.unmatchedCount());
             BankReconciliationService.Reconciliation closedReconciliation =
                     bankReconciliation.close(actor, reconciliation.id());
             assertEquals("CONCILIADA", closedReconciliation.state());
