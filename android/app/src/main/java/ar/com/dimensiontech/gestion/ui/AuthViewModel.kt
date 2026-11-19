@@ -54,7 +54,16 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
             mutableState.value = AuthUiState.Loading
             try {
                 repository.changePassword(current, next)
-                mutableState.value = AuthUiState.SignedIn(email, repository.permissions())
+                val permissions = try {
+                    repository.permissions()
+                } catch (_: Exception) {
+                    repository.clearSession()
+                    mutableState.value = AuthUiState.Error(
+                        "La contraseña se actualizó. Iniciá sesión con la nueva contraseña."
+                    )
+                    return@launch
+                }
+                mutableState.value = AuthUiState.SignedIn(email, permissions)
             } catch (error: Exception) {
                 mutableState.value = AuthUiState.MustChangePassword(
                     email,
