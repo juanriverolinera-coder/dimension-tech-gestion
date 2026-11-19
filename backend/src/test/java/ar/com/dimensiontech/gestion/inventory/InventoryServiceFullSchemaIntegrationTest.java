@@ -3,11 +3,14 @@ package ar.com.dimensiontech.gestion.inventory;
 import static org.junit.jupiter.api.Assertions.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.cash.CashService;
+import ar.com.dimensiontech.gestion.sales.SalesService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,6 +39,8 @@ class InventoryServiceFullSchemaIntegrationTest {
         TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
         InventoryService inventory = new InventoryService(jdbc, auth);
+        CashService cash = new CashService(jdbc, auth);
+        SalesService sales = new SalesService(jdbc, auth);
 
         transaction.executeWithoutResult(status -> {
             Fixture f = seed(jdbc);
@@ -117,6 +122,66 @@ class InventoryServiceFullSchemaIntegrationTest {
                             new BigDecimal("99.0000"), "salida", "No permitir stock negativo",
                             "full-schema-negative-" + f.tag())));
 
+            // E2E: venta real sobre el stock ya validado, con cobro y movimiento de tesorería/caja.
+            UUID boxId = UUID.randomUUID();
+            UUID posId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.cajas
+                        (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
+                    VALUES (?, ?, ?, 'Caja venta E2E', 'ARS', 'ACTIVA', true, now())
+                    """, boxId, f.branchId(), "E2E-CASH-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.puestos_pos
+                        (id, sucursal_id, caja_id, codigo, nombre, activo)
+                    VALUES (?, ?, ?, ?, 'POS venta E2E', true)
+                    """, posId, f.branchId(), boxId, "E2E-POS-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.medios_pago
+                        (id, codigo, nombre, requiere_confirmacion, afecta_caja_fisica, activo)
+                    VALUES (?, 'EFECTIVO', 'Efectivo', false, true, true)
+                    ON CONFLICT (codigo) DO NOTHING
+                    """, UUID.randomUUID());
+            UUID cashMethod = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.medios_pago WHERE codigo = 'EFECTIVO' AND activo = true
+                    """, UUID.class);
+            CashService.CashSession session = cash.openSession(actor,
+                    new CashService.OpenSession(boxId, posId, new BigDecimal("100.00")));
+            SalesService.CreateSale saleCommand = new SalesService.CreateSale(
+                    session.id(), f.warehouseId(), f.customerId(), null,
+                    "e2e-sale-" + f.tag(),
+                    List.of(new SalesService.SaleLineInput(f.productId(), new BigDecimal("1.0000"))),
+                    List.of(new SalesService.PaymentAllocationInput(cashMethod, new BigDecimal("25000.00"))));
+            SalesService.Sale sale = sales.createCashSale(actor, saleCommand);
+            assertEquals("CONFIRMADA", sale.state());
+            assertEquals(new BigDecimal("25000.00"), sale.total());
+            assertEquals(sale.id(), sales.createCashSale(actor, saleCommand).id(),
+                    "El replay idempotente no debe duplicar venta ni movimientos");
+            assertThrows(ResponseStatusException.class, () -> sales.createCashSale(actor,
+                    new SalesService.CreateSale(session.id(), f.warehouseId(), f.customerId(), null,
+                            "e2e-sale-" + f.tag(),
+                            List.of(new SalesService.SaleLineInput(f.productId(), new BigDecimal("2.0000"))),
+                            List.of(new SalesService.PaymentAllocationInput(cashMethod, new BigDecimal("50000.00"))))));
+            InventoryService.Stock afterSale = inventory.getStock(actor, f.productId(), f.warehouseId());
+            assertEquals(new BigDecimal("3.0000"), afterSale.physical());
+            assertEquals(new BigDecimal("3.0000"), afterSale.available());
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_movimientos
+                     WHERE referencia = ? AND tipo_movimiento = 'venta'
+                    """, Integer.class, sale.id().toString()));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.operaciones_pago
+                     WHERE clave_idempotencia LIKE ?
+                    """, Integer.class, "sale-payment-%"));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.caja_movimientos
+                     WHERE caja_sesion_id = ? AND tipo_movimiento = 'VENTA_PAGO'
+                    """, Integer.class, session.id()));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos tm
+                      JOIN dimension_tech.operaciones_pago op ON op.id = tm.operacion_pago_id
+                     WHERE op.tipo_operacion = 'COBRO_VENTA' AND op.importe = 25000.00
+                    """, Integer.class));
+
             status.setRollbackOnly();
         });
     }
@@ -167,6 +232,13 @@ class InventoryServiceFullSchemaIntegrationTest {
                 VALUES (?, ?, ?, 'HASH-SINTETICO-NO-ES-UNA-CREDENCIAL',
                         'activo', false, now(), now())
                 """, user, person, "inventory-" + tag + "@example.invalid");
+        UUID employee = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.empleados
+                    (id, persona_id, legajo, fecha_ingreso, estado_laboral, creado_en)
+                VALUES (?, ?, ?, CURRENT_DATE, 'ACTIVO', now())
+                """, employee, person, "E2E-" + tag);
+        jdbc.update("UPDATE dimension_tech.usuarios SET empleado_id = ? WHERE id = ?", employee, user);
 
         jdbc.update("""
                 INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
@@ -180,7 +252,7 @@ class InventoryServiceFullSchemaIntegrationTest {
 
         for (String code : new String[] {
                 "inventario.ver", "inventario.reservar", "inventario.consumir",
-                "inventario.liberar", "inventario.ajustar"
+                "inventario.liberar", "inventario.ajustar", "ventas.crear", "caja.abrir"
         }) {
             UUID permission = UUID.randomUUID();
             jdbc.update("""
@@ -253,7 +325,7 @@ class InventoryServiceFullSchemaIntegrationTest {
                      costo_referencia_actual, moneda_costo_referencia, stock_minimo,
                      stock_objetivo, estado, creado_en, actualizado_en)
                 VALUES (?, ?, 'Módulo sintético CI', ?, 'repuesto', 'unidad',
-                        true, false, false, 1000, 'ARS', 0, 5, 'activo', now(), now())
+                        true, false, false, 1000, 'ARS', 25000, 'ARS', 0, 5, 'activo', now(), now())
                 """, product, "CI-SKU-" + tag, category);
         jdbc.update("""
                 INSERT INTO dimension_tech.depositos
@@ -267,8 +339,8 @@ class InventoryServiceFullSchemaIntegrationTest {
                 VALUES (?, ?, ?, 5, 0, 0, 5, now(), 1)
                 """, stock, product, warehouse);
 
-        return new Fixture(tag, user, order, product, warehouse);
+        return new Fixture(tag, user, branch, customer, order, product, warehouse);
     }
 
-    private record Fixture(String tag, UUID userId, UUID orderId, UUID productId, UUID warehouseId) {}
+    private record Fixture(String tag, UUID userId, UUID branchId, UUID customerId, UUID orderId, UUID productId, UUID warehouseId) {}
 }
