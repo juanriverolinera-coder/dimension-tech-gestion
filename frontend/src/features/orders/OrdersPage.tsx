@@ -18,7 +18,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const [item, setItem] = useState({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" });
   const [physical, setPhysical] = useState({ zone: "PANTALLA", condition: "SIN_DANOS", detail: "" });
   const [attachmentCategory, setAttachmentCategory] = useState("FOTO");
-  const catalog = useQuery({ queryKey: ["order-catalog"], queryFn: getOrderCatalog });
+  const catalog = useQuery({ queryKey: ["order-catalog"], queryFn: getOrderCatalog, enabled: canView || canCreate });
   const customers = useQuery({ queryKey: ["customers-for-order"], queryFn: listCustomersForOrder, enabled: canCreate });
   const equipment = useQuery({ queryKey: ["equipment-for-order"], queryFn: listEquipmentForOrder, enabled: canCreate });
   const orders = useQuery({ queryKey: ["orders", branch, status], queryFn: () => listOrders(branch, status), enabled: Boolean(branch) && canView });
@@ -32,7 +32,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   function update<K extends keyof CreateOrderInput>(key: K, value: CreateOrderInput[K]) { setForm((v) => ({ ...v, [key]: value })); }
   function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate(form); }
   const branchName = catalog.data?.branches.find((x) => x.id === branch)?.name ?? "";
-  const receipt = detail.data?.order;
+  const detailData = detail.data;\n  const receipt = detailData?.order;
   return <section className="workspace-page">
     <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · RECEPCIÓN</p><h1>Órdenes de reparación</h1><p className="muted">Ingreso formal, inspección física, elementos recibidos y evidencia documental.</p></div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     {catalog.isPending && <p className="empty-state">Cargando sucursales y estados autorizados…</p>}
@@ -75,8 +75,8 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <p><strong>Falla declarada:</strong> {receipt.declaredFault}</p>
         <p><strong>Antecedentes:</strong> {receipt.declaredHistory ?? "No informados"} · <strong>Accesorios declarados:</strong> {receipt.accessories ?? "Ninguno informado"}</p>
         <p><strong>Consentimiento diagnóstico:</strong> {receipt.diagnosticConsent ? "Sí" : "No"} · <strong>Tratamiento de datos:</strong> {receipt.dataConsent ? "Sí" : "No"} · <strong>Versión:</strong> {receipt.conditionsVersion}</p>
-        <h3>Elementos recibidos</h3><ul>{detail.data.receivedItems.map(x => <li key={x.id}>{x.description} · {x.quantity} · {x.condition}</li>)}</ul>
-        <h3>Inspección física</h3><ul>{detail.data.physicalConditions.map(x => <li key={x.id}>{x.zone}: {x.condition}{x.detail ? ` · ${x.detail}` : ""}</li>)}</ul>
+        <h3>Elementos recibidos</h3><ul>{detailData!.receivedItems.map(x => <li key={x.id}>{x.description} · {x.quantity} · {x.condition}</li>)}</ul>
+        <h3>Inspección física</h3><ul>{detailData!.physicalConditions.map(x => <li key={x.id}>{x.zone}: {x.condition}{x.detail ? ` · ${x.detail}` : ""}</li>)}</ul>
         <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: ___________________________</p>
       </div>}
       {receipt && canCreate && <div className="reception-actions no-print">
@@ -93,10 +93,10 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
           <div className="form-span"><label htmlFor="physical-detail">Detalle</label><input id="physical-detail" value={physical.detail} onChange={e => setPhysical(v => ({...v,detail:e.target.value}))}/></div>
         </div><button disabled={addCondition.isPending}>Registrar condición</button></form></div>
         <div><h3>Fotografías y documentos</h3><div className="form-grid"><div><label htmlFor="attachment-category">Tipo de archivo</label><select id="attachment-category" value={attachmentCategory} onChange={e => setAttachmentCategory(e.target.value)}><option>FOTO</option><option>DOCUMENTO</option><option>FIRMA</option></select></div><div><label htmlFor="reception-file">Archivo (máx. 10 MB)</label><input id="reception-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e => {const file=e.target.files?.[0];if(file)upload.mutate(file);e.currentTarget.value="";}}/></div></div>
-          <ul>{detail.data.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {(x.sizeBytes/1024).toFixed(1)} KB</li>)}</ul>
+          <ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {(x.sizeBytes/1024).toFixed(1)} KB</li>)}</ul>
         </div>
       </div>}
-      {receipt && <div className="no-print"><h3>Historial de estados</h3><ul>{detail.data.statusHistory.map((x,i)=><li key={i}>{new Date(x.occurredAt).toLocaleString("es-AR")} · {x.statusName} · {x.reason ?? "Sin motivo"}</li>)}</ul></div>}
+      {receipt && <div className="no-print"><h3>Historial de estados</h3><ul>{detailData!.statusHistory.map((x,i)=><li key={i}>{new Date(x.occurredAt).toLocaleString("es-AR")} · {x.statusName} · {x.reason ?? "Sin motivo"}</li>)}</ul></div>}
     </section>}
     {error && !selectedOrderId && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="success-note" role="status">{notice}</p>}
