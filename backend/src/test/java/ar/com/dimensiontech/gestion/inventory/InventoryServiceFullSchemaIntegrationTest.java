@@ -170,8 +170,8 @@ class InventoryServiceFullSchemaIntegrationTest {
                     """, Integer.class, sale.id().toString()));
             assertEquals(1, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.operaciones_pago
-                     WHERE clave_idempotencia LIKE ?
-                    """, Integer.class, "sale-payment-%"));
+                     WHERE referencia_interna = ? AND tipo_operacion = 'COBRO_VENTA'
+                    """, Integer.class, sale.number()));
             assertEquals(1, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.caja_movimientos
                      WHERE caja_sesion_id = ? AND tipo_movimiento = 'VENTA_PAGO'
@@ -179,8 +179,8 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals(1, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.tesoreria_movimientos tm
                       JOIN dimension_tech.operaciones_pago op ON op.id = tm.operacion_pago_id
-                     WHERE op.tipo_operacion = 'COBRO_VENTA' AND op.importe = 25000.00
-                    """, Integer.class));
+                     WHERE op.tipo_operacion = 'COBRO_VENTA' AND op.referencia_interna = ?
+                    """, Integer.class, sale.number()));
 
             status.setRollbackOnly();
         });
