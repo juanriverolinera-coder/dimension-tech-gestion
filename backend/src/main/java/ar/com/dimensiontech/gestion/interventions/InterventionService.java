@@ -61,7 +61,7 @@ public class InterventionService {
     public List<Employee> listAssignableEmployees(SessionUser actor, UUID branchId) {
         auth.requirePermission(actor, "intervenciones.asignar", branchId);
         return jdbc.query("""
-                SELECT e.id, e.legajo, p.nombres, p.apellidos
+                SELECT DISTINCT e.id, e.legajo, p.nombres, p.apellidos
                   FROM dimension_tech.empleados e
                   JOIN dimension_tech.personas p ON p.id = e.persona_id
                   JOIN dimension_tech.usuarios u ON u.empleado_id = e.id
@@ -267,7 +267,7 @@ public class InterventionService {
                   JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
                  WHERE i.id = ? FOR UPDATE OF i
                 """, (rs, row) -> new InterventionScope(rs.getObject(1, UUID.class),
-                rs.getString(2), rs.getObject(3, UUID.class)), id);
+                rs.getString(2), rs.getObject(3, UUID.class), rs.getBoolean(4)), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Intervención no encontrada");
         return rows.get(0);
     }
