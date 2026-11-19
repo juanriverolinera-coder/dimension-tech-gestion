@@ -16,6 +16,11 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,6 +34,120 @@ import org.springframework.web.server.ResponseStatusException;
  * against the complete PostgreSQL schema. All fixtures are synthetic and rolled back.
  */
 class SupplierTreasuryTariffFullSchemaIntegrationTest {
+
+    @Test
+    void concurrentSupplierPaymentConfirmationsCreateExactlyOneTreasuryMovement() throws Exception {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank(),
+                "SCHEMA_TEST_DB_URL is configured by backend CI");
+        String user = System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres");
+        String password = System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres");
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(url, user, password);
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
+        SupplierService suppliers = new SupplierService(jdbc, auth);
+        TreasuryService treasury = new TreasuryService(jdbc, auth);
+
+        ConcurrentPaymentFixture f = transaction.execute(status -> {
+            Fixture base = seed(jdbc);
+            AuthService.SessionUser actor = new AuthService.SessionUser(
+                    UUID.randomUUID(), base.userId(), "supplier-race@example.invalid", false);
+            TreasuryService.TreasuryAccount bank = treasury.createBankAccount(actor,
+                    new TreasuryService.CreateBankAccount(base.branchId(), "CI-RACE-BANK-" + base.tag(),
+                            "Banco sintético concurrencia", "ARS", null, null));
+            jdbc.update("""
+                    INSERT INTO dimension_tech.tesoreria_movimientos
+                        (id, cuenta_tesoreria_id, tipo_movimiento, sentido, importe, moneda,
+                         fecha_hora, creado_por, creado_en)
+                    VALUES (?, ?, 'saldo_inicial_ci', 'ingreso', 500.00, 'ARS', now(), ?, now())
+                    """, UUID.randomUUID(), bank.id(), base.userId());
+            SupplierService.Supplier supplier = suppliers.create(actor,
+                    new SupplierService.CreateSupplier(null, base.supplierOrganizationId(),
+                            "CI-RACE-SUP-" + base.tag(), "CONTADO", 0, "ARS", "Proveedor sintético concurrencia"));
+            LocalDate issueDate = LocalDate.now().minusDays(1);
+            SupplierService.Invoice invoice = suppliers.createInvoice(actor, supplier.id(),
+                    new SupplierService.CreateInvoice(null, null, "FACTURA_A", 1, "00000002",
+                            issueDate, issueDate.plusDays(30), "ARS", new BigDecimal("82.64"),
+                            new BigDecimal("17.36"), new BigDecimal("100.00"), null,
+                            "supplier-race-invoice-" + base.tag()));
+            suppliers.validateInvoice(actor, invoice.id());
+            SupplierService.SupplierPayment payment = suppliers.requestPayment(actor, supplier.id(),
+                    new SupplierService.CreatePayment(new BigDecimal("100.00"), "ARS", LocalDate.now(),
+                            "Pago simultáneo sintético", "supplier-race-request-" + base.tag()));
+            suppliers.approvePayment(actor, payment.id());
+            return new ConcurrentPaymentFixture(base, supplier.id(), invoice.id(), bank.id(),
+                    payment.id(), actor, "BANK-RACE-" + base.tag());
+        });
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            CyclicBarrier barrier = new CyclicBarrier(2);
+            var confirmationA = new SupplierService.ConfirmPayment(
+                    f.bankId(), f.externalReference(), "supplier-race-confirm-A-" + f.base().tag());
+            var confirmationB = new SupplierService.ConfirmPayment(
+                    f.bankId(), f.externalReference(), "supplier-race-confirm-B-" + f.base().tag());
+            Future<Boolean> first = executor.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                try {
+                    transaction.execute(status -> suppliers.confirmPayment(f.actor(), f.paymentId(), confirmationA));
+                    return true;
+                } catch (ResponseStatusException ex) {
+                    return false;
+                }
+            });
+            Future<Boolean> second = executor.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                try {
+                    transaction.execute(status -> suppliers.confirmPayment(f.actor(), f.paymentId(), confirmationB));
+                    return true;
+                } catch (ResponseStatusException ex) {
+                    return false;
+                }
+            });
+
+            boolean firstConfirmed = first.get(30, TimeUnit.SECONDS);
+            boolean secondConfirmed = second.get(30, TimeUnit.SECONDS);
+            assertNotEquals(firstConfirmed, secondConfirmed,
+                    "Exactly one concurrent confirmation with a distinct idempotency key may succeed");
+            assertEquals("CONFIRMADO", suppliers.getPayment(f.actor(), f.paymentId()).state());
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.operaciones_pago
+                     WHERE referencia_interna = ? AND tipo_operacion = 'PAGO_PROVEEDOR'
+                    """, Integer.class, "PP-" + f.paymentId()));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ? AND referencia_externa = ?
+                       AND tipo_movimiento = 'pago_proveedor'
+                    """, Integer.class, f.bankId(), f.externalReference()));
+            assertAmount("400.00", bankBalance(jdbc, f.bankId()));
+        } finally {
+            executor.shutdownNow();
+            transaction.executeWithoutResult(status -> {
+                jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ?",
+                        f.base().userId());
+                jdbc.update("DELETE FROM dimension_tech.proveedor_pagos WHERE id = ?", f.paymentId());
+                jdbc.update("DELETE FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ?",
+                        f.bankId());
+                jdbc.update("DELETE FROM dimension_tech.operaciones_pago WHERE referencia_interna = ?",
+                        "PP-" + f.paymentId());
+                jdbc.update("DELETE FROM dimension_tech.documentos_cuenta_corriente WHERE proveedor_factura_id = ?",
+                        f.invoiceId());
+                jdbc.update("DELETE FROM dimension_tech.proveedor_facturas WHERE id = ?", f.invoiceId());
+                jdbc.update("DELETE FROM dimension_tech.proveedores WHERE id = ?", f.supplierId());
+                jdbc.update("DELETE FROM dimension_tech.tesoreria_cuentas WHERE id = ?", f.bankId());
+                jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id = ?", f.base().userId());
+                jdbc.update("DELETE FROM dimension_tech.rol_permisos WHERE rol_id IN (SELECT id FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL')");
+                jdbc.update("DELETE FROM dimension_tech.usuarios WHERE id = ?", f.base().userId());
+                jdbc.update("DELETE FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL' AND NOT EXISTS (SELECT 1 FROM dimension_tech.usuario_roles ur WHERE ur.rol_id = roles.id)");
+                jdbc.update("DELETE FROM dimension_tech.personas WHERE id = ?", f.base().personId());
+                jdbc.update("DELETE FROM dimension_tech.tesoreria_cuentas WHERE sucursal_id = ?", f.base().branchId());
+                jdbc.update("DELETE FROM dimension_tech.sucursales WHERE id = ?", f.base().branchId());
+                jdbc.update("DELETE FROM dimension_tech.organizaciones WHERE id IN (?, ?)",
+                        f.base().organizationId(), f.base().supplierOrganizationId());
+            });
+        }
+    }
 
     @Test
     void supplierPayablesTreasuryAndTariffLifecycleRemainConsistent() {
@@ -307,6 +426,10 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             status.setRollbackOnly();
         });
     }
+
+    private record ConcurrentPaymentFixture(Fixture base, UUID supplierId, UUID invoiceId,
+                                             UUID bankId, UUID paymentId,
+                                             AuthService.SessionUser actor, String externalReference) {}
 
     private void assertAmount(String expected, BigDecimal actual) {
         assertNotNull(actual);
