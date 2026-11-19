@@ -59,15 +59,62 @@ class ArcaWsfeClientTest {
     }
 
     @Test
-    void refusesAdditionalTaxesUntilTheirDetailedBreakdownIsImplemented() {
-        var command = new ArcaGateway.AuthorizeVoucher("sale-2", 1, 1, 1, 1,
+    void submitsOtherTaxesWithOfficialBreakdownAndMatchingImpTrib() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FECAESolicitarResult><FeDetResp><FECAEDetResponse>
+                      <Resultado>A</Resultado><CAE>74123456789014</CAE><CAEFchVto>20261201</CAEFchVto>
+                    </FECAEDetResponse></FeDetResp></FECAESolicitarResult>
+                  </FECAESolicitarResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("<ar:ImpTrib>7.8</ar:ImpTrib>")))
+                .andExpect(content().string(containsString("<ar:Tributos><ar:Tributo><ar:Id>2</ar:Id><ar:Desc>IIBB Pcia Bs AS</ar:Desc><ar:BaseImp>100</ar:BaseImp><ar:Alic>7.8</ar:Alic><ar:Importe>7.8</ar:Importe></ar:Tributo></ar:Tributos>")))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+        var command = new ArcaGateway.AuthorizeVoucher("sale-tax-1", 1, 3, 1, 30,
                 LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
                 "A", "1", "80", "20111111112",
                 new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
-                new BigDecimal("21.00"), new BigDecimal("7.80"), new BigDecimal("128.80"), List.of(
-                    new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
-                            new BigDecimal("100.00"), new BigDecimal("100.00"),
-                            new BigDecimal("21.00"), 5)));
+                new BigDecimal("21.00"), new BigDecimal("7.80"), new BigDecimal("128.80"),
+                List.of(new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
+                        new BigDecimal("100.00"), new BigDecimal("100.00"),
+                        new BigDecimal("21.00"), 5)), List.of(),
+                List.of(new ArcaGateway.FiscalTax(2, "IIBB Pcia Bs AS",
+                        new BigDecimal("100.00"), new BigDecimal("7.8"), new BigDecimal("7.80"))));
+
+        var result = client.authorize(command);
+
+        assertEquals("A", result.result());
+        assertEquals("74123456789014", result.cae());
+        server.verify();
+    }
+
+    @Test
+    void refusesOtherTaxesWhenBreakdownDoesNotMatchImpTrib() {
+        var command = new ArcaGateway.AuthorizeVoucher("sale-tax-invalid", 1, 1, 1, 1,
+                LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
+                "A", "1", "80", "20111111112",
+                new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("21.00"), new BigDecimal("7.80"), new BigDecimal("128.80"),
+                List.of(new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
+                        new BigDecimal("100.00"), new BigDecimal("100.00"),
+                        new BigDecimal("21.00"), 5)), List.of(),
+                List.of(new ArcaGateway.FiscalTax(2, "IIBB", new BigDecimal("100.00"),
+                        new BigDecimal("5.00"), new BigDecimal("5.00"))));
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
                 () -> client.authorize(command));
@@ -75,6 +122,7 @@ class ArcaWsfeClientTest {
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
         verifyNoInteractions(wsaa, secrets);
     }
+
     @Test
     void blocksProductionWsfeEndpointEvenWhenSandboxIsEnabled() {
         var arca = new IntegrationProperties.Arca(true, "sandbox",
