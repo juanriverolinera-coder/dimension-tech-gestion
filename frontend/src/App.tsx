@@ -136,7 +136,7 @@ function Dashboard() {
   const { email, permissions, logout } = useAuth();
   const [activeModule, setActiveModule] = useState<string | null>(null);
   const visibleModules = modules.filter((module) => permissions.includes(module.permission));
-  const availableWorkstations = workstations.map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module) => module && visibleModules.some((item) => item.id === module.id)) })).filter((station) => station.availableModules.length > 0);
+  const availableWorkstations = workstations.map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) })).filter((station) => station.availableModules.length > 0);
   const [activeWorkstation, setActiveWorkstation] = useState("reception");
   const currentWorkstation = availableWorkstations.find((station) => station.id === activeWorkstation) ?? availableWorkstations[0];
   const workstationModules = currentWorkstation?.availableModules ?? [];
