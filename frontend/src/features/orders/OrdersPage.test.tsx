@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { OrdersPage } from "./OrdersPage";
-import { uploadReceptionAttachment } from "./orderApi";
+import { createOrder, uploadReceptionAttachment } from "./orderApi";
 
 afterEach(() => {
   cleanup();
@@ -67,6 +67,22 @@ describe("recepción de órdenes", () => {
     expect(screen.queryByText("Elementos y accesorios recibidos")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[2][0]).toContain("/orders/order-1/reception");
+  });
+
+  it("envía la clave idempotente al registrar una recepción", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(order), {
+      status: 201, headers: { "Content-Type": "application/json" }
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await createOrder({
+      branchId: "branch-1", customerId: "customer-1", equipmentId: "equipment-1",
+      initialStatusId: "status-1", priority: "NORMAL", intakeChannel: "MOSTRADOR",
+      promisedAt: null, declaredFault: "No enciende", declaredHistory: "", accessories: "",
+      lockPatternDeclared: false, diagnosticConsent: true, dataConsent: true,
+      conditionsVersion: "RECEPCION-1", generalNotes: ""
+    }, "stable-intake-key-001");
+    const headers = new Headers(fetchMock.mock.calls[0][1].headers);
+    expect(headers.get("Idempotency-Key")).toBe("stable-intake-key-001");
   });
 
   it("envía archivos como multipart sin forzar Content-Type JSON", async () => {
