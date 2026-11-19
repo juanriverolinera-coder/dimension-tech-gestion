@@ -345,7 +345,7 @@ public class ArcaFiscalIssuanceService {
                     UPDATE dimension_tech.solicitudes_fiscales
                        SET estado = ?, response_saneada = jsonb_build_object(
                            'resultado', ?, 'numero', ?, 'cae', ?, 'vencimientoCae', ?,
-                           'codigoError', ?, 'mensaje', ?),
+                           'codigoError', CAST(? AS text), 'mensaje', CAST(? AS text)),
                            codigo_error = ?, detalle_error = ?, finalizada_en = now()
                      WHERE comprobante_fiscal_id = ? AND numero_intento = (
                          SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
@@ -425,7 +425,7 @@ public class ArcaFiscalIssuanceService {
                     UPDATE dimension_tech.solicitudes_fiscales
                        SET estado = 'NO_AUTORIZADO', resultado_consulta = ?,
                            response_saneada = jsonb_build_object('resultadoConsulta', ?,
-                               'numero', ?, 'codigoError', ?, 'mensaje', ?),
+                               'numero', ?, 'codigoError', CAST(? AS text), 'mensaje', CAST(? AS text)),
                            finalizada_en = now()
                      WHERE comprobante_fiscal_id = ?
                        AND numero_intento = (SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
@@ -454,7 +454,7 @@ public class ArcaFiscalIssuanceService {
         transactions.executeWithoutResult(tx -> jdbc.update("""
                 UPDATE dimension_tech.solicitudes_fiscales
                    SET resultado_consulta = ?, response_saneada = jsonb_build_object(
-                       'resultado', ?, 'numero', ?, 'codigoError', ?, 'mensaje', ?)
+                       'resultado', ?, 'numero', ?, 'codigoError', CAST(? AS text), 'mensaje', CAST(? AS text))
                  WHERE comprobante_fiscal_id = ? AND numero_intento = (
                      SELECT max(numero_intento) FROM dimension_tech.solicitudes_fiscales WHERE comprobante_fiscal_id = ?)
                 """, response.result(), response.result(), response.voucherNumber(),
