@@ -289,12 +289,16 @@ class InventoryServiceFullSchemaIntegrationTest {
             jdbc.update("""
                     INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso)
                     VALUES (?, ?, 'INVENTARIO', 'GESTIONAR', 'STOCK')
+                    ON CONFLICT (codigo) DO NOTHING
                     """, permission, code);
+            UUID permissionId = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.permisos WHERE codigo = ?
+                    """, UUID.class, code);
             jdbc.update("""
                     INSERT INTO dimension_tech.rol_permisos
                         (id, rol_id, permiso_id, alcance, creado_en)
                     VALUES (?, ?, ?, 'GLOBAL', now())
-                    """, UUID.randomUUID(), role, permission);
+                    """, UUID.randomUUID(), role, permissionId);
         }
 
         jdbc.update("""
