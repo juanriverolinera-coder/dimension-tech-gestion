@@ -147,9 +147,9 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
         "Taller" -> WorkshopScreen(api, permissions, onBack = { activeScreen = null })
         "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })
         "Ventas" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "SALES")
-        "Caja y cobros" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "CASH")
-        "Compras y proveedores" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "PURCHASES")
-        "Tesorería" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "TREASURY")
+        "Caja y cobros" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "CASH")
+        "Compras y proveedores" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "PURCHASES")
+        "Tesorería" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "TREASURY")
         else -> Column(Modifier.fillMaxSize().padding(20.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
