@@ -32,7 +32,8 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   function update<K extends keyof CreateOrderInput>(key: K, value: CreateOrderInput[K]) { setForm((v) => ({ ...v, [key]: value })); }
   function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate(form); }
   const branchName = catalog.data?.branches.find((x) => x.id === branch)?.name ?? "";
-  const detailData = detail.data;\n  const receipt = detailData?.order;
+  const detailData = detail.data;
+  const receipt = detailData?.order;
   return <section className="workspace-page">
     <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · RECEPCIÓN</p><h1>Órdenes de reparación</h1><p className="muted">Ingreso formal, inspección física, elementos recibidos y evidencia documental.</p></div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     {catalog.isPending && <p className="empty-state">Cargando sucursales y estados autorizados…</p>}
