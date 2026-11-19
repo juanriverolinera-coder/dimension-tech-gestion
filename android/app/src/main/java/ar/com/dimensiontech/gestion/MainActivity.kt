@@ -133,7 +133,7 @@ private val modules = listOf(
     Module("Compras y proveedores", "Facturas y cuentas por pagar", "compras.ver"),
     Module("Ventas", "Ventas y devoluciones", "ventas.ver"),
     Module("Caja y cobros", "Operaciones y cierres de caja", "caja.ver"),
-    Module("Tesorería", "Transferencias y conciliaciones", "compras.ver")
+    Module("Tesorería", "Transferencias y conciliaciones", "*")
 )
 
 @Composable
