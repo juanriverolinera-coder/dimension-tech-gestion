@@ -50,23 +50,24 @@ Todavía no implementado:
 
 ## ARCA WSAA / WSFEv1
 
-Implementado:
-- Contrato interno ArcaGateway para consultar último comprobante, autorizar y consultar un comprobante.
-- Configuración separada de homologación/producción, desactivada por defecto.
-- Cliente WSAA LoginCms en sandbox: genera TRA para el servicio `wsfe`, firma CMS/PKCS#7 con certificado X.509 y clave privada PEM, invoca SOAP y extrae Token/Sign y vencimiento.
-- Caché de tickets solo en memoria, por servicio, con renovación anticipada; no se guardan tickets, certificados ni claves en tablas o logs.
-- Cliente SOAP WSFEv1 inicial para consultar último comprobante, autorizar un comprobante individual y consultar el resultado por punto de venta/tipo/número.
-- Validación previa de importes, condición IVA numérica, documento receptor, concepto y desglose de alícuotas; maneja IVA 0% y agrupa bases/impuestos por código de alícuota.
-- Ante timeout no reintenta la emisión: devuelve instrucción de consultar el comprobante para evitar duplicar una factura.
-- Bloqueo explícito de endpoints que no sean de homologación. Las referencias de secretos por defecto esperan `ARCA_CERTIFICATE_PEM` y `ARCA_PRIVATE_KEY_PEM`; CUIT continúa como referencia externa.
-- Pruebas unitarias de generación del TRA, formato SOAP y lectura de ticket; pruebas SOAP simuladas de WSFEv1 para consulta del último número y emisión con condición IVA explícita; pruebas de rechazo de endpoint productivo y validaciones fiscales previas.
+Implementado en backend:
+- Cliente WSAA LoginCms en homologación: TRA, firma CMS/PKCS#7, ticket de acceso con caché en memoria y renovación anticipada.
+- Almacenamiento de certificado y clave privada en JCEKS por instalación; la base conserva referencias opacas. CUIT y datos fiscales se completan durante la instalación.
+- Pantalla administrativa ARCA servida desde el mismo origen, con sesión/token solo en memoria del navegador.
+- Configuración, verificación de certificado/clave, WSAA y WSFEv1; rotación segura de certificados con verificación del candidato antes de promoverlo.
+- Cliente SOAP WSFEv1 para catálogos oficiales de alícuotas y condición IVA del receptor, consulta de último autorizado, FECAESolicitar y FECompConsultar.
+- Emisión persistida antes de la llamada externa: hash SHA-256 de payload, clave idempotente, reserva transaccional de número por configuración/punto/tipo, solicitud saneada y correlación.
+- Ante timeout, consulta del comprobante y del último número autorizado; no se reenvía a ciegas. El reintento solo se admite sobre el mismo número y payload después de conciliación.
+- Gate de emisión exige configuración verificada y habilitada en homologación. No existe habilitación productiva en este flujo.
+- En PR #25 se incorpora soporte para notas de crédito/débito: referencias a uno o varios comprobantes originales, validación de tipos compatibles, serialización SOAP `CbtesAsoc`, persistencia relacional con FK y validación diferida que impide confirmar una nota sin relación.
+- En PR #25 se agregan pruebas SOAP simuladas para nota de crédito y validación SQL del esquema relacional.
 
 Pendiente:
-- Implementar cliente SOAP WSFEv1 compatible con manual oficial vigente 4.8 y condición IVA explícita del receptor.
-- Completar la integración WSFEv1 con consulta del catálogo oficial de condiciones IVA y alícuotas, mapeo fiscal configurable y soporte de tributos/operaciones especiales. El cliente actual rechaza tributos adicionales no desglosados.
-- Implementar persistencia de solicitud/respuesta saneadas, secuenciación transaccional por punto de venta/tipo e idempotencia local antes de emitir; ante resultado desconocido consultar antes de reintentar.
-- Notas de crédito/débito relacionadas con el comprobante original.
-- Pruebas de homologación de catálogo, último número, emisión, consulta, rechazo, timeout y recuperación.
+- Confirmar CI de PR #25, incluyendo migración 0043, prueba SQL 0030, compilación y suite backend/PostgreSQL.
+- Completar pruebas PostgreSQL funcionales de relaciones, autorización, rechazo, concurrencia, timeout y recuperación; la prueba estructural no reemplaza estas pruebas.
+- Completar el soporte de tributos adicionales y operaciones especiales; el gateway rechaza importes de tributos sin desglose.
+- Verificar compatibilidad final contra la revisión vigente del manual WSFEv1 4.8 y ejecutar homologación real con certificado de prueba del titular.
+- No habilitar producción hasta revisión contable, normativa, seguridad y autorización expresa.
 
 ## Requisitos externos que no se deben simular
 
