@@ -93,6 +93,13 @@ public class TreasuryController {
         return reconciliations.get(auth.authenticate(bearer(authorization)), reconciliationId);
     }
 
+    @GetMapping("/reconciliations/{reconciliationId}/details/{detailId}/candidates")
+    public List<BankReconciliationService.MovementCandidate> reconciliationCandidates(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID reconciliationId, @PathVariable UUID detailId) {
+        return reconciliations.candidates(auth.authenticate(bearer(authorization)), reconciliationId, detailId);
+    }
+
     @PostMapping("/reconciliations/{reconciliationId}/details/{detailId}/match")
     public BankReconciliationService.Reconciliation matchReconciliationLine(
             @RequestHeader(value = "Authorization", required = false) String authorization,
