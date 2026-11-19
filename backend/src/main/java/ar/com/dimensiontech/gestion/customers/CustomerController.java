@@ -32,6 +32,16 @@ public class CustomerController {
                         request.email(), request.phone()));
     }
 
+    @PutMapping("/{customerId}")
+    public CustomerService.Customer update(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID customerId, @Valid @RequestBody CreateCustomerRequest request) {
+        return customers.update(auth.authenticate(bearer(authorization)), customerId,
+                new CustomerService.CreateCustomer(request.firstName(), request.lastName(),
+                        request.documentType(), request.documentNumber(), request.documentCountry(),
+                        request.email(), request.phone()));
+    }
+
     @GetMapping
     public List<CustomerService.Customer> list(
             @RequestHeader(value = "Authorization", required = false) String authorization,
