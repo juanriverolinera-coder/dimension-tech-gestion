@@ -1,18 +1,21 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
+Estado actualizado: 2026-11-19. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
 
-## Estado verificado del repositorio
+## Estado verificado del repositorio — 2026-11-19
 
-- Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
-- PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago, actualmente en 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa.
-- La rama de auditoría audit/integridad-relacional apunta a 21b1cf63adf36b95c0dc7ffc56121c97c8d75354; PostgreSQL CI run 43876195226 terminó SUCCESS para ese head. PR #9 permanece abierta/en borrador.
-- La rama consolidada feature/backend-central-stage3-sync apunta a cc6bfc1793e357f36f2481326760419919c53ec0; PostgreSQL CI run 43876372999 y Backend CI run 43876373057 terminaron SUCCESS para ese head. Maven registró 44 pruebas, sin fallas, errores ni omisiones. PR #8 permanece abierta/en borrador.
-- La secuencia consolidada de PR #8 aplica migraciones 0001–0023 desde base vacía y ejecuta pruebas SQL 0001–0014. Backend CI ejecuta Maven y la integración de inventario contra PostgreSQL; el resultado registrado para ese SHA fue 44 pruebas, sin fallas ni errores.
-- PR #10 y #11 continúan abiertas/en borrador y basadas en ef59d18555787afcc1d850ee1624c1cd737d5f44; no se consideran integradas.
-- PR #2 no se reabrió; no se fusionó ninguna PR ni se desplegó o alteró producción en esta revisión.
+- `main` apunta a `314a29f0d0a09bdfd81aefd29765614994731009`, merge de PR #26. La comparación entre el commit validado `03bef80ea536d58c41a96d53ae8ba680d25d12de` y el merge commit no mostró diferencias de archivos; el merge commit agrega únicamente el commit de integración.
+- PR #26 está cerrada y fusionada. La secuencia consolidada contiene migraciones `0001–0045`, con las reglas de inventario en `0020–0022`, jerarquía en `0023` e integridad financiera/fiscal en `0045`.
+- PostgreSQL CI [44504615106](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44504615106): **SUCCESS**. Aplicó todas las migraciones desde una base PostgreSQL 16 vacía; registró 191 tablas, 191 PK, 503 FK y 129 CHECK. Ejecutó las pruebas SQL de tarifas, pagos, catálogo, inventario, credenciales, secuencias, compras, tesorería, ventas, conciliación, ciclo de reservas, jerarquía y campos financieros/fiscales; todos los pasos finalizaron correctamente.
+- Backend CI [44504615170](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44504615170): **SUCCESS**. Ejecutó las pruebas SQL complementarias sobre el esquema completo y Maven registró **146 pruebas, 0 fallas, 0 errores y 0 omitidas; BUILD SUCCESS**. `InventoryServiceFullSchemaIntegrationTest` pasó contra PostgreSQL con fixtures sintéticos y rollback.
+- La prueba SQL `0013_inventory_reservation_lifecycle.sql` usa `BEGIN/ROLLBACK` y cubre reserva, consumo parcial/total, liberación, disponibilidad, stock no negativo, idempotencia, estados terminales e inmutabilidad del ledger. No reemplaza las pruebas de concurrencia del servicio.
+- PR #2 está cerrada y fusionada; no se reabre.
+- La rama `audit/integridad-relacional` apunta a `b99cfe6dcc8229023c2f6821140d6674a8bdd73f`. Está **28 commits por delante y 733 por detrás** de `main`; ambas historias divergieron desde `1d8b98bf7859f324afa4c1871b0a8929ba40c80d`. PR #9 sigue abierta, pero su secuencia de migraciones es anterior y se solapa con la secuencia ya integrada. No hacer merge ni rebase automático de PR #9.
+- **Cierre del gate estructural PostgreSQL:** cumplido en el árbol de `main` validado por esas ejecuciones. Los pendientes de concurrencia/servicios, políticas operativas y decisiones comerciales se mantienen separados; no son autorización para agregar reglas inferidas al DDL.
 
-## Conclusiones actualizadas
+## Estado histórico — 2026-11-16
+
+## Conclusiones de auditoría
 
 - El DDL ya no es solo un borrador documental: la secuencia PostgreSQL se aplica desde una base vacía en CI.
 - La secuencia auditada y la consolidada contienen las correcciones del ciclo de reservas y la protección contra ciclos de categorías; la consolidada usa migraciones 0020–0023 y pruebas 0013–0014.
