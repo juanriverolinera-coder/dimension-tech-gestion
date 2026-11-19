@@ -40,6 +40,24 @@ public class InterventionService {
     }
 
     @Transactional(readOnly = true)
+    public List<WorkshopOrder> ordersForWorkshop(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "intervenciones.ver", branchId);
+        return jdbc.query("""
+                SELECT o.id, o.numero_orden, eo.codigo AS estado_codigo, o.prioridad,
+                       o.fecha_recepcion, o.fecha_prometida
+                  FROM dimension_tech.ordenes o
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE o.sucursal_id = ? AND eo.es_final = false
+                 ORDER BY CASE o.prioridad WHEN 'URGENTE' THEN 0 WHEN 'ALTA' THEN 1 ELSE 2 END,
+                          o.fecha_recepcion, o.numero_orden
+                """, (rs, row) -> new WorkshopOrder(rs.getObject("id", UUID.class),
+                rs.getString("numero_orden"), rs.getString("estado_codigo"), rs.getString("prioridad"),
+                rs.getTimestamp("fecha_recepcion").toInstant(),
+                rs.getTimestamp("fecha_prometida") == null ? null : rs.getTimestamp("fecha_prometida").toInstant()),
+                branchId);
+    }
+
+    @Transactional(readOnly = true)
     public List<Employee> listAssignableEmployees(SessionUser actor, UUID branchId) {
         auth.requirePermission(actor, "intervenciones.asignar", branchId);
         return jdbc.query("""
@@ -282,6 +300,8 @@ public class InterventionService {
 
     private record OrderScope(UUID branchId, boolean finalState) {}
     private record InterventionScope(UUID orderId, String state, UUID branchId, boolean orderFinalState) {}
+    public record WorkshopOrder(UUID id, String number, String statusCode, String priority,
+                                Instant receivedAt, Instant promisedAt) {}
     public record Employee(UUID id, String employeeNumber, String firstName, String lastName) {}
     public record CreateIntervention(String type, String description, String priority,
                                      Instant estimatedStart, Instant estimatedEnd) {}
