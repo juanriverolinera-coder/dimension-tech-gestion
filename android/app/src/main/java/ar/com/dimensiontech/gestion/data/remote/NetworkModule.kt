@@ -7,21 +7,28 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 object NetworkModule {
-    fun authApi(tokenStore: TokenStore): AuthApi {
-        val client = OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                val request = chain.request().newBuilder().apply {
-                    tokenStore.read()?.let { header("Authorization", "Bearer $it") }
-                }.build()
-                chain.proceed(request)
-            }
-            .build()
+    private fun client(tokenStore: TokenStore): OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            val request = chain.request().newBuilder().apply {
+                tokenStore.read()?.let { header("Authorization", "Bearer $it") }
+            }.build()
+            chain.proceed(request)
+        }
+        .build()
 
-        return Retrofit.Builder()
+    fun authApi(tokenStore: TokenStore): AuthApi =
+        Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
-            .client(client)
+            .client(client(tokenStore))
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(AuthApi::class.java)
-    }
+
+    fun operationsApi(tokenStore: TokenStore): OperationsApi =
+        Retrofit.Builder()
+            .baseUrl(BuildConfig.API_BASE_URL)
+            .client(client(tokenStore))
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(OperationsApi::class.java)
 }
