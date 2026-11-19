@@ -37,6 +37,13 @@ public class ArcaFiscalController {
         return catalogs.vatRates();
     }
 
+    @GetMapping("/catalogs/tax-types")
+    public List<ArcaGateway.FiscalCatalogEntry> taxTypes(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        auth.requireAdministrator(auth.authenticate(bearer(authorization)));
+        return catalogs.taxTypes();
+    }
+
     @GetMapping("/catalogs/receiver-vat-conditions")
     public List<ArcaGateway.FiscalCatalogEntry> receiverVatConditions(
             @RequestHeader(value = "Authorization", required = false) String authorization,
