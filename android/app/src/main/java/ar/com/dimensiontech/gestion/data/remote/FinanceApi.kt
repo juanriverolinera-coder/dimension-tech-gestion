@@ -1,0 +1,171 @@
+package ar.com.dimensiontech.gestion.data.remote
+
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+data class SaleLineInputDto(val productId: String, val quantity: Double)
+data class PaymentAllocationInputDto(val paymentMethodId: String, val amount: Double)
+data class CreateSaleRequestDto(
+    val cashSessionId: String, val warehouseId: String, val customerId: String,
+    val paymentMethodId: String?, val idempotencyKey: String,
+    val lines: List<SaleLineInputDto>, val payments: List<PaymentAllocationInputDto>
+)
+data class SaleLineResultDto(
+    val id: String, val productId: String, val description: String, val sku: String,
+    val quantity: Double, val price: Double, val subtotal: Double
+)
+data class SaleResultDto(
+    val id: String, val number: String, val state: String, val total: Double,
+    val currency: String, val lines: List<SaleLineResultDto>
+)
+data class RefundLineInputDto(val saleDetailId: String, val quantity: Double, val productCondition: String = "BUENO")
+data class RefundRequestDto(
+    val refundType: String, val reason: String, val idempotencyKey: String,
+    val cashSessionId: String?, val lines: List<RefundLineInputDto>
+)
+data class ExchangeRequestDto(
+    val cashSessionId: String, val warehouseId: String, val reason: String,
+    val idempotencyKey: String, val returnLines: List<RefundLineInputDto>,
+    val replacementLines: List<SaleLineInputDto>, val payments: List<PaymentAllocationInputDto>
+)
+data class OpenCashSessionDto(val boxId: String, val posId: String, val initialFund: Double)
+data class CashSessionDto(
+    val id: String, val boxId: String, val posId: String, val state: String,
+    val initialFund: Double, val currency: String, val theoreticalCash: Double,
+    val openedAt: String, val closedAt: String?
+)
+data class CashMovementRequestDto(val amount: Double, val direction: String, val reason: String, val idempotencyKey: String)
+data class PaymentCountDto(val paymentMethodId: String, val amount: Double)
+data class CloseCashSessionDto(val countedCash: Double?, val differenceReason: String?, val paymentCounts: List<PaymentCountDto>?)
+data class PurchaseLineInputDto(val productId: String, val quantity: Double, val unitCost: Double)
+data class CreatePurchaseRequestDto(
+    val supplierId: String, val branchId: String, val currency: String, val shipping: Double,
+    val expectedDelivery: String?, val notes: String?, val lines: List<PurchaseLineInputDto>
+)
+data class PurchaseLineResultDto(
+    val id: String, val productId: String, val description: String, val ordered: Double,
+    val received: Double, val accepted: Double, val rejected: Double, val unitCost: Double
+)
+data class PurchaseResultDto(
+    val id: String, val number: String, val supplierId: String, val branchId: String,
+    val state: String, val currency: String, val total: Double, val lines: List<PurchaseLineResultDto>
+)
+data class PurchaseReceiptLineDto(
+    val purchaseLineId: String, val receivedQuantity: Double, val acceptedQuantity: Double,
+    val rejectedQuantity: Double, val notes: String?
+)
+data class ReceivePurchaseRequestDto(
+    val warehouseId: String, val supplierDeliveryNote: String?, val notes: String?,
+    val idempotencyKey: String, val lines: List<PurchaseReceiptLineDto>
+)
+data class SupplierDto(
+    val id: String, val code: String, val state: String, val personId: String?,
+    val organizationId: String?, val name: String, val paymentTerms: String?,
+    val paymentDays: Int?, val preferredCurrency: String?
+)
+data class CreateSupplierRequestDto(
+    val personId: String?, val organizationId: String?, val code: String,
+    val paymentTerms: String?, val paymentDays: Int?, val preferredCurrency: String?, val notes: String?
+)
+data class SupplierInvoiceRequestDto(
+    val purchaseOrderId: String?, val receiptId: String?, val type: String,
+    val pointOfSale: Int?, val number: String?, val issueDate: String, val dueDate: String?,
+    val currency: String, val net: Double, val tax: Double, val total: Double, val fileId: String?
+)
+data class PayableDto(
+    val invoiceId: String, val type: String, val number: String, val issueDate: String,
+    val dueDate: String?, val currency: String, val total: Double, val paid: Double, val balance: Double
+)
+data class SupplierPaymentRequestDto(val amount: Double, val currency: String, val scheduledDate: String, val notes: String?)
+data class ConfirmSupplierPaymentDto(val treasuryAccountId: String, val externalReference: String, val idempotencyKey: String)
+data class ApplySupplierPaymentDto(val amount: Double, val idempotencyKey: String)
+data class TreasuryAccountDto(
+    val id: String, val branchId: String, val code: String, val name: String,
+    val type: String, val currency: String, val active: Boolean
+)
+data class BankTransferRequestDto(
+    val sourceAccountId: String, val destinationAccountId: String, val amount: Double,
+    val currency: String, val reference: String?, val idempotencyKey: String
+)
+data class BankStatementLineDto(
+    val externalKey: String, val date: String, val description: String?,
+    val amount: Double, val direction: String
+)
+data class ReconciliationRequestDto(
+    val accountId: String, val startDate: String, val endDate: String, val currency: String,
+    val openingBalance: Double, val closingBalance: Double, val statementReference: String?,
+    val idempotencyKey: String, val notes: String?, val lines: List<BankStatementLineDto>
+)
+data class ReconciliationDto(val id: String, val state: String)
+
+interface FinanceApi {
+    @POST("api/v1/sales")
+    suspend fun createSale(@Body request: CreateSaleRequestDto): SaleResultDto
+    @GET("api/v1/sales/{saleId}")
+    suspend fun sale(@Path("saleId") saleId: String): SaleResultDto
+    @POST("api/v1/sales/{saleId}/returns")
+    suspend fun refund(@Path("saleId") saleId: String, @Body request: RefundRequestDto): Any
+    @POST("api/v1/sales/{saleId}/exchanges")
+    suspend fun exchange(@Path("saleId") saleId: String, @Body request: ExchangeRequestDto): Any
+
+    @POST("api/v1/cash/sessions")
+    suspend fun openCashSession(@Body request: OpenCashSessionDto): CashSessionDto
+    @GET("api/v1/cash/sessions/{sessionId}")
+    suspend fun cashSession(@Path("sessionId") sessionId: String): CashSessionDto
+    @POST("api/v1/cash/sessions/{sessionId}/movements")
+    suspend fun cashMovement(@Path("sessionId") sessionId: String, @Body request: CashMovementRequestDto): Any
+    @POST("api/v1/cash/sessions/{sessionId}/close")
+    suspend fun closeCashSession(@Path("sessionId") sessionId: String, @Body request: CloseCashSessionDto): CashSessionDto
+
+    @POST("api/v1/purchases")
+    suspend fun createPurchase(@Body request: CreatePurchaseRequestDto): PurchaseResultDto
+    @GET("api/v1/purchases/{purchaseId}")
+    suspend fun purchase(@Path("purchaseId") purchaseId: String): PurchaseResultDto
+    @POST("api/v1/purchases/{purchaseId}/approve")
+    suspend fun approvePurchase(@Path("purchaseId") purchaseId: String): PurchaseResultDto
+    @POST("api/v1/purchases/{purchaseId}/receipts")
+    suspend fun receivePurchase(@Path("purchaseId") purchaseId: String, @Body request: ReceivePurchaseRequestDto): Any
+
+    @GET("api/v1/suppliers")
+    suspend fun suppliers(): List<SupplierDto>
+    @POST("api/v1/suppliers")
+    suspend fun createSupplier(@Body request: CreateSupplierRequestDto): SupplierDto
+    @GET("api/v1/suppliers/{supplierId}/account")
+    suspend fun payableAccount(@Path("supplierId") supplierId: String): List<PayableDto>
+    @POST("api/v1/suppliers/{supplierId}/invoices")
+    suspend fun createSupplierInvoice(
+        @Path("supplierId") supplierId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body request: SupplierInvoiceRequestDto
+    ): Any
+    @POST("api/v1/suppliers/{supplierId}/payments")
+    suspend fun requestSupplierPayment(
+        @Path("supplierId") supplierId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body request: SupplierPaymentRequestDto
+    ): Any
+    @POST("api/v1/suppliers/payments/{paymentId}/approve")
+    suspend fun approveSupplierPayment(@Path("paymentId") paymentId: String): Any
+    @POST("api/v1/suppliers/payments/{paymentId}/confirm")
+    suspend fun confirmSupplierPayment(@Path("paymentId") paymentId: String, @Body request: ConfirmSupplierPaymentDto): Any
+    @POST("api/v1/suppliers/payments/{paymentId}/invoices/{invoiceId}/applications")
+    suspend fun applySupplierPayment(
+        @Path("paymentId") paymentId: String, @Path("invoiceId") invoiceId: String,
+        @Body request: ApplySupplierPaymentDto
+    ): Any
+
+    @GET("api/v1/treasury/accounts")
+    suspend fun treasuryAccounts(@Query("branchId") branchId: String): List<TreasuryAccountDto>
+    @POST("api/v1/treasury/bank-transfers")
+    suspend fun bankTransfer(@Body request: BankTransferRequestDto): Any
+    @POST("api/v1/treasury/reconciliations")
+    suspend fun createReconciliation(@Body request: ReconciliationRequestDto): ReconciliationDto
+    @GET("api/v1/treasury/reconciliations/{reconciliationId}")
+    suspend fun reconciliation(@Path("reconciliationId") reconciliationId: String): ReconciliationDto
+    @POST("api/v1/treasury/reconciliations/{reconciliationId}/close")
+    suspend fun closeReconciliation(@Path("reconciliationId") reconciliationId: String): ReconciliationDto
+}
