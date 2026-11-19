@@ -288,6 +288,7 @@ public class ArcaWsfeClient implements ArcaGateway {
                     || !uniqueAssociations.add(a.voucherType() + ":" + a.pointOfSale() + ":" + a.voucherNumber())) {
                 throw badRequest("La lista de comprobantes asociados contiene datos inválidos o duplicados");
             }
+        }
         java.util.List<ArcaGateway.FiscalTax> taxes =
                 c.fiscalTaxes() == null ? java.util.List.of() : c.fiscalTaxes();
         BigDecimal taxTotal = BigDecimal.ZERO;
@@ -300,11 +301,12 @@ public class ArcaWsfeClient implements ArcaGateway {
             }
             taxTotal = taxTotal.add(tax.amount());
         }
-        if (taxTotal.compareTo(c.otherTaxAmount()) != 0) {
+        if (taxTotal.compareTo(c.otherTaxAmount()) != 0
+                || (taxTotal.signum() == 0 && !taxes.isEmpty())) {
             throw badRequest("ImpTrib debe coincidir con la suma de los tributos informados");
         }
         BigDecimal expected = c.netAmount().add(c.nonTaxedAmount()).add(c.exemptAmount())
-                .add(c.taxAmount()).setScale(2, RoundingMode.HALF_UP);
+                .add(c.taxAmount()).add(c.otherTaxAmount()).setScale(2, RoundingMode.HALF_UP);
         if (expected.compareTo(c.totalAmount().setScale(2, RoundingMode.HALF_UP)) != 0) {
             throw badRequest("El total no coincide con neto, no gravado, exento e IVA");
         }
