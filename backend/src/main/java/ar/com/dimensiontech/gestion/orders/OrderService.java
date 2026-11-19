@@ -39,7 +39,10 @@ public class OrderService {
                 rs.getString("codigo"), rs.getString("nombre"), rs.getString("zona_horaria")));
         List<BranchCatalog> visibleBranches = candidates.stream().filter(branch -> {
             List<String> permissions = auth.effectivePermissions(actor, branch.id());
-            return permissions.contains("ordenes.ver") || permissions.contains("ordenes.crear");
+            return List.of("ordenes.ver", "ordenes.crear", "intervenciones.ver",
+                    "intervenciones.crear", "intervenciones.asignar", "intervenciones.trabajar",
+                    "calidad.ver", "calidad.crear", "presupuestos.ver", "presupuestos.crear")
+                    .stream().anyMatch(permissions::contains);
         }).toList();
         List<StatusCatalog> statuses = visibleBranches.isEmpty() ? List.of() : jdbc.query("""
                 SELECT id, codigo, nombre, es_final
