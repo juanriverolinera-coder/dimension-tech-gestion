@@ -12,6 +12,7 @@ import ar.com.dimensiontech.gestion.treasury.TreasuryService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -182,7 +183,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             assertEquals(reversed.id(), treasury.reverseBankTransfer(actor, transfer.id(),
                     "bank-transfer-reversal-" + f.tag()).id());
 
-            LocalDate statementDate = LocalDate.now();
+            LocalDate statementDate = LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"));
             BankReconciliationService.CreateCommand statement = new BankReconciliationService.CreateCommand(
                     bankA.id(), statementDate, statementDate, "ARS",
                     new BigDecimal("500.00"), new BigDecimal("400.00"),
