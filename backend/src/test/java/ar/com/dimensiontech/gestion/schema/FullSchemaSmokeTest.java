@@ -38,7 +38,8 @@ class FullSchemaSmokeTest {
                     "operaciones_pago", "documentos_cuenta_corriente",
                     "proveedores", "proveedor_contactos", "proveedor_facturas",
                     "proveedor_pagos", "proveedor_pagos_aplicaciones", "tesoreria_cuentas",
-                    "conciliaciones_bancarias", "conciliaciones_bancarias_detalles", "secuencias_fiscales")) {
+                    "conciliaciones_bancarias", "conciliaciones_bancarias_detalles", "secuencias_fiscales",
+                    "arca_recuperaciones")) {
                 assertTrue(tableExists(connection, table), "Falta tabla dimension_tech." + table);
             }
 
@@ -75,7 +76,11 @@ class FullSchemaSmokeTest {
                     new String[]{"comprobantes_fiscales", "ultimo_estado_arca"},
                     new String[]{"solicitudes_fiscales", "clave_idempotencia"},
                     new String[]{"solicitudes_fiscales", "hash_solicitud"},
-                    new String[]{"solicitudes_fiscales", "correlacion_id"})) {
+                    new String[]{"solicitudes_fiscales", "correlacion_id"},
+                    new String[]{"arca_recuperaciones", "lease_token"},
+                    new String[]{"arca_recuperaciones", "lease_hasta"},
+                    new String[]{"arca_recuperaciones", "intentos"},
+                    new String[]{"arca_recuperaciones", "proximo_intento_en"})) {
                 assertTrue(columnExists(connection, column[0], column[1]),
                         "Falta columna dimension_tech." + column[0] + "." + column[1]);
             }
@@ -107,7 +112,8 @@ class FullSchemaSmokeTest {
                     "ck_ventas_devoluciones_detalles_cantidad_importe",
                     "ck_documentos_compensaciones_importe",
                     "ck_ventas_cambios_balance",
-                    "ck_ventas_cambios_detalles_tipo")) {
+                    "ck_ventas_cambios_detalles_tipo",
+                    "ck_arca_recuperacion_lease_pair")) {
                 assertTrue(constraintExists(connection, constraint),
                         "Falta constraint " + constraint);
             }
@@ -139,7 +145,8 @@ class FullSchemaSmokeTest {
                     "uq_comprobante_fiscal_idempotencia",
                     "uq_comprobante_fiscal_numero",
                     "uq_secuencia_fiscal_contexto",
-                    "uq_solicitud_fiscal_intento")) {
+                    "uq_solicitud_fiscal_intento",
+                    "ix_arca_recuperaciones_pendientes")) {
                 assertTrue(indexExists(connection, index), "Falta índice " + index);
             }
         }
