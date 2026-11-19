@@ -26,3 +26,9 @@ form button,.primary-button{height:48px;margin-top:18px;border:0;border-radius:9
 
 .nav-link{width:100%;border:0;background:transparent;text-align:left;font:inherit;cursor:pointer}.nav-link:disabled{opacity:.55;cursor:not-allowed}
 .brand{border:0;background:transparent;text-align:left;font:inherit;color:inherit;cursor:pointer}
+
+
+.form-grid textarea{width:100%;min-height:84px;resize:vertical;border:1px solid #d8e0eb;border-radius:8px;padding:10px 12px;background:#fbfcfe;color:#18243a;font:inherit;font-size:12px}
+.form-span{grid-column:1/-1}.check-label{display:flex!important;align-items:center;gap:9px;min-height:44px}.check-label input{width:16px;height:16px;accent-color:#1769c2}
+.field-inline{display:flex;align-items:center;gap:8px;margin:12px 0;color:#43536a;font-size:12px;font-weight:700}.field-inline select{height:38px;min-width:180px;border:1px solid #d8e0eb;border-radius:8px;padding:0 10px;background:#fbfcfe;color:#18243a}
+.search-controls .field-inline{flex-wrap:wrap}.workspace-page .data-panel .data-table td{white-space:normal}
