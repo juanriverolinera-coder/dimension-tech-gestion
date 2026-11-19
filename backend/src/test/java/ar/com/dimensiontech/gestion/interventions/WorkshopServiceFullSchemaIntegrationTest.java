@@ -1,0 +1,261 @@
+package ar.com.dimensiontech.gestion.interventions;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.quality.QualityService;
+import ar.com.dimensiontech.gestion.security.CredentialEncoder;
+import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
+import java.util.UUID;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Exercises workshop persistence, branch permissions, work periods and quality using the migrated PostgreSQL schema. */
+class WorkshopServiceFullSchemaIntegrationTest {
+
+    @Test
+    void interventionLifecycleAndQualityControlPersistWithoutChangingReceptionState() {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank(),
+                "SCHEMA_TEST_DB_URL is configured by backend CI");
+        DriverManagerDataSource source = new DriverManagerDataSource(url,
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres"),
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres"));
+        JdbcTemplate jdbc = new JdbcTemplate(source);
+        TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(source));
+        AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
+        InterventionService interventions = new InterventionService(jdbc, auth);
+        QualityService quality = new QualityService(jdbc, auth);
+
+        tx.executeWithoutResult(status -> {
+            Fixture f = seed(jdbc);
+            AuthService.SessionUser actor = new AuthService.SessionUser(
+                    UUID.randomUUID(), f.userId(), "workshop-ci@example.invalid", false);
+
+            assertEquals(1, interventions.ordersForWorkshop(actor, f.branchId()).size());
+            var intervention = interventions.create(actor, f.orderId(),
+                    new InterventionService.CreateIntervention("REPARACION", "Cambio de módulo",
+                            "ALTA", null, null));
+            assertEquals("PENDIENTE", intervention.state());
+
+            interventions.assignParticipant(actor, intervention.id(), f.employeeId(), "TECNICO");
+            assertEquals(1, interventions.get(actor, intervention.id()).participants().size());
+
+            assertEquals("EN_CURSO", interventions.start(actor, intervention.id()).state());
+            assertEquals("PAUSADA", interventions.pause(actor, intervention.id(), "Esperando repuesto").state());
+            assertEquals("EN_CURSO", interventions.start(actor, intervention.id()).state());
+            var completed = interventions.complete(actor, intervention.id(), "Trabajo terminado");
+            assertEquals("COMPLETADA", completed.state());
+            assertEquals(2, completed.workPeriods().size());
+            assertTrue(completed.workPeriods().stream().allMatch(p -> p.finishedAt() != null));
+
+            assertThrows(ResponseStatusException.class,
+                    () -> interventions.start(actor, intervention.id()));
+            assertEquals("COMPLETADA", jdbc.queryForObject(
+                    "SELECT estado FROM dimension_tech.orden_intervenciones WHERE id = ?",
+                    String.class, intervention.id()));
+
+            var control = quality.create(actor, f.orderId(), intervention.id());
+            assertEquals("PENDIENTE", control.result());
+            assertEquals(1, control.results().size());
+            var result = control.results().get(0);
+            quality.recordResult(actor, control.id(), result.id(),
+                    new QualityService.RecordResult("APROBADO", "Prueba funcional correcta"));
+            var finalized = quality.finalizeControl(actor, control.id());
+            assertEquals("APROBADO", finalized.result());
+            assertNotNull(finalized.finishedAt());
+
+            assertThrows(ResponseStatusException.class,
+                    () -> quality.create(actor, f.orderId(), intervention.id()));
+            assertEquals("CI-RECIBIDA-" + f.tag(), jdbc.queryForObject("""
+                    SELECT eo.codigo FROM dimension_tech.ordenes o
+                    JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                    WHERE o.id = ?
+                    """, String.class, f.orderId()));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.auditoria_eventos
+                    WHERE entidad_id IN (?, ?)
+                    """, Integer.class, intervention.id(), control.id()));
+
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
+    void workshopPermissionIsRequiredBeforeQueueDataCanBeRead() {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank(),
+                "SCHEMA_TEST_DB_URL is configured by backend CI");
+        DriverManagerDataSource source = new DriverManagerDataSource(url,
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres"),
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres"));
+        JdbcTemplate jdbc = new JdbcTemplate(source);
+        TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(source));
+        AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
+        InterventionService interventions = new InterventionService(jdbc, auth);
+
+        tx.executeWithoutResult(status -> {
+            Fixture f = seed(jdbc);
+            UUID roleWithoutWorkshop = UUID.randomUUID();
+            UUID permission = UUID.randomUUID();
+            UUID user = UUID.randomUUID();
+            UUID person = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.personas
+                        (id, nombres, apellidos, tipo_documento, numero_documento,
+                         pais_documento, estado, creado_en, actualizado_en)
+                    VALUES (?, 'Usuario', 'Sin taller', 'OTRO', ?, 'AR', 'activo', now(), now())
+                    """, person, "NO-WORKSHOP-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuarios
+                        (id, persona_id, email_login, hash_credencial, estado,
+                         mfa_obligatorio, credencial_actualizada_en, creado_en)
+                    VALUES (?, ?, ?, 'HASH-SINTETICO', 'activo', false, now(), now())
+                    """, user, person, "no-workshop-" + f.tag() + "@example.invalid");
+            jdbc.update("INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo) VALUES (?, ?, 'Sin permisos de taller', 1, true)",
+                    roleWithoutWorkshop, "CI_NO_WORKSHOP_" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuario_roles
+                        (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
+                    VALUES (?, ?, ?, ?, ?, now())
+                    """, UUID.randomUUID(), user, roleWithoutWorkshop, f.branchId(), f.userId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso)
+                    VALUES (?, 'clientes.ver', 'CLIENTES', 'VER', 'CLIENTES')
+                    """, permission);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.rol_permisos
+                        (id, rol_id, permiso_id, alcance, creado_en)
+                    VALUES (?, ?, ?, 'SUCURSAL', now())
+                    """, UUID.randomUUID(), roleWithoutWorkshop, permission);
+
+            AuthService.SessionUser actor = new AuthService.SessionUser(
+                    UUID.randomUUID(), user, "no-workshop@example.invalid", false);
+            assertThrows(ResponseStatusException.class,
+                    () -> interventions.ordersForWorkshop(actor, f.branchId()));
+            status.setRollbackOnly();
+        });
+    }
+
+    private Fixture seed(JdbcTemplate jdbc) {
+        String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        UUID organization = UUID.randomUUID(), branch = UUID.randomUUID();
+        UUID person = UUID.randomUUID(), user = UUID.randomUUID(), employee = UUID.randomUUID();
+        UUID role = UUID.randomUUID(), customerPerson = UUID.randomUUID(), customer = UUID.randomUUID();
+        UUID deviceType = UUID.randomUUID(), brand = UUID.randomUUID(), model = UUID.randomUUID();
+        UUID equipment = UUID.randomUUID(), orderState = UUID.randomUUID(), order = UUID.randomUUID();
+        UUID test = UUID.randomUUID();
+
+        jdbc.update("""
+                INSERT INTO dimension_tech.organizaciones
+                    (id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en)
+                VALUES (?, ?, 'empresa', 'AR', 'activa', now(), now())
+                """, organization, "Organización taller " + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales
+                    (id, organizacion_id, codigo, nombre, tipo, pais, zona_horaria,
+                     estado, creada_en, actualizada_en)
+                VALUES (?, ?, ?, ?, 'principal', 'AR', 'America/Argentina/Buenos_Aires',
+                        'activa', now(), now())
+                """, branch, organization, "WCI-" + tag, "Taller CI " + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.personas
+                    (id, nombres, apellidos, tipo_documento, numero_documento,
+                     pais_documento, estado, creado_en, actualizado_en)
+                VALUES (?, 'Técnico', ?, 'OTRO', ?, 'AR', 'activo', now(), now())
+                """, person, tag, "TECH-" + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.empleados
+                    (id, persona_id, legajo, fecha_ingreso, estado_laboral, creado_en)
+                VALUES (?, ?, ?, current_date, 'ACTIVO', now())
+                """, employee, person, "W-" + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuarios
+                    (id, persona_id, empleado_id, email_login, hash_credencial, estado,
+                     mfa_obligatorio, credencial_actualizada_en, creado_en)
+                VALUES (?, ?, ?, ?, 'HASH-SINTETICO', 'ACTIVO', false, now(), now())
+                """, user, person, employee, "workshop-" + tag + "@example.invalid");
+        jdbc.update("""
+                INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
+                VALUES (?, ?, 'Rol integral taller CI', 1, true)
+                """, role, "CI_WORKSHOP_" + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, NULL, ?, now())
+                """, UUID.randomUUID(), user, role, user);
+        for (String code : new String[] {"intervenciones.ver", "intervenciones.crear",
+                "intervenciones.asignar", "intervenciones.trabajar", "calidad.ver",
+                "calidad.crear", "calidad.registrar", "calidad.finalizar"}) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso)
+                    VALUES (?, ?, 'TALLER', 'GESTIONAR', 'ORDEN')
+                    """, permission, code);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.rol_permisos
+                        (id, rol_id, permiso_id, alcance, creado_en)
+                    VALUES (?, ?, ?, 'GLOBAL', now())
+                    """, UUID.randomUUID(), role, permission);
+        }
+
+        jdbc.update("""
+                INSERT INTO dimension_tech.personas
+                    (id, nombres, apellidos, tipo_documento, numero_documento,
+                     pais_documento, estado, creado_en, actualizado_en)
+                VALUES (?, 'Cliente', ?, 'OTRO', ?, 'AR', 'activo', now(), now())
+                """, customerPerson, tag, "C-" + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria,
+                     limite_credito, moneda_credito, plazo_credito_dias,
+                     requiere_aprobacion_credito, estado, creado_en, actualizado_en)
+                VALUES (?, ?, ?, 'manual', 'particular', 0, 'ARS', 0, false,
+                        'activo', now(), now())
+                """, customer, customerPerson, "CLI-W-" + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tipos_equipo (id, codigo, nombre, requiere_imei, estado)
+                VALUES (?, ?, 'Teléfono CI', false, 'activo')
+                """, deviceType, "W-CEL-" + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.marcas (id, nombre, estado, creado_en)
+                VALUES (?, ?, 'activa', now())
+                """, brand, "Marca taller " + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.modelos (id, marca_id, nombre, estado, creado_en)
+                VALUES (?, ?, ?, 'activo', now())
+                """, model, brand, "Modelo taller " + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.equipos
+                    (id, tipo_equipo_id, marca_id, modelo_id, creado_en, actualizado_en)
+                VALUES (?, ?, ?, ?, now(), now())
+                """, equipment, deviceType, brand, model);
+        jdbc.update("""
+                INSERT INTO dimension_tech.estados_orden
+                    (id, codigo, nombre, orden_visual, es_final, activo)
+                VALUES (?, ?, 'Recibida CI', 1, false, true)
+                """, orderState, "CI-RECIBIDA-" + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.ordenes
+                    (id, numero_orden, secuencia_anual, anio, sucursal_id,
+                     cliente_id, equipo_id, estado_orden_id, prioridad, canal_ingreso,
+                     fecha_recepcion, creado_por, creado_en, actualizado_en)
+                VALUES (?, ?, 1, 2099, ?, ?, ?, ?, 'normal', 'mostrador',
+                        now(), ?, now(), now())
+                """, order, "CI-OT-" + tag, branch, customer, equipment, orderState, user);
+        jdbc.update("""
+                INSERT INTO dimension_tech.catalogo_pruebas
+                    (id, codigo, nombre, categoria, obligatoria_por_defecto, activa)
+                VALUES (?, ?, 'Prueba de encendido', 'FUNCIONAL', true, true)
+                """, test, "W-POWER-" + tag);
+
+        return new Fixture(tag, branch, user, employee, order);
+    }
+
+    private record Fixture(String tag, UUID branchId, UUID userId, UUID employeeId, UUID orderId) {}
+}
