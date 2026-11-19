@@ -74,7 +74,6 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   }
 
   async function refund() {
-    event.preventDefault();
     if (!sale) return;
     await run(() => apiRequest(`/sales/${sale.id}/returns`, { method: "POST", body: JSON.stringify({
       refundType, reason: refundReason, idempotencyKey: crypto.randomUUID(), cashSessionId: cashSessionId || null,
@@ -83,13 +82,12 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   }
 
   async function exchange() {
-    event.preventDefault();
     if (!sale) return;
     await run(() => apiRequest(`/sales/${sale.id}/exchanges`, { method: "POST", body: JSON.stringify({
       cashSessionId, warehouseId: activeWarehouse, reason: refundReason, idempotencyKey: crypto.randomUUID(),
       returnLines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "APTO" }],
       replacementLines: [{ productId: replacementProductId, quantity: Number(replacementQty) }],
-      payments: []
+      payments: Number(exchangeDifference) > 0 ? [{ paymentMethodId: exchangePaymentMethodId, amount: Number(exchangeDifference) }] : []
     }) }), "Cambio registrado. El servidor calculó la compensación.");
   }
 
