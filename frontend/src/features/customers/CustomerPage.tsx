@@ -39,6 +39,7 @@ export function CustomerPage({
     mutationFn: ({ id, input }: { id: string | null; input: CreateCustomerInput }) => id ? updateCustomer(id, input) : createCustomer(input),
     onSuccess: async (customer) => {
       setForm(emptyForm);
+      setEditingCustomerId(null);
       setFormError("");
       setNotice(`Cliente ${customer.code} ${editingCustomerId ? "actualizado" : "registrado"} correctamente.`);
       await queryClient.invalidateQueries({ queryKey: ["customers"] });
@@ -84,7 +85,7 @@ export function CustomerPage({
         </div>
       </form>
 
-      {canCreate && (
+      {(canCreate || canEdit) && (
         <details className="customer-create" open>
           <summary>{editingCustomerId ? "Editar cliente" : "Registrar nuevo cliente"}</summary>
           <form onSubmit={submitCustomer} className="customer-form">
@@ -130,7 +131,8 @@ export function CustomerPage({
                   <td><strong>{customer.lastName}, {customer.firstName}</strong><small>{customer.code}</small></td>
                   <td>{customer.documentType} {customer.documentNumber}</td>
                   <td>{customer.phone || "—"}<small>{customer.email || "Sin correo"}</small></td>
-                  <td><span className={customer.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{customer.status}</span></td>\n                  {canEdit && <td><button type="button" className="button-secondary compact" onClick={() => { setEditingCustomerId(customer.id); setForm({ firstName: customer.firstName, lastName: customer.lastName, documentType: customer.documentType, documentNumber: customer.documentNumber, documentCountry: "AR", email: customer.email ?? "", phone: customer.phone ?? "" }); setFormError(""); setNotice(""); }}>Editar</button></td>}
+                  <td><span className={customer.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{customer.status}</span></td>
+                  {canEdit && <td><button type="button" className="button-secondary compact" onClick={() => { setEditingCustomerId(customer.id); setForm({ firstName: customer.firstName, lastName: customer.lastName, documentType: customer.documentType, documentNumber: customer.documentNumber, documentCountry: "AR", email: customer.email ?? "", phone: customer.phone ?? "" }); setFormError(""); setNotice(""); }}>Editar</button></td>}
                 </tr>
               ))}</tbody>
             </table></div>}
