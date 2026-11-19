@@ -2,6 +2,7 @@ package ar.com.dimensiontech.gestion.api;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -43,7 +44,9 @@ import org.springframework.web.server.ResponseStatusException;
         ar.com.dimensiontech.gestion.inventory.InventoryController.class,
         ar.com.dimensiontech.gestion.purchases.PurchaseController.class,
         ar.com.dimensiontech.gestion.cash.CashController.class,
-        ar.com.dimensiontech.gestion.sales.SalesController.class
+        ar.com.dimensiontech.gestion.sales.SalesController.class,
+        ar.com.dimensiontech.gestion.budgets.BudgetController.class,
+        ar.com.dimensiontech.gestion.budgets.TariffController.class
 })
 class CoreApiControllerContractTest {
 
@@ -62,6 +65,7 @@ class CoreApiControllerContractTest {
 
     // Additional services are mocked defensively if the MVC slice imports shared configuration.
     @MockBean private BudgetService budgets;
+    @MockBean private ar.com.dimensiontech.gestion.budgets.TariffService tariffs;
     @MockBean private InterventionService interventions;
     @MockBean private QualityService quality;
     @MockBean private SupplierService suppliers;
@@ -78,6 +82,58 @@ class CoreApiControllerContractTest {
         when(auth.authenticate(anyString())).thenReturn(actor);
         when(auth.authenticate(isNull())).thenThrow(
                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Token requerido"));
+    }
+
+    @Test
+    void budgetCreationSelectsCurrentTariffByModalityNotByClientSuppliedVersion() throws Exception {
+        UUID orderId = UUID.fromString("80000000-0000-4000-8000-000000000001");
+        UUID tariffId = UUID.fromString("80000000-0000-4000-8000-000000000002");
+        mvc.perform(post("/api/v1/orders/" + orderId + "/budgets/versions/current")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"tariffId":"80000000-0000-4000-8000-000000000002",
+                         "lines":[{"type":"MANO_OBRA",
+                                   "tariffDetailId":"80000000-0000-4000-8000-000000000003",
+                                   "quantity":1.0000}],
+                         "conditions":"Cotización de prueba"}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(budgets).createVersionForCurrentTariff(eq(actor), eq(orderId), eq(tariffId),
+                anyList(), isNull(), eq("Cotización de prueba"));
+    }
+
+    @Test
+    void tariffVersionEndpointAcceptsOnlyDirectPriceEntries() throws Exception {
+        UUID tariffId = UUID.fromString("81000000-0000-4000-8000-000000000001");
+        mvc.perform(post("/api/v1/tariffs/" + tariffId + "/versions")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"currency":"ARS","formulaType":"IMPORTE_DIRECTO",
+                         "reason":"Actualización de tarifa",
+                         "details":[{"workCode":"CAMBIO_MODULO","description":"Cambio de módulo",
+                                     "amount":50000.00}]}
+                        """))
+                .andExpect(status().isCreated());
+
+        verify(tariffs).createVersion(eq(actor), eq(tariffId),
+                any(ar.com.dimensiontech.gestion.budgets.TariffService.CreateTariffVersion.class));
+    }
+
+    @Test
+    void tariffVersionEndpointRejectsUnimplementedFormulaTypes() throws Exception {
+        mvc.perform(post("/api/v1/tariffs/81000000-0000-4000-8000-000000000001/versions")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"currency":"ARS","formulaType":"PORCENTAJE",
+                         "details":[{"workCode":"FRP","description":"Liberación FRP","amount":1000.00}]}
+                        """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(tariffs);
     }
 
     @Test

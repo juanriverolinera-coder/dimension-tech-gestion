@@ -1,6 +1,6 @@
 # Auditoría de tarifas y decisión de modelado
 
-Estado: diseño implementado en la migración `0003_tariff_versioning.sql`; se incorporaron pruebas estructurales y fixtures funcionales SQL; su ejecución CI todavía debe confirmarse. No se cargan importes comerciales reales porque la planilla original no está disponible en este tramo.
+Estado: migraciones, catálogo versionado, endpoints administrativos, selección de versión vigente y snapshots de presupuesto implementados en la rama de trabajo. La CI del bloque debe confirmarse antes de cerrarlo. No se cargan importes comerciales reales porque la planilla original no está disponible en la Biblioteca ni en el repositorio.
 
 ## Modelo aplicado
 
@@ -21,14 +21,21 @@ La migración conserva registros tarifarios existentes si los hubiera, interpret
 - Claves foráneas desde presupuesto a versión y desde detalle de presupuesto al renglón exacto.
 - CI aplica las migraciones en PostgreSQL 16 desde base vacía y ejecuta comprobaciones estructurales.
 
+## Alcance ya implementado en backend
+
+- Inicialización idempotente de las cuatro modalidades; Taller/Local queda como predeterminada.
+- Administradores publican nuevas versiones; se registran usuario, fecha/hora, motivo y snapshots de valores anteriores/nuevos.
+- Las versiones admiten vigencia inmediata o futura; la versión anterior se cierra automáticamente y no se admiten superposiciones ni retroactividad.
+- Los renglones directos admiten alcance genérico o específico por tipo de equipo, marca y modelo.
+- El presupuesto puede solicitar una modalidad; el backend selecciona la versión vigente, comprueba la aplicabilidad del renglón y guarda snapshots inmutables.
+- Las fórmulas porcentuales y controladas quedan rechazadas hasta completar sus bases de cálculo.
+
 ## Límites pendientes antes de darlo por cerrado
 
-1. Obtener resultado verde de CI; no se declara validado hasta que GitHub Actions confirme la ejecución.
-2. Confirmar CI verde para los fixtures ya incorporados: no-superposición, transición exacta entre versiones y rechazo de renglones duplicados. Ampliar luego a snapshots de presupuestos.
-3. Confirmar si existen datos persistidos fuera del repositorio draft antes de aplicar la migración en cualquier entorno con datos.
-4. Recuperar la planilla original para cargar las cuatro modalidades y sus importes exactos, moneda y correspondencia de trabajos.
-5. Implementar en el backend la selección transaccional de la versión vigente y la inmutabilidad de presupuestos autorizados; las FK por sí solas no garantizan esas reglas.
-6. Completar permisos administrativos y auditoría de publicación/cambio de tarifas.
+1. Obtener resultado verde de CI para la migración, pruebas SQL, contratos REST y pruebas PostgreSQL.
+2. Recuperar la planilla original para importar los valores exactos de Particular, Taller/Local, Comisión y Gremio, moneda y correspondencia de trabajos.
+3. Confirmar la base y el redondeo de la fórmula de cambio de módulo (precio módulo × 2) + 10% y las condiciones variables de FRP; no activar cálculos automáticos por suposición.
+4. Confirmar si existen datos persistidos fuera del repositorio draft antes de aplicar migraciones en cualquier entorno con datos.
 
 ## Reglas de negocio
 

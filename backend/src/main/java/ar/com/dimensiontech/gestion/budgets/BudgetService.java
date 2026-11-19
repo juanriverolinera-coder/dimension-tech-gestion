@@ -24,11 +24,22 @@ public class BudgetService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final ObjectMapper mapper;
+    private final TariffService tariffs;
 
-    public BudgetService(JdbcTemplate jdbc, AuthService auth, ObjectMapper mapper) {
+    public BudgetService(JdbcTemplate jdbc, AuthService auth, ObjectMapper mapper, TariffService tariffs) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.mapper = mapper;
+        this.tariffs = tariffs;
+    }
+
+    @Transactional
+    public Budget createVersionForCurrentTariff(SessionUser actor, UUID orderId, UUID tariffId,
+                                                List<BudgetLine> lines, Instant validUntil, String conditions) {
+        OrderScope order = loadOrder(orderId);
+        auth.requirePermission(actor, "presupuestos.crear", order.branchId());
+        UUID currentVersionId = tariffs.resolveCurrentVersion(tariffId);
+        return createVersion(actor, orderId, new CreateBudget(currentVersionId, lines, validUntil, conditions));
     }
 
     @Transactional
@@ -78,7 +89,7 @@ public class BudgetService {
                     || line.quantity().scale() > 4) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada renglón debe tener cantidad positiva (máximo 4 decimales)");
             }
-            PricedLine priced = priceLine(line, tariff);
+            PricedLine priced = priceLine(line, tariff, order);
             pricedLines.add(priced);
             if ("REPUESTO".equals(priced.type())) parts = parts.add(priced.subtotal());
             else labor = labor.add(priced.subtotal());
@@ -193,7 +204,11 @@ public class BudgetService {
         return getInternal(header.id(), versionId, header.number());
     }
 
-    private PricedLine priceLine(BudgetLine line, Tariff tariff) {
+    private PricedLine priceLine(BudgetLine line, Tariff tariff, OrderScope order) {
+        if (!List.of("IMPORTE_DIRECTO", "IMPORTE_FIJO", "FIJO").contains(tariff.formulaType())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La modalidad tarifaria utiliza una fórmula todavía no habilitada para presupuestos");
+        }
         if ("REPUESTO".equalsIgnoreCase(line.type())) {
             if (line.productId() == null || line.tariffDetailId() != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Un renglón REPUESTO requiere producto y no tarifa de mano de obra");
@@ -222,14 +237,40 @@ public class BudgetService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Un renglón MANO_OBRA requiere un detalle de tarifa");
             }
             List<LaborPrice> details = jdbc.query("""
-                    SELECT descripcion, importe, porcentaje
+                    SELECT codigo_trabajo, descripcion, importe, porcentaje,
+                           tipo_equipo_id, marca_id, modelo_id
                       FROM dimension_tech.tarifas_detalles
                      WHERE id = ? AND tarifa_version_id = ? AND activo = true
-                    """, (rs, row) -> new LaborPrice(rs.getString("descripcion"),
-                    rs.getBigDecimal("importe"), rs.getBigDecimal("porcentaje")),
+                    """, (rs, row) -> new LaborPrice(rs.getString("codigo_trabajo"),
+                    rs.getString("descripcion"), rs.getBigDecimal("importe"), rs.getBigDecimal("porcentaje"),
+                    rs.getObject("tipo_equipo_id", UUID.class), rs.getObject("marca_id", UUID.class),
+                    rs.getObject("modelo_id", UUID.class)),
                     line.tariffDetailId(), tariff.id());
             if (details.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El trabajo no pertenece a la versión tarifaria seleccionada");
             LaborPrice labor = details.get(0);
+            if ((labor.equipmentTypeId() != null && !labor.equipmentTypeId().equals(order.equipmentTypeId()))
+                    || (labor.brandId() != null && !labor.brandId().equals(order.brandId()))
+                    || (labor.modelId() != null && !labor.modelId().equals(order.modelId()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "El renglón tarifario no corresponde al equipo de esta orden");
+            }
+            Integer moreSpecific = jdbc.queryForObject("""
+                    SELECT count(*)
+                      FROM dimension_tech.tarifas_detalles candidate
+                     WHERE candidate.tarifa_version_id = ? AND candidate.codigo_trabajo = ?
+                       AND candidate.activo = true
+                       AND (candidate.tipo_equipo_id IS NULL OR candidate.tipo_equipo_id = ?)
+                       AND (candidate.marca_id IS NULL OR candidate.marca_id = ?)
+                       AND (candidate.modelo_id IS NULL OR candidate.modelo_id = ?)
+                       AND (CASE WHEN candidate.modelo_id IS NOT NULL THEN 3
+                                 WHEN candidate.marca_id IS NOT NULL THEN 2
+                                 WHEN candidate.tipo_equipo_id IS NOT NULL THEN 1 ELSE 0 END) > ?
+                    """, Integer.class, tariff.id(), labor.workCode(), order.equipmentTypeId(),
+                    order.brandId(), order.modelId(), labor.specificity());
+            if (moreSpecific != null && moreSpecific > 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Existe un renglón tarifario más específico para este equipo");
+            }
             if (labor.amount() == null) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La tarifa usa una fórmula porcentual que todavía requiere configurar su motor de cálculo");
@@ -243,37 +284,46 @@ public class BudgetService {
 
     private Tariff loadTariff(UUID id) {
         List<Tariff> rows = jdbc.query("""
-                SELECT tv.id, tv.moneda
+                SELECT tv.id, tv.moneda, tv.formula_tipo, t.codigo AS tarifa_codigo, t.nombre AS tarifa_nombre
                   FROM dimension_tech.tarifas_versiones tv
                   JOIN dimension_tech.tarifas t ON t.id = tv.tarifa_id
                  WHERE tv.id = ? AND t.activa = true
                    AND tv.vigente_desde <= now()
                    AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > now())
-                """, (rs, row) -> new Tariff(rs.getObject("id", UUID.class), rs.getString("moneda").trim()), id);
+                """, (rs, row) -> new Tariff(rs.getObject("id", UUID.class), rs.getString("moneda").trim(),
+                rs.getString("formula_tipo"), rs.getString("tarifa_codigo"), rs.getString("tarifa_nombre")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La versión de tarifa no existe o no está vigente");
         return rows.get(0);
     }
 
     private OrderScope loadOrder(UUID orderId) {
         List<OrderScope> rows = jdbc.query("""
-                SELECT o.sucursal_id, o.numero_orden, eo.es_final
+                SELECT o.sucursal_id, o.numero_orden, eo.es_final,
+                       e.tipo_equipo_id, e.marca_id, e.modelo_id
                   FROM dimension_tech.ordenes o
                   JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                  LEFT JOIN dimension_tech.equipos e ON e.id = o.equipo_id
                  WHERE o.id = ?
                 """, (rs, row) -> new OrderScope(rs.getObject("sucursal_id", UUID.class),
-                rs.getString("numero_orden"), rs.getBoolean("es_final")), orderId);
+                rs.getString("numero_orden"), rs.getBoolean("es_final"),
+                rs.getObject("tipo_equipo_id", UUID.class), rs.getObject("marca_id", UUID.class),
+                rs.getObject("modelo_id", UUID.class)), orderId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
         return rows.get(0);
     }
 
     private OrderScope lockOrder(UUID orderId) {
         List<OrderScope> rows = jdbc.query("""
-                SELECT o.sucursal_id, o.numero_orden, eo.es_final
+                SELECT o.sucursal_id, o.numero_orden, eo.es_final,
+                       e.tipo_equipo_id, e.marca_id, e.modelo_id
                   FROM dimension_tech.ordenes o
                   JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                  LEFT JOIN dimension_tech.equipos e ON e.id = o.equipo_id
                  WHERE o.id = ? FOR UPDATE OF o
                 """, (rs, row) -> new OrderScope(rs.getObject("sucursal_id", UUID.class),
-                rs.getString("numero_orden"), rs.getBoolean("es_final")), orderId);
+                rs.getString("numero_orden"), rs.getBoolean("es_final"),
+                rs.getObject("tipo_equipo_id", UUID.class), rs.getObject("marca_id", UUID.class),
+                rs.getObject("modelo_id", UUID.class)), orderId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
         return rows.get(0);
     }
@@ -312,6 +362,9 @@ public class BudgetService {
     private String serializeSnapshot(Tariff tariff, List<Map<String, Object>> lines) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("tarifaVersionId", tariff.id());
+        snapshot.put("tarifaCodigo", tariff.code());
+        snapshot.put("tarifaNombre", tariff.name());
+        snapshot.put("formulaTipo", tariff.formulaType());
         snapshot.put("moneda", tariff.currency());
         snapshot.put("generadoEn", Instant.now().toString());
         snapshot.put("lineas", lines);
@@ -333,10 +386,16 @@ public class BudgetService {
     private boolean blank(String value) { return value == null || value.isBlank(); }
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
-    private record OrderScope(UUID branchId, String orderNumber, boolean finalState) {}
-    private record Tariff(UUID id, String currency) {}
+    private record OrderScope(UUID branchId, String orderNumber, boolean finalState,
+                              UUID equipmentTypeId, UUID brandId, UUID modelId) {}
+    private record Tariff(UUID id, String currency, String formulaType, String code, String name) {}
     private record ProductPrice(String name, BigDecimal price, BigDecimal cost, String currency) {}
-    private record LaborPrice(String description, BigDecimal amount, BigDecimal percentage) {}
+    private record LaborPrice(String workCode, String description, BigDecimal amount, BigDecimal percentage,
+                              UUID equipmentTypeId, UUID brandId, UUID modelId) {
+        int specificity() {
+            return modelId != null ? 3 : brandId != null ? 2 : equipmentTypeId != null ? 1 : 0;
+        }
+    }
     private record PricedLine(String type, String description, BigDecimal quantity, BigDecimal cost,
                               BigDecimal price, BigDecimal subtotal, UUID productId, UUID tariffDetailId) {}
     private record BudgetHeader(UUID id, String number, String status, int version, String currency,

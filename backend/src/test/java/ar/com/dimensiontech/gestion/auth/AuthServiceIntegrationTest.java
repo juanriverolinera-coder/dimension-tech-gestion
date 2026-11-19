@@ -23,6 +23,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.interventions.InterventionService interventions;
     @Autowired private ar.com.dimensiontech.gestion.inventory.InventoryService inventory;
     @Autowired private ar.com.dimensiontech.gestion.budgets.BudgetService budgets;
+    @Autowired private ar.com.dimensiontech.gestion.budgets.TariffService tariffs;
     @Autowired private ar.com.dimensiontech.gestion.purchases.PurchaseService purchases;
     @Autowired private ar.com.dimensiontech.gestion.cash.CashService cash;
     @Autowired private ar.com.dimensiontech.gestion.treasury.TreasuryService treasury;
@@ -402,7 +403,7 @@ class AuthServiceIntegrationTest {
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.tarifas (
-                    id UUID PRIMARY KEY, codigo VARCHAR(24), nombre VARCHAR(80),
+                    id UUID PRIMARY KEY, codigo VARCHAR(24) UNIQUE, nombre VARCHAR(80),
                     descripcion TEXT, es_predeterminada BOOLEAN, activa BOOLEAN,
                     creada_por UUID, creada_en TIMESTAMPTZ
                 )
@@ -1501,6 +1502,12 @@ class AuthServiceIntegrationTest {
                     (id, tarifa_version_id, codigo_trabajo, descripcion, importe, activo)
                 VALUES (?, ?, 'CAMBIO_MODULO', 'Cambio de módulo', 50000, true)
                 """, laborDetail, tariffVersion);
+        UUID specificLaborDetail = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.tarifas_detalles
+                    (id, tarifa_version_id, codigo_trabajo, descripcion, tipo_equipo_id, importe, activo)
+                VALUES (?, ?, 'CAMBIO_MODULO', 'Cambio de módulo para celular', ?, 60000, true)
+                """, specificLaborDetail, tariffVersion, type);
         jdbc.update("""
                 INSERT INTO dimension_tech.productos
                     (id, sku, nombre, categoria_id, tipo_producto, unidad_medida, controla_stock,
@@ -1511,25 +1518,38 @@ class AuthServiceIntegrationTest {
                         false, false, 20000, 'ARS', 40000, 'ARS', 1, 'ACTIVO', now(), now())
                 """, product, UUID.randomUUID());
 
-        var command = new ar.com.dimensiontech.gestion.budgets.BudgetService.CreateBudget(
+        var genericCommand = new ar.com.dimensiontech.gestion.budgets.BudgetService.CreateBudget(
                 tariffVersion,
                 List.of(
                         new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
                                 "REPUESTO", product, null, java.math.BigDecimal.valueOf(2)),
                         new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
                                 "MANO_OBRA", null, laborDetail, java.math.BigDecimal.ONE)),
+                null, "No debe aceptar tarifa genérica si hay una específica");
+        assertThrows(ResponseStatusException.class, () -> budgets.createVersionForCurrentTariff(
+                adminSession, orderId, tariff, genericCommand.lines(), genericCommand.validUntil(), genericCommand.conditions()));
+
+        var command = new ar.com.dimensiontech.gestion.budgets.BudgetService.CreateBudget(
+                tariffVersion,
+                List.of(
+                        new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
+                                "REPUESTO", product, null, java.math.BigDecimal.valueOf(2)),
+                        new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
+                                "MANO_OBRA", null, specificLaborDetail, java.math.BigDecimal.ONE)),
                 null, "Presupuesto de prueba");
-        var first = budgets.createVersion(adminSession, orderId, command);
+        var first = budgets.createVersionForCurrentTariff(
+                adminSession, orderId, tariff, command.lines(), command.validUntil(), command.conditions());
         assertEquals(1, first.version());
         assertEquals(new java.math.BigDecimal("80000.00"), first.partsSubtotal());
-        assertEquals(new java.math.BigDecimal("50000.00"), first.laborSubtotal());
-        assertEquals(new java.math.BigDecimal("130000.00"), first.total());
+        assertEquals(new java.math.BigDecimal("60000.00"), first.laborSubtotal());
+        assertEquals(new java.math.BigDecimal("140000.00"), first.total());
         assertEquals(2, first.lines().size());
 
         budgets.authorizeVersion(adminSession, first.id(), first.versionId(), true, "MOSTRADOR");
         assertEquals("AUTORIZADO", budgets.getCurrent(adminSession, orderId).status());
 
-        var second = budgets.createVersion(adminSession, orderId, command);
+        var second = budgets.createVersionForCurrentTariff(
+                adminSession, orderId, tariff, command.lines(), command.validUntil(), command.conditions());
         assertEquals(2, second.version());
         assertEquals("PENDIENTE", second.status());
         assertThrows(ResponseStatusException.class,
@@ -1540,6 +1560,72 @@ class AuthServiceIntegrationTest {
                 "SELECT count(*) FROM dimension_tech.presupuesto_detalles WHERE presupuesto_version_id = ?",
                 Integer.class, first.versionId());
         assertEquals(2, oldVersionLines);
+    }
+
+    @Test
+    void tariffCatalogIsInitializedVersionedAuditedAndUsesOnlyCurrentPrices() {
+        var catalog = tariffs.initializeCatalog(adminSession);
+        assertEquals(4, catalog.size());
+        assertEquals("TALLER_LOCAL", catalog.stream().filter(
+                ar.com.dimensiontech.gestion.budgets.TariffService.TariffView::defaultTariff)
+                .findFirst().orElseThrow().code());
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.tarifas WHERE es_predeterminada = true", Integer.class));
+        tariffs.initializeCatalog(adminSession);
+        assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.tarifas", Integer.class));
+
+        UUID workshopTariff = jdbc.queryForObject(
+                "SELECT id FROM dimension_tech.tarifas WHERE codigo = 'TALLER_LOCAL'", UUID.class);
+        var first = tariffs.createVersion(adminSession, workshopTariff,
+                new ar.com.dimensiontech.gestion.budgets.TariffService.CreateTariffVersion(
+                        "ARS", "IMPORTE_DIRECTO", java.time.Instant.now().minusSeconds(60),
+                        "Carga inicial de prueba",
+                        List.of(new ar.com.dimensiontech.gestion.budgets.TariffService.TariffDetailInput(
+                                "CAMBIO_MODULO", "Cambio de módulo", null, null, null,
+                                new java.math.BigDecimal("50000.00")))));
+        assertEquals(new java.math.BigDecimal("50000.00"), first.details().get(0).amount());
+        assertEquals(first.id(), tariffs.resolveCurrentVersion(null));
+        assertEquals("ARS", first.currency());
+
+        var futureStart = java.time.Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        var second = tariffs.createVersion(adminSession, workshopTariff,
+                new ar.com.dimensiontech.gestion.budgets.TariffService.CreateTariffVersion(
+                        "ARS", "IMPORTE_DIRECTO", futureStart, "Actualización programada",
+                        List.of(new ar.com.dimensiontech.gestion.budgets.TariffService.TariffDetailInput(
+                                "CAMBIO_MODULO", "Cambio de módulo", null, null, null,
+                                new java.math.BigDecimal("55000.00")))));
+        assertEquals(futureStart, second.effectiveFrom());
+        assertEquals(futureStart, jdbc.queryForObject(
+                "SELECT vigente_hasta FROM dimension_tech.tarifas_versiones WHERE id = ?",
+                java.sql.Timestamp.class, first.id()).toInstant());
+        assertEquals(first.id(), tariffs.resolveCurrentVersion(workshopTariff));
+        assertEquals(2, tariffs.listVersions(adminSession, workshopTariff).size());
+
+        UUID branch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'TAR', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        UUID permission = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'presupuestos.crear', 'PRESUPUESTOS', 'CREAR', 'PRESUPUESTO')",
+                permission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                UUID.randomUUID(), adminRole, permission);
+        var visible = tariffs.listCatalog(adminSession, branch);
+        assertEquals(4, visible.size());
+        var currentWorkshop = visible.stream().filter(t -> t.id().equals(workshopTariff))
+                .findFirst().orElseThrow().currentVersion();
+        assertEquals(first.id(), currentWorkshop.id());
+        assertEquals(new java.math.BigDecimal("50000.00"), currentWorkshop.details().get(0).amount());
+
+        assertNotNull(jdbc.queryForObject("""
+                SELECT datos_despues FROM dimension_tech.auditoria_eventos
+                 WHERE accion = 'VERSION_TARIFARIA_CREADA' AND entidad_id = ?
+                 ORDER BY ocurrido_en DESC LIMIT 1
+                """, String.class, workshopTariff));
+        assertThrows(ResponseStatusException.class, () -> tariffs.createVersion(adminSession, workshopTariff,
+                new ar.com.dimensiontech.gestion.budgets.TariffService.CreateTariffVersion(
+                        "ARS", "PORCENTAJE", java.time.Instant.now().plusSeconds(7200), "Fórmula no habilitada",
+                        List.of(new ar.com.dimensiontech.gestion.budgets.TariffService.TariffDetailInput(
+                                "FRP", "Liberación FRP", null, null, null,
+                                new java.math.BigDecimal("1000.00"))))));
     }
 
     @Test

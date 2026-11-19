@@ -37,6 +37,18 @@ public class BudgetController {
                         request.validUntil(), request.conditions()));
     }
 
+    @PostMapping("/orders/{orderId}/budgets/versions/current")
+    @ResponseStatus(HttpStatus.CREATED)
+    public BudgetService.Budget createVersionForCurrentTariff(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId, @Valid @RequestBody CreateCurrentBudgetRequest request) {
+        List<BudgetService.BudgetLine> lines = request.lines().stream()
+                .map(line -> new BudgetService.BudgetLine(line.type(), line.productId(),
+                        line.tariffDetailId(), line.quantity())).toList();
+        return budgets.createVersionForCurrentTariff(auth.authenticate(bearer(authorization)), orderId,
+                request.tariffId(), lines, request.validUntil(), request.conditions());
+    }
+
     @PostMapping("/budgets/{budgetId}/versions/{versionId}/authorization")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void authorize(
@@ -60,6 +72,9 @@ public class BudgetController {
     }
 
     public record CreateBudgetRequest(@NotNull UUID tariffVersionId,
+                                      @NotEmpty List<@Valid BudgetLineRequest> lines,
+                                      Instant validUntil, String conditions) {}
+    public record CreateCurrentBudgetRequest(UUID tariffId,
                                       @NotEmpty List<@Valid BudgetLineRequest> lines,
                                       Instant validUntil, String conditions) {}
     public record BudgetLineRequest(@NotBlank @Size(max = 20) String type, UUID productId,
