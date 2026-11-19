@@ -61,6 +61,7 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         Text("Alta y consulta en el backend central.", color = Color(0xFF718096))
+        if (permissions.contains("clientes.crear") || editingCustomerId != null) {
         Text(if (editingCustomerId == null) "Registrar cliente" else "Editar cliente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         Field("Nombre", first) { first = it }
         Field("Apellido", last) { last = it }
@@ -82,6 +83,7 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                 finally { busy = false }
             }
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingCustomerId == null) "Guardar cliente" else "Guardar cambios") }
+        }
         Notice(message, error)
         Text("Clientes registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         rows.forEach { item ->
@@ -120,6 +122,7 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
             Text("Equipos", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
+        if (permissions.contains("equipos.crear") || editingEquipmentId != null) {
         Text(if (editingEquipmentId == null) "Registrar dispositivo" else "Editar dispositivo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         catalog?.let { data ->
             DropdownField("Tipo de equipo", data.types.map { it.id to it.name }, typeId) { typeId = it }
@@ -144,6 +147,7 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
                 finally { busy = false }
             }
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingEquipmentId == null) "Guardar equipo" else "Guardar cambios") }
+        }
         Notice(message, error)
         Text("Equipos registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         rows.forEach { item ->
