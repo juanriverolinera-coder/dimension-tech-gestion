@@ -61,7 +61,7 @@ describe("puesto de taller técnico", () => {
 
     renderPage(["intervenciones.ver"]);
 
-    expect(await screen.findByText("Crear intervención")).toBeInTheDocument();
+    expect(await screen.findByText("Crear intervención", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByLabelText("Descripción del trabajo *")).toBeInTheDocument();
   });
 });
