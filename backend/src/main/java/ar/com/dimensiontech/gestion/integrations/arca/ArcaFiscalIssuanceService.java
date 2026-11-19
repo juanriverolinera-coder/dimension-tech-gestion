@@ -99,7 +99,7 @@ public class ArcaFiscalIssuanceService {
             validateProviderResponse(coordinates, response);
             if ("A".equalsIgnoreCase(response.result()) && response.cae() != null
                     && response.cae().matches("[0-9]{14}") && response.caeDueDate() != null) {
-                persistProviderResult(fiscalDocumentId, response);
+                persistProviderResult(fiscalDocumentId, response, claim);
             } else if ("R".equalsIgnoreCase(response.result()) && (response.cae() == null || response.cae().isBlank())) {
                 persistProviderResult(fiscalDocumentId, response);
             } else {
@@ -110,13 +110,13 @@ public class ArcaFiscalIssuanceService {
                     throw new IllegalStateException("ARCA devolvió coordenadas distintas al conciliar");
                 }
                 if (last.number() < coordinates.number() && reconciliationGraceElapsed(fiscalDocumentId)) {
-                    markNotAuthorized(fiscalDocumentId, response);
+                    markNotAuthorized(fiscalDocumentId, response, claim);
                 } else {
-                    recordConsultation(fiscalDocumentId, response);
+                    recordConsultation(fiscalDocumentId, response, claim);
                 }
             }
         } catch (RuntimeException ex) {
-            scheduleRecoveryRetry(fiscalDocumentId, safeError(ex));
+            scheduleRecoveryRetry(fiscalDocumentId, claim, safeError(ex));
         }
         return findById(fiscalDocumentId);
     }
@@ -354,6 +354,10 @@ public class ArcaFiscalIssuanceService {
     }
 
     private void persistProviderResult(UUID id, AuthorizationResult response) {
+        persistProviderResult(id, response, null);
+    }
+
+    private void persistProviderResult(UUID id, AuthorizationResult response, UUID recoveryClaim) {
         FiscalCoordinates expected = coordinates(id);
         validateProviderResponse(expected, response);
         boolean approved = "A".equalsIgnoreCase(response.result())
@@ -362,6 +366,7 @@ public class ArcaFiscalIssuanceService {
         boolean rejected = "R".equalsIgnoreCase(response.result()) && (response.cae() == null || response.cae().isBlank());
         String state = approved ? "AUTORIZADO" : rejected ? "RECHAZADO" : "INCIERTA";
         transactions.executeWithoutResult(tx -> {
+            if (recoveryClaim != null && !lockRecoveryClaim(id, recoveryClaim)) return;
             jdbc.update("""
                     UPDATE dimension_tech.comprobantes_fiscales
                        SET estado = ?, ultimo_estado_arca = ?, cae = ?, cae_vencimiento = ?,
@@ -456,8 +461,9 @@ public class ArcaFiscalIssuanceService {
                 .isAfter(java.time.OffsetDateTime.now());
     }
 
-    private void markNotAuthorized(UUID id, AuthorizationResult response) {
+    private void markNotAuthorized(UUID id, AuthorizationResult response, UUID recoveryClaim) {
         transactions.executeWithoutResult(tx -> {
+            if (!lockRecoveryClaim(id, recoveryClaim)) return;
             jdbc.update("""
                     UPDATE dimension_tech.comprobantes_fiscales
                        SET estado = 'NO_AUTORIZADO', ultimo_estado_arca = 'NO_AUTORIZADO',
@@ -508,8 +514,9 @@ public class ArcaFiscalIssuanceService {
         });
     }
 
-    private void recordConsultation(UUID id, AuthorizationResult response) {
+    private void recordConsultation(UUID id, AuthorizationResult response, UUID recoveryClaim) {
         transactions.executeWithoutResult(tx -> {
+            if (!lockRecoveryClaim(id, recoveryClaim)) return;
             jdbc.update("""
                 UPDATE dimension_tech.solicitudes_fiscales
                    SET resultado_consulta = ?, response_saneada = jsonb_build_object(
@@ -552,15 +559,23 @@ public class ArcaFiscalIssuanceService {
         });
     }
 
-    private void scheduleRecoveryRetry(UUID id, String error) {
+    private void scheduleRecoveryRetry(UUID id, UUID recoveryClaim, String error) {
         transactions.executeWithoutResult(tx -> jdbc.update("""
                 UPDATE dimension_tech.arca_recuperaciones
                    SET estado = 'PENDIENTE', lease_token = NULL, lease_hasta = NULL,
                        ultimo_error = ?, proximo_intento_en = now() +
                            make_interval(secs => LEAST(1800, 30 * power(2, LEAST(intentos, 6)))::integer),
                        actualizado_en = now()
-                 WHERE comprobante_fiscal_id = ?
-                """, error, id));
+                 WHERE comprobante_fiscal_id = ? AND lease_token = ?
+                """, error, id, recoveryClaim));
+    }
+
+    private boolean lockRecoveryClaim(UUID id, UUID recoveryClaim) {
+        List<UUID> owners = jdbc.query("""
+                SELECT lease_token FROM dimension_tech.arca_recuperaciones
+                 WHERE comprobante_fiscal_id = ? FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), id);
+        return !owners.isEmpty() && recoveryClaim.equals(owners.get(0));
     }
 
     private void validateProviderResponse(FiscalCoordinates expected, AuthorizationResult response) {
