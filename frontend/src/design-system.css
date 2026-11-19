@@ -64,3 +64,15 @@ form button:hover,.search-controls button:hover,.customer-form button:hover,.pri
 button:disabled{cursor:not-allowed;opacity:.55}
 @media(max-width:850px){.workspace-page{width:auto;margin:20px 18px 32px}.data-panel{padding:16px}}
 @media(max-width:520px){.workspace-page{margin:16px 12px 28px}.workspace-heading{gap:12px}.data-panel-heading{gap:8px}.sale-summary{grid-template-columns:1fr}}
+
+/* Experiencia diferenciada por puesto */
+.sidebar-workstation{margin:0 10px 14px;padding:10px 11px;border:1px solid #29476d;border-radius:8px;background:#142e50;color:#f4f8ff;font-size:12px;font-weight:700}
+.welcome{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:24px}
+.welcome .eyebrow,.welcome h1,.welcome>.muted{grid-column:1}
+.workstation-switch-label{grid-column:2;grid-row:1;align-self:end;margin-bottom:6px;color:#5d6c80;font-size:11px;font-weight:700}
+.workstation-switch{grid-column:2;grid-row:2/4;min-width:230px;height:42px;padding:0 12px;border:1px solid #cfd9e6;border-radius:8px;background:#fff;color:#1c2e47;font:inherit;font-size:12px}
+.workstation-card-button{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.workstation-card-button:hover{border-color:#8eb7e8;box-shadow:0 8px 22px #1b5da014}
+.workstation-card-button:focus-visible,.workstation-switch:focus-visible{outline:3px solid #1769c233;outline-offset:2px}
+.workstation-picker-section{margin-top:30px}
+@media(max-width:850px){.welcome{grid-template-columns:1fr;row-gap:8px}.workstation-switch-label,.workstation-switch{grid-column:1;grid-row:auto}.workstation-switch{width:100%;min-width:0}.sidebar-workstation{display:none}}
