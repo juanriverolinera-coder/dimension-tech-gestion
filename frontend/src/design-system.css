@@ -76,3 +76,21 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .workstation-card-button:focus-visible,.workstation-switch:focus-visible{outline:3px solid #1769c233;outline-offset:2px}
 .workstation-picker-section{margin-top:30px}
 @media(max-width:850px){.welcome{grid-template-columns:1fr;row-gap:8px}.workstation-switch-label,.workstation-switch{grid-column:1;grid-row:auto}.workstation-switch{width:100%;min-width:0}.sidebar-workstation{display:none}}
+
+/* Comprobante de recepción: impresión aislada, sin controles internos. */
+.reception-detail{break-inside:avoid}
+.receipt-heading{display:flex;justify-content:space-between;gap:18px;align-items:center;border-bottom:2px solid #10243f;padding-bottom:12px;margin-bottom:16px}
+.receipt-heading h2{font-size:20px;margin:0}
+.receipt-signatures{margin-top:34px;padding-top:18px;border-top:1px solid #9aa8b8}
+.action-row{display:flex;gap:8px;flex-wrap:wrap}
+.reception-actions{display:grid;gap:22px;margin-top:22px}
+.reception-actions h3,.reception-detail h3{font-size:15px;margin:12px 0}
+@media print{
+  @page{size:A4;margin:14mm}
+  body *{visibility:hidden!important}
+  .reception-print,.reception-print *{visibility:visible!important}
+  .reception-print{position:absolute!important;inset:0 auto auto 0!important;width:100%!important;color:#111!important;background:#fff!important;font-size:10pt!important}
+  .reception-print h2{font-size:16pt!important}
+  .reception-print h3{font-size:11pt!important;margin-top:14pt!important}
+  .reception-print p,.reception-print li{line-height:1.45!important}
+}
