@@ -578,6 +578,7 @@ class AuthServiceIntegrationTest {
                     dispositivo_id UUID,
                     creada_en TIMESTAMPTZ NOT NULL,
                     expira_en TIMESTAMPTZ NOT NULL,
+                    ultima_actividad_en TIMESTAMPTZ NOT NULL,
                     revocada_en TIMESTAMPTZ,
                     ip_hash BYTEA,
                     motivo_revocacion VARCHAR(32)
@@ -631,6 +632,52 @@ class AuthServiceIntegrationTest {
                 """, UUID.randomUUID(), adminUser, adminRole, adminUser);
         AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
         adminSession = auth.authenticate(login.accessToken());
+    }
+
+    @Test
+    void activeRequestsRefreshSessionActivity() {
+        AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
+        jdbc.update("UPDATE dimension_tech.sesiones SET ultima_actividad_en = now() - INTERVAL '5 minutes' WHERE id = ?",
+                login.sessionId());
+        java.time.Instant before = jdbc.queryForObject(
+                "SELECT ultima_actividad_en FROM dimension_tech.sesiones WHERE id = ?",
+                java.sql.Timestamp.class, login.sessionId()).toInstant();
+        assertDoesNotThrow(() -> auth.authenticate(login.accessToken()));
+        java.time.Instant after = jdbc.queryForObject(
+                "SELECT ultima_actividad_en FROM dimension_tech.sesiones WHERE id = ?",
+                java.sql.Timestamp.class, login.sessionId()).toInstant();
+        assertTrue(after.isAfter(before));
+    }
+
+    @Test
+    void sessionIsRevokedAfterSixtyMinutesOfInactivityIncludingAdministrator() {
+        AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
+        jdbc.update("UPDATE dimension_tech.sesiones SET ultima_actividad_en = now() - INTERVAL '61 minutes' WHERE id = ?",
+                login.sessionId());
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(login.accessToken()));
+        assertEquals("INACTIVIDAD", jdbc.queryForObject(
+                "SELECT motivo_revocacion FROM dimension_tech.sesiones WHERE id = ?",
+                String.class, login.sessionId()));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.auditoria_eventos
+                 WHERE accion = 'SESION_EXPIRADA' AND entidad_id = ? AND motivo = 'INACTIVIDAD'
+                """, Integer.class, login.sessionId()));
+    }
+
+    @Test
+    void sessionIsRevokedAfterTwelveHoursEvenWhenRecentlyActive() {
+        AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET creada_en = now() - INTERVAL '13 hours',
+                       expira_en = now() + INTERVAL '1 hour',
+                       ultima_actividad_en = now()
+                 WHERE id = ?
+                """, login.sessionId());
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(login.accessToken()));
+        assertEquals("DURACION_MAXIMA", jdbc.queryForObject(
+                "SELECT motivo_revocacion FROM dimension_tech.sesiones WHERE id = ?",
+                String.class, login.sessionId()));
     }
 
     private record TreasuryFixture(UUID branchId, UUID boxId, UUID sessionId,
