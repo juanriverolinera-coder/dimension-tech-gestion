@@ -22,6 +22,33 @@ public class InterventionService {
         this.auth = auth;
     }
 
+    @Transactional(readOnly = true)
+    public List<Intervention> listByOrder(SessionUser actor, UUID orderId) {
+        OrderScope order = loadOrder(orderId);
+        auth.requirePermission(actor, "intervenciones.ver", order.branchId());
+        List<UUID> ids = jdbc.query("""
+                SELECT id FROM dimension_tech.orden_intervenciones
+                 WHERE orden_id = ? ORDER BY creado_en DESC, id
+                """, (rs, row) -> rs.getObject(1, UUID.class), orderId);
+        return ids.stream().map(this::getInternal).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<EmployeeOption> employeeCatalog(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "intervenciones.asignar", branchId);
+        return jdbc.query("""
+                SELECT DISTINCT e.id, e.legajo, p.nombres, p.apellidos
+                  FROM dimension_tech.empleados e
+                  JOIN dimension_tech.personas p ON p.id = e.persona_id
+                  JOIN dimension_tech.asignaciones_laborales al ON al.empleado_id = e.id
+                 WHERE e.fecha_egreso IS NULL AND upper(e.estado_laboral) = 'ACTIVO'
+                   AND al.sucursal_id = ? AND al.vigente_desde <= current_date
+                   AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= current_date)
+                 ORDER BY p.apellidos, p.nombres
+                """, (rs, row) -> new EmployeeOption(rs.getObject("id", UUID.class),
+                rs.getString("legajo"), rs.getString("nombres"), rs.getString("apellidos")), branchId);
+    }
+
     @Transactional
     public Intervention create(SessionUser actor, UUID orderId, CreateIntervention command) {
         if (command == null || blank(command.type()) || blank(command.description())) {
@@ -225,7 +252,8 @@ public class InterventionService {
 
     private record OrderScope(UUID branchId, boolean finalState) {}
     private record InterventionScope(UUID orderId, String state, UUID branchId) {}
-    public record EmployeeOption(UUID id, String employeeNumber, String firstName, String lastName) {}\n    public record CreateIntervention(String type, String description, String priority,
+    public record EmployeeOption(UUID id, String employeeNumber, String firstName, String lastName) {}\n    public record EmployeeOption(UUID id, String employeeNumber, String firstName, String lastName) {}
+    public record CreateIntervention(String type, String description, String priority,
                                      Instant estimatedStart, Instant estimatedEnd) {}
     public record Intervention(UUID id, UUID orderId, String type, String description,
                                String state, String priority, Instant startedAt, Instant completedAt) {}
