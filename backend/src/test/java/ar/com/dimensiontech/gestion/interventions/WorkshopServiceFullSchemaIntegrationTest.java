@@ -63,6 +63,8 @@ class WorkshopServiceFullSchemaIntegrationTest {
             var control = quality.create(actor, f.orderId(), intervention.id());
             assertEquals("PENDIENTE", control.result());
             assertEquals(1, control.results().size());
+            assertThrows(ResponseStatusException.class,
+                    () -> quality.create(actor, f.orderId(), intervention.id()));
             var result = control.results().get(0);
             quality.recordResult(actor, control.id(), result.id(),
                     new QualityService.RecordResult("APROBADO", "Prueba funcional correcta"));
@@ -70,8 +72,6 @@ class WorkshopServiceFullSchemaIntegrationTest {
             assertEquals("APROBADO", finalized.result());
             assertNotNull(finalized.finishedAt());
 
-            assertThrows(ResponseStatusException.class,
-                    () -> quality.create(actor, f.orderId(), intervention.id()));
             assertEquals("CI-RECIBIDA-" + f.tag(), jdbc.queryForObject("""
                     SELECT eo.codigo FROM dimension_tech.ordenes o
                     JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
