@@ -48,6 +48,7 @@ public class ReceptionEvidenceService {
                        o.prioridad, o.canal_ingreso, o.observaciones_generales,
                        eo.codigo AS estado_codigo, eo.nombre AS estado_nombre,
                        s.nombre AS sucursal_nombre,
+                       rp.nombres AS recibido_por_nombres, rp.apellidos AS recibido_por_apellidos,
                        p.nombres AS cliente_nombres, p.apellidos AS cliente_apellidos,
                        p.telefono_principal AS cliente_telefono, p.email_principal AS cliente_email,
                        b.nombre AS marca_nombre, COALESCE(m.nombre, e.fabricante_modelo_texto) AS modelo_nombre,
@@ -64,12 +65,15 @@ public class ReceptionEvidenceService {
                   JOIN dimension_tech.marcas b ON b.id = e.marca_id
                   LEFT JOIN dimension_tech.modelos m ON m.id = e.modelo_id
                   JOIN dimension_tech.orden_recepciones r ON r.orden_id = o.id
+                  JOIN dimension_tech.usuarios ru ON ru.id = r.recibido_por
+                  JOIN dimension_tech.personas rp ON rp.id = ru.persona_id
                  WHERE o.id = ?
                 """, (rs, row) -> new ReceptionHeader(
                 rs.getObject("id", UUID.class), rs.getString("numero_orden"),
                 rs.getTimestamp("fecha_recepcion").toInstant(), instant(rs.getTimestamp("fecha_prometida")),
                 rs.getString("prioridad"), rs.getString("canal_ingreso"), rs.getString("observaciones_generales"),
                 rs.getString("estado_codigo"), rs.getString("estado_nombre"), rs.getString("sucursal_nombre"),
+                rs.getString("recibido_por_nombres"), rs.getString("recibido_por_apellidos"),
                 rs.getString("cliente_nombres"), rs.getString("cliente_apellidos"),
                 rs.getString("cliente_telefono"), rs.getString("cliente_email"),
                 rs.getString("marca_nombre"), rs.getString("modelo_nombre"), rs.getString("color"),
@@ -317,8 +321,8 @@ public class ReceptionEvidenceService {
     public record StatusHistory(String statusCode, String statusName, String reason, Instant occurredAt) {}
     public record ReceptionHeader(UUID id, String number, Instant receivedAt, Instant promisedAt,
                                   String priority, String channel, String notes, String statusCode,
-                                  String statusName, String branchName, String customerFirstName,
-                                  String customerLastName, String customerPhone, String customerEmail,
+                                  String statusName, String branchName, String receivedByFirstName,
+                                  String receivedByLastName, String customerFirstName, String customerLastName, String customerPhone, String customerEmail,
                                   String brandName, String modelName, String color, String capacity,
                                   String serialNumber, String declaredFault, String declaredHistory,
                                   String accessories, boolean lockPatternDeclared, boolean diagnosticConsent,
