@@ -1,0 +1,167 @@
+import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ApiError, apiRequest } from "../../api/client";
+import { customers } from "../customers/customerApi";
+import { inventoryBranches, inventoryCatalog } from "../inventory/inventoryApi";
+
+type SaleLine = { id: string; productId: string; description: string; sku: string; quantity: number; price: number; subtotal: number };
+type Sale = { id: string; number: string; state: string; total: number; currency: string; lines: SaleLine[] };
+type CashSession = { id: string; boxId: string; posId: string; state: string; initialFund: number; currency: string; theoreticalCash: number };
+const money = (value: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(value);
+
+export function SalesCashPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+  const [section, setSection] = useState<"sales" | "cash">("sales");
+  const branchQuery = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
+  const branchId = branchQuery.data?.[0]?.id ?? "";
+  const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) });
+  const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => customers(100) });
+  const [customerId, setCustomerId] = useState("");
+  const [warehouseId, setWarehouseId] = useState("");
+  const [productId, setProductId] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const [cashSessionId, setCashSessionId] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [sale, setSale] = useState<Sale | null>(null);
+  const [saleLookupId, setSaleLookupId] = useState("");
+  const [refundDetailId, setRefundDetailId] = useState("");
+  const [refundQty, setRefundQty] = useState("1");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundType, setRefundType] = useState("EFECTIVO");
+  const [replacementProductId, setReplacementProductId] = useState("");
+  const [replacementQty, setReplacementQty] = useState("1");
+  const [boxId, setBoxId] = useState("");
+  const [posId, setPosId] = useState("");
+  const [initialFund, setInitialFund] = useState("0");
+  const [session, setSession] = useState<CashSession | null>(null);
+  const [movementAmount, setMovementAmount] = useState("");
+  const [movementDirection, setMovementDirection] = useState("entrada");
+  const [movementReason, setMovementReason] = useState("");
+  const [countedCash, setCountedCash] = useState("");
+  const [differenceReason, setDifferenceReason] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
+  const activeProduct = productId || catalog.data?.products[0]?.id || "";
+  const activeCustomer = customerId || customerQuery.data?.[0]?.id || "";
+  const activeMethod = paymentMethodId;
+
+  async function run<T>(action: () => Promise<T>, success: string): Promise<T | undefined> {
+    setBusy(true); setError(""); setMessage("");
+    try { const result = await action(); setMessage(success); return result; }
+    catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo completar la operación."); return undefined; }
+    finally { setBusy(false); }
+  }
+
+  async function createSale(event: FormEvent) {
+    event.preventDefault();
+    const result = await run(() => apiRequest<Sale>("/sales", { method: "POST", body: JSON.stringify({
+      cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer, paymentMethodId: activeMethod || null,
+      idempotencyKey: crypto.randomUUID(), lines: [{ productId: activeProduct, quantity: Number(quantity) }],
+      payments: [{ paymentMethodId: activeMethod, amount: Number(paymentAmount) }]
+    }) }), "Venta registrada. El servidor confirmó stock y cobro.");
+    if (result) { setSale(result); setSaleLookupId(result.id); }
+  }
+
+  async function loadSale(event: FormEvent) {
+    event.preventDefault();
+    const result = await run(() => apiRequest<Sale>(`/sales/${saleLookupId.trim()}`), "Venta consultada.");
+    if (result) setSale(result);
+  }
+
+  async function refund(event: FormEvent) {
+    event.preventDefault();
+    if (!sale) return;
+    await run(() => apiRequest(`/sales/${sale.id}/returns`, { method: "POST", body: JSON.stringify({
+      refundType, reason: refundReason, idempotencyKey: crypto.randomUUID(), cashSessionId: cashSessionId || null,
+      lines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "APTO" }]
+    }) }), "Devolución registrada con trazabilidad de stock y reintegro.");
+  }
+
+  async function exchange(event: FormEvent) {
+    event.preventDefault();
+    if (!sale) return;
+    await run(() => apiRequest(`/sales/${sale.id}/exchanges`, { method: "POST", body: JSON.stringify({
+      cashSessionId, warehouseId: activeWarehouse, reason: refundReason, idempotencyKey: crypto.randomUUID(),
+      returnLines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "APTO" }],
+      replacementLines: [{ productId: replacementProductId, quantity: Number(replacementQty) }],
+      payments: []
+    }) }), "Cambio registrado. El servidor calculó la compensación.");
+  }
+
+  async function openCash(event: FormEvent) {
+    event.preventDefault();
+    const result = await run(() => apiRequest<CashSession>("/cash/sessions", { method: "POST", body: JSON.stringify({ boxId, posId, initialFund: Number(initialFund) }) }), "Sesión de caja abierta.");
+    if (result) { setSession(result); setCashSessionId(result.id); }
+  }
+
+  async function loadCash(event: FormEvent) {
+    event.preventDefault();
+    const result = await run(() => apiRequest<CashSession>(`/cash/sessions/${cashSessionId.trim()}`), "Sesión de caja consultada.");
+    if (result) setSession(result);
+  }
+
+  async function cashMovement(event: FormEvent) {
+    event.preventDefault();
+    if (!session) return;
+    await run(() => apiRequest(`/cash/sessions/${session.id}/movements`, { method: "POST", body: JSON.stringify({
+      amount: Number(movementAmount), direction: movementDirection, reason: movementReason, idempotencyKey: crypto.randomUUID()
+    }) }), "Movimiento de caja registrado.");
+    const refreshed = await apiRequest<CashSession>(`/cash/sessions/${session.id}`).catch(() => null);
+    if (refreshed) setSession(refreshed);
+  }
+
+  async function closeCash(event: FormEvent) {
+    event.preventDefault();
+    if (!session) return;
+    const result = await run(() => apiRequest<CashSession>(`/cash/sessions/${session.id}/close`, { method: "POST", body: JSON.stringify({
+      countedCash: Number(countedCash), differenceReason: differenceReason || null
+    }) }), "Cierre de caja realizado.");
+    if (result) setSession(result);
+  }
+
+  return <section className="workspace-page">
+    <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · MOSTRADOR</p><h1>Ventas y caja</h1><p className="muted">Ventas, cobros, devoluciones, cambios, movimientos y cierres con validación central.</p></div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
+    <div className="module-tabs"><button className={section === "sales" ? "tab active" : "tab"} onClick={() => setSection("sales")}>Ventas, cobros y cambios</button><button className={section === "cash" ? "tab active" : "tab"} onClick={() => setSection("cash")}>Caja y cierres</button></div>
+    {section === "sales" && <>
+      {permissions.includes("ventas.crear") && <div className="data-panel"><h2>Nueva venta</h2><p className="muted">La venta se confirma en una única operación transaccional. Cada intento usa una clave de idempotencia nueva.</p>
+        <form className="customer-form" onSubmit={createSale}>
+          <div className="form-grid">
+            <div><label>Sesión de caja (ID)</label><input required value={cashSessionId} onChange={e => setCashSessionId(e.target.value)} placeholder="UUID de sesión abierta"/></div>
+            <div><label>Cliente</label><select value={activeCustomer} onChange={e => setCustomerId(e.target.value)}><option value="">Seleccionar cliente</option>{customerQuery.data?.map(c => <option key={c.id} value={c.id}>{c.lastName}, {c.firstName} · {c.code}</option>)}</select></div>
+            <div><label>Depósito</label><select value={activeWarehouse} onChange={e => setWarehouseId(e.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map(w => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
+            <div><label>Producto</label><select value={activeProduct} onChange={e => setProductId(e.target.value)}><option value="">Seleccionar producto</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name} · {p.salePrice ?? "Sin precio"}</option>)}</select></div>
+            <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" required value={quantity} onChange={e => setQuantity(e.target.value)}/></div>
+            <div><label>Medio de pago (ID)</label><input required value={paymentMethodId} onChange={e => setPaymentMethodId(e.target.value)} placeholder="UUID del medio de pago"/></div>
+            <div><label>Importe cobrado</label><input type="number" min="0.01" step="0.01" required value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div>
+          </div>
+          <button disabled={busy || !cashSessionId || !activeCustomer || !activeWarehouse || !activeProduct || !activeMethod || Number(quantity) <= 0 || Number(paymentAmount) <= 0}>Confirmar venta y cobro</button>
+        </form>
+      </div>}
+      <div className="data-panel"><h2>Consultar venta</h2><form className="search-controls" onSubmit={loadSale}><input required value={saleLookupId} onChange={e => setSaleLookupId(e.target.value)} placeholder="UUID de venta"/><button disabled={busy}>Consultar</button></form>
+        {sale && <><div className="sale-summary"><div><small>Comprobante interno</small><strong>{sale.number}</strong></div><div><small>Estado</small><strong>{sale.state}</strong></div><div><small>Total</small><strong>{money(sale.total, sale.currency)}</strong></div></div>
+          <div className="table-scroll"><table className="data-table"><thead><tr><th>Artículo</th><th>SKU</th><th>Cantidad</th><th>Subtotal</th><th>ID detalle</th></tr></thead><tbody>{sale.lines.map(line => <tr key={line.id}><td>{line.description}</td><td>{line.sku}</td><td>{line.quantity}</td><td>{money(line.subtotal, sale.currency)}</td><td><code>{line.id}</code></td></tr>)}</tbody></table></div>
+          {(permissions.includes("ventas.devolver") || permissions.includes("ventas.cambiar")) && <div className="form-grid return-grid">
+            <div><label>Detalle a devolver / cambiar</label><select value={refundDetailId} onChange={e => setRefundDetailId(e.target.value)}><option value="">Seleccionar artículo</option>{sale.lines.map(line => <option key={line.id} value={line.id}>{line.description} · {line.id}</option>)}</select></div>
+            <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" value={refundQty} onChange={e => setRefundQty(e.target.value)}/></div>
+            <div><label>Motivo</label><input value={refundReason} onChange={e => setRefundReason(e.target.value)} required/></div>
+            <div><label>Tipo de reintegro</label><select value={refundType} onChange={e => setRefundType(e.target.value)}><option value="EFECTIVO">Efectivo</option><option value="MEDIO_ORIGINAL">Medio original</option><option value="SALDO_FAVOR">Saldo a favor</option></select></div>
+            {permissions.includes("ventas.devolver") && <button disabled={busy || !refundDetailId || !refundReason.trim()} onClick={e => { e.preventDefault(); void refund(e); }}>Registrar devolución</button>}
+            {permissions.includes("ventas.cambiar") && <><div><label>Producto de reemplazo</label><select value={replacementProductId} onChange={e => setReplacementProductId(e.target.value)}><option value="">Seleccionar reemplazo</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div><div><label>Cantidad de reemplazo</label><input type="number" min="0.0001" step="0.0001" value={replacementQty} onChange={e => setReplacementQty(e.target.value)}/></div><button className="button-secondary" disabled={busy || !refundDetailId || !replacementProductId || !refundReason.trim()} onClick={e => { e.preventDefault(); void exchange(e); }}>Registrar cambio</button></>}
+          </div>}
+        </>}
+      </div>
+    </>}
+    {section === "cash" && <>
+      {permissions.includes("caja.abrir") && <div className="data-panel"><h2>Abrir sesión de caja</h2><p className="muted">El catálogo de cajas y puestos aún no está expuesto por la API; ingresá los identificadores asignados por administración.</p><form className="customer-form" onSubmit={openCash}><div className="form-grid"><div><label>ID de caja</label><input required value={boxId} onChange={e => setBoxId(e.target.value)}/></div><div><label>ID de puesto POS</label><input required value={posId} onChange={e => setPosId(e.target.value)}/></div><div><label>Fondo inicial</label><input type="number" min="0" step="0.01" required value={initialFund} onChange={e => setInitialFund(e.target.value)}/></div></div><button disabled={busy}>Abrir caja</button></form></div>}
+      <div className="data-panel"><h2>Sesión activa</h2><form className="search-controls" onSubmit={loadCash}><input required value={cashSessionId} onChange={e => setCashSessionId(e.target.value)} placeholder="UUID de sesión"/><button disabled={busy}>Consultar sesión</button></form>
+        {session && <><div className="sale-summary"><div><small>Estado</small><strong>{session.state}</strong></div><div><small>Fondo inicial</small><strong>{money(session.initialFund, session.currency)}</strong></div><div><small>Saldo teórico</small><strong>{money(session.theoreticalCash, session.currency)}</strong></div></div>
+          {session.state === "ABIERTA" && permissions.includes("caja.movimiento") && <form className="customer-form" onSubmit={cashMovement}><h3>Movimiento manual</h3><div className="form-grid"><div><label>Sentido</label><select value={movementDirection} onChange={e => setMovementDirection(e.target.value)}><option value="entrada">Entrada</option><option value="salida">Salida</option></select></div><div><label>Importe</label><input type="number" min="0.01" step="0.01" required value={movementAmount} onChange={e => setMovementAmount(e.target.value)}/></div><div className="form-span"><label>Motivo obligatorio</label><input required value={movementReason} onChange={e => setMovementReason(e.target.value)}/></div></div><button disabled={busy}>Registrar movimiento</button></form>}
+          {session.state === "ABIERTA" && permissions.includes("caja.cerrar") && <form className="customer-form" onSubmit={closeCash}><h3>Cierre y arqueo</h3><div className="form-grid"><div><label>Efectivo contado</label><input type="number" min="0" step="0.01" required value={countedCash} onChange={e => setCountedCash(e.target.value)}/></div><div><label>Motivo de diferencia (si existe)</label><input value={differenceReason} onChange={e => setDifferenceReason(e.target.value)}/></div></div><p className="field-hint">La API actual permite declarar efectivo contado. Para arqueo por todos los medios de pago hace falta incorporar el catálogo y el detalle de recuento.</p><button disabled={busy}>Cerrar sesión</button></form>}
+        </>}
+      </div>
+    </>}
+    {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}
+  </section>;
+}
