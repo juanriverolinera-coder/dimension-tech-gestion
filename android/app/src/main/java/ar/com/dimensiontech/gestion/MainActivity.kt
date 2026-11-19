@@ -32,12 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ar.com.dimensiontech.gestion.data.remote.NetworkModule
-import ar.com.dimensiontech.gestion.data.remote.OperationsApi
+import ar.com.dimensiontech.gestion.data.remote.OperationsApi\nimport ar.com.dimensiontech.gestion.data.remote.FinanceApi
 import ar.com.dimensiontech.gestion.ui.CustomerScreen
 import ar.com.dimensiontech.gestion.ui.EquipmentScreen
 import ar.com.dimensiontech.gestion.ui.OrderIntakeScreen
 import ar.com.dimensiontech.gestion.ui.WorkshopScreen
-import ar.com.dimensiontech.gestion.ui.InventoryScreen
+import ar.com.dimensiontech.gestion.ui.InventoryScreen\nimport ar.com.dimensiontech.gestion.ui.FinanceScreen
 import ar.com.dimensiontech.gestion.data.repository.AuthRepository
 import ar.com.dimensiontech.gestion.data.session.TokenStore
 import ar.com.dimensiontech.gestion.ui.AuthUiState
@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
-                    AuthApplication(authViewModel, NetworkModule.operationsApi(tokenStore))
+                    AuthApplication(authViewModel, NetworkModule.operationsApi(tokenStore), NetworkModule.financeApi(tokenStore))
                 }
             }
         }
@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AuthApplication(viewModel: AuthViewModel, operationsApi: OperationsApi) {
+private fun AuthApplication(viewModel: AuthViewModel, operationsApi: OperationsApi, financeApi: FinanceApi) {
     val state by viewModel.state.collectAsState()
     when (val current = state) {
         AuthUiState.Loading -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center) {
@@ -76,7 +76,7 @@ private fun AuthApplication(viewModel: AuthViewModel, operationsApi: OperationsA
             onSubmit = { old, next -> viewModel.changePassword(current.email, old, next) },
             onLogout = viewModel::logout
         )
-        is AuthUiState.SignedIn -> Dashboard(current.email, current.permissions, operationsApi, viewModel::logout)
+        is AuthUiState.SignedIn -> Dashboard(current.email, current.permissions, operationsApi, financeApi, viewModel::logout)
     }
 }
 
@@ -130,11 +130,11 @@ private val modules = listOf(
     Module("Inventario", "Repuestos y movimientos", "inventario.ver"),
     Module("Compras y proveedores", "Facturas y cuentas por pagar", "compras.ver"),
     Module("Ventas", "Ventas y devoluciones", "ventas.ver"),
-    Module("Caja y cobros", "Operaciones y cierres de caja", "caja.ver")
+    Module("Caja y cobros", "Operaciones y cierres de caja", "caja.ver"),\n    Module("Tesorería", "Transferencias y conciliaciones", "compras.ver")
 )
 
 @Composable
-private fun Dashboard(email: String, permissions: List<String>, api: OperationsApi, onLogout: () -> Unit) {
+private fun Dashboard(email: String, permissions: List<String>, api: OperationsApi, financeApi: FinanceApi, onLogout: () -> Unit) {
     var activeScreen by remember { mutableStateOf<String?>(null) }
     val visible = modules.filter { it.permission in permissions || "*" in permissions }
     when (activeScreen) {
@@ -142,7 +142,7 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
         "Equipos" -> EquipmentScreen(api, permissions, onBack = { activeScreen = null })
         "Recepción y órdenes" -> OrderIntakeScreen(api, permissions, onBack = { activeScreen = null })
         "Taller" -> WorkshopScreen(api, permissions, onBack = { activeScreen = null })
-        "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })
+        "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })\n        "Ventas" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "SALES")\n        "Caja y cobros" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "CASH")\n        "Compras y proveedores" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "PURCHASES")\n        "Tesorería" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "TREASURY")
         else -> Column(Modifier.fillMaxSize().padding(20.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
@@ -159,7 +159,7 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(visible) { module ->
-                        val enabled = module.title in listOf("Clientes", "Equipos", "Recepción y órdenes", "Taller", "Inventario")
+                        val enabled = module.title in listOf("Clientes", "Equipos", "Recepción y órdenes", "Taller", "Inventario", "Ventas", "Caja y cobros", "Compras y proveedores", "Tesorería")
                         Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                                 Text(module.title, fontWeight = FontWeight.SemiBold)
