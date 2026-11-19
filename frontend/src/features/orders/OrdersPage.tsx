@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError } from "../../api/client";
+import { ApiError, apiRequest } from "../../api/client";
 import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, type CreateOrderInput } from "./orderApi";
 
 function newIdempotencyKey() { return globalThis.crypto?.randomUUID?.() ?? `reception-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
@@ -9,8 +9,7 @@ const initial: CreateOrderInput = { branchId: "", customerId: "", equipmentId: "
 
 export function OrdersPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
   const client = useQueryClient();
-  const canCreate = permissions.includes("ordenes.crear");
-  const canView = permissions.includes("ordenes.ver");
+  const canAccessCatalog = permissions.includes("ordenes.ver") || permissions.includes("ordenes.crear");
   const [form, setForm] = useState(initial);
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const [error, setError] = useState("");
@@ -21,7 +20,15 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const [item, setItem] = useState({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" });
   const [physical, setPhysical] = useState({ zone: "PANTALLA", condition: "SIN_DANOS", detail: "" });
   const [attachmentCategory, setAttachmentCategory] = useState("FOTO");
-  const catalog = useQuery({ queryKey: ["order-catalog"], queryFn: getOrderCatalog, enabled: canView || canCreate });
+  const catalog = useQuery({ queryKey: ["order-catalog"], queryFn: getOrderCatalog, enabled: canAccessCatalog });
+  const branchPermissions = useQuery({
+    queryKey: ["branch-permissions", branch],
+    queryFn: () => apiRequest<string[]>(`/auth/me/permissions?branchId=${encodeURIComponent(branch)}`),
+    enabled: Boolean(branch)
+  });
+  const effectivePermissions = branch ? branchPermissions.data ?? [] : permissions;
+  const canCreate = effectivePermissions.includes("ordenes.crear");
+  const canView = effectivePermissions.includes("ordenes.ver");
   const customers = useQuery({ queryKey: ["customers-for-order"], queryFn: listCustomersForOrder, enabled: canCreate });
   const equipment = useQuery({ queryKey: ["equipment-for-order"], queryFn: listEquipmentForOrder, enabled: canCreate });
   const orders = useQuery({ queryKey: ["orders", branch, status], queryFn: () => listOrders(branch, status), enabled: Boolean(branch) && canView });
@@ -56,9 +63,10 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
     <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · RECEPCIÓN</p><h1>Órdenes de reparación</h1><p className="muted">Ingreso formal, inspección física, elementos recibidos y evidencia documental.</p></div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     {catalog.isPending && <p className="empty-state">Cargando sucursales y estados autorizados…</p>}
     {catalog.isError && <p className="form-error">No se pudo cargar el catálogo de órdenes.</p>}
+    {branchPermissions.isError && <p className="form-error">No se pudieron verificar los permisos para la sucursal seleccionada.</p>}
     {catalog.data && <>
       <div className="data-panel"><div className="data-panel-heading"><strong>Órdenes de {branchName || "la sucursal"}</strong><span>{orders.data?.length ?? 0} órdenes</span></div>
-        <div className="search-controls"><label className="field-inline">Sucursal <select value={branch} onChange={(e) => { setBranch(e.target.value); update("branchId", e.target.value); }}><option value="">Seleccionar</option>{catalog.data.branches.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.code}</option>)}</select></label>
+        <div className="search-controls"><label className="field-inline">Sucursal <select value={branch} onChange={(e) => { setBranch(e.target.value); setSelectedOrderId(""); update("branchId", e.target.value); }}><option value="">Seleccionar</option>{catalog.data.branches.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.code}</option>)}</select></label>
           <label className="field-inline">Estado <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos</option>{catalog.data.statuses.map((x) => <option key={x.id} value={x.code}>{x.name}</option>)}</select></label></div>
         {orders.isPending && <p className="empty-state">Cargando órdenes…</p>}
         {orders.isError && <p className="form-error">{orders.error instanceof ApiError ? orders.error.message : "No se pudieron consultar las órdenes."}</p>}
