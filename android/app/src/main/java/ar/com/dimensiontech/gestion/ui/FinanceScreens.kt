@@ -303,6 +303,18 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
 }
 
 @Composable
+private fun FinanceSelect(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: "Seleccionar…"
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), enabled = options.isNotEmpty()) { Text(label + ": " + selectedLabel) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(id); expanded = false }) }
+        }
+    }
+}
+
+@Composable
 private fun FinanceField(label: String, value: String, onValueChange: (String) -> Unit) {
     OutlinedTextField(value, onValueChange, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
 }
