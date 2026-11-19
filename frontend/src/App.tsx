@@ -3,8 +3,6 @@ import { ApiError } from "./api/client";
 import { CustomerPage } from "./features/customers/CustomerPage";
 import { EquipmentPage } from "./features/equipment/EquipmentPage";
 import { OrdersPage } from "./features/orders/OrdersPage";
-import { EquipmentPage } from "./features/equipment/EquipmentPage";
-import { OrdersPage } from "./features/orders/OrdersPage";
 import { useAuth } from "./auth/AuthContext";
 
 const modules = [
