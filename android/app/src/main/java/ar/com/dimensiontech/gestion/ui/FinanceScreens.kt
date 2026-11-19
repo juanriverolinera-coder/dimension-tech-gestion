@@ -280,7 +280,11 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Conciliación consultada.") { val result = api.reconciliation(reconId); message = "Estado: ${result.state}" }
                 }
                 FinanceButton("Cerrar conciliación", busy, reconId.isNotBlank()) {
-                    report("Conciliación cerrada.") { api.closeReconciliation(reconId) }
+                    report("Validando conciliación antes del cierre.") {
+                        val current = api.reconciliation(reconId)
+                        require(current.unmatchedCount == 0) { "Hay " + current.unmatchedCount + " renglones sin conciliar. Resolvelos antes del cierre." }
+                        api.closeReconciliation(reconId)
+                    }
                 }
             }
         }
