@@ -69,7 +69,7 @@ public class EquipmentService {
     public List<Equipment> list(SessionUser actor, String search, int requestedLimit) {
         auth.requirePermission(actor, "equipos.ver", null);
         int limit = Math.max(1, Math.min(requestedLimit, 100));
-        String term = search == null || search.isBlank() ? null : "%" + search.trim() + "%";
+        String term = search == null || search.isBlank() ? "" : "%" + search.trim() + "%";
         return jdbc.query("""
                 SELECT e.id, e.tipo_equipo_id, t.nombre AS tipo_nombre,
                        e.marca_id, b.nombre AS marca_nombre, e.modelo_id, m.nombre AS modelo_nombre,
@@ -79,7 +79,7 @@ public class EquipmentService {
                   JOIN dimension_tech.tipos_equipo t ON t.id = e.tipo_equipo_id
                   JOIN dimension_tech.marcas b ON b.id = e.marca_id
                   LEFT JOIN dimension_tech.modelos m ON m.id = e.modelo_id
-                 WHERE (? IS NULL OR concat_ws(' ', b.nombre, m.nombre,
+                 WHERE (? = '' OR concat_ws(' ', b.nombre, m.nombre,
                         e.fabricante_modelo_texto, e.numero_serie) ILIKE ?)
                  ORDER BY e.creado_en DESC, e.id
                  LIMIT ?
