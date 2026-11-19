@@ -108,6 +108,39 @@ public class BankReconciliationService {
         return getInternal(id);
     }
 
+    @Transactional(readOnly = true)
+    public List<MovementCandidate> candidates(SessionUser actor, UUID reconciliationId, UUID detailId) {
+        auth.requireAdministrator(actor);
+        ReconciliationScope scope = loadForUpdate(reconciliationId);
+        if (!"BORRADOR".equals(scope.state())) throw conflict("La conciliación ya fue cerrada");
+        StatementDetail detail = jdbc.query("""
+            SELECT id, movimiento_tesoreria_id, fecha_movimiento, importe, sentido, estado
+              FROM dimension_tech.conciliaciones_bancarias_detalles
+             WHERE id = ? AND conciliacion_id = ?
+            """, (rs,n) -> new StatementDetail(rs.getObject(1, UUID.class),
+                rs.getObject(2, UUID.class), rs.getDate(3).toLocalDate(), rs.getBigDecimal(4),
+                rs.getString(5), rs.getString(6)), detailId, reconciliationId)
+            .stream().findFirst().orElseThrow(() -> notFound("Renglón de extracto no encontrado"));
+        if (detail.movementId() != null) throw conflict("El renglón ya está conciliado");
+        return jdbc.query("""
+            SELECT m.id, m.referencia_externa,
+                   (m.fecha_hora AT TIME ZONE 'America/Argentina/Buenos_Aires')::date AS fecha,
+                   m.importe, m.sentido, m.tipo_movimiento
+              FROM dimension_tech.tesoreria_movimientos m
+             WHERE m.cuenta_tesoreria_id = ? AND m.moneda = ?
+               AND (m.fecha_hora AT TIME ZONE 'America/Argentina/Buenos_Aires')::date = ?
+               AND m.importe = ? AND m.sentido = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM dimension_tech.conciliaciones_bancarias_detalles d
+                    WHERE d.movimiento_tesoreria_id = m.id
+               )
+             ORDER BY m.fecha_hora, m.id
+            """, (rs,n) -> new MovementCandidate(rs.getObject("id", UUID.class),
+                rs.getString("referencia_externa"), rs.getDate("fecha").toLocalDate(),
+                rs.getBigDecimal("importe"), rs.getString("sentido"), rs.getString("tipo_movimiento")),
+            scope.accountId(), scope.currency(), detail.date(), detail.amount(), detail.direction());
+    }
+
     @Transactional
     public Reconciliation matchLine(SessionUser actor, UUID reconciliationId, UUID detailId, UUID movementId) {
         auth.requireAdministrator(actor);
@@ -263,6 +296,7 @@ public class BankReconciliationService {
                                 BigDecimal openingBalance, BigDecimal closingBalance,
                                 String statementReference, String idempotencyKey, String notes,
                                 List<StatementLine> lines) {}
+    public record MovementCandidate(UUID id, String reference, LocalDate date, BigDecimal amount, String direction, String type) {}
     public record StatementDetailView(UUID id, UUID movementId, String externalKey, LocalDate date,
                                       String description, BigDecimal amount, String direction, String state) {}
     public record Reconciliation(UUID id, UUID accountId, LocalDate startDate, LocalDate endDate,
