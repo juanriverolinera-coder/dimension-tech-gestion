@@ -279,6 +279,42 @@ class ArcaWsfeClientTest {
     }
 
     @Test
+    void downloadsOfficialOtherTaxTypesFromArcaCatalog() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        String response = """
+                <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soap:Body><FEParamGetTiposTributosResponse xmlns="http://ar.gov.afip.dif.FEV1/">
+                    <FEParamGetTiposTributosResult><ResultGet>
+                      <TributoTipo><Id>2</Id><Desc>Ingresos Brutos</Desc><FchDesde>19940101</FchDesde></TributoTipo>
+                      <TributoTipo><Id>3</Id><Desc>Impuestos Municipales</Desc><FchDesde>19940101</FchDesde></TributoTipo>
+                    </ResultGet></FEParamGetTiposTributosResult>
+                  </FEParamGetTiposTributosResponse></soap:Body>
+                </soap:Envelope>
+                """;
+        server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(containsString("<ar:FEParamGetTiposTributos>")))
+                .andRespond(withSuccess(response, MediaType.TEXT_XML));
+        var client = new ArcaWsfeClient(builder,
+                new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
+                        "https://wsaahomo.afip.gov.ar/ws/services/LoginCms",
+                        "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
+                        "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
+                secrets, wsaa);
+
+        var catalog = client.taxTypes();
+
+        assertEquals(2, catalog.size());
+        assertEquals(2, catalog.get(0).id());
+        assertEquals("Ingresos Brutos", catalog.get(0).description());
+        server.verify();
+    }
+
+    @Test
     void downloadsReceiverVatConditionsForVoucherClass() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
