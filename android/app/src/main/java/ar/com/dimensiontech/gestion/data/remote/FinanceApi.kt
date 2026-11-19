@@ -12,7 +12,8 @@ data class PosOptionDto(val id: String, val boxId: String, val code: String, val
 data class PaymentMethodOptionDto(val id: String, val code: String, val name: String, val provider: String?, val requiresConfirmation: Boolean, val affectsPhysicalCash: Boolean)
 data class OpenCashSessionOptionDto(val id: String, val boxId: String, val posId: String, val boxCode: String, val posCode: String, val currency: String)
 data class CashCatalogDto(val branchId: String, val boxes: List<CashBoxOptionDto>, val positions: List<PosOptionDto>, val paymentMethods: List<PaymentMethodOptionDto>, val openSessions: List<OpenCashSessionOptionDto>)
-\ndata class SaleLineInputDto(val productId: String, val quantity: Double)
+
+data class SaleLineInputDto(val productId: String, val quantity: Double)
 data class PaymentAllocationInputDto(val paymentMethodId: String, val amount: Double)
 data class CreateSaleRequestDto(
     val cashSessionId: String, val warehouseId: String, val customerId: String,
@@ -107,7 +108,10 @@ data class ReconciliationRequestDto(
 )
 data class ReconciliationDto(val id: String, val state: String)
 
-interface FinanceApi {\n    @GET("api/v1/cash/catalog")\n    suspend fun cashCatalog(@Query("branchId") branchId: String): CashCatalogDto\n
+interface FinanceApi {
+    @GET("api/v1/cash/catalog")
+    suspend fun cashCatalog(@Query("branchId") branchId: String): CashCatalogDto
+
     @POST("api/v1/sales")
     suspend fun createSale(@Body request: CreateSaleRequestDto): SaleResultDto
     @GET("api/v1/sales/{saleId}")
