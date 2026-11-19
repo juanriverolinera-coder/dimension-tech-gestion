@@ -11,6 +11,19 @@ export type CreateOrderInput = {
   declaredHistory: string; accessories: string; lockPatternDeclared: boolean;
   diagnosticConsent: boolean; dataConsent: boolean; conditionsVersion: string; generalNotes: string;
 };
+export type ReceptionItem = { id: string; type: string; description: string; quantity: number; condition: string; notes: string | null };
+export type PhysicalCondition = { id: string; zone: string; condition: string; detail: string | null; recordedAt: string };
+export type ReceptionAttachment = { id: string; name: string; mimeType: string; sizeBytes: number; checksum: string; category: string; description: string | null; uploadedAt: string };
+export type ReceptionHistory = { statusCode: string; statusName: string; reason: string | null; occurredAt: string };
+export type ReceptionHeader = {
+  id: string; number: string; receivedAt: string; promisedAt: string | null; priority: string; channel: string; notes: string | null;
+  statusCode: string; statusName: string; branchName: string; customerFirstName: string; customerLastName: string;
+  customerPhone: string | null; customerEmail: string | null; brandName: string; modelName: string | null;
+  color: string | null; capacity: string | null; serialNumber: string | null; declaredFault: string;
+  declaredHistory: string | null; accessories: string | null; lockPatternDeclared: boolean;
+  diagnosticConsent: boolean; dataConsent: boolean; conditionsVersion: string;
+};
+export type ReceptionDetail = { order: ReceptionHeader; receivedItems: ReceptionItem[]; physicalConditions: PhysicalCondition[]; attachments: ReceptionAttachment[]; statusHistory: ReceptionHistory[] };
 export function getOrderCatalog() { return apiRequest<OrderCatalog>("/orders/catalog"); }
 export function listOrders(branchId: string, status?: string) {
   const params = new URLSearchParams({ branchId, limit: "100" });
@@ -22,3 +35,17 @@ export function createOrder(input: CreateOrderInput) {
 }
 export function listCustomersForOrder() { return apiRequest<Customer[]>("/customers?limit=100"); }
 export function listEquipmentForOrder() { return apiRequest<Equipment[]>("/equipment?limit=100"); }
+export function getReceptionDetail(orderId: string) { return apiRequest<ReceptionDetail>(`/orders/${orderId}/reception`); }
+export function addReceivedItem(orderId: string, input: { type: string; description: string; quantity: number; condition: string; notes?: string }) {
+  return apiRequest<ReceptionItem>(`/orders/${orderId}/received-items`, { method: "POST", body: JSON.stringify(input) });
+}
+export function addPhysicalCondition(orderId: string, input: { zone: string; condition: string; detail?: string }) {
+  return apiRequest<PhysicalCondition>(`/orders/${orderId}/physical-conditions`, { method: "POST", body: JSON.stringify(input) });
+}
+export function uploadReceptionAttachment(orderId: string, file: File, category = "FOTO", description = "") {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("category", category);
+  if (description) body.append("description", description);
+  return apiRequest<ReceptionAttachment>(`/orders/${orderId}/attachments`, { method: "POST", body });
+}
