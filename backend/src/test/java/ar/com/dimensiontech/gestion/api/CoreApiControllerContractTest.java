@@ -279,6 +279,15 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void workshopQueueEndpointUsesInterventionPermissionAndBranchScope() throws Exception {
+        UUID branchId = UUID.fromString("60000000-0000-4000-8000-000000000004");
+        mvc.perform(get("/api/v1/branches/" + branchId + "/workshop/orders")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(interventions).ordersForWorkshop(eq(actor), eq(branchId));
+    }
+
+    @Test
     void interventionEmployeeCatalogEndpointMapsBranchScope() throws Exception {
         UUID branchId = UUID.fromString("60000000-0000-4000-8000-000000000002");
         mvc.perform(get("/api/v1/branches/" + branchId + "/interventions/catalog")
