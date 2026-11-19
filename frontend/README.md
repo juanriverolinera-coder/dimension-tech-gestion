@@ -13,7 +13,7 @@ Primera base funcional de Etapa 4:
 - Navegación que muestra módulos según permisos devueltos por el backend.
 - Diseño adaptable a escritorio y móvil, con identidad azul, blanco y negro.
 
-Los módulos operativos se incorporarán en entregas sucesivas. No se muestran saldos, operaciones ni datos ficticios.
+Primer módulo operativo conectado: consulta, búsqueda y alta de clientes mediante la API real. El resto de los módulos se incorporará en entregas sucesivas. No se muestran saldos, operaciones ni datos ficticios.
 
 ## Desarrollo local
 
