@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,7 +33,7 @@ import java.util.UUID
 private enum class FinanceArea { SALES, CASH, PURCHASES, SUPPLIERS, TREASURY }
 
 @Composable
-fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit, initialArea: String = "SALES") {
+fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, onBack: () -> Unit, initialArea: String = "SALES") {
     var area by remember { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -86,6 +89,12 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
     var destinationAccountId by remember { mutableStateOf("") }
     var transferAmount by remember { mutableStateOf("") }
     var reconId by remember { mutableStateOf("") }
+    var customerOptions by remember { mutableStateOf<List<CustomerDto>>(emptyList()) }
+    var inventoryBranches by remember { mutableStateOf<List<InventoryBranchDto>>(emptyList()) }
+    var inventoryCatalog by remember { mutableStateOf<InventoryCatalogDto?>(null) }
+    var supplierOptions by remember { mutableStateOf<List<SupplierDto>>(emptyList()) }
+    var treasuryAccounts by remember { mutableStateOf<List<TreasuryAccountDto>>(emptyList()) }
+    var paymentMethodOptions by remember { mutableStateOf<List<PaymentMethodOptionDto>>(emptyList()) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -194,7 +203,7 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
             }
             FinanceArea.PURCHASES -> {
                 Text("Orden de compra", style = MaterialTheme.typography.titleMedium)
-                FinanceField("ID proveedor", supplierId) { supplierId = it }
+                FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to "${it.code} · ${it.name}" }) { supplierId = it }
                 FinanceField("ID sucursal", branchId) { branchId = it }
                 FinanceField("ID producto", productId) { productId = it }
                 FinanceField("Cantidad", purchaseQuantity) { purchaseQuantity = it }
@@ -248,7 +257,7 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
                 }
                 FinanceField("ID de pago", paymentId) { paymentId = it }
                 FinanceButton("Aprobar pago", busy, paymentId.isNotBlank()) { report("Pago aprobado.") { api.approveSupplierPayment(paymentId) } }
-                FinanceField("Cuenta tesorería", treasuryAccountId) { treasuryAccountId = it }
+                FinanceSelect("Cuenta tesorería", treasuryAccountId, treasuryAccounts.map { it.id to "${it.code} · ${it.name} · ${it.currency}" }) { treasuryAccountId = it }
                 FinanceField("Referencia bancaria", externalReference) { externalReference = it }
                 FinanceButton("Confirmar pago", busy, paymentId.isNotBlank() && treasuryAccountId.isNotBlank() && externalReference.isNotBlank()) {
                     report("Pago confirmado en tesorería.") { api.confirmSupplierPayment(paymentId, ConfirmSupplierPaymentDto(treasuryAccountId, externalReference, UUID.randomUUID().toString())) }
@@ -261,7 +270,7 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
                 FinanceField("Importe", transferAmount) { transferAmount = it }
                 FinanceField("Sucursal para consultar cuentas", branchId) { branchId = it }
                 FinanceButton("Consultar cuentas", busy, branchId.isNotBlank()) {
-                    report("Cuentas consultadas.") { val rows = api.treasuryAccounts(branchId); message = "Cuentas disponibles: ${rows.size}" }
+                    report("Cuentas cargadas.") { treasuryAccounts = api.treasuryAccounts(branchId); message = "Cuentas disponibles: ${treasuryAccounts.size}" }
                 }
                 FinanceButton("Transferir entre cuentas", busy, treasuryAccountId.isNotBlank() && destinationAccountId.isNotBlank() && transferAmount.toDoubleOrNull() != null) {
                     report("Transferencia registrada.") { api.bankTransfer(BankTransferRequestDto(treasuryAccountId, destinationAccountId, transferAmount.toDouble(), "ARS", null, UUID.randomUUID().toString())) }
