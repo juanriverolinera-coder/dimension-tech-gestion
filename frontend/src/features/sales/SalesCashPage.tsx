@@ -30,6 +30,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   const [cashSessionId, setCashSessionId] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentsJson, setPaymentsJson] = useState("");
   const [sale, setSale] = useState<Sale | null>(null);
   const [saleLookupId, setSaleLookupId] = useState("");
   const [refundDetailId, setRefundDetailId] = useState("");
@@ -69,10 +70,15 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
 
   async function createSale(event: FormEvent) {
     event.preventDefault();
+    let payments: { paymentMethodId: string; amount: number }[];
+    try {
+      payments = paymentsJson.trim() ? JSON.parse(paymentsJson) : [{ paymentMethodId: activeMethod, amount: Number(paymentAmount) }];
+      if (!Array.isArray(payments) || payments.length === 0 || payments.some(p => !p.paymentMethodId || !Number.isFinite(Number(p.amount)) || Number(p.amount) <= 0)) throw new Error();
+    } catch { setError("Los pagos deben ser un arreglo JSON válido con paymentMethodId y amount positivos."); return; }
     const result = await run(() => apiRequest<Sale>("/sales", { method: "POST", body: JSON.stringify({
-      cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer, paymentMethodId: activeMethod || null,
+      cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer, paymentMethodId: payments.length === 1 ? payments[0].paymentMethodId : null,
       idempotencyKey: crypto.randomUUID(), lines: [{ productId: activeProduct, quantity: Number(quantity) }],
-      payments: [{ paymentMethodId: activeMethod, amount: Number(paymentAmount) }]
+      payments
     }) }), "Venta registrada. El servidor confirmó stock y cobro.");
     if (result) { setSale(result); setSaleLookupId(result.id); }
   }
@@ -145,9 +151,9 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
             <div><label>Producto</label><select value={activeProduct} onChange={e => setProductId(e.target.value)}><option value="">Seleccionar producto</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name} · {p.salePrice ?? "Sin precio"}</option>)}</select></div>
             <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" required value={quantity} onChange={e => setQuantity(e.target.value)}/></div>
             <div><label>Medio de pago</label><select required value={activeMethod} onChange={e => setPaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
-            <div><label>Importe cobrado</label><input type="number" min="0.01" step="0.01" required value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div>
+            <div><label>Importe cobrado</label><input type="number" min="0.01" step="0.01" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div><div className="form-span"><label>Pagos mixtos opcionales (JSON)</label><textarea rows={3} value={paymentsJson} onChange={e => setPaymentsJson(e.target.value)} placeholder={'[{"paymentMethodId":"UUID","amount":10000},{"paymentMethodId":"UUID","amount":5000}]'}/></div>
           </div>
-          <button disabled={busy || !cashSessionId || !activeCustomer || !activeWarehouse || !activeProduct || !activeMethod || Number(quantity) <= 0 || Number(paymentAmount) <= 0}>Confirmar venta y cobro</button>
+          <button disabled={busy || !cashSessionId || !activeCustomer || !activeWarehouse || !activeProduct || (!paymentsJson.trim() && (!activeMethod || Number(paymentAmount) <= 0)) || Number(quantity) <= 0}>Confirmar venta y cobro</button>
         </form>
       </div>}
       <div className="data-panel"><h2>Consultar venta</h2><form className="search-controls" onSubmit={loadSale}><input required value={saleLookupId} onChange={e => setSaleLookupId(e.target.value)} placeholder="UUID de venta"/><button disabled={busy}>Consultar</button></form>
