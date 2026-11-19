@@ -30,8 +30,8 @@ export function listOrders(branchId: string, status?: string) {
   if (status) params.set("status", status);
   return apiRequest<Order[]>(`/orders?${params.toString()}`);
 }
-export function createOrder(input: CreateOrderInput) {
-  return apiRequest<Order>("/orders", { method: "POST", body: JSON.stringify(input) });
+export function createOrder(input: CreateOrderInput, idempotencyKey: string) {
+  return apiRequest<Order>("/orders", { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(input) });
 }
 export function listCustomersForOrder() { return apiRequest<Customer[]>("/customers?limit=100"); }
 export function listEquipmentForOrder() { return apiRequest<Equipment[]>("/equipment?limit=100"); }
