@@ -28,9 +28,10 @@ describe("inicio de sesión web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Gestión del taller" })).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: /Clientes/ })).toBeInTheDocument();
+    const customerEntry = screen.getAllByRole("button", { name: /Clientes/ })[0];
+    expect(customerEntry).toBeInTheDocument();
     expect(screen.queryByText("Inventario")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Clientes/ }));
+    fireEvent.click(customerEntry);
     expect(screen.getByRole("heading", { name: "Clientes" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[1][1].headers.get("Authorization")).toBe("Bearer token-de-prueba");
