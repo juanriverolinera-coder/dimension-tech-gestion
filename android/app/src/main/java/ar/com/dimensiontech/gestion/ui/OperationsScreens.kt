@@ -260,3 +260,255 @@ private fun Notice(message: String?, error: String?) {
     if (message != null) Text(message, color = Color(0xFF168052), modifier = Modifier.padding(top = 10.dp))
     if (error != null) Text(error, color = Color(0xFFB42318), modifier = Modifier.padding(top = 10.dp))
 }
+
+
+@Composable
+fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
+    var selectedBranch by remember { mutableStateOf("") }
+    var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
+    var selectedOrder by remember { mutableStateOf("") }
+    var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
+    var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
+    var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
+    var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
+    var budget by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.BudgetDto?>(null) }
+    var workType by remember { mutableStateOf("DIAGNOSTICO") }
+    var description by remember { mutableStateOf("") }
+    var assignedEmployees by remember { mutableStateOf(emptyMap<String, String>()) }
+    var tariffDetailId by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("1") }
+    var notes by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        try { branches = api.orderCatalog().branches; selectedBranch = branches.firstOrNull()?.id.orEmpty() }
+        catch (e: Exception) { error = e.message ?: "No se pudieron cargar las sucursales." }
+    }
+    LaunchedEffect(selectedBranch) {
+        if (selectedBranch.isNotBlank()) {
+            try {
+                orders = api.orders(selectedBranch)
+                if (permissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch)
+                if (permissions.contains("presupuestos.crear")) tariffs = api.tariffsForBranch(selectedBranch)
+            } catch (e: Exception) { error = e.message ?: "No se pudieron cargar los datos del taller." }
+        }
+    }
+    LaunchedEffect(selectedOrder) {
+        if (selectedOrder.isNotBlank()) {
+            try {
+                if (permissions.contains("intervenciones.ver")) interventions = api.interventionsForOrder(selectedOrder)
+                if (permissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
+                if (permissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
+            } catch (e: Exception) { error = e.message ?: "No se pudo cargar el seguimiento de la orden." }
+        }
+    }
+    val tariff = tariffs.firstOrNull { it.defaultTariff && it.currentVersion != null } ?: tariffs.firstOrNull { it.currentVersion != null }
+    val tariffDetails = tariff?.currentVersion?.details?.filter { it.active } ?: emptyList()
+    fun refresh() {
+        scope.launch {
+            try {
+                if (permissions.contains("intervenciones.ver")) interventions = api.interventionsForOrder(selectedOrder)
+                if (permissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
+                if (permissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
+            } catch (e: Exception) { error = e.message }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Seguimiento del taller", style = MaterialTheme.typography.headlineSmall)
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch) { selectedBranch = it; selectedOrder = "" }
+        DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder) { selectedOrder = it }
+        if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
+        if (selectedOrder.isNotBlank()) {
+            if (permissions.contains("intervenciones.crear")) {
+                Text("Nueva intervención", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                DropdownField("Tipo", listOf("DIAGNOSTICO" to "Diagnóstico", "REPARACION" to "Reparación", "MICROELECTRONICA" to "Microelectrónica", "PRUEBAS" to "Pruebas"), workType) { workType = it }
+                Field("Descripción del trabajo", description) { description = it }
+                Button(enabled = !busy && description.isNotBlank(), onClick = {
+                    busy = true; error = null
+                    scope.launch {
+                        try {
+                            api.createIntervention(selectedOrder, ar.com.dimensiontech.gestion.data.remote.CreateInterventionDto(workType, description.trim(), "NORMAL", null, null))
+                            description = ""; message = "Intervención creada."; refresh()
+                        } catch (e: Exception) { error = e.message ?: "No se pudo crear la intervención." }
+                        finally { busy = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Crear intervención") }
+            }
+            Text("Intervenciones", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            interventions.forEach { item ->
+                Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("${item.type} · ${item.state}", style = MaterialTheme.typography.titleSmall)
+                        Text(item.description, color = Color(0xFF718096))
+                        if (permissions.contains("intervenciones.asignar")) {
+                            DropdownField("Técnico", employees.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
+                            OutlinedButton(enabled = !assignedEmployees[item.id].isNullOrBlank(), onClick = {
+                                scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado." } catch (e: Exception) { error = e.message } }
+                            }) { Text("Asignar técnico") }
+                        }
+                        if (permissions.contains("intervenciones.trabajar")) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar") }
+                                OutlinedButton(onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
+                                OutlinedButton(onClick = { scope.launch { try { api.completeIntervention(item.id, CompleteInterventionDto(notes)); message = "Intervención completada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Completar") }
+                            }
+                        }
+                    }
+                }
+            }
+            if (permissions.contains("presupuestos.crear")) {
+                Text("Presupuesto de mano de obra", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                Text(tariff?.let { "${it.name} · ${it.currentVersion?.currency}" } ?: "No hay tarifa vigente.", color = Color(0xFF718096))
+                DropdownField("Trabajo tarifado", tariffDetails.map { it.id to "${it.workCode} · ${it.description} · ${it.amount}" }, tariffDetailId) { tariffDetailId = it }
+                Field("Cantidad", quantity) { quantity = it }
+                Button(enabled = tariff != null && tariffDetailId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                    scope.launch {
+                        try {
+                            api.createBudget(selectedOrder, CreateBudgetDto(tariff!!.id, listOf(CreateBudgetLineDto("MANO_OBRA", null, tariffDetailId, quantity.toDouble())), null, "Presupuesto generado desde el taller"))
+                            message = "Versión de presupuesto creada."; refresh()
+                        } catch (e: Exception) { error = e.message ?: "No se pudo crear el presupuesto." }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Crear presupuesto") }
+            }
+            if (permissions.contains("presupuestos.ver")) {
+                Text("Presupuesto vigente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                budget?.let { current ->
+                    Text("${current.number} · ${current.status} · ${current.total} ${current.currency}")
+                    if (permissions.contains("presupuestos.autorizar") && current.status != "AUTORIZADO" && current.status != "RECHAZADO") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(true)); message = "Presupuesto autorizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Autorizar") }
+                            OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(false)); message = "Presupuesto rechazado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Rechazar") }
+                        }
+                    }
+                } ?: Text("Todavía no hay presupuesto.", color = Color(0xFF718096))
+            }
+            if (permissions.contains("calidad.crear")) {
+                Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                Button(onClick = {
+                    scope.launch { try { api.createQualityControl(selectedOrder, mapOf("interventionId" to null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Iniciar control pre-entrega") }
+            }
+            controls.forEach { control ->
+                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("${control.type} · ${control.result}", style = MaterialTheme.typography.titleSmall)
+                        control.results.forEach { test ->
+                            Text("${test.name} · ${test.result}${if (test.mandatory) " *" else ""}")
+                            if (permissions.contains("calidad.registrar") && control.finishedAt == null) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    OutlinedButton(onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
+                                    OutlinedButton(onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
+                                }
+                            }
+                        }
+                        if (permissions.contains("calidad.finalizar") && control.finishedAt == null) {
+                            Button(onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Finalizar control") }
+                        }
+                    }
+                }
+            }
+        }
+        Notice(message, error)
+    }
+}
+
+@Composable
+fun InventoryScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var branches by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryBranchDto>()) }
+    var branchId by remember { mutableStateOf("") }
+    var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
+    var productId by remember { mutableStateOf("") }
+    var warehouseId by remember { mutableStateOf("") }
+    var stock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
+    var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
+    var orderId by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("1") }
+    var reason by remember { mutableStateOf("") }
+    var direction by remember { mutableStateOf("entrada") }
+    var reservationId by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try { branches = api.inventoryBranches(); branchId = branches.firstOrNull()?.id.orEmpty() }
+        catch (e: Exception) { error = e.message ?: "No se pudieron cargar las sucursales." }
+    }
+    LaunchedEffect(branchId) {
+        if (branchId.isNotBlank()) {
+            try {
+                catalog = api.inventoryCatalog(branchId)
+                if (permissions.contains("ordenes.ver")) orders = api.orders(branchId)
+                productId = catalog?.products?.firstOrNull()?.id.orEmpty()
+                warehouseId = catalog?.warehouses?.firstOrNull()?.id.orEmpty()
+            } catch (e: Exception) { error = e.message ?: "No se pudo cargar el inventario." }
+        }
+    }
+    LaunchedEffect(productId, warehouseId) {
+        if (productId.isNotBlank() && warehouseId.isNotBlank()) {
+            try { stock = api.stock(productId, warehouseId) } catch (e: Exception) { error = e.message ?: "No se pudo consultar el stock." }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Inventario", style = MaterialTheme.typography.headlineSmall)
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        DropdownField("Sucursal", branches.map { it.id to it.name }, branchId) { branchId = it }
+        catalog?.let { data ->
+            DropdownField("Producto / repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, productId) { productId = it }
+            DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, warehouseId) { warehouseId = it }
+        }
+        stock?.let { current ->
+            Text("Existencia física: ${current.physical}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            Text("Reservado: ${current.reserved} · Bloqueado: ${current.blocked} · Disponible: ${current.available}", color = Color(0xFF52647B))
+        }
+        if (permissions.contains("inventario.ajustar")) {
+            Text("Ajuste de stock", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            DropdownField("Movimiento", listOf("entrada" to "Entrada", "salida" to "Salida"), direction) { direction = it }
+            Field("Cantidad", quantity) { quantity = it }
+            Field("Motivo obligatorio", reason) { reason = it }
+            Button(enabled = !busy && productId.isNotBlank() && warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0 && reason.isNotBlank(), onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        api.adjustStock(InventoryAdjustmentDto(productId, warehouseId, quantity.toDouble(), direction, reason.trim(), java.util.UUID.randomUUID().toString()))
+                        message = "Movimiento de stock registrado."
+                        stock = api.stock(productId, warehouseId)
+                    } catch (e: Exception) { error = e.message ?: "No se pudo ajustar el stock." }
+                    finally { busy = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Confirmar ajuste") }
+        }
+        if (permissions.contains("inventario.reservar") && permissions.contains("ordenes.ver")) {
+            Text("Reserva para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it }
+            Field("Cantidad a reservar", quantity) { quantity = it }
+            Button(enabled = !busy && orderId.isNotBlank() && productId.isNotBlank() && warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val result = api.reserveStock(InventoryReservationDto(productId, warehouseId, orderId, quantity.toDouble(), null, java.util.UUID.randomUUID().toString()))
+                        reservationId = result.id; message = "Reserva creada."
+                        stock = api.stock(productId, warehouseId)
+                    } catch (e: Exception) { error = e.message ?: "No se pudo reservar el stock." }
+                    finally { busy = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Reservar stock") }
+        }
+        if (reservationId.isNotBlank() && permissions.contains("inventario.liberar")) {
+            Text("Reserva: $reservationId", color = Color(0xFF52647B), modifier = Modifier.padding(top = 12.dp))
+            OutlinedButton(onClick = {
+                scope.launch { try { api.releaseReservation(reservationId, InventoryReleaseDto("Liberación solicitada desde Android")); message = "Reserva liberada."; reservationId = ""; stock = api.stock(productId, warehouseId) } catch (e: Exception) { error = e.message } }
+            }) { Text("Liberar reserva") }
+        }
+        Notice(message, error)
+    }
+}
