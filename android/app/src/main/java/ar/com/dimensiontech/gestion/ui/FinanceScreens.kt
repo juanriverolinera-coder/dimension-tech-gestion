@@ -53,6 +53,11 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
     var saleId by remember { mutableStateOf("") }
     var saleDetailId by remember { mutableStateOf("") }
     var returnReason by remember { mutableStateOf("") }
+    var replacementProductId by remember { mutableStateOf("") }
+    var replacementQuantity by remember { mutableStateOf("1") }
+    var differenceMethodId by remember { mutableStateOf("") }
+    var differenceAmount by remember { mutableStateOf("0") }
+    var paymentCountsText by remember { mutableStateOf("") }
     var boxId by remember { mutableStateOf("") }
     var posId by remember { mutableStateOf("") }
     var initialFund by remember { mutableStateOf("0") }
@@ -128,6 +133,20 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
                             listOf(RefundLineInputDto(saleDetailId, saleQuantity.toDouble()))))
                     }
                 }
+                Text("Cambio de producto", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                FinanceField("ID producto de reemplazo", replacementProductId) { replacementProductId = it }
+                FinanceField("Cantidad de reemplazo", replacementQuantity) { replacementQuantity = it }
+                FinanceField("ID medio de pago para diferencia", differenceMethodId) { differenceMethodId = it }
+                FinanceField("Diferencia a cobrar (0 si no hay)", differenceAmount) { differenceAmount = it }
+                FinanceButton("Registrar cambio", busy, saleId.isNotBlank() && saleDetailId.isNotBlank() && replacementProductId.isNotBlank() && returnReason.isNotBlank() && (differenceAmount.toDoubleOrNull() ?: 0.0) >= 0 && ((differenceAmount.toDoubleOrNull() ?: 0.0) == 0.0 || differenceMethodId.isNotBlank())) {
+                    report("Cambio registrado.") {
+                        val due = differenceAmount.toDouble()
+                        api.exchange(saleId, ExchangeRequestDto(sessionId, warehouseId, returnReason, UUID.randomUUID().toString(),
+                            listOf(RefundLineInputDto(saleDetailId, saleQuantity.toDouble())),
+                            listOf(SaleLineInputDto(replacementProductId, replacementQuantity.toDouble())),
+                            if (due > 0) listOf(PaymentAllocationInputDto(differenceMethodId, due)) else emptyList()))
+                    }
+                }
             }
             FinanceArea.CASH -> {
                 Text("Apertura de caja", style = MaterialTheme.typography.titleMedium)
@@ -155,8 +174,16 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
                     report("Movimiento registrado.") { api.cashMovement(sessionId, CashMovementRequestDto(cashAmount.toDouble(), cashDirection, cashReason, UUID.randomUUID().toString())) }
                 }
                 FinanceField("Efectivo contado para cierre", countedCash) { countedCash = it }
-                FinanceButton("Cerrar sesión", busy, sessionId.isNotBlank() && countedCash.toDoubleOrNull() != null) {
-                    report("Cierre de caja realizado.") { api.closeCashSession(sessionId, CloseCashSessionDto(countedCash.toDouble(), null, null)) }
+                FinanceField("Recuento por medios: UUID=importe,UUID=importe", paymentCountsText) { paymentCountsText = it }
+                FinanceButton("Cerrar sesión", busy, sessionId.isNotBlank() && (countedCash.toDoubleOrNull() != null || paymentCountsText.isNotBlank())) {
+                    report("Cierre de caja realizado.") {
+                        val counts = paymentCountsText.takeIf { it.isNotBlank() }?.split(",")?.map { entry ->
+                            val parts = entry.trim().split("=")
+                            require(parts.size == 2 && parts[1].toDoubleOrNull() != null) { "Formato de recuento inválido. Usá UUID=importe." }
+                            PaymentCountDto(parts[0].trim(), parts[1].toDouble())
+                        }
+                        api.closeCashSession(sessionId, CloseCashSessionDto(if (counts == null) countedCash.toDouble() else null, null, counts))
+                    }
                 }
             }
             FinanceArea.PURCHASES -> {
