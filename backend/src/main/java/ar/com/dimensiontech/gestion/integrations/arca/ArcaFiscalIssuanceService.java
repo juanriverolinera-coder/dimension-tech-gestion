@@ -48,6 +48,7 @@ public class ArcaFiscalIssuanceService {
             if ("NO_AUTORIZADO".equals(existing.status())) {
                 validateInstallationIssuanceGate(command);
                 validateFiscalContext(command);
+                validateAssociatedDocuments(command);
                 catalogs.validate(command.voucher());
                 gateway.validateVoucher(command.voucher());
                 return retrySameNumber(existing, command, payloadHash);
@@ -191,7 +192,12 @@ public class ArcaFiscalIssuanceService {
                 || c.voucher().otherTaxAmount() == null || c.voucher().totalAmount() == null
                 || (c.voucher().lines() != null && c.voucher().lines().stream().anyMatch(line ->
                     line == null || line.quantity() == null || line.unitPrice() == null
-                    || line.taxableBase() == null || line.taxAmount() == null))) {
+                    || line.taxableBase() == null || line.taxAmount() == null))
+                || (c.voucher().associatedVouchers() != null
+                    && c.voucher().associatedVouchers().stream().anyMatch(reference ->
+                        reference == null || reference.originalFiscalDocumentId() == null
+                        || reference.voucherType() < 1 || reference.pointOfSale() < 1
+                        || reference.voucherNumber() < 1))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La solicitud fiscal no contiene claves de idempotencia o referencias válidas");
         }
