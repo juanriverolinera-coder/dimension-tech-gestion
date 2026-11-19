@@ -1,0 +1,64 @@
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly code?: string
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(/\/$/, "");
+let accessToken: string | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function clearAccessToken(): void {
+  accessToken = null;
+}
+
+export function hasAccessToken(): boolean {
+  return accessToken !== null;
+}
+
+type ErrorPayload = {
+  code?: string;
+  message?: string;
+  detail?: string;
+  title?: string;
+};
+
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  if (init.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`, {
+      ...init,
+      headers,
+      credentials: "same-origin"
+    });
+  } catch {
+    throw new ApiError(0, "No se pudo conectar con el servidor. Revisá la conexión e intentá nuevamente.");
+  }
+
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as ErrorPayload | null;
+    if (response.status === 401) clearAccessToken();
+    throw new ApiError(
+      response.status,
+      payload?.detail ?? payload?.message ?? payload?.title ?? "No se pudo completar la operación",
+      payload?.code
+    );
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
