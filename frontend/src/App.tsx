@@ -3,14 +3,14 @@ import { ApiError } from "./api/client";
 import { useAuth } from "./auth/AuthContext";
 
 const modules = [
-  { title: "Clientes y equipos", detail: "Ficha e historial de atención", permission: "CLIENTES_VER" },
-  { title: "Recepción y órdenes", detail: "Ingreso, diagnóstico y seguimiento", permission: "ORDENES_VER" },
-  { title: "Taller y reparaciones", detail: "Tareas técnicas y control de calidad", permission: "INTERVENCIONES_VER" },
-  { title: "Inventario", detail: "Repuestos, reservas y movimientos", permission: "INVENTARIO_VER" },
-  { title: "Compras y proveedores", detail: "Facturas y cuentas por pagar", permission: "COMPRAS_VER" },
-  { title: "Ventas", detail: "Ventas, cambios y devoluciones", permission: "VENTAS_VER" },
-  { title: "Caja y cobros", detail: "Operaciones y cierres de caja", permission: "CAJA_VER" },
-  { title: "Tesorería", detail: "Cuentas y conciliaciones bancarias", permission: "TESORERIA_VER" }
+  { title: "Clientes", detail: "Ficha e historial de atención", permission: "clientes.ver" },
+  { title: "Equipos", detail: "Catálogo y datos de dispositivos", permission: "equipos.ver" },
+  { title: "Recepción y órdenes", detail: "Ingreso, diagnóstico y seguimiento", permission: "ordenes.ver" },
+  { title: "Taller y reparaciones", detail: "Tareas técnicas y control de calidad", permission: "intervenciones.ver" },
+  { title: "Inventario", detail: "Repuestos, reservas y movimientos", permission: "inventario.ver" },
+  { title: "Compras y proveedores", detail: "Facturas y cuentas por pagar", permission: "compras.ver" },
+  { title: "Ventas", detail: "Ventas, cambios y devoluciones", permission: "ventas.ver" },
+  { title: "Caja y cobros", detail: "Operaciones y cierres de caja", permission: "caja.ver" }
 ];
 
 function LoginScreen() {
