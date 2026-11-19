@@ -22,6 +22,7 @@ import ar.com.dimensiontech.gestion.equipment.EquipmentService;
 import ar.com.dimensiontech.gestion.interventions.InterventionService;
 import ar.com.dimensiontech.gestion.inventory.InventoryService;
 import ar.com.dimensiontech.gestion.orders.OrderService;
+import ar.com.dimensiontech.gestion.orders.ReceptionEvidenceService;
 import ar.com.dimensiontech.gestion.purchases.PurchaseService;
 import ar.com.dimensiontech.gestion.quality.QualityService;
 import ar.com.dimensiontech.gestion.sales.SalesService;
@@ -43,6 +44,7 @@ import org.springframework.web.server.ResponseStatusException;
         ar.com.dimensiontech.gestion.customers.CustomerController.class,
         ar.com.dimensiontech.gestion.equipment.EquipmentController.class,
         ar.com.dimensiontech.gestion.orders.OrderController.class,
+        ar.com.dimensiontech.gestion.orders.ReceptionEvidenceController.class,
         ar.com.dimensiontech.gestion.inventory.InventoryController.class,
         ar.com.dimensiontech.gestion.purchases.PurchaseController.class,
         ar.com.dimensiontech.gestion.cash.CashController.class,
@@ -58,6 +60,7 @@ class CoreApiControllerContractTest {
     @MockBean private CustomerService customers;
     @MockBean private EquipmentService equipment;
     @MockBean private OrderService orders;
+    @MockBean private ReceptionEvidenceService receptionEvidence;
     @MockBean private InventoryService inventory;
     @MockBean private PurchaseService purchases;
     @MockBean private CashService cash;
@@ -216,6 +219,43 @@ class CoreApiControllerContractTest {
                 .andExpect(status().isCreated());
 
         verify(orders).create(eq(actor), any(OrderService.CreateOrder.class));
+    }
+
+    @Test
+    void receptionDetailRequiresBearerAndMapsTheOrderId() throws Exception {
+        UUID orderId = UUID.fromString("30000000-0000-4000-8000-000000000005");
+        mvc.perform(get("/api/v1/orders/" + orderId + "/reception")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(receptionEvidence).detail(eq(actor), eq(orderId));
+    }
+
+    @Test
+    void receptionReceivedItemsAreValidatedAndMapped() throws Exception {
+        UUID orderId = UUID.fromString("30000000-0000-4000-8000-000000000005");
+        mvc.perform(post("/api/v1/orders/" + orderId + "/received-items")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"type":"ACCESORIO","description":"Funda negra","quantity":1,
+                         "condition":"BUENO","notes":"Sin daños visibles"}
+                        """))
+                .andExpect(status().isCreated());
+        verify(receptionEvidence).addReceivedItem(eq(actor), eq(orderId),
+                any(ReceptionEvidenceService.ReceivedItemCommand.class));
+    }
+
+    @Test
+    void receptionPhysicalConditionRejectsMissingZone() throws Exception {
+        UUID orderId = UUID.fromString("30000000-0000-4000-8000-000000000005");
+        mvc.perform(post("/api/v1/orders/" + orderId + "/physical-conditions")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"zone":"","condition":"RAYADO","detail":"Esquina inferior"}
+                        """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(receptionEvidence);
     }
 
     @Test
