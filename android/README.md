@@ -9,19 +9,26 @@ Primera base funcional de Etapa 4 con Kotlin, Jetpack Compose y conexión a la A
 - Cambio obligatorio de contraseña provisional.
 - Cierre de sesión.
 - Token cifrado con AES-GCM y clave protegida por Android Keystore.
-- Navegación inicial filtrada por permisos devueltos por el backend.
+- Restauración de sesión validando permisos contra el backend.
+- Navegación inicial según permisos devueltos por la API.
 
 ## Configuración de API
 
-La URL se configura mediante la propiedad Gradle `dimensionTechApiBaseUrl`. Para el emulador Android, el valor predeterminado es `http://10.0.2.2:8080/`.
+La URL se configura mediante la propiedad Gradle `dimensionTechApiBaseUrl`. El valor predeterminado es ficticio (`https://api.dimensiontech.invalid/`) para impedir conexiones accidentales a un servicio inexistente.
 
-Para compilar contra otra instalación, agregar en `~/.gradle/gradle.properties`:
+Para desarrollo con un backend local en el emulador Android, agregar en `~/.gradle/gradle.properties`:
+
+```properties
+dimensionTechApiBaseUrl=http://10.0.2.2:8080/
+```
+
+Para otra instalación, usar su URL HTTPS:
 
 ```properties
 dimensionTechApiBaseUrl=https://HOST_DEL_BACKEND/
 ```
 
-No guardar credenciales ni tokens en propiedades Gradle. El permiso de tráfico HTTP sin cifrar está desactivado; el valor HTTP predeterminado solo sirve como referencia local de emulador y requiere habilitación controlada en el manifiesto de desarrollo para pruebas locales.
+No guardar credenciales ni tokens en propiedades Gradle. HTTP está permitido únicamente en el build `debug`; el build `release` bloquea tráfico sin TLS.
 
 ## Compilar y probar
 
