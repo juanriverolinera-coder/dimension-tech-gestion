@@ -40,3 +40,13 @@ npm run build
 - No se persisten tokens en localStorage ni sessionStorage; al recargar la página se requiere iniciar sesión otra vez.
 - Las operaciones financieras, fiscales y de inventario no se confirman sin respuesta del servidor.
 - No se incluyen credenciales, certificados ni datos reales.
+
+## Flujos comerciales y financieros en esta entrega
+
+- Ventas: alta con asignación de cobro, consulta por ID, devoluciones y cambios con compensación.
+- Caja: apertura, movimientos manuales idempotentes y cierre con recuento por medios.
+- Compras: orden, aprobación y recepción parcial o total; las unidades aceptadas actualizan inventario.
+- Proveedores: alta vinculada a persona/organización, facturas, cuenta corriente, solicitud/aprobación/confirmación de pagos y aplicación a facturas.
+- Tesorería: consulta/alta de cuentas, transferencias bancarias y conciliaciones con autoemparejamiento.
+
+La pantalla de caja consume `GET /api/v1/cash/catalog?branchId=...` (PR #29) para obtener cajas, puestos POS, medios de pago y sesiones abiertas. Tesorería está restringida por el backend a administradores. No se habilitan Point ni operaciones productivas. La conciliación manual de renglones y una UI más completa de pagos mixtos siguen pendientes.
