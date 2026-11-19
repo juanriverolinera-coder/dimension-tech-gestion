@@ -153,6 +153,148 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
         }
     }
 
+    @Test
+    void simultaneousRecoveriesUseOnePersistentClaimAndAcceptLateSuccess() throws Exception {
+        Fixture f = fixture();
+        CountDownLatch consultEntered = new CountDownLatch(1);
+        CountDownLatch releaseConsult = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            ArcaGateway gateway = mock(ArcaGateway.class);
+            ArcaFiscalCatalogService catalogs = mock(ArcaFiscalCatalogService.class);
+            when(gateway.lastAuthorizedVoucher(3, 11))
+                    .thenReturn(new ArcaGateway.LastAuthorizedVoucher(3, 11, 0));
+            when(gateway.authorize(any())).thenThrow(new IllegalStateException("timeout"));
+            when(gateway.consult(3, 11, 1)).thenAnswer(invocation -> {
+                consultEntered.countDown();
+                if (!releaseConsult.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("late response timeout");
+                return approved(1);
+            });
+            ArcaFiscalIssuanceService service = f.service(gateway, catalogs);
+            var pending = service.issue(f.command(11, "recover-race-" + UUID.randomUUID()));
+            assertEquals("INCIERTA", pending.status());
+
+            var first = executor.submit(() -> service.recover(pending.fiscalDocumentId()));
+            assertTrue(consultEntered.await(5, TimeUnit.SECONDS));
+            var second = executor.submit(() -> service.recover(pending.fiscalDocumentId()));
+            assertEquals("INCIERTA", second.get(5, TimeUnit.SECONDS).status());
+            verify(gateway, times(1)).consult(3, 11, 1);
+
+            releaseConsult.countDown();
+            assertEquals("AUTORIZADO", first.get(10, TimeUnit.SECONDS).status());
+            assertEquals(1, f.jdbc.queryForObject("""
+                    SELECT intentos FROM dimension_tech.arca_recuperaciones
+                     WHERE comprobante_fiscal_id = ?
+                    """, Integer.class, pending.fiscalDocumentId()));
+        } finally {
+            releaseConsult.countDown();
+            executor.shutdownNow();
+            f.close();
+        }
+    }
+
+    @Test
+    void prolongedConsultTimeoutIsRecordedAndCanBeRetriedWithoutResending() {
+        Fixture f = fixture();
+        try {
+            ArcaGateway gateway = mock(ArcaGateway.class);
+            ArcaFiscalCatalogService catalogs = mock(ArcaFiscalCatalogService.class);
+            when(gateway.lastAuthorizedVoucher(3, 11))
+                    .thenReturn(new ArcaGateway.LastAuthorizedVoucher(3, 11, 0));
+            when(gateway.authorize(any())).thenThrow(new IllegalStateException("authorization timeout"));
+            when(gateway.consult(3, 11, 1)).thenThrow(new IllegalStateException("consult timeout"));
+            ArcaFiscalIssuanceService service = f.service(gateway, catalogs);
+            var pending = service.issue(f.command(11, "long-timeout-" + UUID.randomUUID()));
+
+            assertEquals("INCIERTA", service.recover(pending.fiscalDocumentId()).status());
+            assertEquals(1, f.jdbc.queryForObject("""
+                    SELECT intentos FROM dimension_tech.arca_recuperaciones
+                     WHERE comprobante_fiscal_id = ?
+                    """, Integer.class, pending.fiscalDocumentId()));
+            f.jdbc.update("""
+                    UPDATE dimension_tech.arca_recuperaciones
+                       SET proximo_intento_en = now()
+                     WHERE comprobante_fiscal_id = ?
+                    """, pending.fiscalDocumentId());
+            when(gateway.consult(3, 11, 1)).thenReturn(approved(1));
+
+            assertEquals("AUTORIZADO", service.recover(pending.fiscalDocumentId()).status());
+            verify(gateway, times(1)).authorize(any());
+            verify(gateway, times(2)).consult(3, 11, 1);
+        } finally {
+            f.close();
+        }
+    }
+
+    @Test
+    void realProviderRejectionIsNotConfusedWithVoucherNotFound() {
+        Fixture f = fixture();
+        try {
+            ArcaGateway gateway = mock(ArcaGateway.class);
+            ArcaFiscalCatalogService catalogs = mock(ArcaFiscalCatalogService.class);
+            when(gateway.lastAuthorizedVoucher(3, 11))
+                    .thenReturn(new ArcaGateway.LastAuthorizedVoucher(3, 11, 0));
+            when(gateway.authorize(any())).thenAnswer(invocation -> {
+                AuthorizeVoucher request = invocation.getArgument(0);
+                return new AuthorizationResult("R", request.voucherNumber(), null, null,
+                        "10016", "Rechazo fiscal de prueba");
+            });
+            ArcaFiscalIssuanceService service = f.service(gateway, catalogs);
+            var result = service.issue(f.command(11, "real-rejection-" + UUID.randomUUID()));
+            assertEquals("RECHAZADO", result.status());
+            assertEquals("RECHAZADA", f.jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.arca_recuperaciones
+                     WHERE comprobante_fiscal_id = ?
+                    """, String.class, result.fiscalDocumentId()));
+            verify(gateway, never()).consult(anyInt(), anyInt(), anyLong());
+        } finally {
+            f.close();
+        }
+    }
+
+    @Test
+    void repeatedIdempotencyKeyReturnsSameAuthorizationWithoutSecondProviderCall() {
+        Fixture f = fixture();
+        try {
+            ArcaGateway gateway = mock(ArcaGateway.class);
+            ArcaFiscalCatalogService catalogs = mock(ArcaFiscalCatalogService.class);
+            when(gateway.lastAuthorizedVoucher(3, 11))
+                    .thenReturn(new ArcaGateway.LastAuthorizedVoucher(3, 11, 0));
+            when(gateway.authorize(any())).thenAnswer(invocation -> {
+                AuthorizeVoucher request = invocation.getArgument(0);
+                return approved(request.voucherNumber());
+            });
+            ArcaFiscalIssuanceService service = f.service(gateway, catalogs);
+            String key = "repeat-key-" + UUID.randomUUID();
+            var first = service.issue(f.command(11, key));
+            var repeated = service.issue(f.command(11, key));
+            assertEquals(first.fiscalDocumentId(), repeated.fiscalDocumentId());
+            assertEquals(first.voucherNumber(), repeated.voucherNumber());
+            assertEquals("AUTORIZADO", repeated.status());
+            verify(gateway, times(1)).authorize(any());
+        } finally {
+            f.close();
+        }
+    }
+
+    @Test
+    void mismatchedReturnedNumberCannotBeStoredAsAuthorized() {
+        Fixture f = fixture();
+        try {
+            ArcaGateway gateway = mock(ArcaGateway.class);
+            ArcaFiscalCatalogService catalogs = mock(ArcaFiscalCatalogService.class);
+            when(gateway.lastAuthorizedVoucher(3, 11))
+                    .thenReturn(new ArcaGateway.LastAuthorizedVoucher(3, 11, 0));
+            when(gateway.authorize(any())).thenReturn(approved(99));
+            ArcaFiscalIssuanceService service = f.service(gateway, catalogs);
+            var result = service.issue(f.command(11, "wrong-number-" + UUID.randomUUID()));
+            assertEquals("INCIERTA", result.status());
+            assertNull(result.cae());
+        } finally {
+            f.close();
+        }
+    }
+
     private static AuthorizationResult approved(long number) {
         return new AuthorizationResult("A", number,
                 String.format("%014d", number), LocalDate.now().plusDays(10), null, null);
