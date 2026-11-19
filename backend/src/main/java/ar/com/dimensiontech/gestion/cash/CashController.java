@@ -23,6 +23,13 @@ public class CashController {
         this.auth = auth;
     }
 
+    @GetMapping("/catalog")
+    public CashService.CashCatalog catalog(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId) {
+        return cash.catalog(auth.authenticate(bearer(authorization)), branchId);
+    }
+
     @PostMapping("/sessions")
     @ResponseStatus(HttpStatus.CREATED)
     public CashService.CashSession open(
