@@ -38,3 +38,14 @@ export function createCustomer(input: CreateCustomerInput): Promise<Customer> {
     })
   });
 }
+
+export function updateCustomer(id: string, input: CreateCustomerInput): Promise<Customer> {
+  return apiRequest<Customer>(`/customers/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      ...input,
+      email: input.email.trim() || null,
+      phone: input.phone.trim() || null
+    })
+  });
+}
