@@ -76,8 +76,8 @@ class ArcaWsfeClientTest {
                 """;
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:ImpTrib>7.8</ar:ImpTrib>")))
-                .andExpect(content().string(containsString("<ar:Tributos><ar:Tributo><ar:Id>2</ar:Id><ar:Desc>IIBB Pcia Bs AS</ar:Desc><ar:BaseImp>100</ar:BaseImp><ar:Alic>7.8</ar:Alic><ar:Importe>7.8</ar:Importe></ar:Tributo></ar:Tributos>")))
+                .andExpect(content().string(containsString("<ar:ImpTrib>7.80</ar:ImpTrib>")))
+                .andExpect(content().string(containsString("<ar:Tributos><ar:Tributo><ar:Id>2</ar:Id><ar:Desc>IIBB Pcia Bs AS</ar:Desc><ar:BaseImp>100.00</ar:BaseImp><ar:Alic>7.80</ar:Alic><ar:Importe>7.80</ar:Importe></ar:Tributo></ar:Tributos>")))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
