@@ -40,7 +40,7 @@ public interface ArcaGateway {
                 BigDecimal netAmount, BigDecimal nonTaxedAmount, BigDecimal exemptAmount,
                 BigDecimal taxAmount, BigDecimal otherTaxAmount, BigDecimal totalAmount, List<VoucherLine> lines,
                 List<AssociatedVoucher> associatedVouchers) {
-            this(idempotencyReference, concept, pointOfSale, voucherType, issueDate, currency,
+            this(idempotencyReference, concept, pointOfSale, voucherType, voucherNumber, issueDate, currency,
                     exchangeRate, voucherClass, receiverTaxCondition, receiverDocumentType, receiverDocumentNumber,
                     netAmount, nonTaxedAmount, exemptAmount, taxAmount, otherTaxAmount, totalAmount, lines,
                     associatedVouchers, List.of());
