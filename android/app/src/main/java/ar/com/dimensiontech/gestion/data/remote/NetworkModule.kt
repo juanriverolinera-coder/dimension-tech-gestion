@@ -24,7 +24,15 @@ object NetworkModule {
             .build()
             .create(AuthApi::class.java)
 
-    fun financeApi(tokenStore: TokenStore): FinanceApi =\n        Retrofit.Builder()\n            .baseUrl(BuildConfig.API_BASE_URL)\n            .client(client(tokenStore))\n            .addConverterFactory(GsonConverterFactory.create())\n            .build()\n            .create(FinanceApi::class.java)\n\n    fun operationsApi(tokenStore: TokenStore): OperationsApi =
+    fun financeApi(tokenStore: TokenStore): FinanceApi =
+        Retrofit.Builder()
+            .baseUrl(BuildConfig.API_BASE_URL)
+            .client(client(tokenStore))
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(FinanceApi::class.java)
+
+    fun operationsApi(tokenStore: TokenStore): OperationsApi =
         Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
             .client(client(tokenStore))
