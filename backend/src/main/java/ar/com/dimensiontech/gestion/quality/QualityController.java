@@ -19,6 +19,13 @@ public class QualityController {
         this.auth = auth;
     }
 
+    @GetMapping("/orders/{orderId}/quality-controls")
+    public java.util.List<QualityService.QualityControl> listByOrder(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId) {
+        return quality.listByOrder(auth.authenticate(bearer(authorization)), orderId);
+    }
+
     @PostMapping("/orders/{orderId}/quality-controls")
     @ResponseStatus(HttpStatus.CREATED)
     public QualityService.QualityControl create(
