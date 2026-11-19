@@ -207,6 +207,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 Text("Orden de compra", style = MaterialTheme.typography.titleMedium)
                 FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to "${it.code} · ${it.name}" }) { supplierId = it }
                 FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
+                FinanceButton("Cargar productos y depósitos", busy, branchId.isNotBlank()) { report("Catálogo de inventario cargado.") { inventoryCatalog = operationsApi.inventoryCatalog(branchId) } }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", purchaseQuantity) { purchaseQuantity = it }
                 FinanceField("Costo unitario", purchaseCost) { purchaseCost = it }
