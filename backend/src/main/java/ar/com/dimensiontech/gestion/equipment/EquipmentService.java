@@ -115,6 +115,51 @@ public class EquipmentService {
         return findById(id);
     }
 
+    @Transactional
+    public Equipment update(SessionUser actor, UUID id, CreateEquipment command) {
+        auth.requirePermission(actor, "equipos.editar", null);
+        if (command == null || command.typeId() == null || command.brandId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tipo de equipo y marca son obligatorios");
+        }
+        Integer typeExists = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.tipos_equipo
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                """, Integer.class, command.typeId());
+        Integer brandExists = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.marcas
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                """, Integer.class, command.brandId());
+        if (typeExists == null || typeExists == 0 || brandExists == null || brandExists == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El tipo o la marca no existe o está inactivo");
+        }
+        if (command.modelId() != null) {
+            Integer modelMatches = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.modelos
+                     WHERE id = ? AND marca_id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                    """, Integer.class, command.modelId(), command.brandId());
+            if (modelMatches == null || modelMatches == 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El modelo no corresponde a la marca seleccionada");
+            }
+        }
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.equipos
+                   SET tipo_equipo_id = ?, marca_id = ?, modelo_id = ?,
+                       fabricante_modelo_texto = ?, color = ?, capacidad = ?,
+                       numero_serie = ?, observaciones_tecnicas = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, command.typeId(), command.brandId(), command.modelId(),
+                blankToNull(command.manufacturerModel()), blankToNull(command.color()),
+                blankToNull(command.capacity()), blankToNull(command.serialNumber()),
+                blankToNull(command.notes()), id);
+        if (updated == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Equipo no encontrado");
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, 'EQUIPO_ACTUALIZADO', 'EQUIPOS', 'equipos', ?, 'EXITO', now())
+                """, UUID.randomUUID(), actor.userId(), id);
+        return findById(id);
+    }
+
     @Transactional(readOnly = true)
     public Equipment get(SessionUser actor, UUID id) {
         auth.requirePermission(actor, "equipos.ver", null);
