@@ -264,7 +264,7 @@ public class InterventionService {
                   FROM dimension_tech.orden_intervenciones i
                   JOIN dimension_tech.ordenes o ON o.id = i.orden_id
                   JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
-                 WHERE i.id = ? FOR UPDATE OF i
+                 WHERE i.id = ? FOR UPDATE OF i, o
                 """, (rs, row) -> new InterventionScope(rs.getObject(1, UUID.class),
                 rs.getString(2), rs.getObject(3, UUID.class), rs.getBoolean(4)), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Intervención no encontrada");
