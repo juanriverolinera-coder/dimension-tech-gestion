@@ -272,6 +272,9 @@ public class OrderService {
     private String defaultValue(String value, String fallback) { return blank(value) ? fallback : value.trim().toUpperCase(java.util.Locale.ROOT); }
 
     private record Branch(String code, String timeZone) {}
+    public record BranchOption(UUID id, String code, String name, String timeZone) {}
+    public record StatusOption(UUID id, String code, String name, boolean finalState) {}
+    public record OrderCatalog(List<BranchOption> branches, List<StatusOption> statuses) {}
     private record OrderStatusScope(UUID branchId, UUID statusId, String statusCode, boolean finalState) {}
     private record TargetStatus(UUID id, String code, boolean finalState) {}
     public record CreateOrder(UUID branchId, UUID customerId, UUID equipmentId, UUID initialStatusId,
