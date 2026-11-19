@@ -4,6 +4,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PATCH
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -101,6 +102,9 @@ interface OperationsApi {
     @POST("api/v1/customers")
     suspend fun createCustomer(@Body request: CreateCustomerDto): CustomerDto
 
+    @PUT("api/v1/customers/{customerId}")
+    suspend fun updateCustomer(@Path("customerId") customerId: String, @Body request: CreateCustomerDto): CustomerDto
+
     @GET("api/v1/equipment/catalog")
     suspend fun equipmentCatalog(): EquipmentCatalogDto
 
@@ -109,6 +113,9 @@ interface OperationsApi {
 
     @POST("api/v1/equipment")
     suspend fun createEquipment(@Body request: CreateEquipmentDto): EquipmentDto
+
+    @PUT("api/v1/equipment/{equipmentId}")
+    suspend fun updateEquipment(@Path("equipmentId") equipmentId: String, @Body request: CreateEquipmentDto): EquipmentDto
 
     @GET("api/v1/orders/catalog")
     suspend fun orderCatalog(): OrderCatalogDto
