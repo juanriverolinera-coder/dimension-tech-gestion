@@ -3,9 +3,12 @@ package ar.com.dimensiontech.gestion.treasury;
 import static org.junit.jupiter.api.Assertions.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.treasury.BankReconciliationService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -38,6 +41,7 @@ class TreasuryConcurrentBankTransferIntegrationTest {
                 new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
         TreasuryService treasury = new TreasuryService(jdbc, auth);
+        BankReconciliationService reconciliationService = new BankReconciliationService(jdbc, auth);
 
         String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         UUID organizationId = UUID.randomUUID();
@@ -48,6 +52,7 @@ class TreasuryConcurrentBankTransferIntegrationTest {
         UUID sourceId = UUID.randomUUID();
         UUID destinationAId = UUID.randomUUID();
         UUID destinationBId = UUID.randomUUID();
+        UUID[] reconciliationId = new UUID[1];
 
         transaction.executeWithoutResult(status -> {
             jdbc.update("""
@@ -151,9 +156,62 @@ class TreasuryConcurrentBankTransferIntegrationTest {
             assertAmount("200.00", balance(jdbc, sourceId));
             assertAmount("300.00", balance(jdbc, destinationAId)
                     .add(balance(jdbc, destinationBId)));
+
+            // A second race: two operators attempt to link the same bank statement line.
+            LocalDate statementDate = LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"));
+            BankReconciliationService.Reconciliation statement = reconciliationService.create(actor,
+                    new BankReconciliationService.CreateCommand(sourceId, statementDate, statementDate,
+                            "ARS", new BigDecimal("0.00"), new BigDecimal("500.00"),
+                            "RACE-STATEMENT-" + tag, "race-reconciliation-" + tag,
+                            "Extracto sintético para prueba de doble emparejamiento",
+                            List.of(new BankReconciliationService.StatementLine(
+                                    "BANK-UNMATCHED-" + tag, statementDate,
+                                    "Saldo inicial no vinculado por referencia",
+                                    new BigDecimal("500.00"), "ingreso"))));
+            reconciliationId[0] = statement.id();
+            var pending = statement.lines().stream()
+                    .filter(line -> line.movementId() == null).findFirst().orElseThrow();
+            var candidates = reconciliationService.candidates(actor, statement.id(), pending.id());
+            assertEquals(1, candidates.size(), "Debe existir un único candidato exacto");
+            UUID candidateId = candidates.get(0).id();
+            CyclicBarrier matchBarrier = new CyclicBarrier(2);
+            var matchA = executor.submit(() -> {
+                matchBarrier.await(10, TimeUnit.SECONDS);
+                try {
+                    transaction.execute(status -> reconciliationService.matchLine(
+                            actor, statement.id(), pending.id(), candidateId));
+                    return true;
+                } catch (ResponseStatusException ex) {
+                    return false;
+                }
+            });
+            var matchB = executor.submit(() -> {
+                matchBarrier.await(10, TimeUnit.SECONDS);
+                try {
+                    transaction.execute(status -> reconciliationService.matchLine(
+                            actor, statement.id(), pending.id(), candidateId));
+                    return true;
+                } catch (ResponseStatusException ex) {
+                    return false;
+                }
+            });
+            boolean matchedA = matchA.get(30, TimeUnit.SECONDS);
+            boolean matchedB = matchB.get(30, TimeUnit.SECONDS);
+            assertNotEquals(matchedA, matchedB,
+                    "Exactly one concurrent match may claim the statement line and movement");
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.conciliaciones_bancarias_detalles
+                     WHERE conciliacion_id = ? AND movimiento_tesoreria_id = ?
+                    """, Integer.class, statement.id(), candidateId));
         } finally {
             executor.shutdownNow();
             transaction.executeWithoutResult(status -> {
+                if (reconciliationId[0] != null) {
+                    jdbc.update("DELETE FROM dimension_tech.conciliaciones_bancarias_detalles WHERE conciliacion_id = ?",
+                            reconciliationId[0]);
+                    jdbc.update("DELETE FROM dimension_tech.conciliaciones_bancarias WHERE id = ?",
+                            reconciliationId[0]);
+                }
                 // The transfer row points back to both ledger movements. Break the
                 // deferred cycle before deleting either side of the relationship.
                 jdbc.update("""
