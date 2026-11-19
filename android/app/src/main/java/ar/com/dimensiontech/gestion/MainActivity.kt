@@ -16,12 +16,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,7 +57,16 @@ class MainActivity : ComponentActivity() {
         val tokenStore = TokenStore(applicationContext)
         authViewModel = AuthViewModel(AuthRepository(NetworkModule.authApi(tokenStore), tokenStore))
         setContent {
-            MaterialTheme {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = Color(0xFF1769C2),
+                    secondary = Color(0xFF10243F),
+                    background = Color(0xFFF4F7FB),
+                    surface = Color.White,
+                    onPrimary = Color.White,
+                    onSurface = Color(0xFF17263D)
+                )
+            ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
                     AuthApplication(authViewModel, NetworkModule.operationsApi(tokenStore), NetworkModule.financeApi(tokenStore))
                 }
@@ -194,7 +205,7 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
                         availableWorkstations.forEach { station ->
                             val selected = station.id == activeWorkstation?.id
                             if (selected) {
-                                Button(onClick = { activeWorkstationId = station.id }) { Text(station.title, maxLines = 1) }
+                                Button(onClick = { activeWorkstationId = station.id }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1769C2), contentColor = Color.White)) { Text(station.title, maxLines = 1) }
                             } else {
                                 OutlinedButton(onClick = { activeWorkstationId = station.id }) {
                                     Text(station.title, color = Color.White, maxLines = 1)
