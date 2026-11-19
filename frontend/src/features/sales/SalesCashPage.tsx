@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
-import { customers } from "../customers/customerApi";
+import { listCustomers } from "../customers/customerApi";
 import { inventoryBranches, inventoryCatalog } from "../inventory/inventoryApi";
 
 type SaleLine = { id: string; productId: string; description: string; sku: string; quantity: number; price: number; subtotal: number };
@@ -14,7 +14,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   const branchQuery = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const branchId = branchQuery.data?.[0]?.id ?? "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) });
-  const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => customers(100) });
+  const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => listCustomers("") });
   const [customerId, setCustomerId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
   const [productId, setProductId] = useState("");
@@ -70,7 +70,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
     if (result) setSale(result);
   }
 
-  async function refund(event: FormEvent) {
+  async function refund() {
     event.preventDefault();
     if (!sale) return;
     await run(() => apiRequest(`/sales/${sale.id}/returns`, { method: "POST", body: JSON.stringify({
@@ -79,7 +79,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
     }) }), "Devolución registrada con trazabilidad de stock y reintegro.");
   }
 
-  async function exchange(event: FormEvent) {
+  async function exchange() {
     event.preventDefault();
     if (!sale) return;
     await run(() => apiRequest(`/sales/${sale.id}/exchanges`, { method: "POST", body: JSON.stringify({
@@ -147,8 +147,8 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
             <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" value={refundQty} onChange={e => setRefundQty(e.target.value)}/></div>
             <div><label>Motivo</label><input value={refundReason} onChange={e => setRefundReason(e.target.value)} required/></div>
             <div><label>Tipo de reintegro</label><select value={refundType} onChange={e => setRefundType(e.target.value)}><option value="EFECTIVO">Efectivo</option><option value="MEDIO_ORIGINAL">Medio original</option><option value="SALDO_FAVOR">Saldo a favor</option></select></div>
-            {permissions.includes("ventas.devolver") && <button disabled={busy || !refundDetailId || !refundReason.trim()} onClick={e => { e.preventDefault(); void refund(e); }}>Registrar devolución</button>}
-            {permissions.includes("ventas.cambiar") && <><div><label>Producto de reemplazo</label><select value={replacementProductId} onChange={e => setReplacementProductId(e.target.value)}><option value="">Seleccionar reemplazo</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div><div><label>Cantidad de reemplazo</label><input type="number" min="0.0001" step="0.0001" value={replacementQty} onChange={e => setReplacementQty(e.target.value)}/></div><button className="button-secondary" disabled={busy || !refundDetailId || !replacementProductId || !refundReason.trim()} onClick={e => { e.preventDefault(); void exchange(e); }}>Registrar cambio</button></>}
+            {permissions.includes("ventas.devolver") && <button disabled={busy || !refundDetailId || !refundReason.trim()} onClick={e => { e.preventDefault(); void refund(); }}>Registrar devolución</button>}
+            {permissions.includes("ventas.cambiar") && <><div><label>Producto de reemplazo</label><select value={replacementProductId} onChange={e => setReplacementProductId(e.target.value)}><option value="">Seleccionar reemplazo</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div><div><label>Cantidad de reemplazo</label><input type="number" min="0.0001" step="0.0001" value={replacementQty} onChange={e => setReplacementQty(e.target.value)}/></div><button className="button-secondary" disabled={busy || !refundDetailId || !replacementProductId || !refundReason.trim()} onClick={e => { e.preventDefault(); void exchange(); }}>Registrar cambio</button></>}
           </div>}
         </>}
       </div>
