@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { createCustomer, listCustomers, type CreateCustomerInput } from "./customerApi";
+import { createCustomer, listCustomers, updateCustomer, type CreateCustomerInput } from "./customerApi";
 
 const emptyForm: CreateCustomerInput = {
   firstName: "",
@@ -22,6 +22,8 @@ export function CustomerPage({
 }) {
   const queryClient = useQueryClient();
   const canCreate = permissions.includes("clientes.crear");
+  const canEdit = permissions.includes("clientes.editar");
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<CreateCustomerInput>(emptyForm);
@@ -34,11 +36,11 @@ export function CustomerPage({
   });
 
   const createMutation = useMutation({
-    mutationFn: createCustomer,
+    mutationFn: ({ id, input }: { id: string | null; input: CreateCustomerInput }) => id ? updateCustomer(id, input) : createCustomer(input),
     onSuccess: async (customer) => {
       setForm(emptyForm);
       setFormError("");
-      setNotice(`Cliente ${customer.code} registrado correctamente.`);
+      setNotice(`Cliente ${customer.code} ${editingCustomerId ? "actualizado" : "registrado"} correctamente.`);
       await queryClient.invalidateQueries({ queryKey: ["customers"] });
     },
     onError: (error) => {
@@ -55,7 +57,7 @@ export function CustomerPage({
     event.preventDefault();
     setFormError("");
     setNotice("");
-    createMutation.mutate(form);
+    createMutation.mutate({ id: editingCustomerId, input: form });
   }
 
   function updateField<K extends keyof CreateCustomerInput>(key: K, value: CreateCustomerInput[K]) {
@@ -84,7 +86,7 @@ export function CustomerPage({
 
       {canCreate && (
         <details className="customer-create" open>
-          <summary>Registrar nuevo cliente</summary>
+          <summary>{editingCustomerId ? "Editar cliente" : "Registrar nuevo cliente"}</summary>
           <form onSubmit={submitCustomer} className="customer-form">
             <div className="form-grid">
               <div><label htmlFor="customer-first-name">Nombre *</label><input id="customer-first-name" required maxLength={120}
@@ -105,7 +107,7 @@ export function CustomerPage({
             </div>
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <button type="submit" disabled={createMutation.isPending}>
-              {createMutation.isPending ? "Registrando…" : "Guardar cliente"}
+              {createMutation.isPending ? "Guardando…" : editingCustomerId ? "Guardar cambios" : "Guardar cliente"}
             </button>
           </form>
         </details>
@@ -122,13 +124,13 @@ export function CustomerPage({
           {customersQuery.data.length === 0
             ? <p className="empty-state">No hay clientes que coincidan con la búsqueda.</p>
             : <div className="table-scroll"><table className="data-table">
-              <thead><tr><th>Cliente</th><th>Documento</th><th>Contacto</th><th>Estado</th></tr></thead>
+              <thead><tr><th>Cliente</th><th>Documento</th><th>Contacto</th><th>Estado</th>{canEdit && <th>Acciones</th>}</tr></thead>
               <tbody>{customersQuery.data.map((customer) => (
                 <tr key={customer.id}>
                   <td><strong>{customer.lastName}, {customer.firstName}</strong><small>{customer.code}</small></td>
                   <td>{customer.documentType} {customer.documentNumber}</td>
                   <td>{customer.phone || "—"}<small>{customer.email || "Sin correo"}</small></td>
-                  <td><span className={customer.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{customer.status}</span></td>
+                  <td><span className={customer.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{customer.status}</span></td>\n                  {canEdit && <td><button type="button" className="button-secondary compact" onClick={() => { setEditingCustomerId(customer.id); setForm({ firstName: customer.firstName, lastName: customer.lastName, documentType: customer.documentType, documentNumber: customer.documentNumber, documentCountry: "AR", email: customer.email ?? "", phone: customer.phone ?? "" }); setFormError(""); setNotice(""); }}>Editar</button></td>}
                 </tr>
               ))}</tbody>
             </table></div>}
