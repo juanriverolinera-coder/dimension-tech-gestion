@@ -57,6 +57,7 @@ public class ArcaFiscalIssuanceService {
 
         validateInstallationIssuanceGate(command);
         validateFiscalContext(command);
+        validateAssociatedDocuments(command);
         catalogs.validate(command.voucher());
         gateway.validateVoucher(command.voucher());
         ArcaGateway.LastAuthorizedVoucher remote = gateway.lastAuthorizedVoucher(
@@ -144,6 +145,35 @@ public class ArcaFiscalIssuanceService {
         if (matches == null || matches != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La configuración y el punto de venta fiscal no están activos en homologación o no coinciden");
+        }
+    }
+
+    private void validateAssociatedDocuments(EmissionCommand command) {
+        List<ArcaGateway.AssociatedVoucher> associated = command.voucher().associatedVouchers();
+        if (associated == null || associated.isEmpty()) return;
+        for (ArcaGateway.AssociatedVoucher reference : associated) {
+            if (reference.originalFiscalDocumentId() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Cada comprobante asociado debe identificar su comprobante original registrado");
+            }
+            Integer matches = jdbc.queryForObject("""
+                    SELECT count(*)
+                      FROM dimension_tech.comprobantes_fiscales original
+                      JOIN dimension_tech.puntos_venta_fiscales pv
+                        ON pv.id = original.punto_venta_fiscal_id
+                     WHERE original.id = ?
+                       AND original.configuracion_fiscal_id = ?
+                       AND original.estado = 'AUTORIZADO'
+                       AND original.tipo_comprobante::integer = ?
+                       AND original.numero_comprobante = ?
+                       AND pv.numero_punto_venta = ?
+                    """, Integer.class, reference.originalFiscalDocumentId(),
+                    command.configurationId(), reference.voucherType(),
+                    reference.voucherNumber(), reference.pointOfSale());
+            if (matches == null || matches != 1) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "El comprobante asociado no existe, no está autorizado o no coincide con sus datos fiscales");
+            }
         }
     }
 
@@ -260,6 +290,16 @@ public class ArcaFiscalIssuanceService {
             return prior;
         }
         Reservation reservation = inserted.get(0);
+        for (ArcaGateway.AssociatedVoucher associated : c.voucher().associatedVouchers() == null
+                ? List.<ArcaGateway.AssociatedVoucher>of() : c.voucher().associatedVouchers()) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.comprobantes_fiscales_relaciones
+                        (comprobante_nuevo_id, comprobante_original_id, tipo_comprobante_original,
+                         punto_venta_original, numero_original, creado_en)
+                    VALUES (?, ?, ?, ?, ?, now())
+                    """, fiscalId, associated.originalFiscalDocumentId(), associated.voucherType(),
+                    associated.pointOfSale(), associated.voucherNumber());
+        }
         jdbc.update("""
                 INSERT INTO dimension_tech.solicitudes_fiscales
                     (id, comprobante_fiscal_id, servicio, ambiente, numero_intento,
@@ -470,7 +510,7 @@ public class ArcaFiscalIssuanceService {
                 v.voucherType(), number, v.issueDate(), v.currency(), v.exchangeRate(),
                 v.voucherClass(), v.receiverTaxCondition(), v.receiverDocumentType(), v.receiverDocumentNumber(),
                 v.netAmount(), v.nonTaxedAmount(), v.exemptAmount(), v.taxAmount(),
-                v.otherTaxAmount(), v.totalAmount(), v.lines());
+                v.otherTaxAmount(), v.totalAmount(), v.lines(), v.associatedVouchers());
     }
 
     private String payloadHash(AuthorizeVoucher v) {
@@ -488,6 +528,13 @@ public class ArcaFiscalIssuanceService {
                     .append(v.taxAmount().stripTrailingZeros().toPlainString()).append('|')
                     .append(v.otherTaxAmount().stripTrailingZeros().toPlainString()).append('|')
                     .append(v.totalAmount().stripTrailingZeros().toPlainString());
+            if (v.associatedVouchers() != null) {
+                v.associatedVouchers().stream().sorted(java.util.Comparator
+                        .comparing((ArcaGateway.AssociatedVoucher a) -> a.originalFiscalDocumentId().toString()))
+                        .forEach(a -> canonical.append("|ASOC|").append(a.originalFiscalDocumentId())
+                                .append('|').append(a.voucherType()).append('|').append(a.pointOfSale())
+                                .append('|').append(a.voucherNumber()));
+            }
             if (v.lines() != null) {
                 v.lines().stream().sorted(java.util.Comparator
                         .comparingInt(ArcaGateway.VoucherLine::ivaRateId)
