@@ -63,13 +63,19 @@ public class InterventionService {
                    AND upper(e.estado_laboral) = 'ACTIVO'
                    AND upper(u.estado) = 'ACTIVO'
                    AND EXISTS (
-                       SELECT 1 FROM dimension_tech.usuario_roles ur
+                       SELECT 1
+                         FROM dimension_tech.usuario_roles ur
+                         JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
+                         JOIN dimension_tech.rol_permisos rp ON rp.rol_id = r.id
+                         JOIN dimension_tech.permisos permission ON permission.id = rp.permiso_id
                         WHERE ur.usuario_id = u.id AND ur.revocado_en IS NULL
                           AND (ur.sucursal_id = ? OR ur.sucursal_id IS NULL)
+                          AND (rp.alcance = 'GLOBAL' OR (rp.alcance = 'SUCURSAL' AND ur.sucursal_id = ?))
+                          AND permission.codigo = 'intervenciones.trabajar'
                    )
                  ORDER BY p.apellidos, p.nombres, e.legajo
                 """, (rs, row) -> new Employee(rs.getObject("id", UUID.class),
-                rs.getString("legajo"), rs.getString("nombres"), rs.getString("apellidos")), branchId);
+                rs.getString("legajo"), rs.getString("nombres"), rs.getString("apellidos")), branchId, branchId);
     }
 
     @Transactional
@@ -117,9 +123,23 @@ public class InterventionService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Función de intervención inválida");
         }
         Integer employeeExists = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.empleados
-                 WHERE id = ? AND fecha_egreso IS NULL AND upper(estado_laboral) = 'ACTIVO'
-                """, Integer.class, employeeId);
+                SELECT count(*)
+                  FROM dimension_tech.empleados e
+                  JOIN dimension_tech.usuarios u ON u.empleado_id = e.id
+                 WHERE e.id = ? AND e.fecha_egreso IS NULL
+                   AND upper(e.estado_laboral) = 'ACTIVO' AND upper(u.estado) = 'ACTIVO'
+                   AND EXISTS (
+                       SELECT 1
+                         FROM dimension_tech.usuario_roles ur
+                         JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
+                         JOIN dimension_tech.rol_permisos rp ON rp.rol_id = r.id
+                         JOIN dimension_tech.permisos p ON p.id = rp.permiso_id
+                        WHERE ur.usuario_id = u.id AND ur.revocado_en IS NULL
+                          AND (ur.sucursal_id = ? OR ur.sucursal_id IS NULL)
+                          AND (rp.alcance = 'GLOBAL' OR (rp.alcance = 'SUCURSAL' AND ur.sucursal_id = ?))
+                          AND p.codigo = 'intervenciones.trabajar'
+                   )
+                """, Integer.class, employeeId, scope.branchId(), scope.branchId());
         if (employeeExists == null || employeeExists == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El empleado no está vigente");
         }
