@@ -13,11 +13,13 @@ on:
     paths:
       - 'backend/**'
       - 'db/**'
+      - 'frontend/**'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
       - 'db/**'
+      - 'frontend/**'
       - 'scripts/**'
       - '.github/workflows/backend-ci.yml'
 
@@ -181,3 +183,24 @@ jobs:
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
+
+  test-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install
+      - name: Type-check
+        run: npm run lint
+      - name: Run frontend tests
+        run: npm run test
+      - name: Build frontend
+        run: npm run build
