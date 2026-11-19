@@ -5,7 +5,7 @@ plugins {
 }
 
 val configuredApiBaseUrl = providers.gradleProperty("dimensionTechApiBaseUrl")
-    .getOrElse("http://10.0.2.2:8080/")
+    .getOrElse("https://api.dimensiontech.invalid/")
 
 android {
     namespace = "ar.com.dimensiontech.gestion"
@@ -29,6 +29,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        debug { manifestPlaceholders["allowCleartextTraffic"] = "true" }
+        release { manifestPlaceholders["allowCleartextTraffic"] = "false" }
     }
 
     kotlinOptions { jvmTarget = "17" }
