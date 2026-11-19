@@ -783,7 +783,9 @@ class AuthServiceIntegrationTest {
         UUID permission = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS-ALLOW', 'Caseros habilitada', 'America/Argentina/Buenos_Aires', 'ACTIVO')", allowedBranch);
         jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS-DENY', 'Caseros no habilitada', 'America/Argentina/Buenos_Aires', 'ACTIVO')", deniedBranch);
+        UUID deliveredStatus = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'ENTREGADA', 'Entregada', 9, true, true)", deliveredStatus);
         jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'intervenciones.ver', 'INTERVENCIONES', 'VER', 'INTERVENCION')",
                 permission);
         jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'SUCURSAL', now())",
@@ -1971,6 +1973,49 @@ class AuthServiceIntegrationTest {
                 secondMandatory.id(), new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Intento posterior")),
                 "No se permite editar un control finalizado");
         assertEquals(2, quality.list(adminSession, orderId).size());
+
+        for (String code : new String[] {"intervenciones.crear", "intervenciones.asignar",
+                "intervenciones.trabajar", "presupuestos.crear", "presupuestos.autorizar",
+                "ordenes.cambiar_estado"}) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'TALLER', 'GESTIONAR', 'ORDEN')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        var intervention = interventions.create(adminSession, orderId,
+                new ar.com.dimensiontech.gestion.interventions.InterventionService.CreateIntervention(
+                        "REPARACION", "Reparación de placa", "NORMAL", null, null));
+        interventions.assignParticipant(adminSession, intervention.id(), adminEmployee, "TECNICO");
+        interventions.start(adminSession, intervention.id());
+
+        var tariff = tariffs.initializeCatalog(adminSession).get(0);
+        var tariffVersion = tariffs.createVersion(adminSession, tariff.id(),
+                new ar.com.dimensiontech.gestion.budgets.TariffService.CreateTariffVersion(
+                        "ARS", "IMPORTE_DIRECTO", java.time.Instant.now().minusSeconds(60),
+                        "Tarifa de prueba de taller",
+                        List.of(new ar.com.dimensiontech.gestion.budgets.TariffService.TariffDetailInput(
+                                "REPARACION", "Reparación de placa", type, brand, null,
+                                new java.math.BigDecimal("5000.00")))));
+        var budget = budgets.createVersionForCurrentTariff(adminSession, orderId, tariff.id(),
+                List.of(new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
+                        "MANO_OBRA", null, tariffVersion.details().get(0).id(), java.math.BigDecimal.ONE)),
+                null, "Presupuesto para validar entrega");
+        budgets.authorizeVersion(adminSession, budget.id(), budget.versionId(), true, "MOSTRADOR");
+
+        ResponseStatusException blockedByWorkshop = assertThrows(ResponseStatusException.class,
+                () -> orders.changeStatus(adminSession, orderId, "ENTREGADA", "Intento de entrega con trabajo abierto"));
+        assertEquals(409, blockedByWorkshop.getStatusCode().value());
+        assertTrue(blockedByWorkshop.getReason().contains("intervenciones técnicas"));
+
+        interventions.complete(adminSession, intervention.id(), "Reparación y pruebas finalizadas");
+        var delivered = orders.changeStatus(adminSession, orderId, "ENTREGADA", "Control final y entrega autorizada");
+        assertEquals("ENTREGADA", delivered.statusCode());
+        Integer statusHistory = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.orden_estados_historial WHERE orden_id = ? AND estado_nuevo_id = ?",
+                Integer.class, orderId, deliveredStatus);
+        assertEquals(1, statusHistory);
     }
 
     @Test
