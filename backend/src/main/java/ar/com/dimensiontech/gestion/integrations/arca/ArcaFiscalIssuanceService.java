@@ -426,6 +426,13 @@ public class ArcaFiscalIssuanceService {
                        SET estado = 'ENVIANDO', ultimo_estado_arca = 'ENVIANDO'
                      WHERE id = ?
                     """, existing.fiscalDocumentId());
+            jdbc.update("""
+                    UPDATE dimension_tech.arca_recuperaciones
+                       SET estado = 'EMISION_EN_CURSO', lease_token = ?,
+                           lease_hasta = now() + interval '10 minutes',
+                           proximo_intento_en = now(), actualizado_en = now()
+                     WHERE comprobante_fiscal_id = ?
+                    """, UUID.randomUUID(), existing.fiscalDocumentId());
             return true;
         });
         if (!Boolean.TRUE.equals(prepared)) return findById(existing.fiscalDocumentId());
