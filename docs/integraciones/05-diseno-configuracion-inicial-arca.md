@@ -1,0 +1,58 @@
+# Configuración inicial de ARCA — diseño funcional
+
+## Objetivo
+Incorporar un asistente de configuración fiscal accesible solo para administradores. Debe permitir completar los datos de la empresa, instalar el certificado de homologación, validar la conexión y dejar la emisión bloqueada hasta cumplir todas las condiciones.
+
+## Estado de este entregable
+El archivo `frontend/prototipos/configuracion-inicial-arca.html` es una maqueta navegable y adaptable a escritorio/móvil. No forma parte todavía de una aplicación frontend integrada (el repositorio solo contiene la carpeta frontend documental), no envía archivos y no realiza llamadas a ARCA. Los nombres de archivos se muestran únicamente en el navegador para ilustrar el flujo. No ingresar credenciales reales en esta maqueta.
+
+## Flujo de pantalla
+1. **Datos fiscales:** CUIT emisor, razón social, condición frente al IVA, punto de venta y domicilio de referencia.
+2. **Certificado digital:** certificado público X.509 y clave privada. El usuario selecciona los archivos desde el equipo; el backend deberá recibirlos por canal cifrado y entregarlos directamente al proveedor seguro de secretos. Nunca persistir el contenido de la clave en tablas de negocio, logs, trazas ni respuestas API.
+3. **Ambiente:** homologación disponible por defecto. Producción aparece bloqueada y requiere un procedimiento separado, credenciales separadas y autorización expresa.
+4. **Verificación:** comprobar formato y vigencia del certificado, correspondencia entre certificado y clave, CUIT emisor, asociación WSFEv1, autenticación WSAA y lectura de parámetros/catálogos de WSFEv1.
+
+## Reglas obligatorias de seguridad
+- Acceso exclusivo con permiso de administrador y auditoría de cada alta, reemplazo, renovación, prueba y desactivación.
+- Separación estricta por instalación y por ambiente; nunca compartir secretos entre empresas ni entre homologación y producción.
+- No guardar CUIT, certificados, claves, tokens WSAA ni secretos en Git, archivos de configuración versionados, base de datos de negocio o logs.
+- Usar un gestor de secretos/keystore del entorno (por ejemplo, almacén de credenciales del sistema operativo o un vault administrado). La base de datos guarda solo referencias opacas y metadatos no secretos.
+- Claves privadas no recuperables desde la interfaz una vez cargadas. Para reemplazarlas, se carga una nueva clave; no se vuelve a mostrar la anterior.
+- Validar el archivo y su tamaño/tipo en servidor; no confiar en extensión ni validación del navegador.
+- No registrar el contenido de archivos, tokens, firmas ni respuestas SOAP completas.
+- Deshabilitar emisión si falta cualquier requisito o si el certificado está vencido, no coincide, no tiene WSFEv1 asociado o la conexión no se pudo verificar.
+- Las acciones de guardar configuración y probar conexión no deben emitir comprobantes.
+- Producción permanecerá deshabilitada en esta etapa de desarrollo.
+
+## Estados que deberá mostrar la pantalla real
+- Sin configurar.
+- Datos fiscales incompletos.
+- Certificado cargado, pendiente de verificación.
+- Certificado válido / próximo a vencer / vencido.
+- Servicio WSFEv1 no asociado.
+- Conexión de homologación verificada.
+- Error de conexión (con mensaje saneado y código de correlación).
+- Configuración lista, emisión aún bloqueada hasta habilitación administrativa.
+
+## Contrato backend sugerido para la siguiente implementación
+- `GET /api/v1/admin/integrations/arca/configuration`: devolver estado y metadatos no sensibles; nunca devolver secretos ni material privado.
+- `PUT /api/v1/admin/integrations/arca/configuration`: guardar datos fiscales, punto de venta y ambiente permitido.
+- `POST /api/v1/admin/integrations/arca/credentials/certificate`: recibir certificado público y almacenar el material en el proveedor seguro.
+- `POST /api/v1/admin/integrations/arca/credentials/private-key`: recibir clave privada por canal TLS y guardarla en el proveedor seguro; no persistir su contenido en base de datos.
+- `POST /api/v1/admin/integrations/arca/verify`: validar certificado, clave, CUIT, WSAA y WSFEv1; no emitir comprobantes.
+- `POST /api/v1/admin/integrations/arca/credentials/renew`: flujo de reemplazo/renovación con verificación antes de retirar la referencia anterior.
+- `POST /api/v1/admin/integrations/arca/disable`: desactivar sin borrar el historial de auditoría.
+
+Estos endpoints son una propuesta de contrato; no están implementados por esta maqueta. La implementación debe reutilizar la autenticación/autorización administrativa existente y adaptar el proveedor de secretos actual (hoy basado en variables de entorno) a una abstracción con almacén seguro local o remoto.
+
+## Criterios de aceptación
+- Un usuario sin rol administrador no puede consultar ni modificar la configuración.
+- No existe endpoint de lectura que devuelva clave privada, certificado sensible o token WSAA.
+- Una carga fallida o una prueba de conexión fallida no habilita la emisión.
+- La renovación no elimina el certificado anterior hasta validar el nuevo.
+- La configuración de homologación nunca puede apuntar a endpoints productivos.
+- No se puede habilitar producción desde el asistente de instalación de esta etapa.
+- Las pruebas cubren carga inválida, certificado vencido, CUIT no coincidente, clave que no corresponde, servicio WSFEv1 no asociado, timeout de WSAA/WSFEv1, reemplazo y concurrencia de administradores.
+
+## Integración posterior
+Cuando se seleccione la tecnología definitiva del frontend, esta maqueta se migrará a componentes de la aplicación y se conectará al backend. No debe tratarse como una pantalla productiva ni usarse para cargar certificados reales.
