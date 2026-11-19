@@ -783,9 +783,7 @@ class AuthServiceIntegrationTest {
         UUID permission = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS-ALLOW', 'Caseros habilitada', 'America/Argentina/Buenos_Aires', 'ACTIVO')", allowedBranch);
         jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS-DENY', 'Caseros no habilitada', 'America/Argentina/Buenos_Aires', 'ACTIVO')", deniedBranch);
-        UUID deliveredStatus = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
-        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'ENTREGADA', 'Entregada', 9, true, true)", deliveredStatus);
         jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'intervenciones.ver', 'INTERVENCIONES', 'VER', 'INTERVENCION')",
                 permission);
         jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'SUCURSAL', now())",
@@ -1901,11 +1899,13 @@ class AuthServiceIntegrationTest {
     void qualityControlsPersistMandatoryResultsRejectDuplicatesAndRequireAuthorizedException() {
         UUID branch = UUID.randomUUID();
         UUID status = UUID.randomUUID();
+        UUID deliveredStatus = UUID.randomUUID();
         UUID customer = UUID.randomUUID();
         UUID equipmentId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS-QC', 'Caseros calidad', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'ENTREGADA', 'Entregada', 9, true, true)", deliveredStatus);
         UUID person = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
         jdbc.update("""
