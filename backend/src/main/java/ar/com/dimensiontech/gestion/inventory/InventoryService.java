@@ -1,0 +1,410 @@
+package ar.com.dimensiontech.gestion.inventory;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class InventoryService {
+    private final JdbcTemplate jdbc;
+    private final AuthService auth;
+
+    public InventoryService(JdbcTemplate jdbc, AuthService auth) {
+        this.jdbc = jdbc;
+        this.auth = auth;
+    }
+
+    @Transactional(readOnly = true)
+    public Stock getStock(SessionUser actor, UUID productId, UUID warehouseId) {
+        UUID branchId = requireWarehouse(productId, warehouseId);
+        auth.requirePermission(actor, "inventario.ver", branchId);
+        return loadStock(productId, warehouseId, false);
+    }
+
+    @Transactional
+    public Reservation reserve(SessionUser actor, ReserveCommand command) {
+        validateQuantity(command == null ? null : command.quantity());
+        if (command.orderId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La reserva debe estar vinculada a una orden");
+        String key = normalizeKey(command.idempotencyKey());
+        UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
+        auth.requirePermission(actor, "inventario.reservar", branchId);
+        ensureOrderBranch(command.orderId(), branchId);
+        lockIdempotencyKey(key);
+
+        List<Reservation> existing = findReservationByKey(key);
+        if (!existing.isEmpty()) {
+            Reservation prior = existing.get(0);
+            if (!prior.productId().equals(command.productId()) || !prior.warehouseId().equals(command.warehouseId())
+                    || !prior.orderId().equals(command.orderId()) || prior.quantity().compareTo(command.quantity()) != 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
+            }
+            return prior;
+        }
+
+        Stock stock = loadStock(command.productId(), command.warehouseId(), true);
+        if (stock.available().compareTo(command.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock disponible insuficiente");
+        }
+        BigDecimal reserved = stock.reserved().add(command.quantity());
+        BigDecimal available = stock.available().subtract(command.quantity());
+        updateStock(command.productId(), command.warehouseId(), stock.physical(), reserved,
+                stock.blocked(), available, stock.version());
+
+        UUID reservationId = UUID.randomUUID();
+        Instant now = Instant.now();
+        try {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_reservas
+                        (id, producto_id, deposito_id, cantidad, orden_id, estado,
+                         reservada_por, reservada_en, vence_en, idempotencia)
+                    VALUES (?, ?, ?, ?, ?, 'activa', ?, ?, ?, ?)
+                    """, reservationId, command.productId(), command.warehouseId(), command.quantity(),
+                    command.orderId(), actor.userId(), Timestamp.from(now),
+                    command.expiresAt() == null ? null : Timestamp.from(command.expiresAt()), key);
+        } catch (DuplicateKeyException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva ya fue registrada con esa clave");
+        }
+        audit(actor.userId(), "STOCK_RESERVADO", reservationId);
+        return new Reservation(reservationId, command.productId(), command.warehouseId(),
+                command.orderId(), command.quantity(), "activa", key);
+    }
+
+    @Transactional
+    public Movement consumeReservation(SessionUser actor, UUID reservationId, String idempotencyKey) {
+        return consumeReservation(actor, reservationId, null, idempotencyKey);
+    }
+
+    /**
+     * Consume una cantidad concreta de una reserva. Si quantity es null, consume
+     * todo el remanente (compatibilidad con el endpoint anterior).
+     */
+    @Transactional
+    public Movement consumeReservation(SessionUser actor, UUID reservationId,
+                                       BigDecimal quantity, String idempotencyKey) {
+        if (quantity != null) validateQuantity(quantity);
+        String key = normalizeKey(idempotencyKey);
+        ReservationRow reservation = loadReservationForUpdate(reservationId);
+        UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
+        auth.requirePermission(actor, "inventario.consumir", branchId);
+        lockIdempotencyKey(key);
+
+        List<Movement> priorMovements = findMovementByKey(key);
+        if (!priorMovements.isEmpty()) {
+            Movement prior = priorMovements.get(0);
+            Integer sameReservation = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_movimientos
+                     WHERE idempotencia = ? AND reserva_id = ?
+                    """, Integer.class, key, reservationId);
+            if (sameReservation == null || sameReservation == 0
+                    || !reservation.productId().equals(prior.productId())
+                    || !reservation.warehouseId().equals(prior.warehouseId())
+                    || !reservation.orderId().equals(prior.orderId())
+                    || (quantity != null && prior.quantity().compareTo(quantity) != 0)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La clave de idempotencia ya fue usada con otros datos");
+            }
+            return prior;
+        }
+
+        if (!"activa".equalsIgnoreCase(reservation.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva ya no está activa");
+        }
+
+        BigDecimal alreadyConsumed = consumedReservationQuantity(reservationId);
+        BigDecimal remaining = reservation.quantity().subtract(alreadyConsumed);
+        if (remaining.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva no tiene cantidad pendiente de consumo");
+        }
+        BigDecimal toConsume = quantity == null ? remaining : quantity;
+        validateQuantity(toConsume);
+        if (toConsume.compareTo(remaining) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El consumo supera el remanente de la reserva");
+        }
+
+        Stock stock = loadStock(reservation.productId(), reservation.warehouseId(), true);
+        if (stock.physical().compareTo(toConsume) < 0
+                || stock.reserved().compareTo(toConsume) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La existencia no alcanza para consumir la cantidad reservada");
+        }
+
+        BigDecimal physical = stock.physical().subtract(toConsume);
+        BigDecimal reserved = stock.reserved().subtract(toConsume);
+        BigDecimal available = physical.subtract(reserved).subtract(stock.blocked());
+        updateStock(reservation.productId(), reservation.warehouseId(), physical, reserved,
+                stock.blocked(), available, stock.version());
+
+        Cost cost = loadProductCost(reservation.productId());
+        UUID movementId = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                     costo_unitario_snapshot, moneda_costo, orden_id, referencia, reserva_id,
+                     confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, 'consumo_reparacion', ?, 'salida', ?, ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, reservation.productId(), reservation.warehouseId(), toConsume,
+                cost.amount(), cost.currency(), reservation.orderId(), reservationId.toString(),
+                reservationId, actor.userId(), Timestamp.from(now), key);
+
+        if (remaining.compareTo(toConsume) == 0) {
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_reservas
+                       SET estado = 'consumida'
+                     WHERE id = ?
+                    """, reservationId);
+        }
+        audit(actor.userId(), "STOCK_CONSUMIDO", movementId);
+        return new Movement(movementId, reservation.productId(), reservation.warehouseId(),
+                reservation.orderId(), toConsume, "salida", key);
+    }
+
+    @Transactional
+    public void releaseReservation(SessionUser actor, UUID reservationId, String reason) {
+        ReservationRow reservation = loadReservationForUpdate(reservationId);
+        UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
+        auth.requirePermission(actor, "inventario.liberar", branchId);
+        if ("liberada".equalsIgnoreCase(reservation.state())) return;
+        if (!"activa".equalsIgnoreCase(reservation.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede liberar una reserva activa");
+        }
+        if (blank(reason)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El motivo de liberación es obligatorio");
+        }
+
+        BigDecimal remaining = reservation.quantity().subtract(consumedReservationQuantity(reservationId));
+        if (remaining.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva no tiene remanente para liberar");
+        }
+        Stock stock = loadStock(reservation.productId(), reservation.warehouseId(), true);
+        if (stock.reserved().compareTo(remaining) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad reservada no coincide con el remanente de la reserva");
+        }
+        BigDecimal reserved = stock.reserved().subtract(remaining);
+        BigDecimal available = stock.physical().subtract(reserved).subtract(stock.blocked());
+        updateStock(reservation.productId(), reservation.warehouseId(), stock.physical(), reserved,
+                stock.blocked(), available, stock.version());
+        jdbc.update("""
+                UPDATE dimension_tech.inventario_reservas
+                   SET estado = 'liberada', liberada_en = now(), motivo_liberacion = ?
+                 WHERE id = ?
+                """, reason.trim(), reservationId);
+        audit(actor.userId(), "STOCK_LIBERADO", reservationId);
+    }
+
+    @Transactional
+    public Movement adjust(SessionUser actor, AdjustmentCommand command) {
+        validateQuantity(command == null ? null : command.quantity());
+        if (!"entrada".equals(command.direction()) && !"salida".equals(command.direction())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El sentido debe ser entrada o salida");
+        }
+        if (blank(command.reason())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El motivo del ajuste es obligatorio");
+        String key = normalizeKey(command.idempotencyKey());
+        UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
+        auth.requirePermission(actor, "inventario.ajustar", branchId);
+        lockIdempotencyKey(key);
+
+        List<Movement> prior = findMovementByKey(key);
+        if (!prior.isEmpty()) {
+            Movement movement = prior.get(0);
+            if (!movement.productId().equals(command.productId())
+                    || !movement.warehouseId().equals(command.warehouseId())
+                    || movement.quantity().compareTo(command.quantity()) != 0
+                    || !movement.direction().equals(command.direction())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
+            }
+            return movement;
+        }
+
+        ensureStockRow(command.productId(), command.warehouseId());
+        Stock stock = loadStock(command.productId(), command.warehouseId(), true);
+        BigDecimal physical;
+        BigDecimal available;
+        if ("entrada".equals(command.direction())) {
+            physical = stock.physical().add(command.quantity());
+            available = stock.available().add(command.quantity());
+        } else {
+            if (stock.available().compareTo(command.quantity()) < 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede ajustar una salida superior al stock disponible");
+            }
+            physical = stock.physical().subtract(command.quantity());
+            available = stock.available().subtract(command.quantity());
+        }
+        updateStock(command.productId(), command.warehouseId(), physical, stock.reserved(),
+                stock.blocked(), available, stock.version());
+        Cost cost = loadProductCost(command.productId());
+        UUID movementId = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                     costo_unitario_snapshot, moneda_costo, motivo_ajuste, confirmado_por,
+                     confirmado_en, idempotencia)
+                VALUES (?, ?, ?, 'ajuste', ?, ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, command.productId(), command.warehouseId(), command.quantity(),
+                command.direction(), cost.amount(), cost.currency(), command.reason().trim(),
+                actor.userId(), Timestamp.from(now), key);
+        audit(actor.userId(), "STOCK_AJUSTADO", movementId);
+        return new Movement(movementId, command.productId(), command.warehouseId(),
+                null, command.quantity(), command.direction(), key);
+    }
+
+    private UUID requireWarehouse(UUID productId, UUID warehouseId) {
+        if (productId == null || warehouseId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto y depósito son obligatorios");
+        List<UUID> branches = jdbc.query("""
+                SELECT d.sucursal_id
+                  FROM dimension_tech.depositos d
+                  JOIN dimension_tech.productos p ON p.id = ?
+                 WHERE d.id = ? AND d.activo = true AND upper(p.estado) = 'ACTIVO' AND p.controla_stock = true
+                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId);
+        if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto o depósito inexistente/inactivo o sin control de stock");
+        return branches.get(0);
+    }
+
+    private void lockIdempotencyKey(String key) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
+    }
+
+    private void ensureOrderBranch(UUID orderId, UUID branchId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.ordenes
+                 WHERE id = ? AND sucursal_id = ?
+                """, Integer.class, orderId, branchId);
+        if (count == null || count == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La orden no pertenece a la sucursal del depósito");
+    }
+
+    private void ensureStockRow(UUID productId, UUID warehouseId) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_existencias
+                    (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
+                     cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
+                VALUES (?, ?, ?, 0, 0, 0, 0, now(), 0)
+                ON CONFLICT (producto_id, deposito_id) DO NOTHING
+                """, UUID.randomUUID(), productId, warehouseId);
+    }
+
+    private Stock loadStock(UUID productId, UUID warehouseId, boolean lock) {
+        String sql = """
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                       cantidad_disponible, version
+                  FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ?
+                """ + (lock ? " FOR UPDATE" : "");
+        List<Stock> rows = jdbc.query(sql, (rs, row) -> new Stock(
+                rs.getBigDecimal("cantidad_fisica"), rs.getBigDecimal("cantidad_reservada"),
+                rs.getBigDecimal("cantidad_bloqueada"), rs.getBigDecimal("cantidad_disponible"),
+                rs.getLong("version")), productId, warehouseId);
+        if (rows.isEmpty()) {
+            if (lock) throw new ResponseStatusException(HttpStatus.CONFLICT, "No existe saldo inicial para este producto y depósito");
+            return new Stock(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0L);
+        }
+        return rows.get(0);
+    }
+
+    private void updateStock(UUID productId, UUID warehouseId, BigDecimal physical,
+                             BigDecimal reserved, BigDecimal blocked, BigDecimal available, long version) {
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_existencias
+                   SET cantidad_fisica = ?, cantidad_reservada = ?, cantidad_bloqueada = ?,
+                       cantidad_disponible = ?, actualizado_en = now(), version = version + 1
+                 WHERE producto_id = ? AND deposito_id = ? AND version = ?
+                """, physical, reserved, blocked, available, productId, warehouseId, version);
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió; volvé a consultar antes de reintentar");
+    }
+
+    private BigDecimal consumedReservationQuantity(UUID reservationId) {
+        BigDecimal consumed = jdbc.queryForObject("""
+                SELECT COALESCE(sum(cantidad), 0)
+                  FROM dimension_tech.inventario_movimientos
+                 WHERE reserva_id = ?
+                   AND tipo_movimiento IN ('consumo_reparacion', 'venta')
+                """, BigDecimal.class, reservationId);
+        return consumed == null ? BigDecimal.ZERO : consumed;
+    }
+
+    private ReservationRow loadReservationForUpdate(UUID id) {
+        List<ReservationRow> rows = jdbc.query("""
+                SELECT id, producto_id, deposito_id, cantidad, orden_id, estado
+                  FROM dimension_tech.inventario_reservas
+                 WHERE id = ? FOR UPDATE
+                """, (rs, row) -> new ReservationRow(rs.getObject("id", UUID.class),
+                rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
+                rs.getBigDecimal("cantidad"), rs.getObject("orden_id", UUID.class), rs.getString("estado")), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada");
+        return rows.get(0);
+    }
+
+    private List<Reservation> findReservationByKey(String key) {
+        return jdbc.query("""
+                SELECT id, producto_id, deposito_id, orden_id, cantidad, estado, idempotencia
+                  FROM dimension_tech.inventario_reservas WHERE idempotencia = ?
+                """, (rs, row) -> new Reservation(rs.getObject("id", UUID.class),
+                rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
+                rs.getObject("orden_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getString("estado"), rs.getString("idempotencia")), key);
+    }
+
+    private List<Movement> findMovementByKey(String key) {
+        return jdbc.query("""
+                SELECT id, producto_id, deposito_id, orden_id, cantidad, sentido, idempotencia
+                  FROM dimension_tech.inventario_movimientos WHERE idempotencia = ?
+                """, (rs, row) -> new Movement(rs.getObject("id", UUID.class),
+                rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
+                rs.getObject("orden_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getString("sentido"), rs.getString("idempotencia")), key);
+    }
+
+    private Cost loadProductCost(UUID productId) {
+        return jdbc.queryForObject("""
+                SELECT costo_referencia_actual, moneda_costo_referencia
+                  FROM dimension_tech.productos WHERE id = ?
+                """, (rs, row) -> new Cost(rs.getBigDecimal(1), rs.getString(2)), productId);
+    }
+
+    private void audit(UUID actor, String action, UUID entityId) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, ?, 'INVENTARIO', 'inventario', ?, 'EXITO', now())
+                """, UUID.randomUUID(), actor, action, entityId);
+    }
+
+    private void validateQuantity(BigDecimal quantity) {
+        if (quantity == null || quantity.signum() <= 0 || quantity.scale() > 4) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad debe ser positiva y admitir hasta 4 decimales");
+        }
+    }
+    private String normalizeKey(String key) {
+        if (blank(key) || key.trim().length() > 128) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La clave de idempotencia es obligatoria (máximo 128 caracteres)");
+        return key.trim();
+    }
+    private boolean blank(String value) { return value == null || value.isBlank(); }
+    private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
+
+    private record ReservationRow(UUID id, UUID productId, UUID warehouseId, BigDecimal quantity,
+                                  UUID orderId, String state) {}
+    private record Cost(BigDecimal amount, String currency) {}
+    public record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
+                        BigDecimal available, long version) {}
+    public record ReserveCommand(UUID productId, UUID warehouseId, UUID orderId,
+                                 BigDecimal quantity, Instant expiresAt, String idempotencyKey) {}
+    public record Reservation(UUID id, UUID productId, UUID warehouseId, UUID orderId,
+                               BigDecimal quantity, String state, String idempotencyKey) {}
+    public record Movement(UUID id, UUID productId, UUID warehouseId, UUID orderId,
+                           BigDecimal quantity, String direction, String idempotencyKey) {}
+    public record AdjustmentCommand(UUID productId, UUID warehouseId, BigDecimal quantity,
+                                    String direction, String reason, String idempotencyKey) {}
+}

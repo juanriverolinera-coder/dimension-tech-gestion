@@ -1,10 +1,35 @@
-echo "# dimension-tech-gestion" >> README.md
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets/
+**/secrets/
 
-git init
-git add README.md
-git commit -m "first commit"
-git branch -M main
+# Local databases, backups and exports
+*.dump
+*.backup
+*.bak
+*.db
+*.sqlite
+*.sqlite3
+backups/
+exports/
+data/local/
 
-git remote add origin https://github.com/juanriverolinera-coder/dimension-tech-gestion.git
-
-git push -u origin main
+# Build and tooling output
+**/target/
+**/build/
+**/.gradle/
+**/.idea/
+**/.vscode/
+.DS_Store
+Thumbs.db

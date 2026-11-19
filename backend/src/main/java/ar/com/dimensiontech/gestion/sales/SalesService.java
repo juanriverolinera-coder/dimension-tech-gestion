@@ -1,0 +1,383 @@
+package ar.com.dimensiontech.gestion.sales;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class SalesService {
+    private final JdbcTemplate jdbc;
+    private final AuthService auth;
+
+    public SalesService(JdbcTemplate jdbc, AuthService auth) {
+        this.jdbc = jdbc;
+        this.auth = auth;
+    }
+
+    @Transactional
+    public Sale createCashSale(SessionUser actor, CreateSale command) {
+        if (command == null || command.cashSessionId() == null || command.warehouseId() == null
+                || command.customerId() == null || command.paymentMethodId() == null || command.lines() == null || command.lines().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sesión de caja, depósito, medio de pago y renglones son obligatorios");
+        }
+        for (SaleLineInput line : command.lines()) {
+            if (line == null || line.productId() == null || line.quantity() == null
+                    || line.quantity().signum() <= 0 || line.quantity().scale() > 4) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada renglón requiere producto y cantidad positiva");
+            }
+        }
+        String key = normalizeKey(command.idempotencyKey());
+        String payload = payloadHash(command);
+        lockIdempotencyKey(key);
+
+        CashScope cash = loadCashSessionForUpdate(command.cashSessionId());
+        auth.requirePermission(actor, "ventas.crear", cash.branchId());
+        if (!"ABIERTA".equals(cash.state())) throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión de caja no está abierta");
+        ensureWarehouseBranch(command.warehouseId(), cash.branchId());
+
+        PaymentMethod payment = loadPaymentMethod(command.paymentMethodId());
+        if (!"EFECTIVO".equals(payment.code()) || !payment.affectsPhysicalCash() || payment.requiresConfirmation()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Por ahora el backend confirma ventas POS en efectivo; tarjetas, transferencias y Mercado Pago requieren su integración de confirmación");
+        }
+
+        List<SaleHeader> existing = jdbc.query("""
+                SELECT id, numero_venta, payload_hash, estado, total, moneda
+                  FROM dimension_tech.ventas WHERE idempotencia = ?
+                """, (rs, row) -> new SaleHeader(rs.getObject("id", UUID.class),
+                rs.getString("numero_venta"), rs.getString("payload_hash"),
+                rs.getString("estado"), rs.getBigDecimal("total"), rs.getString("moneda").trim()), key);
+        if (!existing.isEmpty()) {
+            SaleHeader prior = existing.get(0);
+            if (!payload.equals(prior.payloadHash())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
+            }
+            return getInternal(prior.id());
+        }
+
+        UUID employeeId = loadActiveEmployee(actor.userId());
+        if (command.customerId() != null) {
+            Integer customer = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.clientes WHERE id = ? AND upper(estado) = 'ACTIVO'
+                    """, Integer.class, command.customerId());
+            if (customer == null || customer == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cliente inexistente o inactivo");
+        }
+
+        List<PricedSaleLine> lines = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
+        for (SaleLineInput input : command.lines()) {
+            if (input == null || input.productId() == null || input.quantity() == null
+                    || input.quantity().signum() <= 0 || input.quantity().scale() > 4) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada renglón requiere producto y cantidad positiva");
+            }
+            Product product = loadProduct(input.productId());
+            if (product.price() == null || product.cost() == null || blank(product.sku())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "El producto necesita SKU, costo y precio de venta cargados");
+            }
+            if (!cash.currency().equals(product.currency())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La moneda del producto no coincide con la moneda de la caja");
+            }
+            BigDecimal lineTotal = input.quantity().multiply(product.price()).setScale(2, RoundingMode.HALF_UP);
+            lines.add(new PricedSaleLine(product, input.quantity(), lineTotal));
+            subtotal = subtotal.add(lineTotal);
+        }
+        BigDecimal discounts = BigDecimal.ZERO.setScale(2);
+        BigDecimal taxes = BigDecimal.ZERO.setScale(2);
+        BigDecimal total = subtotal.subtract(discounts).add(taxes).setScale(2, RoundingMode.HALF_UP);
+        if (total.signum() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El total de venta debe ser mayor a cero");
+
+        UUID saleId = UUID.randomUUID();
+        String number = "V-" + saleId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.ventas
+                    (id, numero_venta, sucursal_id, caja_id, caja_sesion_id, cliente_id,
+                     vendedor_id, estado, moneda, subtotal, descuentos, impuestos, total,
+                     confirmado_en, confirmado_por, creado_en, idempotencia, payload_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'CONFIRMADA', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, saleId, number, cash.branchId(), cash.boxId(), command.cashSessionId(),
+                command.customerId(), employeeId, cash.currency(), subtotal, discounts, taxes, total,
+                Timestamp.from(now), actor.userId(), Timestamp.from(now), key, payload);
+
+        List<UUID> detailIds = new ArrayList<>();
+        for (PricedSaleLine line : lines) {
+            UUID detailId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ventas_detalles
+                        (id, venta_id, producto_id, deposito_id, descripcion_snapshot, sku_snapshot,
+                         cantidad, costo_unitario_snapshot, precio_unitario, descuento_unitario,
+                         impuesto_unitario, subtotal)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                    """, detailId, saleId, line.product().id(), command.warehouseId(),
+                    line.product().name(), line.product().sku(), line.quantity(),
+                    line.product().cost(), line.product().price(), line.subtotal());
+            detailIds.add(detailId);
+            if (line.product().controlsStock()) {
+                deductStock(actor, command.warehouseId(), saleId, detailId, line);
+            }
+        }
+
+        UUID documentId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.documentos_cuenta_corriente
+                    (id, tipo, cliente_id, venta_id, numero_documento, creado_por,
+                     fecha_emision, importe_original, moneda, estado, creado_en)
+                VALUES (?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pagado', ?)
+                """, documentId, command.customerId(), saleId, number, actor.userId(),
+                LocalDate.now(), total, cash.currency(), Timestamp.from(now));
+
+        UUID accountId = loadCashAccount(cash.boxId(), cash.currency());
+        UUID paymentId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.operaciones_pago
+                    (id, tipo_operacion, estado, medio_pago_id, cuenta_tesoreria_id,
+                     proveedor, ambiente, referencia_interna, clave_idempotencia,
+                     importe, moneda, iniciado_en, confirmado_en, creado_por, creado_en, actualizado_en)
+                VALUES (?, 'COBRO_VENTA', 'CONFIRMADA', ?, ?, 'INTERNO', 'produccion',
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, paymentId, payment.id(), accountId, number, "sale-payment-" + keyDigest(key),
+                total, cash.currency(), Timestamp.from(now), Timestamp.from(now),
+                actor.userId(), Timestamp.from(now), Timestamp.from(now));
+        jdbc.update("""
+                INSERT INTO dimension_tech.pagos_aplicaciones
+                    (id, operacion_pago_id, documento_cuenta_corriente_id,
+                     importe_aplicado_pago, moneda_pago, importe_aplicado_documento,
+                     moneda_documento, aplicado_en, aplicado_por)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), paymentId, documentId, total, cash.currency(),
+                total, cash.currency(), Timestamp.from(now), actor.userId());
+        UUID treasuryMovementId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.tesoreria_movimientos
+                    (id, cuenta_tesoreria_id, operacion_pago_id, tipo_movimiento, sentido,
+                     importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
+                VALUES (?, ?, ?, 'COBRO_VENTA', 'ingreso', ?, ?, ?, ?, ?, ?, ?)
+                """, treasuryMovementId, accountId, paymentId, total, cash.currency(),
+                Timestamp.from(now), number, actor.userId(), Timestamp.from(now), "sale-cash-" + keyDigest(key));
+        jdbc.update("""
+                INSERT INTO dimension_tech.caja_movimientos
+                    (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en, medio_pago_id)
+                VALUES (?, ?, ?, ?, 'VENTA_EFECTIVO', ?, ?)
+                """, UUID.randomUUID(), cash.boxId(), command.cashSessionId(), treasuryMovementId,
+                Timestamp.from(now), command.paymentMethodId());
+        audit(actor.userId(), "VENTA_CONFIRMADA", saleId);
+        return getInternal(saleId);
+    }
+
+    @Transactional(readOnly = true)
+    public Sale get(SessionUser actor, UUID saleId) {
+        SaleScope scope = loadSale(saleId);
+        auth.requirePermission(actor, "ventas.ver", scope.branchId());
+        return getInternal(saleId);
+    }
+
+    private void deductStock(SessionUser actor, UUID warehouseId, UUID saleId,
+                             UUID detailId, PricedSaleLine line) {
+        List<Stock> rows = jdbc.query("""
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                       cantidad_disponible, version
+                  FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
+                """, (rs, row) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
+                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
+                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")),
+                line.product().id(), warehouseId);
+        if (rows.isEmpty() || rows.get(0).available().compareTo(line.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock disponible insuficiente para completar la venta");
+        }
+        Stock stock = rows.get(0);
+        BigDecimal physical = stock.physical().subtract(line.quantity());
+        BigDecimal available = stock.available().subtract(line.quantity());
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_existencias
+                   SET cantidad_fisica = ?, cantidad_disponible = ?, actualizado_en = now(), version = version + 1
+                 WHERE producto_id = ? AND deposito_id = ? AND version = ?
+                """, physical, available, line.product().id(), warehouseId, stock.version());
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió; volvé a intentar la venta");
+        UUID movementId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                     costo_unitario_snapshot, moneda_costo, venta_detalle_id, referencia,
+                     confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, now(), ?)
+                """, movementId, line.product().id(), warehouseId, line.quantity(),
+                line.product().cost(), line.product().currency(), detailId, saleId.toString(),
+                actor.userId(), "sale-stock-" + detailId);
+        jdbc.update("UPDATE dimension_tech.ventas_detalles SET movimiento_stock_id = ? WHERE id = ?",
+                movementId, detailId);
+    }
+
+    private Product loadProduct(UUID productId) {
+        List<Product> rows = jdbc.query("""
+                SELECT id, sku, nombre, precio_venta_actual, costo_referencia_actual,
+                       moneda_precio_venta, controla_stock
+                  FROM dimension_tech.productos
+                 WHERE id = ? AND upper(estado) = 'ACTIVO'
+                """, (rs, row) -> new Product(rs.getObject("id", UUID.class), rs.getString("sku"),
+                rs.getString("nombre"), rs.getBigDecimal("precio_venta_actual"),
+                rs.getBigDecimal("costo_referencia_actual"),
+                rs.getString("moneda_precio_venta") == null ? null : rs.getString("moneda_precio_venta").trim(),
+                rs.getBoolean("controla_stock")), productId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto inexistente o inactivo");
+        return rows.get(0);
+    }
+
+    private CashScope loadCashSessionForUpdate(UUID sessionId) {
+        List<CashScope> rows = jdbc.query("""
+                SELECT s.caja_id, s.estado, s.moneda, c.sucursal_id
+                  FROM dimension_tech.caja_sesiones s
+                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
+                 WHERE s.id = ? FOR UPDATE OF s
+                """, (rs, row) -> new CashScope(rs.getObject("caja_id", UUID.class),
+                rs.getString("estado"), rs.getString("moneda").trim(),
+                rs.getObject("sucursal_id", UUID.class)), sessionId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesión de caja no encontrada");
+        return rows.get(0);
+    }
+
+    private PaymentMethod loadPaymentMethod(UUID id) {
+        List<PaymentMethod> rows = jdbc.query("""
+                SELECT id, codigo, requiere_confirmacion, afecta_caja_fisica
+                  FROM dimension_tech.medios_pago WHERE id = ? AND activo = true
+                """, (rs, row) -> new PaymentMethod(rs.getObject("id", UUID.class), rs.getString("codigo"),
+                rs.getBoolean("requiere_confirmacion"), rs.getBoolean("afecta_caja_fisica")), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Medio de pago inexistente o inactivo");
+        return rows.get(0);
+    }
+
+    private UUID loadActiveEmployee(UUID userId) {
+        List<UUID> rows = jdbc.query("""
+                SELECT e.id FROM dimension_tech.usuarios u
+                  JOIN dimension_tech.empleados e ON e.id = u.empleado_id
+                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO'
+                   AND e.fecha_egreso IS NULL AND upper(e.estado_laboral) = 'ACTIVO'
+                """, (rs, row) -> rs.getObject(1, UUID.class), userId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El vendedor debe ser un empleado vigente");
+        return rows.get(0);
+    }
+
+    private void ensureWarehouseBranch(UUID warehouseId, UUID branchId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.depositos
+                 WHERE id = ? AND sucursal_id = ? AND activo = true
+                """, Integer.class, warehouseId, branchId);
+        if (count == null || count == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El depósito no pertenece a la sucursal o está inactivo");
+    }
+
+    private UUID loadCashAccount(UUID boxId, String currency) {
+        String code = jdbc.queryForObject("SELECT 'CAJA-' || codigo FROM dimension_tech.cajas WHERE id = ?",
+                String.class, boxId);
+        List<UUID> rows = jdbc.query("""
+                SELECT id FROM dimension_tech.tesoreria_cuentas
+                 WHERE codigo = ? AND moneda = ? AND activa = true
+                """, (rs, row) -> rs.getObject(1, UUID.class), code, currency);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No existe la cuenta de tesorería de caja");
+        return rows.get(0);
+    }
+
+    private Sale getInternal(UUID saleId) {
+        List<SaleHeader> rows = jdbc.query("""
+                SELECT id, numero_venta, estado, moneda, subtotal, descuentos, impuestos, total, sucursal_id, payload_hash
+                  FROM dimension_tech.ventas WHERE id = ?
+                """, (rs, row) -> new SaleHeader(rs.getObject("id", UUID.class),
+                rs.getString("numero_venta"), rs.getString("payload_hash"), rs.getString("estado"),
+                rs.getBigDecimal("total"), rs.getString("moneda").trim()), saleId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Venta no encontrada");
+        SaleHeader h = rows.get(0);
+        List<SaleLine> lines = jdbc.query("""
+                SELECT id, producto_id, descripcion_snapshot, sku_snapshot, cantidad,
+                       precio_unitario, subtotal
+                  FROM dimension_tech.ventas_detalles WHERE venta_id = ?
+                 ORDER BY id
+                """, (rs, row) -> new SaleLine(rs.getObject("id", UUID.class),
+                rs.getObject("producto_id", UUID.class), rs.getString("descripcion_snapshot"),
+                rs.getString("sku_snapshot"), rs.getBigDecimal("cantidad"),
+                rs.getBigDecimal("precio_unitario"), rs.getBigDecimal("subtotal")), saleId);
+        return new Sale(h.id(), h.number(), h.state(), h.total(), h.currency(), lines);
+    }
+
+    private SaleScope loadSale(UUID saleId) {
+        List<SaleScope> rows = jdbc.query("""
+                SELECT sucursal_id FROM dimension_tech.ventas WHERE id = ?
+                """, (rs, row) -> new SaleScope(rs.getObject(1, UUID.class)), saleId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Venta no encontrada");
+        return rows.get(0);
+    }
+
+    private String payloadHash(CreateSale command) {
+        StringBuilder value = new StringBuilder().append(command.cashSessionId()).append('|')
+                .append(command.warehouseId()).append('|').append(command.customerId()).append('|')
+                .append(command.paymentMethodId());
+        for (SaleLineInput line : command.lines().stream()
+                .sorted(java.util.Comparator.comparing(item -> item.productId().toString())).toList()) {
+            value.append('|').append(line.productId()).append(':')
+                    .append(line.quantity().stripTrailingZeros().toPlainString());
+        }
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
+    private void lockIdempotencyKey(String key) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
+    }
+    private String keyDigest(String key) {
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(key.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
+    private String normalizeKey(String key) {
+        if (blank(key) || key.trim().length() > 128) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clave de idempotencia obligatoria (máximo 128 caracteres)");
+        return key.trim();
+    }
+    private void audit(UUID actor, String action, UUID saleId) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, ?, 'VENTAS', 'ventas', ?, 'EXITO', now())
+                """, UUID.randomUUID(), actor, action, saleId);
+    }
+    private boolean blank(String value) { return value == null || value.isBlank(); }
+
+    private record CashScope(UUID boxId, String state, String currency, UUID branchId) {}
+    private record PaymentMethod(UUID id, String code, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
+    private record Product(UUID id, String sku, String name, BigDecimal price, BigDecimal cost,
+                           String currency, boolean controlsStock) {}
+    private record PricedSaleLine(Product product, BigDecimal quantity, BigDecimal subtotal) {}
+    private record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
+                         BigDecimal available, long version) {}
+    private record SaleHeader(UUID id, String number, String payloadHash, String state,
+                              BigDecimal total, String currency) {}
+    private record SaleScope(UUID branchId) {}
+    public record SaleLineInput(UUID productId, BigDecimal quantity) {}
+    public record CreateSale(UUID cashSessionId, UUID warehouseId, UUID customerId,
+                             UUID paymentMethodId, String idempotencyKey, List<SaleLineInput> lines) {}
+    public record SaleLine(UUID id, UUID productId, String description, String sku,
+                           BigDecimal quantity, BigDecimal price, BigDecimal subtotal) {}
+    public record Sale(UUID id, String number, String state, BigDecimal total,
+                       String currency, List<SaleLine> lines) {}
+}
