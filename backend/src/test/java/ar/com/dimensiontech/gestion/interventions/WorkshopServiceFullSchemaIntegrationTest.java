@@ -79,8 +79,8 @@ class WorkshopServiceFullSchemaIntegrationTest {
                     """, String.class, f.orderId()));
             assertEquals(1, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.auditoria_eventos
-                    WHERE entidad_id IN (?, ?)
-                    """, Integer.class, intervention.id(), control.id()));
+                    WHERE entidad_id IN (?, ?, ?)
+                    """, Integer.class, intervention.id(), control.id(), result.id()));
 
             status.setRollbackOnly();
         });
