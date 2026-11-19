@@ -17,7 +17,7 @@ describe("inicio de sesión web", () => {
         expiresAt: "2026-11-20T12:00:00Z",
         mustChangeCredential: false
       }), { status: 200, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify(["CLIENTES_VER"]), {
+      .mockResolvedValueOnce(new Response(JSON.stringify(["clientes.ver"]), {
         status: 200, headers: { "Content-Type": "application/json" }
       }));
     vi.stubGlobal("fetch", fetchMock);
@@ -28,7 +28,7 @@ describe("inicio de sesión web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Gestión del taller" })).toBeInTheDocument());
-    expect(screen.getByRole("heading", { name: "Clientes y equipos" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Clientes" })).toBeInTheDocument();
     expect(screen.queryByText("Inventario")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][1].headers.get("Authorization")).toBe("Bearer token-de-prueba");
