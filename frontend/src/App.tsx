@@ -1,16 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { ApiError } from "./api/client";
+import { CustomerPage } from "./features/customers/CustomerPage";
 import { useAuth } from "./auth/AuthContext";
 
 const modules = [
-  { title: "Clientes", detail: "Ficha e historial de atención", permission: "clientes.ver" },
-  { title: "Equipos", detail: "Catálogo y datos de dispositivos", permission: "equipos.ver" },
-  { title: "Recepción y órdenes", detail: "Ingreso, diagnóstico y seguimiento", permission: "ordenes.ver" },
-  { title: "Taller y reparaciones", detail: "Tareas técnicas y control de calidad", permission: "intervenciones.ver" },
-  { title: "Inventario", detail: "Repuestos, reservas y movimientos", permission: "inventario.ver" },
-  { title: "Compras y proveedores", detail: "Facturas y cuentas por pagar", permission: "compras.ver" },
-  { title: "Ventas", detail: "Ventas, cambios y devoluciones", permission: "ventas.ver" },
-  { title: "Caja y cobros", detail: "Operaciones y cierres de caja", permission: "caja.ver" }
+  { id: "clientes", title: "Clientes", detail: "Ficha e historial de atención", permission: "clientes.ver" },
+  { id: "equipos", title: "Equipos", detail: "Catálogo y datos de dispositivos", permission: "equipos.ver" },
+  { id: "ordenes", title: "Recepción y órdenes", detail: "Ingreso, diagnóstico y seguimiento", permission: "ordenes.ver" },
+  { id: "taller", title: "Taller y reparaciones", detail: "Tareas técnicas y control de calidad", permission: "intervenciones.ver" },
+  { id: "inventario", title: "Inventario", detail: "Repuestos, reservas y movimientos", permission: "inventario.ver" },
+  { id: "compras", title: "Compras y proveedores", detail: "Facturas y cuentas por pagar", permission: "compras.ver" },
+  { id: "ventas", title: "Ventas", detail: "Ventas, cambios y devoluciones", permission: "ventas.ver" },
+  { id: "caja", title: "Caja y cobros", detail: "Operaciones y cierres de caja", permission: "caja.ver" }
 ];
 
 function LoginScreen() {
@@ -117,22 +118,26 @@ function PasswordChangeScreen() {
 
 function Dashboard() {
   const { email, permissions, logout } = useAuth();
-  const visibleModules = modules.filter((module) =>
-    permissions.includes(module.permission) || permissions.includes("*")
-  );
+  const [activeModule, setActiveModule] = useState<string | null>(null);
+  const visibleModules = modules.filter((module) => permissions.includes(module.permission));
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="Dimensión Tech inicio">
+        <a className="brand" href="/" aria-label="Dimensión Tech inicio" onClick={() => setActiveModule(null)}>
           <span className="brand-mark">DT</span>
           <span><strong>Dimensión Tech</strong><small>GESTIÓN CENTRAL</small></span>
         </a>
         <div className="nav-caption">OPERACIÓN</div>
         <nav aria-label="Módulos del sistema">
-          <a className="nav-link active" href="#inicio">Resumen</a>
+          <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
           {visibleModules.map((module) => (
-            <a className="nav-link" href="#modulos" key={module.permission}>{module.title}</a>
+            <button key={module.id}
+              className={activeModule === module.id ? "nav-link active" : "nav-link"}
+              onClick={() => setActiveModule(module.id)}
+              disabled={module.id !== "clientes"}>
+              {module.title}
+            </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
@@ -141,27 +146,41 @@ function Dashboard() {
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <div><span className="topbar-label">PANEL DE CONTROL</span><strong>Resumen operativo</strong></div>
+          <div><span className="topbar-label">PANEL DE CONTROL</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : "Resumen operativo"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
         </header>
-        <section className="welcome">
-          <p className="eyebrow">DIMENSIÓN TECH · CASEROS</p>
-          <h1>Gestión del taller</h1>
-          <p className="muted">La plataforma está conectada al backend central. Los módulos se habilitan según los permisos de tu cuenta.</p>
-        </section>
-        <section className="module-section" id="modulos">
-          <div className="section-heading"><div><p className="eyebrow">ÁREAS DE TRABAJO</p><h2>Módulos disponibles</h2></div></div>
-          {visibleModules.length === 0
-            ? <div className="empty-state">Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos.</div>
-            : <div className="module-grid">{visibleModules.map((module, index) => (
-              <article className="module-card" key={module.permission}>
-                <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
-                <h3>{module.title}</h3><p>{module.detail}</p>
-                <span className="module-status">Base de interfaz · integración en curso</span>
-              </article>
-            ))}</div>}
-        </section>
-        <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
+        {activeModule === "clientes" ? (
+          <CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} />
+        ) : (
+          <>
+            <section className="welcome">
+              <p className="eyebrow">DIMENSIÓN TECH · CASEROS</p>
+              <h1>Gestión del taller</h1>
+              <p className="muted">La plataforma está conectada al backend central. Los módulos se habilitan según los permisos de tu cuenta.</p>
+            </section>
+            <section className="module-section" id="modulos">
+              <div className="section-heading"><div><p className="eyebrow">ÁREAS DE TRABAJO</p><h2>Módulos disponibles</h2></div></div>
+              {visibleModules.length === 0
+                ? <div className="empty-state">Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos.</div>
+                : <div className="module-grid">{visibleModules.map((module, index) => (
+                  module.id === "clientes" ? (
+                    <button className="module-card module-card-action" key={module.id} onClick={() => setActiveModule(module.id)}>
+                      <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
+                      <h3>{module.title}</h3><p>{module.detail}</p>
+                      <span className="module-status">Disponible · consultar y registrar</span>
+                    </button>
+                  ) : (
+                    <article className="module-card" key={module.id}>
+                      <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
+                      <h3>{module.title}</h3><p>{module.detail}</p>
+                      <span className="module-status">Integración funcional en curso</span>
+                    </article>
+                  )
+                ))}</div>}
+            </section>
+            <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
+          </>
+        )}
       </main>
     </div>
   );
