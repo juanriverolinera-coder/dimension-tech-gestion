@@ -51,6 +51,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var warehouseId by remember { mutableStateOf("") }
     var productId by remember { mutableStateOf("") }
     var paymentMethodId by remember { mutableStateOf("") }
+    var additionalPaymentMethodId by remember { mutableStateOf("") }
     var saleQuantity by remember { mutableStateOf("1") }
     var saleAmount by remember { mutableStateOf("") }
     var additionalPaymentAmount by remember { mutableStateOf("") }
@@ -128,8 +129,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
                 FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
+                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.map { it.id to it.name }) { additionalPaymentMethodId = it }
                 FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
-                FinanceButton("Agregar otro medio de pago", busy, paymentMethodId.isNotBlank() && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) { additionalPayments = additionalPayments + PaymentAllocationInputDto(paymentMethodId, additionalPaymentAmount.toDouble()); additionalPaymentAmount = "" }
+                FinanceButton("Agregar otro medio de pago", busy, additionalPaymentMethodId.isNotBlank() && additionalPaymentMethodId != paymentMethodId && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) {
+                    additionalPayments = additionalPayments + PaymentAllocationInputDto(additionalPaymentMethodId, additionalPaymentAmount.toDouble())
+                    additionalPaymentAmount = ""
+                    additionalPaymentMethodId = ""
+                }
                 additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
                 FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
                     val key = UUID.randomUUID().toString()
@@ -308,11 +314,32 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
 @Composable
 private fun FinanceSelect(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: "Seleccionar…"
-    Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), enabled = options.isNotEmpty()) { Text(label + ": " + selectedLabel) }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(id); expanded = false }) }
+    var query by remember(label) { mutableStateOf("") }
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second.orEmpty()
+    val filtered = options.filter { (_, name) -> name.contains(query, ignoreCase = true) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        OutlinedTextField(
+            value = if (expanded) query else selectedLabel,
+            onValueChange = { query = it; expanded = true },
+            label = { Text(label + if (options.isEmpty()) " · sin opciones disponibles" else "") },
+            placeholder = { Text("Buscar en el catálogo…") },
+            singleLine = true,
+            enabled = options.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Box(Modifier.fillMaxWidth()) {
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false; query = "" }) {
+                filtered.take(40).forEach { (id, name) ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = {
+                        onSelect(id)
+                        query = ""
+                        expanded = false
+                    })
+                }
+                if (filtered.isEmpty()) {
+                    DropdownMenuItem(text = { Text("Sin coincidencias") }, onClick = { expanded = false; query = "" }, enabled = false)
+                }
+            }
         }
     }
 }
