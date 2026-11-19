@@ -204,6 +204,7 @@ class CoreApiControllerContractTest {
     void orderCreateRequiresReceptionConsentsAndMapsTheRequest() throws Exception {
         mvc.perform(post("/api/v1/orders")
                 .header("Authorization", "Bearer api-test-token")
+                .header("Idempotency-Key", "reception-contract-001")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"branchId":"30000000-0000-4000-8000-000000000001",
