@@ -78,7 +78,7 @@ public class QualityService {
                          obligatorio_en_este_caso, probado_por, probado_en)
                     VALUES (?, ?, ?, 'PENDIENTE', ?, ?, ?)
                     """, UUID.randomUUID(), controlId, test.id(), test.mandatory(),
-                    actor.userId(), Timestamp.from(now));
+                    reviewerEmployee, Timestamp.from(now));
         }
         audit(actor.userId(), "CONTROL_CALIDAD_CREADO", controlId);
         return getInternal(controlId);
@@ -99,11 +99,12 @@ public class QualityService {
                  WHERE id = ? AND control_calidad_id = ?
                 """, Integer.class, resultId, controlId);
         if (count == null || count == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La prueba no pertenece a este control");
+        UUID testerEmployee = activeEmployee(actor.userId());
         jdbc.update("""
                 UPDATE dimension_tech.resultados_pruebas
                    SET resultado = ?, observaciones = ?, probado_por = ?, probado_en = now()
                  WHERE id = ?
-                """, command.result(), blankToNull(command.notes()), actor.userId(), resultId);
+                """, command.result(), blankToNull(command.notes()), testerEmployee, resultId);
         audit(actor.userId(), "RESULTADO_PRUEBA_REGISTRADO", resultId);
         return getResult(resultId);
     }
