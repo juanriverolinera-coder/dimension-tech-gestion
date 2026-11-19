@@ -1,6 +1,7 @@
 import { apiRequest } from "../../api/client";
 import type { Order, OrderCatalog } from "../orders/orderApi";
 
+export type WorkshopOrder = { id: string; number: string; statusCode: string; priority: string; receivedAt: string; promisedAt: string | null };
 export type Employee = { id: string; employeeNumber: string; firstName: string; lastName: string };
 export type Intervention = { id: string; orderId: string; type: string; description: string; state: string; priority: string; startedAt: string | null; completedAt: string | null };
 export type QualityResult = { id: string; catalogTestId: string; code: string; name: string; result: string; mandatory: boolean; notes: string | null; testedBy: string | null; testedAt: string | null };
@@ -11,7 +12,7 @@ export type BudgetLine = { type: string; description: string; quantity: number; 
 export type Budget = { id: string; versionId: string; number: string; status: string; version: number; currency: string; partsSubtotal: number; laborSubtotal: number; discount: number; taxes: number; total: number; validUntil: string | null; conditions: string | null; lines: BudgetLine[] };
 
 export const orderCatalog = () => apiRequest<OrderCatalog>("/orders/catalog");
-export const ordersForBranch = (branchId: string) => apiRequest<Order[]>(`/orders?branchId=${encodeURIComponent(branchId)}&limit=100`);
+export const ordersForBranch = (branchId: string) => apiRequest<WorkshopOrder[]>(`/branches/${branchId}/workshop/orders`);
 export const employeesForBranch = (branchId: string) => apiRequest<Employee[]>(`/branches/${branchId}/interventions/catalog`);
 export const listInterventions = (orderId: string) => apiRequest<Intervention[]>(`/orders/${orderId}/interventions`);
 export const createIntervention = (orderId: string, input: { type: string; description: string; priority: string }) =>
