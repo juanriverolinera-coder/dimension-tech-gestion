@@ -30,7 +30,9 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   const [cashSessionId, setCashSessionId] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentsJson, setPaymentsJson] = useState("");
+  const [additionalMethodId, setAdditionalMethodId] = useState("");
+  const [additionalAmount, setAdditionalAmount] = useState("");
+  const [additionalPayments, setAdditionalPayments] = useState<{ paymentMethodId: string; amount: number }[]>([]);
   const [sale, setSale] = useState<Sale | null>(null);
   const [saleLookupId, setSaleLookupId] = useState("");
   const [refundDetailId, setRefundDetailId] = useState("");
@@ -70,11 +72,11 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
 
   async function createSale(event: FormEvent) {
     event.preventDefault();
-    let payments: { paymentMethodId: string; amount: number }[];
-    try {
-      payments = paymentsJson.trim() ? JSON.parse(paymentsJson) : [{ paymentMethodId: activeMethod, amount: Number(paymentAmount) }];
-      if (!Array.isArray(payments) || payments.length === 0 || payments.some(p => !p.paymentMethodId || !Number.isFinite(Number(p.amount)) || Number(p.amount) <= 0)) throw new Error();
-    } catch { setError("Los pagos deben ser un arreglo JSON válido con paymentMethodId y amount positivos."); return; }
+    const payments = [{ paymentMethodId: activeMethod, amount: Number(paymentAmount) }, ...additionalPayments];
+    if (!activeMethod || payments.some(p => !p.paymentMethodId || !Number.isFinite(Number(p.amount)) || Number(p.amount) <= 0)
+      || new Set(payments.map(p => p.paymentMethodId)).size !== payments.length) {
+      setError("Seleccioná medios distintos e importes positivos para cada parte del cobro."); return;
+    }
     const result = await run(() => apiRequest<Sale>("/sales", { method: "POST", body: JSON.stringify({
       cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer, paymentMethodId: payments.length === 1 ? payments[0].paymentMethodId : null,
       idempotencyKey: crypto.randomUUID(), lines: [{ productId: activeProduct, quantity: Number(quantity) }],
@@ -150,10 +152,15 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
             <div><label>Depósito</label><select value={activeWarehouse} onChange={e => setWarehouseId(e.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map(w => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
             <div><label>Producto</label><select value={activeProduct} onChange={e => setProductId(e.target.value)}><option value="">Seleccionar producto</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name} · {p.salePrice ?? "Sin precio"}</option>)}</select></div>
             <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" required value={quantity} onChange={e => setQuantity(e.target.value)}/></div>
-            <div><label>Medio de pago</label><select required value={activeMethod} onChange={e => setPaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
-            <div><label>Importe cobrado</label><input type="number" min="0.01" step="0.01" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div><div className="form-span"><label>Pagos mixtos opcionales (JSON)</label><textarea rows={3} value={paymentsJson} onChange={e => setPaymentsJson(e.target.value)} placeholder={'[{"paymentMethodId":"UUID","amount":10000},{"paymentMethodId":"UUID","amount":5000}]'}/></div>
+            <div><label>Medio de pago principal</label><select required value={activeMethod} onChange={e => setPaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
+            <div><label>Importe del medio principal</label><input type="number" min="0.01" step="0.01" required value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div>
+            <div><label>Medio adicional</label><select value={additionalMethodId} onChange={e => setAdditionalMethodId(e.target.value)}><option value="">Agregar otro medio…</option>{cashCatalog.data?.paymentMethods.filter(m => m.id !== activeMethod && !additionalPayments.some(p => p.paymentMethodId === m.id)).map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
+            <div><label>Importe adicional</label><input type="number" min="0.01" step="0.01" value={additionalAmount} onChange={e => setAdditionalAmount(e.target.value)}/></div>
+            <div className="form-span"><button type="button" className="button-secondary" disabled={!additionalMethodId || Number(additionalAmount) <= 0 || busy} onClick={() => { setAdditionalPayments(rows => [...rows, { paymentMethodId: additionalMethodId, amount: Number(additionalAmount) }]); setAdditionalMethodId(""); setAdditionalAmount(""); }}>Agregar pago adicional</button>
+              {additionalPayments.map((p, index) => <div className="supplier-row" key={p.paymentMethodId}><span>{cashCatalog.data?.paymentMethods.find(m => m.id === p.paymentMethodId)?.name ?? "Medio"} · {money(p.amount)}</span><button type="button" className="button-secondary" onClick={() => setAdditionalPayments(rows => rows.filter((_, i) => i !== index))}>Quitar</button></div>)}
+            </div>
           </div>
-          <button disabled={busy || !cashSessionId || !activeCustomer || !activeWarehouse || !activeProduct || (!paymentsJson.trim() && (!activeMethod || Number(paymentAmount) <= 0)) || Number(quantity) <= 0}>Confirmar venta y cobro</button>
+          <button disabled={busy || !cashSessionId || !activeCustomer || !activeWarehouse || !activeProduct || !activeMethod || Number(paymentAmount) <= 0 || Number(quantity) <= 0}>Confirmar venta y cobro</button>
         </form>
       </div>}
       <div className="data-panel"><h2>Consultar venta</h2><form className="search-controls" onSubmit={loadSale}><input required value={saleLookupId} onChange={e => setSaleLookupId(e.target.value)} placeholder="UUID de venta"/><button disabled={busy}>Consultar</button></form>
