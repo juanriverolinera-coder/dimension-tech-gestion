@@ -23,6 +23,12 @@ public class InventoryController {
         this.auth = auth;
     }
 
+    @GetMapping("/branches")
+    public java.util.List<InventoryService.InventoryBranch> branches(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return inventory.branches(auth.authenticate(bearer(authorization)));
+    }
+
     @GetMapping("/catalog")
     public InventoryService.InventoryCatalog catalog(
             @RequestHeader(value = "Authorization", required = false) String authorization,
