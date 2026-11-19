@@ -30,7 +30,7 @@ const reception = {
   order: {
     id: "order-1", number: order.number, receivedAt: order.receivedAt, promisedAt: null,
     priority: "NORMAL", channel: "MOSTRADOR", notes: null, statusCode: "RECIBIDA", statusName: "Recibida",
-    branchName: "Caseros", customerFirstName: "Ana", customerLastName: "Pérez", customerPhone: "1112345678",
+    branchName: "Caseros", receivedByFirstName: "Técnico", receivedByLastName: "Recepción", customerFirstName: "Ana", customerLastName: "Pérez", customerPhone: "1112345678",
     customerEmail: null, brandName: "Samsung", modelName: "A54", color: "Negro", capacity: "128 GB",
     serialNumber: "IMEI-TEST", declaredFault: "No enciende", declaredHistory: null, accessories: "Funda",
     lockPatternDeclared: false, diagnosticConsent: true, dataConsent: true, conditionsVersion: "RECEPCION-1"
@@ -64,6 +64,8 @@ describe("recepción de órdenes", () => {
 
     expect(await screen.findByRole("heading", { name: /Comprobante de recepción/ })).toBeInTheDocument();
     expect(screen.getByText("No enciende")).toBeInTheDocument();
+    expect(screen.getByText("Recibido por: Recepción, Técnico")).toBeInTheDocument();
+    expect(screen.getByText("frente.jpg · FOTO · image/jpeg")).toBeInTheDocument();
     expect(screen.getByText("frente.jpg · FOTO · 1.0 KB")).toBeInTheDocument();
     expect(screen.queryByText("Elementos y accesorios recibidos")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(4);
