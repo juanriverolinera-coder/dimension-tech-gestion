@@ -20,6 +20,20 @@ public class InterventionController {
         this.auth = auth;
     }
 
+    @GetMapping("/orders/{orderId}/interventions")
+    public java.util.List<InterventionService.Intervention> listByOrder(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId) {
+        return interventions.listByOrder(auth.authenticate(bearer(authorization)), orderId);
+    }
+
+    @GetMapping("/branches/{branchId}/interventions/catalog")
+    public java.util.List<InterventionService.EmployeeOption> employeeCatalog(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID branchId) {
+        return interventions.employeeCatalog(auth.authenticate(bearer(authorization)), branchId);
+    }
+
     @PostMapping("/orders/{orderId}/interventions")
     @ResponseStatus(HttpStatus.CREATED)
     public InterventionService.Intervention create(
