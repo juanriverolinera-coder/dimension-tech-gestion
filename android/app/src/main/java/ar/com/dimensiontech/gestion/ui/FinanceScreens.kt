@@ -297,7 +297,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         message = "Estado: " + result.state + " · pendientes: " + result.unmatchedCount
                     }
                 }
-                FinanceField("ID renglón de extracto pendiente", reconciliationDetailId) { reconciliationDetailId = it }
+                Text(if (reconciliationDetailId.isBlank()) "No quedan renglones pendientes." else "Renglón pendiente: $reconciliationDetailId", color = Color(0xFF718096))
                 FinanceSelect(
                     "Movimiento interno compatible",
                     treasuryMovementId,
