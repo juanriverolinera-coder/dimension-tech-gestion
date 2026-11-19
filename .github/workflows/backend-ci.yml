@@ -19,6 +19,7 @@ on:
       - 'backend/**'
       - 'db/**'
       - 'scripts/**'
+      - 'android/**'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
