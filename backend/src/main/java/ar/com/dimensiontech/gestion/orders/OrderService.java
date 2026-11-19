@@ -30,9 +30,10 @@ public class OrderService {
                 || command.equipmentId() == null || command.initialStatusId() == null
                 || blank(command.declaredFault()) || blank(command.conditionsVersion())
                 || command.lockPatternDeclared() == null || command.diagnosticConsent() == null
-                || command.dataConsent() == null) {
+                || !Boolean.TRUE.equals(command.diagnosticConsent())
+                || !Boolean.TRUE.equals(command.dataConsent())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Sucursal, cliente, equipo, estado, falla, versión de condiciones y consentimientos son obligatorios");
+                    "Sucursal, cliente, equipo, estado, falla, versión de condiciones y ambos consentimientos afirmativos son obligatorios");
         }
         auth.requirePermission(actor, "ordenes.crear", command.branchId());
 
