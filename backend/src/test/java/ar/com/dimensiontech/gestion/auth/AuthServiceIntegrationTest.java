@@ -776,6 +776,34 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
+    void branchScopedPermissionsAppearInNavigationUnionAndCatalogOnlyShowsAllowedBranches() {
+        UUID allowedBranch = UUID.randomUUID();
+        UUID deniedBranch = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID permission = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS-ALLOW', 'America/Argentina/Buenos_Aires', 'ACTIVO')", allowedBranch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS-DENY', 'America/Argentina/Buenos_Aires', 'ACTIVO')", deniedBranch);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'intervenciones.ver', 'INTERVENCIONES', 'VER', 'INTERVENCION')",
+                permission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'SUCURSAL', now())",
+                UUID.randomUUID(), adminRole, permission);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, ?, ?, now())
+                """, UUID.randomUUID(), adminUser, adminRole, allowedBranch, adminUser);
+
+        assertTrue(auth.effectivePermissions(adminSession, null).contains("intervenciones.ver"));
+        assertTrue(auth.effectivePermissions(adminSession, allowedBranch).contains("intervenciones.ver"));
+        assertFalse(auth.effectivePermissions(adminSession, deniedBranch).contains("intervenciones.ver"));
+        var catalog = orders.catalog(adminSession);
+        assertEquals(List.of(allowedBranch), catalog.branches().stream().map(
+                ar.com.dimensiontech.gestion.orders.OrderService.BranchCatalog::id).toList());
+        assertEquals("RECIBIDA", catalog.statuses().get(0).code());
+    }
+
+    @Test
     void activeRequestsRefreshSessionActivity() {
         AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
         jdbc.update("UPDATE dimension_tech.sesiones SET ultima_actividad_en = now() - INTERVAL '5 minutes' WHERE id = ?",
