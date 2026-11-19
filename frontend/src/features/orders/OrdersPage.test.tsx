@@ -65,7 +65,7 @@ describe("recepción de órdenes", () => {
     expect(await screen.findByRole("heading", { name: /Comprobante de recepción/ })).toBeInTheDocument();
     expect(screen.getByText("No enciende")).toBeInTheDocument();
     expect(screen.getByText("Recepción, Técnico")).toBeInTheDocument();
-    expect(screen.getByText("image/jpeg")).toBeInTheDocument();
+    expect(screen.getByText(/frente\\.jpg.*image\\/jpeg/)).toBeInTheDocument();
     expect(screen.getByText("frente.jpg · FOTO · 1.0 KB")).toBeInTheDocument();
     expect(screen.queryByText("Elementos y accesorios recibidos")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(4);
