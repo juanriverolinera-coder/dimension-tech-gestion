@@ -43,6 +43,12 @@ public class OrderController {
                 request.statusCode(), request.reason());
     }
 
+    @GetMapping("/catalog")
+    public OrderService.OrderCatalog catalog(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return orders.catalog(auth.authenticate(bearer(authorization)));
+    }
+
     @GetMapping
     public java.util.List<OrderService.Order> list(
             @RequestHeader(value = "Authorization", required = false) String authorization,
