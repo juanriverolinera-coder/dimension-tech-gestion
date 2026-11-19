@@ -43,3 +43,9 @@ La app no se conecta a PostgreSQL y no confirma operaciones comerciales sin auto
 La primera pantalla Compose de operaciones incluye accesos a ventas/devoluciones, caja, compras/recepciones, proveedores/cuentas por pagar y tesorería. Los contratos Retrofit se centralizan en `FinanceApi`. Para caja, se consulta el catálogo autorizado de sucursal (cajas, puestos, medios de pago y sesiones abiertas). Tesorería y conciliaciones siguen protegidas por la autorización de administrador en el backend.
 
 La selección de productos, clientes, proveedores y sucursales todavía requiere IDs introducidos o recuperados desde los módulos de operación; se completará la integración de catálogos antes de declarar estos flujos listos para uso diario. No se simulan cobros externos ni se activa producción.
+
+## Experiencia por puesto de trabajo
+
+La pantalla inicial agrupa los módulos disponibles por seis puestos: Recepción, Taller técnico, Inventario y compras, Caja y ventas, Tesorería y Administración y supervisión. En teléfonos, el selector horizontal superior reemplaza la barra lateral de Web y el contenido principal permanece sobre fondo claro.
+
+La navegación muestra únicamente módulos incluidos en los permisos efectivos de la sesión. Esta presentación no concede permisos: cada operación continúa protegida y validada por el backend. Los módulos operativos existentes se reutilizan; este cambio no agrega endpoints ni simula datos.
