@@ -68,6 +68,8 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 repository.logout()
+            } catch (_: Exception) {
+                repository.clearSession()
             } finally {
                 mutableState.value = AuthUiState.SignedOut
             }
