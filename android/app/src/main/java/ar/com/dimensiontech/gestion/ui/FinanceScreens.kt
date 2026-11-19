@@ -120,7 +120,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Catálogos de venta cargados.") { customerOptions = operationsApi.customers(100); inventoryCatalog = operationsApi.inventoryCatalog(branchId); cashCatalog = api.cashCatalog(branchId); paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty(); paymentMethodId = paymentMethodOptions.firstOrNull()?.id.orEmpty(); sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty() }
                 }
                 cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
-                FinanceField("ID sesión de caja", sessionId) { sessionId = it }
+                FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to (it.boxCode + " · " + it.posCode + " · " + it.currency) }) { sessionId = it }
                 FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) { customerId = it }
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
@@ -270,7 +270,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceSelect("Cuenta origen", treasuryAccountId, treasuryAccounts.map { it.id to (it.code + " · " + it.name) }) { treasuryAccountId = it }
                 FinanceSelect("Cuenta destino", destinationAccountId, treasuryAccounts.filter { it.id != treasuryAccountId }.map { it.id to (it.code + " · " + it.name) }) { destinationAccountId = it }
                 FinanceField("Importe", transferAmount) { transferAmount = it }
-                FinanceField("Sucursal para consultar cuentas", branchId) { branchId = it }
+                FinanceSelect("Sucursal para consultar cuentas", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
                 FinanceButton("Consultar cuentas", busy, branchId.isNotBlank()) {
                     report("Cuentas cargadas.") { treasuryAccounts = api.treasuryAccounts(branchId); message = "Cuentas disponibles: ${treasuryAccounts.size}" }
                 }
