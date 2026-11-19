@@ -105,11 +105,16 @@ public class InventoryService {
                     SELECT count(*) FROM dimension_tech.inventario_movimientos
                      WHERE idempotencia = ? AND reserva_id = ?
                     """, Integer.class, key, reservationId);
+            BigDecimal consumedBeforeKey = consumedReservationQuantityExcludingKey(reservationId, key);
+            BigDecimal remainingBeforeKey = reservation.quantity().subtract(consumedBeforeKey);
+            boolean sameRequestedQuantity = quantity == null
+                    ? prior.quantity().compareTo(remainingBeforeKey) == 0
+                    : prior.quantity().compareTo(quantity) == 0;
             if (sameReservation == null || sameReservation == 0
                     || !reservation.productId().equals(prior.productId())
                     || !reservation.warehouseId().equals(prior.warehouseId())
                     || !reservation.orderId().equals(prior.orderId())
-                    || (quantity != null && prior.quantity().compareTo(quantity) != 0)) {
+                    || !sameRequestedQuantity) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La clave de idempotencia ya fue usada con otros datos");
             }
@@ -332,6 +337,17 @@ public class InventoryService {
                  WHERE reserva_id = ?
                    AND tipo_movimiento IN ('consumo_reparacion', 'venta')
                 """, BigDecimal.class, reservationId);
+        return consumed == null ? BigDecimal.ZERO : consumed;
+    }
+
+    private BigDecimal consumedReservationQuantityExcludingKey(UUID reservationId, String idempotencyKey) {
+        BigDecimal consumed = jdbc.queryForObject("""
+                SELECT COALESCE(sum(cantidad), 0)
+                  FROM dimension_tech.inventario_movimientos
+                 WHERE reserva_id = ?
+                   AND tipo_movimiento IN ('consumo_reparacion', 'venta')
+                   AND idempotencia IS DISTINCT FROM ?
+                """, BigDecimal.class, reservationId, idempotencyKey);
         return consumed == null ? BigDecimal.ZERO : consumed;
     }
 
