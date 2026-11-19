@@ -220,7 +220,7 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
                              ambiente, vigente_desde, activo)
                         VALUES (?, ?, 3, 'CAE', 'HOMOLOGACION', current_date - 1, true)
                         """, fiscalPointId, configurationId);
-                String secretSuffix = tag + UUID.randomUUID().toString().replace("-", "");
+                String secretSuffix = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "");
                 jdbc.update("""
                         INSERT INTO dimension_tech.arca_instalacion_configuracion
                             (id, cuit_emisor, punto_venta, ambiente,
@@ -232,7 +232,7 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
                                 ?, ?, now() + interval '30 days', '20111111112',
                                 true, true, true, true, 'VERIFICADA', true)
                         """, "jceks://sha256/" + secretSuffix.substring(0, 64),
-                        "jceks://sha256/" + secretSuffix.substring(0, 64) + "a");
+                        "jceks://sha256/" + UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", ""));
             });
         }
 
@@ -254,7 +254,7 @@ class ArcaFiscalIssuancePostgresIntegrationTest {
 
         private ArcaFiscalIssuanceService.EmissionCommand command(int voucherType, String key) {
             AuthorizeVoucher voucher = new AuthorizeVoucher(key, 1, 3, voucherType, 0,
-                    LocalDate.now(), "PES", BigDecimal.ONE, "C", "5", "99", "0",
+                    LocalDate.now(), "PES", BigDecimal.ONE, voucherType == 6 ? "B" : "C", "5", "99", "0",
                     BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                     BigDecimal.ZERO, BigDecimal.ZERO, java.util.List.of());
             return new ArcaFiscalIssuanceService.EmissionCommand(
