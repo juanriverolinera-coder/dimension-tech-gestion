@@ -163,20 +163,13 @@ class TreasuryConcurrentBankTransferIntegrationTest {
                         """, sourceId, destinationAId, destinationBId,
                         sourceId, destinationAId, destinationBId);
                 jdbc.update("""
+                        DELETE FROM dimension_tech.tesoreria_movimientos
+                         WHERE cuenta_tesoreria_id IN (?, ?, ?)
+                        """, sourceId, destinationAId, destinationBId);
+                jdbc.update("""
                         DELETE FROM dimension_tech.transferencias_tesoreria
                          WHERE cuenta_origen_id IN (?, ?, ?) OR cuenta_destino_id IN (?, ?, ?)
                         """, sourceId, destinationAId, destinationBId,
-                        sourceId, destinationAId, destinationBId);
-                jdbc.update("""
-                        DELETE FROM dimension_tech.tesoreria_movimientos
-                         WHERE cuenta_tesoreria_id IN (?, ?, ?)
-                            OR transferencia_id IN (
-                                SELECT id FROM dimension_tech.transferencias_tesoreria
-                                 WHERE cuenta_origen_id IN (?, ?, ?)
-                                    OR cuenta_destino_id IN (?, ?, ?)
-                            )
-                        """, sourceId, destinationAId, destinationBId,
-                        sourceId, destinationAId, destinationBId,
                         sourceId, destinationAId, destinationBId);
                 jdbc.update("DELETE FROM dimension_tech.tesoreria_cuentas WHERE id IN (?, ?, ?)",
                         sourceId, destinationAId, destinationBId);
