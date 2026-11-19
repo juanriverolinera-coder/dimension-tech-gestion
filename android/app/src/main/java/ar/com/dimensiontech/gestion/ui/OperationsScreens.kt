@@ -163,7 +163,7 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
 }
 
 @Composable
-fun OrderIntakeScreen(api: OperationsApi, onBack: () -> Unit) {
+fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
     var statuses by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderStatusDto>()) }
@@ -189,8 +189,8 @@ fun OrderIntakeScreen(api: OperationsApi, onBack: () -> Unit) {
             val catalog = api.orderCatalog()
             branches = catalog.branches
             statuses = catalog.statuses
-            customers = api.customers()
-            equipment = api.equipment()
+            if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver")) customers = api.customers()
+            if (permissions.contains("ordenes.crear") && permissions.contains("equipos.ver")) equipment = api.equipment()
             branchId = branches.firstOrNull()?.id.orEmpty()
         } catch (e: Exception) { error = e.message ?: "No se pudo cargar el catálogo de recepción." }
     }
@@ -202,6 +202,7 @@ fun OrderIntakeScreen(api: OperationsApi, onBack: () -> Unit) {
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         DropdownField("Sucursal autorizada", branches.map { it.id to it.name }, branchId) { branchId = it }
+        if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver") && permissions.contains("equipos.ver")) {
         Text("Registrar ingreso", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         DropdownField("Cliente", customers.map { it.id to "${it.lastName}, ${it.firstName} · ${it.code}" }, customerId) { customerId = it }
         DropdownField("Equipo", equipment.map { it.id to "${it.brandName} ${it.modelName ?: it.manufacturerModel.orEmpty()} · ${it.serialNumber ?: "Sin serie"}" }, equipmentId) { equipmentId = it }
@@ -225,6 +226,7 @@ fun OrderIntakeScreen(api: OperationsApi, onBack: () -> Unit) {
                 finally { busy = false }
             }
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Registrando…" else "Confirmar recepción") }
+        }
         Notice(message, error)
         Text("Órdenes recientes (${orders.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         orders.forEach { item ->
