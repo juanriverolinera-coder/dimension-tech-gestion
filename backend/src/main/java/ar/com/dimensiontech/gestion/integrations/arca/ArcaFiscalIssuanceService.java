@@ -372,7 +372,7 @@ public class ArcaFiscalIssuanceService {
             jdbc.update("""
                     UPDATE dimension_tech.solicitudes_fiscales
                        SET estado = ?, response_saneada = jsonb_build_object(
-                           'resultado', ?, 'numero', ?, 'cae', ?, 'vencimientoCae', ?,
+                           'resultado', ?, 'numero', ?, 'cae', CAST(? AS text), 'vencimientoCae', CAST(? AS text),
                            'codigoError', CAST(? AS text), 'mensaje', CAST(? AS text)),
                            codigo_error = ?, detalle_error = ?, finalizada_en = now()
                      WHERE comprobante_fiscal_id = ? AND numero_intento = (
