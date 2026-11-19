@@ -3,6 +3,10 @@ package ar.com.dimensiontech.gestion.orders;
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import java.sql.Timestamp;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.time.Instant;
 import java.time.Year;
 import java.time.ZoneId;
@@ -25,7 +29,7 @@ public class OrderService {
     }
 
     @Transactional
-    public Order create(SessionUser actor, CreateOrder command) {
+    public Order create(SessionUser actor, CreateOrder command, String idempotencyKey) {
         if (command == null || command.branchId() == null || command.customerId() == null
                 || command.equipmentId() == null || command.initialStatusId() == null
                 || blank(command.declaredFault()) || blank(command.conditionsVersion())
@@ -36,6 +40,40 @@ public class OrderService {
                     "Sucursal, cliente, equipo, estado, falla, versión de condiciones y ambos consentimientos afirmativos son obligatorios");
         }
         auth.requirePermission(actor, "ordenes.crear", command.branchId());
+        String key = idempotencyKey == null ? "" : idempotencyKey.trim();
+        if (key.isBlank() || key.length() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La clave Idempotency-Key es obligatoria y no puede superar 100 caracteres");
+        }
+        String requestHash = hashCommand(command);
+        int claimed = jdbc.update("""
+                INSERT INTO dimension_tech.orden_recepcion_idempotencia
+                    (sucursal_id, idempotency_key, request_hash, creado_por, creado_en)
+                VALUES (?, ?, ?, ?, now())
+                ON CONFLICT (sucursal_id, idempotency_key) DO NOTHING
+                """, command.branchId(), key, requestHash, actor.userId());
+        if (claimed == 0) {
+            List<IdempotencyRow> previous = jdbc.query("""
+                    SELECT request_hash, orden_id
+                      FROM dimension_tech.orden_recepcion_idempotencia
+                     WHERE sucursal_id = ? AND idempotency_key = ?
+                    """, (rs, row) -> new IdempotencyRow(rs.getString("request_hash"),
+                    rs.getObject("orden_id", UUID.class)), command.branchId(), key);
+            if (previous.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "No se pudo confirmar el estado de la solicitud repetida");
+            }
+            IdempotencyRow existing = previous.get(0);
+            if (!requestHash.equals(existing.requestHash())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La clave de idempotencia ya fue utilizada con otros datos");
+            }
+            if (existing.orderId() == null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La recepción con esta clave todavía está en proceso");
+            }
+            return getInternal(existing.orderId());
+        }
 
         Branch branch = findBranch(command.branchId());
         ensureExists("SELECT count(*) FROM dimension_tech.clientes WHERE id = ? AND upper(estado) = 'ACTIVO'",
@@ -78,6 +116,15 @@ public class OrderService {
                 command.promisedAt() == null ? null : Timestamp.from(command.promisedAt()),
                 actor.userId(), Timestamp.from(receivedAt), Timestamp.from(receivedAt),
                 blankToNull(command.generalNotes()));
+
+        int linked = jdbc.update("""
+                UPDATE dimension_tech.orden_recepcion_idempotencia
+                   SET orden_id = ?
+                 WHERE sucursal_id = ? AND idempotency_key = ? AND creado_por = ? AND orden_id IS NULL
+                """, orderId, command.branchId(), key, actor.userId());
+        if (linked != 1) {
+            throw new IllegalStateException("No se pudo asociar la clave de idempotencia con la orden");
+        }
 
         jdbc.update("""
                 INSERT INTO dimension_tech.orden_recepciones
@@ -263,6 +310,18 @@ public class OrderService {
         }
         return rows.get(0);
     }
+
+    private String hashCommand(CreateOrder command) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(command.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 no está disponible", ex);
+        }
+    }
+
+    private record IdempotencyRow(String requestHash, UUID orderId) {}
 
     private void ensureExists(String sql, UUID id, String message) {
         Integer count = jdbc.queryForObject(sql, Integer.class, id);
