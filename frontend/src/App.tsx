@@ -5,6 +5,7 @@ import { EquipmentPage } from "./features/equipment/EquipmentPage";
 import { OrdersPage } from "./features/orders/OrdersPage";
 import { WorkshopPage } from "./features/workshop/WorkshopPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
+import { SalesCashPage } from "./features/sales/SalesCashPage";
 import { useAuth } from "./auth/AuthContext";
 
 const modules = [
@@ -15,7 +16,8 @@ const modules = [
   { id: "inventario", title: "Inventario", detail: "Repuestos, reservas y movimientos", permission: "inventario.ver" },
   { id: "compras", title: "Compras y proveedores", detail: "Facturas y cuentas por pagar", permission: "compras.ver" },
   { id: "ventas", title: "Ventas", detail: "Ventas, cambios y devoluciones", permission: "ventas.ver" },
-  { id: "caja", title: "Caja y cobros", detail: "Operaciones y cierres de caja", permission: "caja.ver" }
+  { id: "caja", title: "Caja y cobros", detail: "Operaciones y cierres de caja", permission: "caja.ver" },
+  { id: "tesoreria", title: "Tesorería", detail: "Cuentas, transferencias y conciliaciones", permission: "tesoreria.ver" }
 ];
 
 function LoginScreen() {
@@ -139,7 +141,7 @@ function Dashboard() {
             <button key={module.id}
               className={activeModule === module.id ? "nav-link active" : "nav-link"}
               onClick={() => setActiveModule(module.id)}
-              disabled={!["clientes", "equipos", "ordenes", "taller", "inventario"].includes(module.id)}>
+              disabled={!["clientes", "equipos", "ordenes", "taller", "inventario", "ventas", "caja"].includes(module.id)}>
               {module.title}
             </button>
           ))}
@@ -150,7 +152,7 @@ function Dashboard() {
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <div><span className="topbar-label">PANEL DE CONTROL</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : "Resumen operativo"}</strong></div>
+          <div><span className="topbar-label">PANEL DE CONTROL</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : "Resumen operativo"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
         </header>
         {activeModule === "clientes" ? (
@@ -163,6 +165,8 @@ function Dashboard() {
           <WorkshopPage permissions={permissions} onBack={() => setActiveModule(null)} />
         ) : activeModule === "inventario" ? (
           <InventoryPage permissions={permissions} onBack={() => setActiveModule(null)} />
+        ) : activeModule === "ventas" || activeModule === "caja" ? (
+          <SalesCashPage permissions={permissions} onBack={() => setActiveModule(null)} />
         ) : (
           <>
             <section className="welcome">
@@ -175,11 +179,11 @@ function Dashboard() {
               {visibleModules.length === 0
                 ? <div className="empty-state">Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos.</div>
                 : <div className="module-grid">{visibleModules.map((module, index) => (
-                  ["clientes", "equipos", "ordenes", "taller", "inventario"].includes(module.id) ? (
+                  ["clientes", "equipos", "ordenes", "taller", "inventario", "ventas", "caja"].includes(module.id) ? (
                     <a className="module-card module-card-action" key={module.id} href={`#${module.id}`} onClick={(event) => { event.preventDefault(); setActiveModule(module.id); }}>
                       <span className="module-number">{String(index + 1).padStart(2, "0")}</span>
                       <h3>{module.title}</h3><p>{module.detail}</p>
-                      <span className="module-status">{module.id === "ordenes" ? "Disponible · recepción y seguimiento" : module.id === "taller" ? "Disponible · intervenciones, presupuestos y calidad" : module.id === "inventario" ? "Disponible · stock, ajustes y reservas" : "Disponible · consultar y registrar"}</span>
+                      <span className="module-status">{module.id === "ordenes" ? "Disponible · recepción y seguimiento" : module.id === "taller" ? "Disponible · intervenciones, presupuestos y calidad" : module.id === "inventario" ? "Disponible · stock, ajustes y reservas" : module.id === "ventas" ? "Disponible · ventas, cobros, devoluciones y cambios" : module.id === "caja" ? "Disponible · apertura, movimientos y cierres" : "Disponible · consultar y registrar"}</span>
                     </a>
                   ) : (
                     <article className="module-card" key={module.id}>
