@@ -36,6 +36,8 @@ import ar.com.dimensiontech.gestion.data.remote.OperationsApi
 import ar.com.dimensiontech.gestion.ui.CustomerScreen
 import ar.com.dimensiontech.gestion.ui.EquipmentScreen
 import ar.com.dimensiontech.gestion.ui.OrderIntakeScreen
+import ar.com.dimensiontech.gestion.ui.WorkshopScreen
+import ar.com.dimensiontech.gestion.ui.InventoryScreen
 import ar.com.dimensiontech.gestion.data.repository.AuthRepository
 import ar.com.dimensiontech.gestion.data.session.TokenStore
 import ar.com.dimensiontech.gestion.ui.AuthUiState
@@ -124,7 +126,7 @@ private val modules = listOf(
     Module("Clientes", "Fichas e historial de atención", "clientes.ver"),
     Module("Equipos", "Catálogo y datos de dispositivos", "equipos.ver"),
     Module("Recepción y órdenes", "Ingreso y seguimiento de reparaciones", "ordenes.ver"),
-    Module("Taller", "Diagnóstico y tareas técnicas", "intervenciones.ver"),
+    Module("Taller", "Diagnóstico, presupuestos y calidad", "intervenciones.ver"),
     Module("Inventario", "Repuestos y movimientos", "inventario.ver"),
     Module("Compras y proveedores", "Facturas y cuentas por pagar", "compras.ver"),
     Module("Ventas", "Ventas y devoluciones", "ventas.ver"),
@@ -139,6 +141,8 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
         "Clientes" -> CustomerScreen(api, onBack = { activeScreen = null })
         "Equipos" -> EquipmentScreen(api, onBack = { activeScreen = null })
         "Recepción y órdenes" -> OrderIntakeScreen(api, onBack = { activeScreen = null })
+        "Taller" -> WorkshopScreen(api, permissions, onBack = { activeScreen = null })
+        "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })
         else -> Column(Modifier.fillMaxSize().padding(20.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
@@ -155,7 +159,7 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(visible) { module ->
-                        val enabled = module.title in listOf("Clientes", "Equipos", "Recepción y órdenes")
+                        val enabled = module.title in listOf("Clientes", "Equipos", "Recepción y órdenes", "Taller", "Inventario")
                         Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                                 Text(module.title, fontWeight = FontWeight.SemiBold)
