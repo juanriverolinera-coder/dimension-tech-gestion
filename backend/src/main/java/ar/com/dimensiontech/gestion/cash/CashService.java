@@ -226,6 +226,48 @@ public class CashService {
         return getInternal(sessionId);
     }
 
+
+    @Transactional(readOnly = true)
+    public CashCatalog catalog(SessionUser actor, UUID branchId) {
+        if (branchId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sucursal obligatoria");
+        auth.requirePermission(actor, "caja.ver", branchId);
+        List<CashBoxOption> boxes = jdbc.query("""
+                SELECT id, codigo, nombre, moneda_base, estado
+                  FROM dimension_tech.cajas
+                 WHERE sucursal_id = ? AND estado = 'ACTIVA'
+                 ORDER BY codigo
+                """, (rs, n) -> new CashBoxOption(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("moneda_base").trim(),
+                rs.getString("estado")), branchId);
+        List<PosOption> positions = jdbc.query("""
+                SELECT id, caja_id, codigo, nombre
+                  FROM dimension_tech.puestos_pos
+                 WHERE sucursal_id = ? AND activo = true
+                 ORDER BY codigo
+                """, (rs, n) -> new PosOption(rs.getObject("id", UUID.class),
+                rs.getObject("caja_id", UUID.class), rs.getString("codigo"), rs.getString("nombre")), branchId);
+        List<PaymentMethodOption> methods = jdbc.query("""
+                SELECT id, codigo, nombre, proveedor, requiere_confirmacion, afecta_caja_fisica
+                  FROM dimension_tech.medios_pago
+                 WHERE activo = true
+                 ORDER BY nombre
+                """, (rs, n) -> new PaymentMethodOption(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("proveedor"),
+                rs.getBoolean("requiere_confirmacion"), rs.getBoolean("afecta_caja_fisica")));
+        List<OpenSessionOption> sessions = jdbc.query("""
+                SELECT s.id, s.caja_id, s.puesto_pos_id, c.codigo AS caja_codigo,
+                       p.codigo AS puesto_codigo, s.moneda
+                  FROM dimension_tech.caja_sesiones s
+                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
+                  JOIN dimension_tech.puestos_pos p ON p.id = s.puesto_pos_id
+                 WHERE c.sucursal_id = ? AND s.estado = 'ABIERTA'
+                 ORDER BY s.abierta_en DESC
+                """, (rs, n) -> new OpenSessionOption(rs.getObject("id", UUID.class),
+                rs.getObject("caja_id", UUID.class), rs.getObject("puesto_pos_id", UUID.class),
+                rs.getString("caja_codigo"), rs.getString("puesto_codigo"), rs.getString("moneda").trim()), branchId);
+        return new CashCatalog(branchId, boxes, positions, methods, sessions);
+    }
+
     private UUID cashPaymentMethodId() {
         return jdbc.query("""
             SELECT id FROM dimension_tech.medios_pago
