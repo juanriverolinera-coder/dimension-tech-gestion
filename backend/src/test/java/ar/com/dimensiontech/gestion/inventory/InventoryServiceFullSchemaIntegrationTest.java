@@ -353,8 +353,8 @@ class InventoryServiceFullSchemaIntegrationTest {
                 INSERT INTO dimension_tech.productos
                     (id, sku, nombre, categoria_id, tipo_producto, unidad_medida,
                      controla_stock, permite_stock_negativo, requiere_numero_serie,
-                     costo_referencia_actual, moneda_costo_referencia, stock_minimo,
-                     stock_objetivo, estado, creado_en, actualizado_en)
+                     costo_referencia_actual, moneda_costo_referencia, precio_venta_actual,
+                     moneda_precio_venta, stock_minimo, stock_objetivo, estado, creado_en, actualizado_en)
                 VALUES (?, ?, 'Módulo sintético CI', ?, 'repuesto', 'unidad',
                         true, false, false, 1000, 'ARS', 25000, 'ARS', 0, 5, 'activo', now(), now())
                 """, product, "CI-SKU-" + tag, category);
