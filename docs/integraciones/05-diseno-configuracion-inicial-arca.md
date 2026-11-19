@@ -34,7 +34,22 @@ El archivo `frontend/prototipos/configuracion-inicial-arca.html` es una maqueta 
 - Error de conexión (con mensaje saneado y código de correlación).
 - Configuración lista, emisión aún bloqueada hasta habilitación administrativa.
 
-## Contrato backend sugerido para la siguiente implementación
+## Implementación backend incorporada en esta rama
+
+- `GET /api/v1/admin/integrations/arca/configuration`: consulta administrativa del estado y metadatos no secretos.
+- `PUT /api/v1/admin/integrations/arca/configuration`: guarda datos fiscales y fuerza el estado `PENDIENTE_VERIFICACION`; cualquier cambio reinicia las verificaciones y mantiene la emisión deshabilitada.
+- `POST /api/v1/admin/integrations/arca/credentials` (multipart: `certificate`, `privateKey`): valida certificado X.509 vigente, interpreta clave PEM sin contraseña y comprueba que ambas correspondan mediante firma/verificación de un desafío aleatorio. Archivos limitados a 256 KB cada uno.
+- La carga guarda certificado y clave en el almacén JCEKS y persiste únicamente referencias opacas y metadatos. La clave privada no vuelve a salir del backend.
+- El reemplazo conserva las referencias anteriores; no las elimina por el mero hecho de que el par coincida localmente. Se deben retirar solo después de completar una verificación remota de ARCA.
+- La migración `0040_arca_installation_admin_configuration.sql` crea la configuración aislada por base de datos y su auditoría. La tabla no almacena certificados ni claves: solo se prevén referencias opacas.
+- `InstallationSecretStore` define el contrato de almacenamiento de secretos.
+- `JceksInstallationSecretStore` implementa un almacén local cifrado JCEKS, con archivo fuera del repositorio, contraseña externa de al menos 24 caracteres, escritura atómica, permisos de propietario en sistemas POSIX y referencias SHA-256 que no revelan el nombre del secreto.
+- La implementación se activa solo al configurar `INTEGRATIONS_KEYSTORE_PATH`; su contraseña debe inyectarse directamente como `INTEGRATIONS_KEYSTORE_PASSWORD` desde el gestor de secretos del servidor. No completar estos valores en Git ni enviar la contraseña por chat.
+- Se agregó una prueba automatizada para persistencia, separación por instalación/ambiente, reemplazo, borrado y referencias inválidas.
+
+**Alcance todavía pendiente:** verificación remota real WSAA/WSFEv1, comparación del CUIT del certificado con el CUIT fiscal, renovación con retiro seguro de versiones anteriores y conexión del bloqueo de emisión al estado de esta nueva configuración. Por eso la interfaz sigue siendo prototipo y no se deben cargar credenciales reales. La capa JCEKS aún requiere ejecución de CI y validación en el sistema operativo de instalación antes de considerarse lista para producción.
+
+## Contrato backend restante
 - `GET /api/v1/admin/integrations/arca/configuration`: devolver estado y metadatos no sensibles; nunca devolver secretos ni material privado.
 - `PUT /api/v1/admin/integrations/arca/configuration`: guardar datos fiscales, punto de venta y ambiente permitido.
 - `POST /api/v1/admin/integrations/arca/credentials/certificate`: recibir certificado público y almacenar el material en el proveedor seguro.
