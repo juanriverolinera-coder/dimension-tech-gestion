@@ -32,12 +32,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ar.com.dimensiontech.gestion.data.remote.NetworkModule
-import ar.com.dimensiontech.gestion.data.remote.OperationsApi\nimport ar.com.dimensiontech.gestion.data.remote.FinanceApi
+import ar.com.dimensiontech.gestion.data.remote.OperationsApi
+import ar.com.dimensiontech.gestion.data.remote.FinanceApi
 import ar.com.dimensiontech.gestion.ui.CustomerScreen
 import ar.com.dimensiontech.gestion.ui.EquipmentScreen
 import ar.com.dimensiontech.gestion.ui.OrderIntakeScreen
 import ar.com.dimensiontech.gestion.ui.WorkshopScreen
-import ar.com.dimensiontech.gestion.ui.InventoryScreen\nimport ar.com.dimensiontech.gestion.ui.FinanceScreen
+import ar.com.dimensiontech.gestion.ui.InventoryScreen
+import ar.com.dimensiontech.gestion.ui.FinanceScreen
 import ar.com.dimensiontech.gestion.data.repository.AuthRepository
 import ar.com.dimensiontech.gestion.data.session.TokenStore
 import ar.com.dimensiontech.gestion.ui.AuthUiState
@@ -130,7 +132,8 @@ private val modules = listOf(
     Module("Inventario", "Repuestos y movimientos", "inventario.ver"),
     Module("Compras y proveedores", "Facturas y cuentas por pagar", "compras.ver"),
     Module("Ventas", "Ventas y devoluciones", "ventas.ver"),
-    Module("Caja y cobros", "Operaciones y cierres de caja", "caja.ver"),\n    Module("Tesorería", "Transferencias y conciliaciones", "compras.ver")
+    Module("Caja y cobros", "Operaciones y cierres de caja", "caja.ver"),
+    Module("Tesorería", "Transferencias y conciliaciones", "compras.ver")
 )
 
 @Composable
@@ -142,7 +145,11 @@ private fun Dashboard(email: String, permissions: List<String>, api: OperationsA
         "Equipos" -> EquipmentScreen(api, permissions, onBack = { activeScreen = null })
         "Recepción y órdenes" -> OrderIntakeScreen(api, permissions, onBack = { activeScreen = null })
         "Taller" -> WorkshopScreen(api, permissions, onBack = { activeScreen = null })
-        "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })\n        "Ventas" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "SALES")\n        "Caja y cobros" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "CASH")\n        "Compras y proveedores" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "PURCHASES")\n        "Tesorería" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "TREASURY")
+        "Inventario" -> InventoryScreen(api, permissions, onBack = { activeScreen = null })
+        "Ventas" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "SALES")
+        "Caja y cobros" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "CASH")
+        "Compras y proveedores" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "PURCHASES")
+        "Tesorería" -> FinanceScreen(financeApi, permissions, onBack = { activeScreen = null }, initialArea = "TREASURY")
         else -> Column(Modifier.fillMaxSize().padding(20.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
