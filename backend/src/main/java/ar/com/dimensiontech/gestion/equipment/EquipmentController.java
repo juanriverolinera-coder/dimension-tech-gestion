@@ -36,6 +36,14 @@ public class EquipmentController {
                         request.serialNumber(), request.notes()));
     }
 
+    @GetMapping
+    public java.util.List<EquipmentService.Equipment> list(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "50") int limit) {
+        return equipment.list(auth.authenticate(bearer(authorization)), search, limit);
+    }
+
     @GetMapping("/{equipmentId}")
     public EquipmentService.Equipment get(
             @RequestHeader(value = "Authorization", required = false) String authorization,
