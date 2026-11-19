@@ -61,6 +61,10 @@ class InventoryServiceFullSchemaIntegrationTest {
                     actor, reservation.id(), new BigDecimal("1.0000"), "full-schema-consume-" + f.tag());
             assertEquals(partial.id(), partialReplay.id());
             assertEquals(new BigDecimal("1.0000"), partial.quantity());
+            // Reusing a partial-consumption key through the legacy "consume all remaining"
+            // overload changes the effective request and must not replay the partial movement.
+            assertThrows(ResponseStatusException.class, () -> inventory.consumeReservation(
+                    actor, reservation.id(), "full-schema-consume-" + f.tag()));
 
             assertThrows(ResponseStatusException.class, () -> inventory.consumeReservation(
                     actor, reservation.id(), new BigDecimal("2.0000"), "full-schema-consume-" + f.tag()));
@@ -96,6 +100,9 @@ class InventoryServiceFullSchemaIntegrationTest {
                             new BigDecimal("1.0000"), null, "full-schema-reserve-full-" + f.tag()));
             InventoryService.Movement full = inventory.consumeReservation(
                     actor, fullReservation.id(), "full-schema-consume-full-" + f.tag());
+            InventoryService.Movement fullReplay = inventory.consumeReservation(
+                    actor, fullReservation.id(), "full-schema-consume-full-" + f.tag());
+            assertEquals(full.id(), fullReplay.id());
             assertEquals(new BigDecimal("1.0000"), full.quantity());
             String consumedState = jdbc.queryForObject("""
                     SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
