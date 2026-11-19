@@ -50,6 +50,7 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
     var paymentMethodId by remember { mutableStateOf("") }
     var saleQuantity by remember { mutableStateOf("1") }
     var saleAmount by remember { mutableStateOf("") }
+    var paymentAllocationsText by remember { mutableStateOf("") }
     var saleId by remember { mutableStateOf("") }
     var saleDetailId by remember { mutableStateOf("") }
     var returnReason by remember { mutableStateOf("") }
@@ -112,13 +113,18 @@ fun FinanceScreen(api: FinanceApi, permissions: List<String>, onBack: () -> Unit
                 FinanceField("ID producto", productId) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
                 FinanceField("ID medio de pago", paymentMethodId) { paymentMethodId = it }
-                FinanceField("Importe cobrado", saleAmount) { saleAmount = it }
-                FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank()) {
+                FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
+                FinanceField("Pagos mixtos opcionales: UUIDmedio=importe,UUIDmedio=importe", paymentAllocationsText) { paymentAllocationsText = it }
+                FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && ((paymentAllocationsText.isNotBlank()) || (paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null))) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
-                        val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId, paymentMethodId, key,
-                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())),
-                            listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble()))))
+                        val payments = paymentAllocationsText.takeIf { it.isNotBlank() }?.split(",")?.map { entry ->
+                            val parts = entry.trim().split("=")
+                            require(parts.size == 2 && parts[1].toDoubleOrNull() != null) { "Formato de pago inválido. Usá UUIDmedio=importe." }
+                            PaymentAllocationInputDto(parts[0].trim(), parts[1].toDouble())
+                        } ?: listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble()))
+                        val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId, payments.singleOrNull()?.paymentMethodId, key,
+                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments))
                         saleId = sale.id
                         sale.lines.firstOrNull()?.let { saleDetailId = it.id }
                         message = "Venta ${sale.number} · total ${sale.total} ${sale.currency}"
