@@ -28,7 +28,7 @@ describe("inicio de sesión web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Gestión del taller" })).toBeInTheDocument());
-    expect(screen.getByText("Clientes y equipos")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Clientes y equipos" })).toBeInTheDocument();
     expect(screen.queryByText("Inventario")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][1].headers.get("Authorization")).toBe("Bearer token-de-prueba");
