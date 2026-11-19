@@ -22,6 +22,39 @@ public class InterventionService {
         this.auth = auth;
     }
 
+    @Transactional(readOnly = true)
+    public List<Intervention> list(SessionUser actor, UUID orderId) {
+        OrderScope order = loadOrder(orderId);
+        auth.requirePermission(actor, "intervenciones.ver", order.branchId());
+        return jdbc.query("""
+                SELECT id, orden_id, tipo_intervencion, descripcion, estado, prioridad,
+                       iniciada_en, completada_en
+                  FROM dimension_tech.orden_intervenciones
+                 WHERE orden_id = ?
+                 ORDER BY creado_en, id
+                """, (rs, row) -> new Intervention(rs.getObject("id", UUID.class),
+                rs.getObject("orden_id", UUID.class), rs.getString("tipo_intervencion"),
+                rs.getString("descripcion"), rs.getString("estado"), rs.getString("prioridad"),
+                rs.getTimestamp("iniciada_en") == null ? null : rs.getTimestamp("iniciada_en").toInstant(),
+                rs.getTimestamp("completada_en") == null ? null : rs.getTimestamp("completada_en").toInstant()), orderId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Employee> listAssignableEmployees(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "intervenciones.asignar", branchId);
+        return jdbc.query("""
+                SELECT e.id, e.legajo, p.nombres, p.apellidos
+                  FROM dimension_tech.empleados e
+                  JOIN dimension_tech.personas p ON p.id = e.persona_id
+                  JOIN dimension_tech.usuarios u ON u.empleado_id = e.id
+                 WHERE e.fecha_egreso IS NULL
+                   AND upper(e.estado_laboral) = 'ACTIVO'
+                   AND upper(u.estado) = 'ACTIVO'
+                 ORDER BY p.apellidos, p.nombres, e.legajo
+                """, (rs, row) -> new Employee(rs.getObject("id", UUID.class),
+                rs.getString("legajo"), rs.getString("nombres"), rs.getString("apellidos")));
+    }
+
     @Transactional
     public Intervention create(SessionUser actor, UUID orderId, CreateIntervention command) {
         if (command == null || blank(command.type()) || blank(command.description())) {
@@ -225,6 +258,7 @@ public class InterventionService {
 
     private record OrderScope(UUID branchId, boolean finalState) {}
     private record InterventionScope(UUID orderId, String state, UUID branchId) {}
+    public record Employee(UUID id, String employeeNumber, String firstName, String lastName) {}
     public record CreateIntervention(String type, String description, String priority,
                                      Instant estimatedStart, Instant estimatedEnd) {}
     public record Intervention(UUID id, UUID orderId, String type, String description,
