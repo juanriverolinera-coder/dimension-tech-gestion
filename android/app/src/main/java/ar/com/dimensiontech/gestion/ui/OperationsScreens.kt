@@ -390,12 +390,12 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun DropdownField(label: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+private fun DropdownField(label: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean = true, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val current = options.firstOrNull { it.first == selected }?.second ?: "Seleccionar"
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Text(label, color = Color(0xFF52647B), style = MaterialTheme.typography.labelMedium)
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), enabled = options.isNotEmpty()) {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), enabled = enabled && options.isNotEmpty()) {
             Text(current, modifier = Modifier.fillMaxWidth())
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -713,14 +713,14 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             Text("Seguimiento del taller", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch) { selectedBranch = it; selectedOrder = ""; partInterventionId = "" }
+        DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch, enabled = !reconnecting) { selectedBranch = it; selectedOrder = ""; partInterventionId = "" }
         if (offlineData) {
             Text("Modo sin conexión · cola, intervenciones y calidad son datos guardados de solo lectura; pueden estar desactualizados.", color = Color(0xFF9A6700), modifier = Modifier.padding(top = 8.dp))
             OutlinedButton(enabled = !reconnecting, onClick = { retryOnline() }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (reconnecting) "Verificando conexión..." else "Reintentar conexión y actualizar")
             }
         }
-        DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder) { selectedOrder = it; partInterventionId = "" }
+        DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder, enabled = !reconnecting) { selectedOrder = it; partInterventionId = "" }
         if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
         if (selectedOrder.isNotBlank()) {
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.crear")) {
