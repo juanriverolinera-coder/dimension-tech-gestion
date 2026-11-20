@@ -39,6 +39,14 @@ class InventoryServiceFullSchemaIntegrationTest {
 
         transaction.executeWithoutResult(status -> {
             Fixture f = seed(jdbc);
+            UUID interventionId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_intervenciones
+                        (id, orden_id, tipo_intervencion, descripcion, estado, prioridad,
+                         creado_por, creado_en)
+                    VALUES (?, ?, 'REPARACION', 'Cambio de módulo de carga', 'EN_CURSO',
+                            'NORMAL', ?, now())
+                    """, interventionId, f.orderId(), f.userId());
             AuthService.SessionUser actor = new AuthService.SessionUser(
                     UUID.randomUUID(), f.userId(), "inventory-ci@example.invalid", false);
             assertTrue(inventory.branches(actor).stream().anyMatch(branch -> branch.id().equals(f.branchId())));
@@ -135,14 +143,6 @@ class InventoryServiceFullSchemaIntegrationTest {
                     """, String.class, adjustment.id());
             assertEquals("ajuste", adjustmentType);
 
-            UUID interventionId = UUID.randomUUID();
-            jdbc.update("""
-                    INSERT INTO dimension_tech.orden_intervenciones
-                        (id, orden_id, tipo_intervencion, descripcion, estado, prioridad,
-                         creado_por, creado_en)
-                    VALUES (?, ?, 'REPARACION', 'Cambio de módulo de carga', 'EN_CURSO',
-                            'NORMAL', ?, now())
-                    """, interventionId, f.orderId(), f.userId());
             InventoryService.ReserveCommand interventionReserveCommand =
                     new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
                             interventionId, new BigDecimal("2.0000"), null,
