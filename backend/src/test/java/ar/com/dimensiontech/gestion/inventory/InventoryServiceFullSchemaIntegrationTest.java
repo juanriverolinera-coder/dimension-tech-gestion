@@ -177,6 +177,12 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals("liberada", jdbc.queryForObject("""
                     SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
                     """, String.class, interventionReservation.id()));
+            jdbc.update("UPDATE dimension_tech.orden_intervenciones SET estado = 'COMPLETADA' WHERE id = ?", interventionId);
+            assertEquals(interventionReservation.id(), inventory.reserve(actor, interventionReserveCommand).id(),
+                    "An idempotent retry must return the original reservation after the intervention is completed");
+            assertThrows(ResponseStatusException.class, () -> inventory.reserve(actor,
+                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(), interventionId,
+                            new BigDecimal("1.0000"), null, "full-schema-new-reserve-after-completion-" + f.tag())));
 
             assertThrows(ResponseStatusException.class, () -> inventory.adjust(actor,
                     new InventoryService.AdjustmentCommand(f.productId(), f.warehouseId(),
