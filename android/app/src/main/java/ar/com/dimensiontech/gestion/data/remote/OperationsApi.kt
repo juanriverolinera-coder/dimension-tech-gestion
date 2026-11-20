@@ -58,9 +58,19 @@ data class CreateInterventionDto(
     val type: String, val description: String, val priority: String,
     val estimatedStart: String?, val estimatedEnd: String?
 )
+data class InterventionParticipantDto(
+    val employeeId: String, val employeeNumber: String, val firstName: String, val lastName: String,
+    val function: String, val assignedAt: String, val unassignedAt: String?
+)
+data class WorkPeriodDto(
+    val employeeId: String, val firstName: String, val lastName: String,
+    val startedAt: String, val finishedAt: String?, val type: String, val reason: String?
+)
 data class InterventionDto(
     val id: String, val orderId: String, val type: String, val description: String,
-    val state: String, val priority: String, val startedAt: String?, val completedAt: String?
+    val state: String, val priority: String, val startedAt: String?, val completedAt: String?,
+    val participants: List<InterventionParticipantDto> = emptyList(),
+    val workPeriods: List<WorkPeriodDto> = emptyList()
 )
 data class QualityControlDto(
     val id: String, val orderId: String, val interventionId: String?, val type: String,
@@ -144,8 +154,6 @@ interface OperationsApi {
     @GET("api/v1/interventions/{interventionId}")
     suspend fun intervention(@Path("interventionId") interventionId: String): InterventionDto
 
-    @GET("api/v1/interventions/{interventionId}/periods")
-    suspend fun workPeriods(@Path("interventionId") interventionId: String): List<WorkPeriodDto>
 
     @POST("api/v1/orders/{orderId}/quality-controls")
     suspend fun createQualityControl(@Path("orderId") orderId: String, @Body request: Map<String, String?>): QualityControlDto
