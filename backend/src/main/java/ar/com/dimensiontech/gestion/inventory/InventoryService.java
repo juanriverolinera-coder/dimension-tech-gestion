@@ -366,11 +366,18 @@ public class InventoryService {
     }
 
     private void ensureOrderBranch(UUID orderId, UUID branchId) {
-        Integer count = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.ordenes
+        // Serialize reservation creation with delivery: changeStatus locks this same order row.
+        // If delivery wins, the intervention/final-state check below rejects the reservation;
+        // if reservation wins, delivery observes the active reservation and is blocked.
+        List<UUID> matchingOrders = jdbc.query("""
+                SELECT id FROM dimension_tech.ordenes
                  WHERE id = ? AND sucursal_id = ?
-                """, Integer.class, orderId, branchId);
-        if (count == null || count == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La orden no pertenece a la sucursal del depósito");
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject("id", UUID.class), orderId, branchId);
+        if (matchingOrders.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La orden no pertenece a la sucursal del depósito");
+        }
     }
 
     private void ensureStockRow(UUID productId, UUID warehouseId) {
