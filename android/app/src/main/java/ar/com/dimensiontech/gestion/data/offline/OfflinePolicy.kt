@@ -8,11 +8,17 @@ object OfflinePolicy {
         "equipment",
         "equipment-catalog",
         "order-catalog",
-        "orders"
+        "orders",
+        "workshop-orders",
+        "workshop-interventions",
+        "workshop-quality-controls"
     )
 
     private val allowedDrafts = setOf("order-intake")
 
-    fun canCacheRead(resourceKey: String): Boolean = resourceKey in cacheableReads
+    fun canCacheRead(resourceKey: String): Boolean =
+        resourceKey in cacheableReads ||
+            resourceKey.startsWith("workshop-interventions:") ||
+            resourceKey.startsWith("workshop-quality-controls:")
     fun canSaveDraft(draftType: String): Boolean = draftType in allowedDrafts
 }
