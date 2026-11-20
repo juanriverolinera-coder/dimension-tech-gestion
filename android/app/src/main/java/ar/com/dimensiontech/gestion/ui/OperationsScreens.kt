@@ -298,6 +298,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
     var periodsByIntervention by remember { mutableStateOf(emptyMap<String, List<ar.com.dimensiontech.gestion.data.remote.WorkPeriodDto>>()) }
     var reservations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryReservationSummaryDto>()) }
+    var reservationReleaseReason by remember { mutableStateOf("") }
     var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
     var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
     var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
@@ -457,10 +458,27 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                         }
                                     }) { Text("Consumir remanente") }
                                 }
+                                if (reservation.state.equals("activa", true) && branchPermissions.contains("inventario.liberar")) {
+                                    OutlinedButton(enabled = !busy && reservationReleaseReason.isNotBlank(), onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            try {
+                                                api.releaseReservation(reservation.id, ar.com.dimensiontech.gestion.data.remote.InventoryReleaseDto(reservationReleaseReason.trim()))
+                                                message = "Reserva liberada."
+                                                reservationReleaseReason = ""
+                                                reservations = api.reservationsForOrder(selectedOrder)
+                                            } catch (e: Exception) { error = e.message ?: "No se pudo liberar la reserva." }
+                                            finally { busy = false }
+                                        }
+                                    }) { Text("Liberar") }
+                                }
                             }
                         }
                     }
                 }
+            }
+            if (branchPermissions.contains("inventario.liberar") && reservations.any { it.state.equals("activa", true) }) {
+                Field("Motivo para liberar el repuesto", reservationReleaseReason) { reservationReleaseReason = it }
             }
             if (branchPermissions.contains("calidad.crear")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
