@@ -61,3 +61,16 @@ La navegación muestra únicamente módulos incluidos en los permisos efectivos 
 - Taller consulta las reservas de repuestos vinculadas a la orden y puede consumir o liberar el remanente mediante Inventario. Cada operación conserva las claves de idempotencia y validaciones de stock del backend.
 - El catálogo de Inventario se obtiene por sucursal; la app no mantiene saldos locales ni replica reglas de reserva, consumo o liberación.
 - La entrega sigue siendo una operación del backend: no se habilita desde Android si faltan calidad aprobada, presupuesto autorizado, intervenciones finalizadas o quedan reservas activas.
+
+
+## Modo offline esencial
+
+- Room conserva instantáneas de solo lectura de clientes, equipos, catálogos de recepción y órdenes por sucursal.
+- Cada payload se cifra con AES-GCM y una clave independiente protegida por Android Keystore. La clave de ámbito combina un hash SHA-256 de la sesión activa con la sucursal; no se guarda el token como clave ni se mezclan datos entre sesiones/sucursales.
+- Las instantáneas vencen a los siete días. WorkManager elimina periódicamente las instantáneas vencidas; nunca elimina borradores.
+- Recepción permite guardar un único borrador local por cuenta/sucursal. El borrador no se envía ni se reintenta automáticamente.
+- Los consentimientos de diagnóstico y tratamiento de datos no se conservan en el borrador: deben confirmarse nuevamente al registrar la recepción online.
+- Al recuperar conexión, el usuario revisa el borrador y pulsa Confirmar recepción. Solo entonces se llama al backend, que vuelve a validar permisos, estados y reglas.
+- El caché está limitado por una lista permitida. No se almacenan operaciones de ventas, caja, cobros, pagos, tesorería, conciliaciones ni comandos de stock/reservas.
+- Sin conexión, los datos guardados son informativos y no habilitan acciones de escritura. Los datos locales pueden estar desactualizados y se identifican como tales en pantalla.
+
