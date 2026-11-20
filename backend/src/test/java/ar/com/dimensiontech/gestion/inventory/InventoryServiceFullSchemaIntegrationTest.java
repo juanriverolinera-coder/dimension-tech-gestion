@@ -47,7 +47,7 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertTrue(catalog.warehouses().stream().anyMatch(warehouse -> warehouse.id().equals(f.warehouseId())));
 
             InventoryService.ReserveCommand reserveCommand = new InventoryService.ReserveCommand(
-                    f.productId(), f.warehouseId(), f.orderId(), new BigDecimal("3.0000"),
+                    f.productId(), f.warehouseId(), f.orderId(), interventionId, new BigDecimal("3.0000"),
                     null, "full-schema-reserve-" + f.tag());
             InventoryService.Reservation reservation = inventory.reserve(actor, reserveCommand);
             InventoryService.Reservation replay = inventory.reserve(actor, reserveCommand);
@@ -111,7 +111,7 @@ class InventoryServiceFullSchemaIntegrationTest {
                     """, Integer.class, f.orderId()));
 
             InventoryService.Reservation fullReservation = inventory.reserve(actor,
-                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
+                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(), interventionId,
                             new BigDecimal("1.0000"), null, "full-schema-reserve-full-" + f.tag()));
             InventoryService.Movement full = inventory.consumeReservation(
                     actor, fullReservation.id(), "full-schema-consume-full-" + f.tag());
