@@ -99,7 +99,7 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
         Field("Número de documento", docNumber) { docNumber = it }
         Field("Teléfono", phone) { phone = it }
         Field("Correo", email) { email = it }
-        Button(enabled = !busy && first.isNotBlank() && last.isNotBlank() && docNumber.isNotBlank(), onClick = {
+        Button(enabled = !busy && !offlineData && first.isNotBlank() && last.isNotBlank() && docNumber.isNotBlank(), onClick = {
             busy = true; error = null; message = null
             scope.launch {
                 try {
@@ -187,7 +187,7 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
         Field("IMEI / número de serie", serial) { serial = it }
         Field("Color", color) { color = it }
         Field("Capacidad", capacity) { capacity = it }
-        Button(enabled = !busy && typeId.isNotBlank() && brandId.isNotBlank(), onClick = {
+        Button(enabled = !busy && !offlineData && typeId.isNotBlank() && brandId.isNotBlank(), onClick = {
             busy = true; error = null; message = null
             scope.launch {
                 try {
@@ -331,7 +331,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
             },
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
         ) { Text("Guardar borrador local") }
-        Button(enabled = !busy && branchId.isNotBlank() && customerId.isNotBlank() && equipmentId.isNotBlank() && receivedStatus != null && fault.isNotBlank() && diagnosticConsent && dataConsent, onClick = {
+        Button(enabled = !busy && !offlineData && branchId.isNotBlank() && customerId.isNotBlank() && equipmentId.isNotBlank() && receivedStatus != null && fault.isNotBlank() && diagnosticConsent && dataConsent, onClick = {
             busy = true; error = null; message = null
             scope.launch {
                 try {
