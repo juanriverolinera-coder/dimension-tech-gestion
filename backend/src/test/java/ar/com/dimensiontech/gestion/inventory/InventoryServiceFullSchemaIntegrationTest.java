@@ -49,6 +49,10 @@ class InventoryServiceFullSchemaIntegrationTest {
             InventoryService.Reservation replay = inventory.reserve(actor, reserveCommand);
             assertEquals(reservation.id(), replay.id());
             assertEquals("activa", reservation.state());
+            var listedReservations = inventory.reservationsForOrder(actor, f.orderId());
+            assertEquals(1, listedReservations.size());
+            assertEquals(reservation.id(), listedReservations.get(0).id());
+            assertEquals(new BigDecimal("3.0000"), listedReservations.get(0).remainingQuantity());
 
             InventoryService.Stock reserved = inventory.getStock(actor, f.productId(), f.warehouseId());
             assertEquals(new BigDecimal("5.0000"), reserved.physical());
@@ -69,6 +73,9 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals(new BigDecimal("4.0000"), afterPartial.physical());
             assertEquals(new BigDecimal("2.0000"), afterPartial.reserved());
             assertEquals(new BigDecimal("2.0000"), afterPartial.available());
+            var afterPartialReservations = inventory.reservationsForOrder(actor, f.orderId());
+            assertEquals(new BigDecimal("1.0000"), afterPartialReservations.get(0).consumedQuantity());
+            assertEquals(new BigDecimal("2.0000"), afterPartialReservations.get(0).remainingQuantity());
 
             String movementType = jdbc.queryForObject("""
                     SELECT tipo_movimiento FROM dimension_tech.inventario_movimientos
