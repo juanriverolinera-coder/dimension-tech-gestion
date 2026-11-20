@@ -110,7 +110,6 @@ public class InventoryService {
         UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
         auth.requirePermission(actor, "inventario.reservar", branchId);
         ensureOrderBranch(command.orderId(), branchId);
-        ensureInterventionOrder(command.interventionId(), command.orderId());
         lockIdempotencyKey(key);
 
         List<Reservation> existing = findReservationByKey(key);
@@ -123,6 +122,7 @@ public class InventoryService {
             return prior;
         }
 
+        ensureInterventionOrder(command.interventionId(), command.orderId());
         Stock stock = loadStock(command.productId(), command.warehouseId(), true);
         if (stock.available().compareTo(command.quantity()) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock disponible insuficiente");
