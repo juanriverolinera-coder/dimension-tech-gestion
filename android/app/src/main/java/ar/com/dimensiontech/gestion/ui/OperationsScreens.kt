@@ -713,12 +713,11 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch, enabled = !reconnecting) { selectedBranch = it; selectedOrder = ""; partInterventionId = "" }
-        if (offlineData) {
-            Text("Modo sin conexión · cola, intervenciones y calidad son datos guardados de solo lectura; pueden estar desactualizados.", color = Color(0xFF9A6700), modifier = Modifier.padding(top = 8.dp))
-            OutlinedButton(enabled = !reconnecting, onClick = { retryOnline() }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (reconnecting) "Verificando conexión..." else "Reintentar conexión y actualizar")
-            }
-        }
+        WorkshopOfflineStatus(
+            offlineData = offlineData,
+            reconnecting = reconnecting,
+            onRetry = { retryOnline() }
+        )
         DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder, enabled = !reconnecting) { selectedOrder = it; partInterventionId = "" }
         if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
         if (selectedOrder.isNotBlank()) {
