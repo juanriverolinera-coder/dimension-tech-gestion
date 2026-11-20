@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         OfflineMaintenanceScheduler.schedule(applicationContext)
         val tokenStore = TokenStore(applicationContext)
-        authViewModel = AuthViewModel(AuthRepository(NetworkModule.authApi(tokenStore), tokenStore))
+        authViewModel = AuthViewModel(AuthRepository(NetworkModule.authApi(tokenStore), tokenStore, applicationContext))
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
