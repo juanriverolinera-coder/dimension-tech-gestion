@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.data.remote
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Query
 
 data class LoginRequest(val email: String, val password: String)
 data class LoginResponse(
@@ -18,7 +19,7 @@ interface AuthApi {
     suspend fun login(@Body request: LoginRequest): LoginResponse
 
     @GET("api/v1/auth/me/permissions")
-    suspend fun permissions(): List<String>
+    suspend fun permissions(@Query("branchId") branchId: String? = null): List<String>
 
     @POST("api/v1/auth/change-password")
     suspend fun changePassword(@Body request: ChangePasswordRequest)
