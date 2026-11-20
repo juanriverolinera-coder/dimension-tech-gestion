@@ -69,6 +69,13 @@ public class InterventionController {
         return interventions.get(auth.authenticate(bearer(authorization)), interventionId);
     }
 
+    @GetMapping("/interventions/{interventionId}/periods")
+    public java.util.List<InterventionService.WorkPeriod> periods(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID interventionId) {
+        return interventions.periods(auth.authenticate(bearer(authorization)), interventionId);
+    }
+
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
         return authorization.substring(7).trim();
