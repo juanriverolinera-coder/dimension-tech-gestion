@@ -296,7 +296,6 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto>()) }
     var selectedOrder by remember { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
-    var periodsByIntervention by remember { mutableStateOf(emptyMap<String, List<ar.com.dimensiontech.gestion.data.remote.WorkPeriodDto>>()) }
     var reservations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryReservationSummaryDto>()) }
     var reservationReleaseReason by remember { mutableStateOf("") }
     var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
@@ -332,7 +331,6 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             try {
                 if (branchPermissions.contains("intervenciones.ver")) {
                     interventions = api.interventionsForOrder(selectedOrder)
-                    periodsByIntervention = interventions.associate { it.id to api.workPeriods(it.id) }
                 }
                 if (branchPermissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
                 if (branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
@@ -385,9 +383,9 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     Column(Modifier.padding(12.dp)) {
                         Text("${item.type} · ${item.state}", style = MaterialTheme.typography.titleSmall)
                         Text(item.description, color = Color(0xFF718096))
-                        periodsByIntervention[item.id].orEmpty().forEachIndexed { index, period ->
+                        item.workPeriods.forEachIndexed { index, period ->
                             Text(
-                                "Período ${index + 1}: ${period.startedAt} → ${period.finishedAt ?: "en curso"}" +
+                                "Período ${index + 1}: ${period.firstName} ${period.lastName} · ${period.startedAt} → ${period.finishedAt ?: "en curso"}" +
                                     (period.reason?.let { " · $it" } ?: ""),
                                 color = Color(0xFF52647B),
                                 style = MaterialTheme.typography.bodySmall,
