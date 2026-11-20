@@ -92,7 +92,7 @@ public class InventoryController {
     }
 
     public record ReserveRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
-                                 @NotNull UUID orderId, UUID interventionId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
+                                 @NotNull UUID orderId, @NotNull UUID interventionId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
                                  Instant expiresAt, @NotBlank @Size(max = 128) String idempotencyKey) {}
     public record IdempotencyRequest(@DecimalMin(value = "0.0001") BigDecimal quantity,
                                      @NotBlank @Size(max = 128) String idempotencyKey) {
