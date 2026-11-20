@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.data.offline
 /** Explicit allow-list: no finance, payment, stock mutation or confirmation data is cached for action. */
 object OfflinePolicy {
     private val cacheableReads = setOf(
+        "session-permissions",
         "customers",
         "equipment",
         "equipment-catalog",
