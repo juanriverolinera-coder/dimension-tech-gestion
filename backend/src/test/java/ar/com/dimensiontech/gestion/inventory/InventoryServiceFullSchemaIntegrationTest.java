@@ -49,6 +49,10 @@ class InventoryServiceFullSchemaIntegrationTest {
             InventoryService.Reservation replay = inventory.reserve(actor, reserveCommand);
             assertEquals(reservation.id(), replay.id());
             assertEquals("activa", reservation.state());
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_reservas
+                     WHERE orden_id = ? AND lower(estado) = 'activa'
+                    """, Integer.class, f.orderId()));
             var listedReservations = inventory.reservationsForOrder(actor, f.orderId());
             assertEquals(1, listedReservations.size());
             assertEquals(reservation.id(), listedReservations.get(0).id());
@@ -97,6 +101,10 @@ class InventoryServiceFullSchemaIntegrationTest {
                     SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
                     """, String.class, reservation.id());
             assertEquals("liberada", reservationState);
+            assertEquals(0, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_reservas
+                     WHERE orden_id = ? AND lower(estado) = 'activa'
+                    """, Integer.class, f.orderId()));
 
             InventoryService.Reservation fullReservation = inventory.reserve(actor,
                     new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
@@ -108,6 +116,10 @@ class InventoryServiceFullSchemaIntegrationTest {
                     SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
                     """, String.class, fullReservation.id());
             assertEquals("consumida", consumedState);
+            assertEquals(0, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_reservas
+                     WHERE orden_id = ? AND lower(estado) = 'activa'
+                    """, Integer.class, f.orderId()));
 
             InventoryService.Movement adjustment = inventory.adjust(actor,
                     new InventoryService.AdjustmentCommand(f.productId(), f.warehouseId(),
