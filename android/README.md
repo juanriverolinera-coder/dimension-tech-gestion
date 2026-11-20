@@ -55,7 +55,7 @@ La navegación muestra únicamente módulos incluidos en los permisos efectivos 
 
 - La cola de Taller consulta `/api/v1/branches/{branchId}/workshop/orders`, que exige `intervenciones.ver` en la sucursal seleccionada.
 - Las intervenciones, asignaciones, inicio, pausa y finalización se ejecutan mediante los endpoints del backend; Android no calcula transiciones ni tiempos.
-- Los períodos se leen desde `/api/v1/interventions/{interventionId}/periods`; son registros persistidos por el servidor.
+- Los períodos y técnicos asignados se leen dentro de la intervención devuelta por `/api/v1/orders/{orderId}/interventions`; son registros persistidos por el servidor.
 - Los permisos efectivos se vuelven a consultar por sucursal con `/api/v1/auth/me/permissions?branchId=...`. La selección del puesto no otorga permisos.
 - Calidad utiliza los controles y resultados del backend, que valida obligatoriedad, cierre y resultado general.
 - Taller consulta las reservas de repuestos vinculadas a la orden y puede consumir o liberar el remanente mediante Inventario. Cada operación conserva las claves de idempotencia y validaciones de stock del backend.
