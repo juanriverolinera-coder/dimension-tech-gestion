@@ -468,15 +468,15 @@ public class InventoryService {
     public record ProductOption(UUID id, String sku, String name, String type, String unit,
                                 BigDecimal salePrice, String currency, BigDecimal minimumStock) {}
     public record InventoryCatalog(UUID branchId, List<WarehouseOption> warehouses, List<ProductOption> products) {}
+    public record ReservationSummary(UUID id, UUID productId, UUID warehouseId, UUID orderId,
+                                      BigDecimal quantity, BigDecimal consumedQuantity,
+                                      BigDecimal remainingQuantity, String state, String idempotencyKey) {}
     public record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
                         BigDecimal available, long version) {}
     public record ReserveCommand(UUID productId, UUID warehouseId, UUID orderId,
                                  BigDecimal quantity, Instant expiresAt, String idempotencyKey) {}
     public record Reservation(UUID id, UUID productId, UUID warehouseId, UUID orderId,
                                BigDecimal quantity, String state, String idempotencyKey) {}
-    public record ReservationSummary(UUID id, UUID productId, UUID warehouseId, UUID orderId,
-                                      BigDecimal quantity, BigDecimal consumedQuantity,
-                                      BigDecimal remainingQuantity, String state, String idempotencyKey) {}
     public record Movement(UUID id, UUID productId, UUID warehouseId, UUID orderId,
                            BigDecimal quantity, String direction, String idempotencyKey) {}
     public record AdjustmentCommand(UUID productId, UUID warehouseId, BigDecimal quantity,
