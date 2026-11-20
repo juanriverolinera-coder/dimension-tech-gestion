@@ -180,6 +180,17 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public List<String> effectivePermissions(SessionUser actor, UUID branchId) {
+        if (branchId == null) {
+            List<UUID> activeBranches = jdbc.query("""
+                    SELECT id FROM dimension_tech.sucursales
+                     WHERE upper(estado) IN ('ACTIVO', 'ACTIVA')
+                    """, (rs, row) -> rs.getObject(1, UUID.class));
+            if (!activeBranches.isEmpty()) {
+                java.util.TreeSet<String> union = new java.util.TreeSet<>();
+                for (UUID branch : activeBranches) union.addAll(effectivePermissions(actor, branch));
+                return List.copyOf(union);
+            }
+        }
         ensureCredentialChanged(actor);
         return jdbc.query("""
                 SELECT p.codigo

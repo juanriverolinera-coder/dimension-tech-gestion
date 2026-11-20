@@ -83,7 +83,7 @@ class AuthServiceIntegrationTest {
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.sucursales (
-                    id UUID PRIMARY KEY, codigo VARCHAR(24), zona_horaria VARCHAR(64), estado VARCHAR(16)
+                    id UUID PRIMARY KEY, codigo VARCHAR(24), nombre VARCHAR(120), zona_horaria VARCHAR(64), estado VARCHAR(16)
                 )
                 """);
         jdbc.execute("""
@@ -118,6 +118,14 @@ class AuthServiceIntegrationTest {
                     patron_bloqueo_declarado BOOLEAN, consentimiento_diagnostico BOOLEAN,
                     consentimiento_datos BOOLEAN, condiciones_aceptadas_version VARCHAR(32),
                     creado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_recepcion_idempotencia (
+                    sucursal_id UUID NOT NULL, idempotency_key VARCHAR(100) NOT NULL,
+                    request_hash CHAR(64) NOT NULL, orden_id UUID, creado_por UUID NOT NULL,
+                    creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    PRIMARY KEY (sucursal_id, idempotency_key), UNIQUE (orden_id)
                 )
                 """);
         jdbc.execute("""
@@ -631,6 +639,7 @@ class AuthServiceIntegrationTest {
                 CREATE TABLE dimension_tech.empleados (
                     id UUID PRIMARY KEY,
                     persona_id UUID NOT NULL,
+                    legajo VARCHAR(24),
                     fecha_egreso DATE,
                     estado_laboral VARCHAR(20)
                 )
@@ -764,6 +773,34 @@ class AuthServiceIntegrationTest {
                 """, UUID.randomUUID(), adminUser, adminRole, adminUser);
         AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
         adminSession = auth.authenticate(login.accessToken());
+    }
+
+    @Test
+    void branchScopedPermissionsAppearInNavigationUnionAndCatalogOnlyShowsAllowedBranches() {
+        UUID allowedBranch = UUID.randomUUID();
+        UUID deniedBranch = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID permission = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS-ALLOW', 'Caseros habilitada', 'America/Argentina/Buenos_Aires', 'ACTIVO')", allowedBranch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS-DENY', 'Caseros no habilitada', 'America/Argentina/Buenos_Aires', 'ACTIVO')", deniedBranch);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'intervenciones.ver', 'INTERVENCIONES', 'VER', 'INTERVENCION')",
+                permission);
+        jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'SUCURSAL', now())",
+                UUID.randomUUID(), adminRole, permission);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, ?, ?, now())
+                """, UUID.randomUUID(), adminUser, adminRole, allowedBranch, adminUser);
+
+        assertTrue(auth.effectivePermissions(adminSession, null).contains("intervenciones.ver"));
+        assertTrue(auth.effectivePermissions(adminSession, allowedBranch).contains("intervenciones.ver"));
+        assertFalse(auth.effectivePermissions(adminSession, deniedBranch).contains("intervenciones.ver"));
+        var catalog = orders.catalog(adminSession);
+        assertEquals(List.of(allowedBranch), catalog.branches().stream().map(
+                ar.com.dimensiontech.gestion.orders.OrderService.BranchCatalog::id).toList());
+        assertEquals("RECIBIDA", catalog.statuses().get(0).code());
     }
 
     @Test
@@ -1003,7 +1040,7 @@ class AuthServiceIntegrationTest {
         UUID person = UUID.randomUUID();
         UUID type = UUID.randomUUID();
         UUID brand = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
         jdbc.update("""
@@ -1097,7 +1134,7 @@ class AuthServiceIntegrationTest {
         UUID transferMethod = UUID.randomUUID();
         UUID transferAccount = UUID.randomUUID();
         UUID replacementProduct = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.cajas
                     (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
@@ -1377,7 +1414,7 @@ class AuthServiceIntegrationTest {
         UUID box = UUID.randomUUID();
         UUID pos = UUID.randomUUID();
         UUID cashMethod = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.cajas
                     (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
@@ -1448,7 +1485,7 @@ class AuthServiceIntegrationTest {
         UUID warehouse = UUID.randomUUID();
         UUID supplier = UUID.randomUUID();
         UUID product = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("INSERT INTO dimension_tech.depositos VALUES (?, ?, true)", warehouse, branch);
         jdbc.update("INSERT INTO dimension_tech.proveedores (id, codigo_proveedor, estado, creado_en, actualizado_en) VALUES (?, 'PROV-001', 'ACTIVO', now(), now())", supplier);
         jdbc.update("""
@@ -1518,7 +1555,7 @@ class AuthServiceIntegrationTest {
         UUID customer = UUID.randomUUID();
         UUID equipmentId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
         UUID person = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
@@ -1667,7 +1704,7 @@ class AuthServiceIntegrationTest {
         assertEquals(2, tariffs.listVersions(adminSession, workshopTariff).size());
 
         UUID branch = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'TAR', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'TAR', 'Caseros tarifas', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         UUID permission = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'presupuestos.crear', 'PRESUPUESTOS', 'CREAR', 'PRESUPUESTO')",
                 permission);
@@ -1702,7 +1739,7 @@ class AuthServiceIntegrationTest {
         UUID status = UUID.randomUUID();
         UUID customer = UUID.randomUUID();
         UUID equipmentId = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("INSERT INTO dimension_tech.depositos VALUES (?, ?, true)", warehouse, branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.productos
@@ -1804,7 +1841,7 @@ class AuthServiceIntegrationTest {
         UUID customer = UUID.randomUUID();
         UUID equipmentId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
         UUID person = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
@@ -1842,14 +1879,162 @@ class AuthServiceIntegrationTest {
                         "DIAGNOSTICO", "Diagnóstico inicial", "NORMAL", null, null));
         assertEquals("PENDIENTE", created.state());
         interventions.assignParticipant(adminSession, created.id(), adminEmployee, "TECNICO");
+        var assigned = interventions.get(adminSession, created.id());
+        assertEquals(1, assigned.participants().size());
+        assertEquals(adminEmployee, assigned.participants().get(0).employeeId());
         assertEquals("EN_CURSO", interventions.start(adminSession, created.id()).state());
         assertEquals("PAUSADA", interventions.pause(adminSession, created.id(), "Esperando repuesto").state());
         assertEquals("EN_CURSO", interventions.start(adminSession, created.id()).state());
-        assertEquals("COMPLETADA", interventions.complete(adminSession, created.id(), "Pruebas finalizadas").state());
+        var completed = interventions.complete(adminSession, created.id(), "Pruebas finalizadas");
+        assertEquals("COMPLETADA", completed.state());
+        assertEquals(2, completed.workPeriods().size());
+        assertTrue(completed.workPeriods().stream().allMatch(period -> period.finishedAt() != null));
         Integer periods = jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.intervencion_periodos WHERE intervencion_id = ? AND fin_en IS NOT NULL",
                 Integer.class, created.id());
         assertEquals(2, periods);
+    }
+
+    @Test
+    void qualityControlsPersistMandatoryResultsRejectDuplicatesAndRequireAuthorizedException() {
+        UUID branch = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        UUID deliveredStatus = UUID.randomUUID();
+        UUID customer = UUID.randomUUID();
+        UUID equipmentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS-QC', 'Caseros calidad', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'ENTREGADA', 'Entregada', 9, true, true)", deliveredStatus);
+        UUID person = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.clientes
+                    (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
+                     moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
+                     creado_en, actualizado_en)
+                VALUES (?, ?, 'CLI-QC-1', 'MOSTRADOR', 'PARTICULAR', 0, 'ARS', 0, false, 'ACTIVO', now(), now())
+                """, customer, person);
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR-QC', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Samsung-QC', 'ACTIVO', now())", brand);
+        jdbc.update("INSERT INTO dimension_tech.equipos(id, tipo_equipo_id, marca_id, creado_en, actualizado_en) VALUES (?, ?, ?, now(), now())",
+                equipmentId, type, brand);
+        jdbc.update("""
+                INSERT INTO dimension_tech.ordenes
+                    (id, numero_orden, secuencia_anual, anio, sucursal_id, cliente_id, equipo_id,
+                     estado_orden_id, prioridad, canal_ingreso, fecha_recepcion, creado_por, creado_en, actualizado_en)
+                VALUES (?, 'OT-QC-2026-1', 1, 2026, ?, ?, ?, ?, 'NORMAL', 'MOSTRADOR', now(), ?, now(), now())
+                """, orderId, branch, customer, equipmentId, status, adminUser);
+
+        for (String code : new String[] {"calidad.crear", "calidad.ver", "calidad.registrar", "calidad.finalizar", "calidad.excepcion"}) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'CALIDAD', 'GESTIONAR', 'CONTROL')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        UUID mandatoryTest = UUID.randomUUID();
+        UUID optionalTest = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.catalogo_pruebas
+                    (id, codigo, nombre, descripcion, categoria, obligatoria_por_defecto, activa)
+                VALUES (?, 'QC-OBL-1', 'Encendido', 'Verificar encendido', 'FUNCIONAL', true, true),
+                       (?, 'QC-OPT-1', 'Audio', 'Verificar audio', 'FUNCIONAL', false, true)
+                """, mandatoryTest, optionalTest);
+
+        var first = quality.create(adminSession, orderId, null);
+        assertEquals("PENDIENTE", first.result());
+        assertEquals(2, first.results().size());
+        assertThrows(ResponseStatusException.class, () -> quality.create(adminSession, orderId, null),
+                "No debe abrirse un segundo control mientras exista uno pendiente");
+        assertEquals(1, quality.list(adminSession, orderId).size());
+
+        var mandatory = first.results().stream().filter(result -> result.mandatory()).findFirst().orElseThrow();
+        quality.recordResult(adminSession, first.id(), mandatory.id(),
+                new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Enciende correctamente"));
+        assertEquals("APROBADO", quality.finalizeControl(adminSession, first.id()).result());
+        Integer storedApproved = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.resultados_pruebas
+                 WHERE control_calidad_id = ? AND resultado = 'APROBADO'
+                """, Integer.class, first.id());
+        assertEquals(1, storedApproved);
+
+        var second = quality.create(adminSession, orderId, null);
+        var secondMandatory = second.results().stream().filter(result -> result.mandatory()).findFirst().orElseThrow();
+        quality.recordResult(adminSession, second.id(), secondMandatory.id(),
+                new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("FALLIDO", "No supera prueba"));
+        assertEquals("RECHAZADO", quality.finalizeControl(adminSession, second.id()).result());
+        assertEquals("APROBADO_EXC", quality.approveException(adminSession, second.id(),
+                "Excepción aprobada por supervisor tras verificación adicional").result());
+        assertThrows(ResponseStatusException.class, () -> quality.recordResult(adminSession, second.id(),
+                secondMandatory.id(), new ar.com.dimensiontech.gestion.quality.QualityService.RecordResult("APROBADO", "Intento posterior")),
+                "No se permite editar un control finalizado");
+        assertEquals(2, quality.list(adminSession, orderId).size());
+
+        for (String code : new String[] {"intervenciones.crear", "intervenciones.asignar",
+                "intervenciones.trabajar", "presupuestos.crear", "presupuestos.autorizar",
+                "ordenes.cambiar_estado"}) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, ?, 'TALLER', 'GESTIONAR', 'ORDEN')",
+                    permission, code);
+            jdbc.update("INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en) VALUES (?, ?, ?, 'GLOBAL', now())",
+                    UUID.randomUUID(), adminRole, permission);
+        }
+
+        var intervention = interventions.create(adminSession, orderId,
+                new ar.com.dimensiontech.gestion.interventions.InterventionService.CreateIntervention(
+                        "REPARACION", "Reparación de placa", "NORMAL", null, null));
+        interventions.assignParticipant(adminSession, intervention.id(), adminEmployee, "TECNICO");
+        interventions.start(adminSession, intervention.id());
+
+        ResponseStatusException blockedByBudget = assertThrows(ResponseStatusException.class,
+                () -> orders.changeStatus(adminSession, orderId, "ENTREGADA", "Intento sin presupuesto autorizado"));
+        assertEquals(409, blockedByBudget.getStatusCode().value());
+        assertTrue(blockedByBudget.getReason().contains("presupuesto"));
+
+        var tariff = tariffs.initializeCatalog(adminSession).get(0);
+        var tariffVersion = tariffs.createVersion(adminSession, tariff.id(),
+                new ar.com.dimensiontech.gestion.budgets.TariffService.CreateTariffVersion(
+                        "ARS", "IMPORTE_DIRECTO", java.time.Instant.now().minusSeconds(60),
+                        "Tarifa de prueba de taller",
+                        List.of(new ar.com.dimensiontech.gestion.budgets.TariffService.TariffDetailInput(
+                                "REPARACION", "Reparación de placa", type, brand, null,
+                                new java.math.BigDecimal("5000.00")))));
+        var budget = budgets.createVersionForCurrentTariff(adminSession, orderId, tariff.id(),
+                List.of(new ar.com.dimensiontech.gestion.budgets.BudgetService.BudgetLine(
+                        "MANO_OBRA", null, tariffVersion.details().get(0).id(), java.math.BigDecimal.ONE)),
+                null, "Presupuesto para validar entrega");
+        budgets.authorizeVersion(adminSession, budget.id(), budget.versionId(), true, "MOSTRADOR");
+
+        ResponseStatusException blockedByWorkshop = assertThrows(ResponseStatusException.class,
+                () -> orders.changeStatus(adminSession, orderId, "ENTREGADA", "Intento de entrega con trabajo abierto"));
+        assertEquals(409, blockedByWorkshop.getStatusCode().value());
+        assertTrue(blockedByWorkshop.getReason().contains("intervenciones técnicas"));
+
+        interventions.complete(adminSession, intervention.id(), "Reparación y pruebas finalizadas");
+        UUID reservationId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_reservas
+                    (id, producto_id, deposito_id, cantidad, orden_id, estado, reservada_por, reservada_en, idempotencia)
+                VALUES (?, ?, ?, 1, ?, 'ACTIVA', ?, now(), ?)
+                """, reservationId, UUID.randomUUID(), UUID.randomUUID(), orderId,
+                adminUser, "workshop-delivery-reservation-" + reservationId);
+        ResponseStatusException blockedByInventory = assertThrows(ResponseStatusException.class,
+                () -> orders.changeStatus(adminSession, orderId, "ENTREGADA", "Intento con repuesto reservado"));
+        assertEquals(409, blockedByInventory.getStatusCode().value());
+        assertTrue(blockedByInventory.getReason().contains("repuestos"));
+        jdbc.update("UPDATE dimension_tech.inventario_reservas SET estado = 'LIBERADA', liberada_en = now() WHERE id = ?",
+                reservationId);
+
+        var delivered = orders.changeStatus(adminSession, orderId, "ENTREGADA", "Control final y entrega autorizada");
+        assertEquals("ENTREGADA", delivered.statusCode());
+        Integer statusHistory = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.orden_estados_historial WHERE orden_id = ? AND estado_nuevo_id = ?",
+                Integer.class, orderId, deliveredStatus);
+        assertEquals(1, statusHistory);
     }
 
     @Test
@@ -1870,8 +2055,8 @@ class AuthServiceIntegrationTest {
         UUID status = UUID.randomUUID();
         UUID customer = UUID.randomUUID();
         UUID equipmentId = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS2', 'America/Argentina/Buenos_Aires', 'ACTIVO')", secondBranch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS2', 'Caseros 2', 'America/Argentina/Buenos_Aires', 'ACTIVO')", secondBranch);
         jdbc.update("INSERT INTO dimension_tech.estados_orden VALUES (?, 'RECIBIDA', 'Recibida', 1, false, true)", status);
         UUID person = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
@@ -1896,8 +2081,17 @@ class AuthServiceIntegrationTest {
                 branch, customer, equipmentId, status, "NORMAL", "MOSTRADOR", null,
                 "No enciende", "Se apagó durante el uso", "Funda y cargador",
                 false, true, true, "RECEPCION-1", "Prueba de recepción");
-        var first = orders.create(adminSession, command);
-        var second = orders.create(adminSession, command);
+        var first = orders.create(adminSession, command, "reception-first");
+        var retry = orders.create(adminSession, command, "reception-first");
+        assertEquals(first.id(), retry.id(), "un reintento con la misma clave debe devolver la misma orden");
+        var conflictingCommand = new ar.com.dimensiontech.gestion.orders.OrderService.CreateOrder(
+                branch, customer, equipmentId, status, "NORMAL", "MOSTRADOR", null,
+                "Otro síntoma declarado", "Se apagó durante el uso", "Funda y cargador",
+                false, true, true, "RECEPCION-1", "Prueba de recepción");
+        var conflict = assertThrows(ResponseStatusException.class,
+                () -> orders.create(adminSession, conflictingCommand, "reception-first"));
+        assertEquals(409, conflict.getStatusCode().value());
+        var second = orders.create(adminSession, command, "reception-second");
         assertEquals(1, first.sequence());
         assertEquals(2, second.sequence());
         assertTrue(first.number().startsWith("OT-"));
@@ -1907,14 +2101,14 @@ class AuthServiceIntegrationTest {
         var otherBranch = orders.create(adminSession,
                 new ar.com.dimensiontech.gestion.orders.OrderService.CreateOrder(
                         secondBranch, customer, equipmentId, status, "NORMAL", "MOSTRADOR", null,
-                        "No carga", null, null, false, true, true, "RECEPCION-1", null));
+                        "No carga", null, null, false, true, true, "RECEPCION-1", null), "reception-other-branch");
         assertEquals(1, otherBranch.sequence());
         assertEquals(first.year(), otherBranch.year());
 
         var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
         try {
             var tasks = java.util.stream.IntStream.range(0, 6)
-                    .mapToObj(i -> (java.util.concurrent.Callable<Long>) () -> orders.create(adminSession, command).sequence())
+                     .mapToObj(i -> (java.util.concurrent.Callable<Long>) () -> orders.create(adminSession, command, "reception-concurrent-" + i).sequence())
                     .toList();
             var results = pool.invokeAll(tasks).stream().map(future -> {
                 try { return future.get(); } catch (Exception ex) { throw new RuntimeException(ex); }
@@ -2245,7 +2439,7 @@ class AuthServiceIntegrationTest {
         UUID pos = UUID.randomUUID();
         UUID cashMethod = UUID.randomUUID();
         UUID transferMethod = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'CAS', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'CAS', 'Caseros', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.cajas
                     (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
@@ -2321,7 +2515,7 @@ class AuthServiceIntegrationTest {
         UUID treasuryAccount = UUID.randomUUID();
         UUID integrationId = UUID.randomUUID();
         UUID terminalLinkId = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.sucursales VALUES (?, 'POINT', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
+        jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'POINT', 'Caseros Point', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.cajas
                     (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)

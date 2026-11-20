@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   application:
     name: workshop-management-backend
   datasource:
@@ -34,6 +38,8 @@ spring.lifecycle:
   timeout-per-shutdown-phase: 20s
 
 dimension-tech:
+  storage:
+    root: ${DIMENSION_TECH_STORAGE_ROOT:./var/files}
   auth:
     max-failed-attempts: ${AUTH_MAX_FAILED_ATTEMPTS:5}
     lock-minutes: ${AUTH_LOCK_MINUTES:15}

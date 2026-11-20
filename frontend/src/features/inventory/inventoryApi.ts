@@ -1,0 +1,19 @@
+import { apiRequest } from "../../api/client";
+import type { Order } from "../orders/orderApi";
+export type InventoryBranch = { id: string; code: string; name: string };
+export type Product = { id: string; sku: string; name: string; type: string; unit: string; salePrice: number | null; currency: string | null; minimumStock: number };
+export type Warehouse = { id: string; code: string; name: string; type: string };
+export type InventoryCatalog = { branchId: string; warehouses: Warehouse[]; products: Product[] };
+export type Stock = { physical: number; reserved: number; blocked: number; available: number; version: number };
+export type Reservation = { id: string; productId: string; warehouseId: string; orderId: string; quantity: number; state: string; idempotencyKey: string };
+export type Movement = { id: string; productId: string; warehouseId: string; orderId: string | null; quantity: number; direction: string; idempotencyKey: string };
+export const inventoryBranches = () => apiRequest<InventoryBranch[]>("/inventory/branches");
+export const inventoryCatalog = (branchId: string) => apiRequest<InventoryCatalog>(`/inventory/catalog?branchId=${encodeURIComponent(branchId)}`);
+export const getStock = (productId: string, warehouseId: string) => apiRequest<Stock>(`/inventory/stock?productId=${productId}&warehouseId=${warehouseId}`);
+export const ordersForInventory = (branchId: string) => apiRequest<Order[]>(`/orders?branchId=${branchId}&limit=100`);
+export const adjustStock = (productId: string, warehouseId: string, quantity: number, direction: string, reason: string) =>
+  apiRequest<Movement>("/inventory/adjustments", { method: "POST", body: JSON.stringify({ productId, warehouseId, quantity, direction, reason, idempotencyKey: crypto.randomUUID() }) });
+export const reserveStock = (productId: string, warehouseId: string, orderId: string, quantity: number) =>
+  apiRequest<Reservation>("/inventory/reservations", { method: "POST", body: JSON.stringify({ productId, warehouseId, orderId, quantity, expiresAt: null, idempotencyKey: crypto.randomUUID() }) });
+export const releaseReservation = (reservationId: string, reason: string) =>
+  apiRequest<void>(`/inventory/reservations/${reservationId}/release`, { method: "POST", body: JSON.stringify({ reason }) });

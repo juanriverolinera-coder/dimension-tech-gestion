@@ -46,6 +46,70 @@ public class EquipmentService {
     @Transactional
     public Equipment create(SessionUser actor, CreateEquipment command) {
         auth.requirePermission(actor, "equipos.crear", null);
+        validateCommand(command);
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.equipos
+                    (id, tipo_equipo_id, marca_id, modelo_id, fabricante_modelo_texto,
+                     color, capacidad, numero_serie, observaciones_tecnicas, creado_en, actualizado_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
+                """, id, command.typeId(), command.brandId(), command.modelId(),
+                blankToNull(command.manufacturerModel()), blankToNull(command.color()),
+                blankToNull(command.capacity()), blankToNull(command.serialNumber()),
+                blankToNull(command.notes()));
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, 'EQUIPO_CREADO', 'EQUIPOS', 'equipos', ?, 'EXITO', now())
+                """, UUID.randomUUID(), actor.userId(), id);
+        return findById(id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Equipment> list(SessionUser actor, String search, int requestedLimit) {
+        auth.requirePermission(actor, "equipos.ver", null);
+        int limit = Math.max(1, Math.min(requestedLimit, 100));
+        String term = search == null || search.isBlank() ? "" : "%" + search.trim() + "%";
+        return jdbc.query("""
+                SELECT e.id, e.tipo_equipo_id, t.nombre AS tipo_nombre,
+                       e.marca_id, b.nombre AS marca_nombre, e.modelo_id, m.nombre AS modelo_nombre,
+                       e.fabricante_modelo_texto, e.color, e.capacidad, e.numero_serie,
+                       e.observaciones_tecnicas
+                  FROM dimension_tech.equipos e
+                  JOIN dimension_tech.tipos_equipo t ON t.id = e.tipo_equipo_id
+                  JOIN dimension_tech.marcas b ON b.id = e.marca_id
+                  LEFT JOIN dimension_tech.modelos m ON m.id = e.modelo_id
+                 WHERE (? = '' OR concat_ws(' ', b.nombre, m.nombre,
+                        e.fabricante_modelo_texto, e.numero_serie) ILIKE ?)
+                 ORDER BY e.creado_en DESC, e.id
+                 LIMIT ?
+                """, (rs, row) -> mapEquipment(rs), term, term, limit);
+    }
+
+    @Transactional
+    public Equipment update(SessionUser actor, UUID id, CreateEquipment command) {
+        auth.requirePermission(actor, "equipos.editar", null);
+        validateCommand(command);
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.equipos
+                   SET tipo_equipo_id = ?, marca_id = ?, modelo_id = ?,
+                       fabricante_modelo_texto = ?, color = ?, capacidad = ?,
+                       numero_serie = ?, observaciones_tecnicas = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, command.typeId(), command.brandId(), command.modelId(),
+                blankToNull(command.manufacturerModel()), blankToNull(command.color()),
+                blankToNull(command.capacity()), blankToNull(command.serialNumber()),
+                blankToNull(command.notes()), id);
+        if (updated == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Equipo no encontrado");
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, 'EQUIPO_ACTUALIZADO', 'EQUIPOS', 'equipos', ?, 'EXITO', now())
+                """, UUID.randomUUID(), actor.userId(), id);
+        return findById(id);
+    }
+
+    private void validateCommand(CreateEquipment command) {
         if (command == null || command.typeId() == null || command.brandId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tipo de equipo y marca son obligatorios");
         }
@@ -69,22 +133,6 @@ public class EquipmentService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El modelo no corresponde a la marca seleccionada");
             }
         }
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO dimension_tech.equipos
-                    (id, tipo_equipo_id, marca_id, modelo_id, fabricante_modelo_texto,
-                     color, capacidad, numero_serie, observaciones_tecnicas, creado_en, actualizado_en)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
-                """, id, command.typeId(), command.brandId(), command.modelId(),
-                blankToNull(command.manufacturerModel()), blankToNull(command.color()),
-                blankToNull(command.capacity()), blankToNull(command.serialNumber()),
-                blankToNull(command.notes()));
-        jdbc.update("""
-                INSERT INTO dimension_tech.auditoria_eventos
-                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
-                VALUES (?, ?, 'EQUIPO_CREADO', 'EQUIPOS', 'equipos', ?, 'EXITO', now())
-                """, UUID.randomUUID(), actor.userId(), id);
-        return findById(id);
     }
 
     @Transactional(readOnly = true)
@@ -104,15 +152,19 @@ public class EquipmentService {
                   JOIN dimension_tech.marcas b ON b.id = e.marca_id
                   LEFT JOIN dimension_tech.modelos m ON m.id = e.modelo_id
                  WHERE e.id = ?
-                """, (rs, row) -> new Equipment(rs.getObject("id", UUID.class),
+                """, (rs, row) -> mapEquipment(rs), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Equipo no encontrado");
+        return rows.get(0);
+    }
+
+    private Equipment mapEquipment(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Equipment(rs.getObject("id", UUID.class),
                 rs.getObject("tipo_equipo_id", UUID.class), rs.getString("tipo_nombre"),
                 rs.getObject("marca_id", UUID.class), rs.getString("marca_nombre"),
                 rs.getObject("modelo_id", UUID.class), rs.getString("modelo_nombre"),
                 rs.getString("fabricante_modelo_texto"), rs.getString("color"),
                 rs.getString("capacidad"), rs.getString("numero_serie"),
-                rs.getString("observaciones_tecnicas")), id);
-        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Equipo no encontrado");
-        return rows.get(0);
+                rs.getString("observaciones_tecnicas"));
     }
 
     private String blankToNull(String value) { return value == null || value.isBlank() ? null : value.trim(); }

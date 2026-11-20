@@ -9,7 +9,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
@@ -20,6 +22,7 @@ import ar.com.dimensiontech.gestion.equipment.EquipmentService;
 import ar.com.dimensiontech.gestion.interventions.InterventionService;
 import ar.com.dimensiontech.gestion.inventory.InventoryService;
 import ar.com.dimensiontech.gestion.orders.OrderService;
+import ar.com.dimensiontech.gestion.orders.ReceptionEvidenceService;
 import ar.com.dimensiontech.gestion.purchases.PurchaseService;
 import ar.com.dimensiontech.gestion.quality.QualityService;
 import ar.com.dimensiontech.gestion.sales.SalesService;
@@ -41,6 +44,9 @@ import org.springframework.web.server.ResponseStatusException;
         ar.com.dimensiontech.gestion.customers.CustomerController.class,
         ar.com.dimensiontech.gestion.equipment.EquipmentController.class,
         ar.com.dimensiontech.gestion.orders.OrderController.class,
+        ar.com.dimensiontech.gestion.interventions.InterventionController.class,
+        ar.com.dimensiontech.gestion.quality.QualityController.class,
+        ar.com.dimensiontech.gestion.orders.ReceptionEvidenceController.class,
         ar.com.dimensiontech.gestion.inventory.InventoryController.class,
         ar.com.dimensiontech.gestion.purchases.PurchaseController.class,
         ar.com.dimensiontech.gestion.cash.CashController.class,
@@ -56,6 +62,7 @@ class CoreApiControllerContractTest {
     @MockBean private CustomerService customers;
     @MockBean private EquipmentService equipment;
     @MockBean private OrderService orders;
+    @MockBean private ReceptionEvidenceService receptionEvidence;
     @MockBean private InventoryService inventory;
     @MockBean private PurchaseService purchases;
     @MockBean private CashService cash;
@@ -167,9 +174,39 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void equipmentListExposesTheSearchableCatalogUsedByReception() throws Exception {
+        mvc.perform(get("/api/v1/equipment")
+                .header("Authorization", "Bearer api-test-token")
+                .param("search", "Samsung")
+                .param("limit", "25"))
+                .andExpect(status().isOk());
+
+        verify(equipment).list(eq(actor), eq("Samsung"), eq(25));
+    }
+
+    @Test
+    void equipmentUpdateMapsCatalogIdentifiersAndRequiresAnAuthenticatedRequest() throws Exception {
+        UUID equipmentId = UUID.fromString("20000000-0000-4000-8000-000000000004");
+        mvc.perform(put("/api/v1/equipment/" + equipmentId)
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"typeId":"20000000-0000-4000-8000-000000000001",
+                         "brandId":"20000000-0000-4000-8000-000000000002",
+                         "modelId":"20000000-0000-4000-8000-000000000003",
+                         "color":"Negro","serialNumber":"TEST-IMEI"}
+                        """))
+                .andExpect(status().isOk());
+
+        verify(equipment).update(eq(actor), eq(equipmentId),
+                any(EquipmentService.CreateEquipment.class));
+    }
+
+    @Test
     void orderCreateRequiresReceptionConsentsAndMapsTheRequest() throws Exception {
         mvc.perform(post("/api/v1/orders")
                 .header("Authorization", "Bearer api-test-token")
+                .header("Idempotency-Key", "reception-contract-001")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"branchId":"30000000-0000-4000-8000-000000000001",
@@ -184,7 +221,88 @@ class CoreApiControllerContractTest {
                         """))
                 .andExpect(status().isCreated());
 
-        verify(orders).create(eq(actor), any(OrderService.CreateOrder.class));
+        verify(orders).create(eq(actor), any(OrderService.CreateOrder.class), eq("reception-contract-001"));
+    }
+
+    @Test
+    void receptionDetailRequiresBearerAndMapsTheOrderId() throws Exception {
+        UUID orderId = UUID.fromString("30000000-0000-4000-8000-000000000005");
+        mvc.perform(get("/api/v1/orders/" + orderId + "/reception")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(receptionEvidence).detail(eq(actor), eq(orderId));
+    }
+
+    @Test
+    void receptionReceivedItemsAreValidatedAndMapped() throws Exception {
+        UUID orderId = UUID.fromString("30000000-0000-4000-8000-000000000005");
+        mvc.perform(post("/api/v1/orders/" + orderId + "/received-items")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"type":"ACCESORIO","description":"Funda negra","quantity":1,
+                         "condition":"BUENO","notes":"Sin daños visibles"}
+                        """))
+                .andExpect(status().isCreated());
+        verify(receptionEvidence).addReceivedItem(eq(actor), eq(orderId),
+                any(ReceptionEvidenceService.ReceivedItemCommand.class));
+    }
+
+    @Test
+    void receptionPhysicalConditionRejectsMissingZone() throws Exception {
+        UUID orderId = UUID.fromString("30000000-0000-4000-8000-000000000005");
+        mvc.perform(post("/api/v1/orders/" + orderId + "/physical-conditions")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"zone":"","condition":"RAYADO","detail":"Esquina inferior"}
+                        """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(receptionEvidence);
+    }
+
+    @Test
+    void orderCatalogEndpointMapsAuthorizedCatalogRequest() throws Exception {
+        mvc.perform(get("/api/v1/orders/catalog")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(orders).catalog(eq(actor));
+    }
+
+    @Test
+    void interventionListEndpointRequiresAuthenticatedOrderScope() throws Exception {
+        UUID orderId = UUID.fromString("60000000-0000-4000-8000-000000000001");
+        mvc.perform(get("/api/v1/orders/" + orderId + "/interventions")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(interventions).list(eq(actor), eq(orderId));
+    }
+
+    @Test
+    void workshopQueueEndpointUsesInterventionPermissionAndBranchScope() throws Exception {
+        UUID branchId = UUID.fromString("60000000-0000-4000-8000-000000000004");
+        mvc.perform(get("/api/v1/branches/" + branchId + "/workshop/orders")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(interventions).ordersForWorkshop(eq(actor), eq(branchId));
+    }
+
+    @Test
+    void interventionEmployeeCatalogEndpointMapsBranchScope() throws Exception {
+        UUID branchId = UUID.fromString("60000000-0000-4000-8000-000000000002");
+        mvc.perform(get("/api/v1/branches/" + branchId + "/interventions/catalog")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(interventions).listAssignableEmployees(eq(actor), eq(branchId));
+    }
+
+    @Test
+    void qualityListEndpointRequiresAuthenticatedOrderScope() throws Exception {
+        UUID orderId = UUID.fromString("60000000-0000-4000-8000-000000000003");
+        mvc.perform(get("/api/v1/orders/" + orderId + "/quality-controls")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(quality).list(eq(actor), eq(orderId));
     }
 
     @Test
