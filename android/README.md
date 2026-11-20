@@ -74,4 +74,9 @@ La navegación muestra únicamente módulos incluidos en los permisos efectivos 
 - Al recuperar conexión, el usuario revisa el borrador y pulsa Confirmar recepción. Solo entonces se llama al backend, que vuelve a validar permisos, estados y reglas.
 - El caché está limitado por una lista permitida. No se almacenan operaciones de ventas, caja, cobros, pagos, tesorería, conciliaciones ni comandos de stock/reservas.
 - Sin conexión, los datos guardados son informativos y no habilitan acciones de escritura. Los datos locales pueden estar desactualizados y se identifican como tales en pantalla.
+- Taller también conserva consultas de solo lectura: cola de órdenes por sucursal, intervenciones por orden (incluidos técnicos y períodos de trabajo) y controles/resultados de calidad por orden.
+- Los permisos efectivos se guardan por cuenta y sucursal solo después de validarlos online. Ante una excepción de red se permite consultar el último conjunto verificado mientras no haya vencido; respuestas HTTP de rechazo no habilitan fallback.
+- Las instantáneas de Taller usan claves de recurso y ámbito de sucursal separados, con el mismo cifrado AES-GCM y vencimiento de 24 horas.
+- No se cachean presupuestos, tarifas, stock, catálogo de repuestos, reservas ni movimientos de inventario. Tampoco se guardan intervenciones nuevas, asignaciones, períodos, resultados de calidad, autorizaciones ni comandos para reintentar.
+- En modo offline se ocultan o deshabilitan las acciones de escritura de Taller. Al volver la conexión, las operaciones deben ejecutarse de nuevo contra la API; el backend vuelve a validar permisos, sucursal, estado e invariantes.
 
