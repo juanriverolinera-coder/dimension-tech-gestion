@@ -116,6 +116,11 @@ class InventoryServiceFullSchemaIntegrationTest {
                     SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
                     """, String.class, reservation.id());
             assertEquals("liberada", reservationState);
+            var releasedSummary = inventory.reservationsForOrder(actor, f.orderId()).stream()
+                    .filter(item -> item.id().equals(reservation.id())).findFirst().orElseThrow();
+            assertEquals(new BigDecimal("0.0000"), releasedSummary.remainingQuantity());
+            assertEquals(new BigDecimal("2.0000"), releasedSummary.releasedQuantity());
+            assertEquals(new BigDecimal("1.0000"), releasedSummary.consumedQuantity());
             assertEquals(0, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.inventario_reservas
                      WHERE orden_id = ? AND lower(estado) = 'activa'
