@@ -314,6 +314,7 @@ class CoreApiControllerContractTest {
                         {"productId":"40000000-0000-4000-8000-000000000001",
                          "warehouseId":"40000000-0000-4000-8000-000000000002",
                          "orderId":"40000000-0000-4000-8000-000000000003",
+                         "interventionId":"40000000-0000-4000-8000-000000000004",
                          "quantity":1.0000,"idempotencyKey":"api-reserve-001"}
                         """))
                 .andExpect(status().isCreated());
