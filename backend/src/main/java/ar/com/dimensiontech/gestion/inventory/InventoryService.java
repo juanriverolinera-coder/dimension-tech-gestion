@@ -92,8 +92,8 @@ public class InventoryService {
                     BigDecimal consumed = rs.getBigDecimal("consumida");
                     String state = rs.getString("estado");
                     BigDecimal unconsumed = quantity.subtract(consumed);
-                    BigDecimal pending = "activa".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO;
-                    BigDecimal released = "liberada".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO;
+                    BigDecimal pending = "activa".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO.setScale(4);
+                    BigDecimal released = "liberada".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO.setScale(4);
                     return new ReservationSummary(rs.getObject("id", UUID.class),
                             rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
                             rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), quantity, consumed,
