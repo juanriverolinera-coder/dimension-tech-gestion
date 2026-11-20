@@ -101,6 +101,7 @@ public class InventoryService {
     public Reservation reserve(SessionUser actor, ReserveCommand command) {
         validateQuantity(command == null ? null : command.quantity());
         if (command.orderId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La reserva debe estar vinculada a una orden");
+        if (command.interventionId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La reserva de un repuesto de reparación debe estar vinculada a una intervención");
         String key = normalizeKey(command.idempotencyKey());
         UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
         auth.requirePermission(actor, "inventario.reservar", branchId);
@@ -347,7 +348,7 @@ public class InventoryService {
     }
 
     private void ensureInterventionOrder(UUID interventionId, UUID orderId) {
-        if (interventionId == null) return;
+        if (interventionId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La intervención es obligatoria para reservar repuestos de reparación");
         Integer count = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.orden_intervenciones i
                   JOIN dimension_tech.ordenes o ON o.id = i.orden_id
