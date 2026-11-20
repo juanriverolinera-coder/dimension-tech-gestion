@@ -294,6 +294,8 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
     var selectedOrder by remember { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
+    var periodsByIntervention by remember { mutableStateOf(emptyMap<String, List<ar.com.dimensiontech.gestion.data.remote.WorkPeriodDto>>()) }
+    var reservations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryReservationSummaryDto>()) }
     var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
     var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
     var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
@@ -324,9 +326,13 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     LaunchedEffect(selectedOrder) {
         if (selectedOrder.isNotBlank()) {
             try {
-                if (permissions.contains("intervenciones.ver")) interventions = api.interventionsForOrder(selectedOrder)
+                if (permissions.contains("intervenciones.ver")) {
+                    interventions = api.interventionsForOrder(selectedOrder)
+                    periodsByIntervention = interventions.associate { it.id to api.workPeriods(it.id) }
+                }
                 if (permissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
                 if (permissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
+                if (permissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
             } catch (e: Exception) { error = e.message ?: "No se pudo cargar el seguimiento de la orden." }
         }
     }
@@ -335,9 +341,13 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     fun refresh() {
         scope.launch {
             try {
-                if (permissions.contains("intervenciones.ver")) interventions = api.interventionsForOrder(selectedOrder)
+                if (permissions.contains("intervenciones.ver")) {
+                    interventions = api.interventionsForOrder(selectedOrder)
+                    periodsByIntervention = interventions.associate { it.id to api.workPeriods(it.id) }
+                }
                 if (permissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
                 if (permissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
+                if (permissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
             } catch (e: Exception) { error = e.message }
         }
     }
@@ -371,6 +381,15 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                     Column(Modifier.padding(12.dp)) {
                         Text("${item.type} · ${item.state}", style = MaterialTheme.typography.titleSmall)
                         Text(item.description, color = Color(0xFF718096))
+                        periodsByIntervention[item.id].orEmpty().forEachIndexed { index, period ->
+                            Text(
+                                "Período ${index + 1}: ${period.startedAt} → ${period.finishedAt ?: "en curso"}" +
+                                    (period.reason?.let { " · $it" } ?: ""),
+                                color = Color(0xFF52647B),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
                         if (permissions.contains("intervenciones.asignar")) {
                             DropdownField("Técnico", employees.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
                             OutlinedButton(enabled = !assignedEmployees[item.id].isNullOrBlank(), onClick = {
@@ -379,9 +398,9 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                         }
                         if (permissions.contains("intervenciones.trabajar")) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar") }
-                                OutlinedButton(onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
-                                OutlinedButton(onClick = { scope.launch { try { api.completeIntervention(item.id, CompleteInterventionDto(notes)); message = "Intervención completada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Completar") }
+                                OutlinedButton(enabled = item.state == "PENDIENTE" || item.state == "PAUSADA", onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar / reanudar") }
+                                OutlinedButton(enabled = item.state == "EN_CURSO", onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
+                                OutlinedButton(enabled = item.state == "EN_CURSO" || item.state == "PAUSADA", onClick = { scope.launch { try { api.completeIntervention(item.id, CompleteInterventionDto(notes)); message = "Intervención completada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Completar") }
                             }
                         }
                     }
@@ -413,9 +432,36 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                     }
                 } ?: Text("Todavía no hay presupuesto.", color = Color(0xFF718096))
             }
+            if (permissions.contains("inventario.ver")) {
+                Text("Repuestos reservados para esta orden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+                if (reservations.isEmpty()) Text("No hay reservas de repuestos registradas.", color = Color(0xFF718096))
+                reservations.forEach { reservation ->
+                    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Reserva ${reservation.id.take(8)} · ${reservation.state}", style = MaterialTheme.typography.titleSmall)
+                            Text("Cantidad: ${reservation.quantity} · Consumida: ${reservation.consumedQuantity} · Pendiente: ${reservation.remainingQuantity}", color = Color(0xFF52647B))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0 && permissions.contains("inventario.consumir")) {
+                                    OutlinedButton(enabled = !busy, onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            try {
+                                                api.consumeReservation(reservation.id, ar.com.dimensiontech.gestion.data.remote.InventoryConsumeDto(null, java.util.UUID.randomUUID().toString()))
+                                                message = "Consumo de repuesto registrado."
+                                                reservations = api.reservationsForOrder(selectedOrder)
+                                            } catch (e: Exception) { error = e.message ?: "No se pudo consumir la reserva." }
+                                            finally { busy = false }
+                                        }
+                                    }) { Text("Consumir remanente") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (permissions.contains("calidad.crear")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
-                Button(onClick = {
+                Button(enabled = !busy && controls.none { it.finishedAt == null }, onClick = {
                     scope.launch { try { api.createQualityControl(selectedOrder, mapOf("interventionId" to null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Iniciar control pre-entrega") }
             }
@@ -425,7 +471,7 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                         Text("${control.type} · ${control.result}", style = MaterialTheme.typography.titleSmall)
                         control.results.forEach { test ->
                             Text("${test.name} · ${test.result}${if (test.mandatory) " *" else ""}")
-                            if (permissions.contains("calidad.registrar") && control.finishedAt == null) {
+                            if (permissions.contains("calidad.registrar") && control.finishedAt == null && test.result == "PENDIENTE") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     OutlinedButton(onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
                                     OutlinedButton(onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
@@ -527,11 +573,36 @@ fun InventoryScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Reservar stock") }
         }
-        if (reservationId.isNotBlank() && permissions.contains("inventario.liberar")) {
+        if (reservationId.isNotBlank()) {
             Text("Reserva: $reservationId", color = Color(0xFF52647B), modifier = Modifier.padding(top = 12.dp))
-            OutlinedButton(onClick = {
-                scope.launch { try { api.releaseReservation(reservationId, InventoryReleaseDto("Liberación solicitada desde Android")); message = "Reserva liberada."; reservationId = ""; stock = api.stock(productId, warehouseId) } catch (e: Exception) { error = e.message } }
-            }) { Text("Liberar reserva") }
+            if (permissions.contains("inventario.consumir")) {
+                OutlinedButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            api.consumeReservation(reservationId, ar.com.dimensiontech.gestion.data.remote.InventoryConsumeDto(null, java.util.UUID.randomUUID().toString()))
+                            message = "Consumo de la reserva registrado."
+                            reservationId = ""
+                            stock = api.stock(productId, warehouseId)
+                        } catch (e: Exception) { error = e.message ?: "No se pudo consumir la reserva." }
+                        finally { busy = false }
+                    }
+                }) { Text("Consumir reserva completa") }
+            }
+            if (permissions.contains("inventario.liberar")) {
+                OutlinedButton(enabled = !busy && reason.isNotBlank(), onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            api.releaseReservation(reservationId, InventoryReleaseDto(reason.trim()))
+                            message = "Reserva liberada."
+                            reservationId = ""
+                            stock = api.stock(productId, warehouseId)
+                        } catch (e: Exception) { error = e.message ?: "No se pudo liberar la reserva." }
+                        finally { busy = false }
+                    }
+                }) { Text("Liberar reserva") }
+            }
         }
         Notice(message, error)
     }
