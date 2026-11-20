@@ -84,7 +84,6 @@ data class QualityResultDto(
     val testedBy: String?, val testedAt: String?
 )
 data class MovementDto(val id: String, val productId: String, val warehouseId: String, val orderId: String?, val quantity: Double, val direction: String, val idempotencyKey: String)
-data class WorkPeriodDto(val id: String, val employeeId: String, val startedAt: String, val finishedAt: String?, val reason: String?, val type: String)
 data class InventoryReservationSummaryDto(
     val id: String, val productId: String, val warehouseId: String, val orderId: String,
     val quantity: Double, val consumedQuantity: Double, val remainingQuantity: Double,
