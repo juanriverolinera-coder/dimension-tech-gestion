@@ -486,6 +486,11 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             interventions = emptyList()
             controls = emptyList()
             reservations = emptyList()
+            employees = emptyList()
+            tariffs = emptyList()
+            budget = null
+            partCatalog = null
+            partStock = null
             val branchScope = OfflineStore.scopeKey(context, selectedBranch)
             try {
                 branchPermissions = authApi.permissions(selectedBranch).also {
@@ -537,6 +542,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     }
     LaunchedEffect(selectedOrder, selectedBranch, branchPermissions) {
         if (selectedOrder.isNotBlank() && selectedBranch.isNotBlank()) {
+            interventions = emptyList()
+            controls = emptyList()
+            reservations = emptyList()
+            budget = null
             val branchScope = OfflineStore.scopeKey(context, selectedBranch)
             if (branchPermissions.contains("intervenciones.ver")) {
                 val resource = "workshop-interventions:$selectedOrder"
