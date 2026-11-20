@@ -378,8 +378,8 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             Text("Seguimiento del taller", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch) { selectedBranch = it; selectedOrder = "" }
-        DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder) { selectedOrder = it }
+        DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch) { selectedBranch = it; selectedOrder = ""; partInterventionId = "" }
+        DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder) { selectedOrder = it; partInterventionId = "" }
         if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
         if (selectedOrder.isNotBlank()) {
             if (branchPermissions.contains("intervenciones.crear")) {
