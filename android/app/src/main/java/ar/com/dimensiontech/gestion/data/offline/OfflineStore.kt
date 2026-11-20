@@ -193,11 +193,8 @@ class OfflineStore private constructor(context: Context) {
 
         /** User scope is a one-way digest of the active token; branch data is additionally isolated. */
         fun scopeKey(context: Context, branchId: String = "global"): String {
-            val token = TokenStore(context.applicationContext).read() ?: return "signed-out:$branchId"
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(token.toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
-            return "$digest:$branchId"
+            val identity = TokenStore(context.applicationContext).scopeIdentity() ?: return "signed-out:$branchId"
+            return "$identity:$branchId"
         }
     }
 }
