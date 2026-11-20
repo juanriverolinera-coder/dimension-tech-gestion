@@ -31,6 +31,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.google.gson.Gson
+import ar.com.dimensiontech.gestion.data.offline.OfflineStore
 import androidx.compose.ui.unit.dp
 import ar.com.dimensiontech.gestion.data.remote.AuthApi
 import ar.com.dimensiontech.gestion.data.remote.BudgetAuthorizationDto
@@ -54,6 +57,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val offlineStore = remember { OfflineStore.get(context) }
+    val offlineScope = remember { OfflineStore.scopeKey(context) }
+    var offlineData by remember { mutableStateOf(false) }
     var rows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
     var first by remember { mutableStateOf("") }
     var last by remember { mutableStateOf("") }
@@ -65,13 +72,25 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { try { rows = api.customers() } catch (e: Exception) { error = e.message ?: "No se pudieron cargar los clientes." } }
+    LaunchedEffect(Unit) {
+        try {
+            rows = api.customers()
+            offlineStore.putSnapshot(offlineScope, "customers", Gson().toJson(rows))
+            offlineData = false
+        } catch (e: Exception) {
+            val cached = offlineStore.getSnapshot(offlineScope, "customers")
+            if (cached != null) {
+                rows = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.CustomerDto>::class.java).toList()
+                offlineData = true
+            } else error = e.message ?: "No se pudieron cargar los clientes."
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Clientes", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        Text("Alta y consulta en el backend central.", color = Color(0xFF718096))
+        Text(if (offlineData) "Consulta sin conexión · datos guardados de esta cuenta." else "Alta y consulta en el backend central.", color = Color(0xFF718096))
         if (permissions.contains("clientes.crear") || editingCustomerId != null) {
         Text(if (editingCustomerId == null) "Registrar cliente" else "Editar cliente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         Field("Nombre", first) { first = it }
@@ -87,6 +106,7 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                     val request = CreateCustomerDto(first.trim(), last.trim(), docType.trim(), docNumber.trim(), "AR", email.ifBlank { null }, phone.ifBlank { null })
                     val created = editingCustomerId?.let { api.updateCustomer(it, request) } ?: api.createCustomer(request)
                     rows = if (editingCustomerId == null) listOf(created) + rows else rows.map { if (it.id == created.id) created else it }
+                    offlineStore.putSnapshot(offlineScope, "customers", Gson().toJson(rows))
                     first = ""; last = ""; docNumber = ""; phone = ""; email = ""
                     editingCustomerId = null
                     message = "Cliente ${created.code} guardado."
@@ -113,6 +133,10 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
 @Composable
 fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val offlineStore = remember { OfflineStore.get(context) }
+    val offlineScope = remember { OfflineStore.scopeKey(context) }
+    var offlineData by remember { mutableStateOf(false) }
     var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.EquipmentCatalogDto?>(null) }
     var rows by remember { mutableStateOf(emptyList<EquipmentDto>()) }
     var typeId by remember { mutableStateOf("") }
@@ -126,13 +150,32 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { try { catalog = api.equipmentCatalog(); rows = api.equipment() } catch (e: Exception) { error = e.message ?: "No se pudieron cargar los equipos." } }
+    LaunchedEffect(Unit) {
+        try {
+            catalog = api.equipmentCatalog()
+            offlineStore.putSnapshot(offlineScope, "equipment-catalog", Gson().toJson(catalog))
+        } catch (e: Exception) {
+            val cached = offlineStore.getSnapshot(offlineScope, "equipment-catalog")
+            if (cached != null) catalog = Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.EquipmentCatalogDto::class.java)
+            else error = e.message ?: "No se pudo cargar el catálogo de equipos."
+            offlineData = true
+        }
+        try {
+            rows = api.equipment()
+            offlineStore.putSnapshot(offlineScope, "equipment", Gson().toJson(rows))
+        } catch (e: Exception) {
+            val cached = offlineStore.getSnapshot(offlineScope, "equipment")
+            if (cached != null) { rows = Gson().fromJson(cached, Array<EquipmentDto>::class.java).toList(); offlineData = true }
+            else if (error == null) error = e.message ?: "No se pudieron cargar los equipos."
+        }
+    }
     val selectedModels = catalog?.models?.filter { it.brandId == brandId } ?: emptyList()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Equipos", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
+        if (offlineData) Text("Consulta sin conexión · datos guardados de esta cuenta.", color = Color(0xFF718096))
         if (permissions.contains("equipos.crear") || editingEquipmentId != null) {
         Text(if (editingEquipmentId == null) "Registrar dispositivo" else "Editar dispositivo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         catalog?.let { data ->
@@ -151,6 +194,7 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
                     val request = CreateEquipmentDto(typeId, brandId, modelId.ifBlank { null }, manufacturerModel.ifBlank { null }, color.ifBlank { null }, capacity.ifBlank { null }, serial.ifBlank { null }, null)
                     val item = editingEquipmentId?.let { api.updateEquipment(it, request) } ?: api.createEquipment(request)
                     rows = if (editingEquipmentId == null) listOf(item) + rows else rows.map { if (it.id == item.id) item else it }
+                    offlineStore.putSnapshot(offlineScope, "equipment", Gson().toJson(rows))
                     editingEquipmentId = null
                     manufacturerModel = ""; serial = ""; color = ""; capacity = ""
                     message = "Equipo registrado correctamente."
@@ -176,6 +220,9 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
 @Composable
 fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val offlineStore = remember { OfflineStore.get(context) }
+    var offlineData by remember { mutableStateOf(false) }
     var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
     var statuses by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderStatusDto>()) }
     var customers by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
@@ -196,16 +243,62 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        val globalScope = OfflineStore.scopeKey(context)
         try {
             val catalog = api.orderCatalog()
             branches = catalog.branches
             statuses = catalog.statuses
-            if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver")) customers = api.customers()
-            if (permissions.contains("ordenes.crear") && permissions.contains("equipos.ver")) equipment = api.equipment()
-            branchId = branches.firstOrNull()?.id.orEmpty()
-        } catch (e: Exception) { error = e.message ?: "No se pudo cargar el catálogo de recepción." }
+            offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(catalog))
+        } catch (e: Exception) {
+            val cached = offlineStore.getSnapshot(globalScope, "order-catalog")
+            if (cached != null) {
+                val catalog = Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto::class.java)
+                branches = catalog.branches; statuses = catalog.statuses; offlineData = true
+            } else error = e.message ?: "No se pudo cargar el catálogo de recepción."
+        }
+        if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver")) {
+            try { customers = api.customers(); offlineStore.putSnapshot(globalScope, "customers", Gson().toJson(customers)) }
+            catch (_: Exception) {
+                offlineStore.getSnapshot(globalScope, "customers")?.let {
+                    customers = Gson().fromJson(it, Array<ar.com.dimensiontech.gestion.data.remote.CustomerDto>::class.java).toList()
+                    offlineData = true
+                }
+            }
+        }
+        if (permissions.contains("ordenes.crear") && permissions.contains("equipos.ver")) {
+            try { equipment = api.equipment(); offlineStore.putSnapshot(globalScope, "equipment", Gson().toJson(equipment)) }
+            catch (_: Exception) {
+                offlineStore.getSnapshot(globalScope, "equipment")?.let {
+                    equipment = Gson().fromJson(it, Array<EquipmentDto>::class.java).toList()
+                    offlineData = true
+                }
+            }
+        }
+        branchId = branches.firstOrNull()?.id.orEmpty()
     }
-    LaunchedEffect(branchId) { if (branchId.isNotBlank()) try { orders = api.orders(branchId) } catch (e: Exception) { error = e.message ?: "No se pudieron consultar las órdenes." } }
+    LaunchedEffect(branchId) {
+        if (branchId.isNotBlank()) {
+            val branchScope = OfflineStore.scopeKey(context, branchId)
+            try {
+                orders = api.orders(branchId)
+                offlineStore.putSnapshot(branchScope, "orders", Gson().toJson(orders))
+            } catch (e: Exception) {
+                val cached = offlineStore.getSnapshot(branchScope, "orders")
+                if (cached != null) { orders = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.OrderDto>::class.java).toList(); offlineData = true }
+                else error = e.message ?: "No se pudieron consultar las órdenes."
+            }
+            val draftJson = offlineStore.readDraft(branchScope, "order-intake")
+            if (draftJson != null) {
+                runCatching { Gson().fromJson(draftJson, OrderIntakeDraft::class.java) }.getOrNull()?.let { draft ->
+                    customerId = draft.customerId; equipmentId = draft.equipmentId; priority = draft.priority
+                    fault = draft.fault; history = draft.history; accessories = draft.accessories
+                    notes = draft.notes; lockDeclared = draft.lockDeclared
+                    diagnosticConsent = false; dataConsent = false
+                    message = "Borrador local recuperado. Los consentimientos deben confirmarse nuevamente."
+                }
+            }
+        }
+    }
     val receivedStatus = statuses.firstOrNull { it.code == "RECIBIDA" }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -213,6 +306,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         DropdownField("Sucursal autorizada", branches.map { it.id to it.name }, branchId) { branchId = it }
+        if (offlineData) Text("Modo sin conexión · consultas de solo lectura guardadas localmente.", color = Color(0xFF718096), modifier = Modifier.padding(top = 6.dp))
         if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver") && permissions.contains("equipos.ver")) {
         Text("Registrar ingreso", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         DropdownField("Cliente", customers.map { it.id to "${it.lastName}, ${it.firstName} · ${it.code}" }, customerId) { customerId = it }
@@ -225,12 +319,26 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
         CheckField("Cliente declara patrón/código de bloqueo", lockDeclared) { lockDeclared = it }
         CheckField("Autoriza diagnóstico *", diagnosticConsent) { diagnosticConsent = it }
         CheckField("Acepta condiciones de tratamiento de datos *", dataConsent) { dataConsent = it }
+        OutlinedButton(
+            enabled = !busy && branchId.isNotBlank(),
+            onClick = {
+                scope.launch {
+                    val key = OfflineStore.scopeKey(context, branchId)
+                    val draft = OrderIntakeDraft(branchId, customerId, equipmentId, priority, fault, history, accessories, notes, lockDeclared)
+                    offlineStore.saveDraft(key, "order-intake", Gson().toJson(draft))
+                    message = "Borrador guardado en este dispositivo. No se envió al servidor."
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+        ) { Text("Guardar borrador local") }
         Button(enabled = !busy && branchId.isNotBlank() && customerId.isNotBlank() && equipmentId.isNotBlank() && receivedStatus != null && fault.isNotBlank() && diagnosticConsent && dataConsent, onClick = {
             busy = true; error = null; message = null
             scope.launch {
                 try {
                     val created = api.createOrder(CreateOrderDto(branchId, customerId, equipmentId, receivedStatus!!.id, priority, "MOSTRADOR", null, fault.trim(), history.ifBlank { null }, accessories.ifBlank { null }, lockDeclared, diagnosticConsent, dataConsent, "RECEPCION-1", notes.ifBlank { null }))
                     orders = listOf(created) + orders
+                    offlineStore.putSnapshot(OfflineStore.scopeKey(context, branchId), "orders", Gson().toJson(orders))
+                    offlineStore.deleteDraft(OfflineStore.scopeKey(context, branchId), "order-intake")
                     fault = ""; history = ""; accessories = ""; notes = ""; diagnosticConsent = false; dataConsent = false; lockDeclared = false
                     message = "Recepción registrada: ${created.number}"
                 } catch (e: Exception) { error = e.message ?: "No se pudo registrar la recepción." }
@@ -251,6 +359,18 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
         }
     }
 }
+
+private data class OrderIntakeDraft(
+    val branchId: String,
+    val customerId: String,
+    val equipmentId: String,
+    val priority: String,
+    val fault: String,
+    val history: String,
+    val accessories: String,
+    val notes: String,
+    val lockDeclared: Boolean
+)
 
 @Composable
 private fun Field(label: String, value: String, onChange: (String) -> Unit) {
