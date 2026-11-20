@@ -675,6 +675,6 @@ BEGIN
   IF v_ledger_count <> 2 THEN
     RAISE EXCEPTION 'El intento de TRUNCATE alteró el ledger: quedaron % de 2 movimientos', v_ledger_count;
   END IF;
-END $;
+END $$;
 
 ROLLBACK;
