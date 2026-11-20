@@ -31,7 +31,7 @@ public class OfflineWorkshopE2eFixtureController {
 
     @PostMapping("/fixture")
     public FixtureResponse createFixture() {
-        String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         UUID organization = UUID.randomUUID();
         UUID branchA = UUID.randomUUID();
         UUID branchB = UUID.randomUUID();
@@ -143,14 +143,14 @@ public class OfflineWorkshopE2eFixtureController {
             VALUES (?, ?, 'Recibida E2E', 1, false, true)
             """, orderState, "E2E-RECIBIDA-" + tag);
 
-        insertOrder(orderA, "E2E-A-" + tag, branchA, customer, equipment, orderState, user, 1);
-        insertOrder(orderB, "E2E-B-CACHED-" + tag, branchB, customer, equipment, orderState, user, 1);
+        insertOrder(orderA, "A-ORDER-" + tag, branchA, customer, equipment, orderState, user, 1);
+        insertOrder(orderB, "B-CACHE-" + tag, branchB, customer, equipment, orderState, user, 1);
         insertIntervention(interventionA, orderA, user, "A-INTERVENTION-" + tag);
         insertIntervention(interventionB, orderB, user, "B-INTERVENTION-CACHED-" + tag);
 
         AuthService.LoginResult login = auth.login(email, password);
         UUID fixtureId = UUID.randomUUID();
-        fixtures.put(fixtureId, new Fixture(orderB, interventionB, "E2E-B-UPDATED-" + tag,
+        fixtures.put(fixtureId, new Fixture(orderB, interventionB, "B-UPD-" + tag,
                 "B-INTERVENTION-UPDATED-" + tag));
         return new FixtureResponse(fixtureId, login.accessToken(), email,
                 branchA, branchB, orderA, orderB,
