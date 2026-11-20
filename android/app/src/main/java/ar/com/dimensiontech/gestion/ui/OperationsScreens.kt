@@ -727,7 +727,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 Text("Nueva intervención", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 DropdownField("Tipo", listOf("DIAGNOSTICO" to "Diagnóstico", "REPARACION" to "Reparación", "MICROELECTRONICA" to "Microelectrónica", "PRUEBAS" to "Pruebas"), workType) { workType = it }
                 Field("Descripción del trabajo", description) { description = it }
-                Button(enabled = !busy && description.isNotBlank(), onClick = {
+                Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && description.isNotBlank(), onClick = {
                     busy = true; error = null
                     scope.launch {
                         try {
@@ -758,15 +758,15 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         }
                         if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.asignar")) {
                             DropdownField("Técnico", employees.filterNot { employee -> item.participants.any { it.employeeId == employee.id && it.unassignedAt == null } }.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
-                            OutlinedButton(enabled = !assignedEmployees[item.id].isNullOrBlank(), onClick = {
+                            OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && !assignedEmployees[item.id].isNullOrBlank(), onClick = {
                                 scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado."; refresh() } catch (e: Exception) { error = e.message } }
                             }) { Text("Asignar técnico") }
                         }
                         if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.trabajar")) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(enabled = item.state == "PENDIENTE" || item.state == "PAUSADA", onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar / reanudar") }
-                                OutlinedButton(enabled = item.state == "EN_CURSO", onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
-                                OutlinedButton(enabled = item.state == "EN_CURSO" || item.state == "PAUSADA", onClick = { scope.launch { try { api.completeIntervention(item.id, CompleteInterventionDto(notes)); message = "Intervención completada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Completar") }
+                                OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && (item.state == "PENDIENTE" || item.state == "PAUSADA"), onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar / reanudar") }
+                                OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && item.state == "EN_CURSO", onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
+                                OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && (item.state == "EN_CURSO" || item.state == "PAUSADA"), onClick = { scope.launch { try { api.completeIntervention(item.id, CompleteInterventionDto(notes)); message = "Intervención completada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Completar") }
                             }
                         }
                     }
@@ -777,7 +777,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 Text(tariff?.let { "${it.name} · ${it.currentVersion?.currency}" } ?: "No hay tarifa vigente.", color = Color(0xFF718096))
                 DropdownField("Trabajo tarifado", tariffDetails.map { it.id to "${it.workCode} · ${it.description} · ${it.amount}" }, tariffDetailId) { tariffDetailId = it }
                 Field("Cantidad", quantity) { quantity = it }
-                Button(enabled = tariff != null && tariffDetailId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                Button(enabled = OfflinePolicy.canExecuteWrite(offlineData) && tariff != null && tariffDetailId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
                     scope.launch {
                         try {
                             api.createBudget(selectedOrder, CreateBudgetDto(tariff!!.id, listOf(CreateBudgetLineDto("MANO_OBRA", null, tariffDetailId, quantity.toDouble())), null, "Presupuesto generado desde el taller"))
@@ -792,8 +792,8 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     Text("${current.number} · ${current.status} · ${current.total} ${current.currency}")
                     if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("presupuestos.autorizar") && current.status != "AUTORIZADO" && current.status != "RECHAZADO") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(true)); message = "Presupuesto autorizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Autorizar") }
-                            OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(false)); message = "Presupuesto rechazado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Rechazar") }
+                            OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(true)); message = "Presupuesto autorizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Autorizar") }
+                            OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(false)); message = "Presupuesto rechazado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Rechazar") }
                         }
                     }
                 } ?: Text(
@@ -814,7 +814,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     partStock?.let { Text("Disponible: ${it.available}", color = Color(0xFF52647B)) }
                     if (branchPermissions.contains("inventario.reservar")) {
                         Button(
-                            enabled = !busy && partProductId.isNotBlank() && partWarehouseId.isNotBlank() && partInterventionId.isNotBlank() && (partQuantity.toDoubleOrNull() ?: 0.0) > 0,
+                            enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && partProductId.isNotBlank() && partWarehouseId.isNotBlank() && partInterventionId.isNotBlank() && (partQuantity.toDoubleOrNull() ?: 0.0) > 0,
                             onClick = {
                                 busy = true
                                 scope.launch {
@@ -846,7 +846,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                             Text("Cantidad: ${reservation.quantity} · Consumida: ${reservation.consumedQuantity} · Pendiente: ${reservation.remainingQuantity}", color = Color(0xFF52647B))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0 && branchPermissions.contains("inventario.consumir")) {
-                                    OutlinedButton(enabled = !busy, onClick = {
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = {
                                         busy = true
                                         scope.launch {
                                             try {
@@ -860,7 +860,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                     }) { Text("Consumir remanente") }
                                 }
                                 if (reservation.state.equals("activa", true) && branchPermissions.contains("inventario.liberar")) {
-                                    OutlinedButton(enabled = !busy && reservationReleaseReason.isNotBlank(), onClick = {
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && reservationReleaseReason.isNotBlank(), onClick = {
                                         busy = true
                                         scope.launch {
                                             try {
@@ -884,7 +884,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             }
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.crear")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
-                Button(enabled = !busy && controls.none { it.finishedAt == null }, onClick = {
+                Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && controls.none { it.finishedAt == null }, onClick = {
                     scope.launch { try { api.createQualityControl(selectedOrder, mapOf("interventionId" to null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Iniciar control pre-entrega") }
             }
@@ -896,14 +896,14 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                             Text("${test.name} · ${test.result}${if (test.mandatory) " *" else ""}")
                             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.registrar") && control.finishedAt == null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    OutlinedButton(enabled = !busy, onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
-                                    OutlinedButton(enabled = !busy, onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
                                 }
                             }
                         }
                         if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
                             Button(
-                                enabled = !busy && control.results.none { it.mandatory && it.result == "PENDIENTE" },
+                                enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && control.results.none { it.mandatory && it.result == "PENDIENTE" },
                                 onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } } }
                             ) { Text("Finalizar control") }
                         }
