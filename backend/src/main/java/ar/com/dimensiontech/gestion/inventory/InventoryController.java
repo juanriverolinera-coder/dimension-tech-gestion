@@ -57,7 +57,7 @@ public class InventoryController {
             @Valid @RequestBody ReserveRequest request) {
         return inventory.reserve(auth.authenticate(bearer(authorization)),
                 new InventoryService.ReserveCommand(request.productId(), request.warehouseId(),
-                        request.orderId(), request.quantity(), request.expiresAt(), request.idempotencyKey()));
+                        request.orderId(), request.interventionId(), request.quantity(), request.expiresAt(), request.idempotencyKey()));
     }
 
     @PostMapping("/reservations/{reservationId}/consume")
@@ -92,7 +92,7 @@ public class InventoryController {
     }
 
     public record ReserveRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
-                                 @NotNull UUID orderId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
+                                 @NotNull UUID orderId, UUID interventionId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
                                  Instant expiresAt, @NotBlank @Size(max = 128) String idempotencyKey) {}
     public record IdempotencyRequest(@DecimalMin(value = "0.0001") BigDecimal quantity,
                                      @NotBlank @Size(max = 128) String idempotencyKey) {
