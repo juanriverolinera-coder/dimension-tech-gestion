@@ -119,18 +119,18 @@ class WorkshopOfflineFlowTest {
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("Sucursal A").fetchSemanticsNodes().isNotEmpty()
             }
-            selectCurrentDropdownOption("Seleccionar", "A-CACHED")
+            selectCurrentDropdownOption("Seleccionar", "A-CACHED · EN_TALLER")
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("A-CACHED").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("A-CACHED · EN_TALLER").fetchSemanticsNodes().isNotEmpty()
             }
 
             selectCurrentDropdownOption("Sucursal A", "Sucursal B")
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("Sucursal B").fetchSemanticsNodes().isNotEmpty()
             }
-            selectCurrentDropdownOption("Seleccionar", "B-CACHED")
+            selectCurrentDropdownOption("Seleccionar", "B-CACHED · EN_TALLER")
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("B-CACHED").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("B-CACHED · EN_TALLER").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("B-INTERVENTION-CACHED").fetchSemanticsNodes().isNotEmpty()
@@ -160,7 +160,7 @@ class WorkshopOfflineFlowTest {
                 composeRule.onAllNodesWithText("Conexión restablecida. Datos actualizados desde el servidor.")
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithText("B-UPDATED").assertIsDisplayed()
+            composeRule.onNodeWithText("B-UPDATED · EN_TALLER").assertIsDisplayed()
             composeRule.onNodeWithText("B-INTERVENTION-UPDATED").performScrollTo().assertIsDisplayed()
             assertTrue("No se deben ejecutar escrituras al reconectar: $writeCalls", writeCalls.isEmpty())
         } finally {
