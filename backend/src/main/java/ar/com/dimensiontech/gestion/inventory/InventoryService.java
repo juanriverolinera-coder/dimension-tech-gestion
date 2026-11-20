@@ -32,6 +32,45 @@ public class InventoryService {
     }
 
     @Transactional(readOnly = true)
+    public List<BranchOption> branches(SessionUser actor) {
+        List<BranchOption> candidates = jdbc.query("""
+                SELECT id, codigo, nombre
+                  FROM dimension_tech.sucursales
+                 WHERE upper(estado) IN ('ACTIVO', 'ACTIVA')
+                 ORDER BY nombre, codigo
+                """, (rs, row) -> new BranchOption(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre")));
+        return candidates.stream().filter(branch -> {
+            List<String> permissions = auth.effectivePermissions(actor, branch.id());
+            return List.of("inventario.ver", "inventario.ajustar", "inventario.reservar",
+                    "inventario.consumir", "inventario.liberar").stream().anyMatch(permissions::contains);
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public InventoryCatalog catalog(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "inventario.ver", branchId);
+        List<WarehouseOption> warehouses = jdbc.query("""
+                SELECT id, codigo, nombre, tipo
+                  FROM dimension_tech.depositos
+                 WHERE sucursal_id = ? AND activo = true
+                 ORDER BY nombre, codigo
+                """, (rs, row) -> new WarehouseOption(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("tipo")), branchId);
+        List<ProductOption> products = jdbc.query("""
+                SELECT id, sku, nombre, tipo_producto, unidad_medida,
+                       precio_venta_actual, moneda_precio_venta, stock_minimo
+                  FROM dimension_tech.productos
+                 WHERE controla_stock = true AND upper(estado) = 'ACTIVO'
+                 ORDER BY nombre, sku
+                """, (rs, row) -> new ProductOption(rs.getObject("id", UUID.class),
+                rs.getString("sku"), rs.getString("nombre"), rs.getString("tipo_producto"),
+                rs.getString("unidad_medida"), rs.getBigDecimal("precio_venta_actual"),
+                rs.getString("moneda_precio_venta"), rs.getBigDecimal("stock_minimo")), branchId);
+        return new InventoryCatalog(branchId, warehouses, products);
+    }
+
+    @Transactional(readOnly = true)
     public List<ReservationSummary> reservationsForOrder(SessionUser actor, UUID orderId) {
         List<UUID> branches = jdbc.query("""
                 SELECT sucursal_id FROM dimension_tech.ordenes WHERE id = ?
@@ -424,6 +463,11 @@ public class InventoryService {
     private record ReservationRow(UUID id, UUID productId, UUID warehouseId, BigDecimal quantity,
                                   UUID orderId, String state) {}
     private record Cost(BigDecimal amount, String currency) {}
+    public record BranchOption(UUID id, String code, String name) {}
+    public record WarehouseOption(UUID id, String code, String name, String type) {}
+    public record ProductOption(UUID id, String sku, String name, String type, String unit,
+                                BigDecimal salePrice, String currency, BigDecimal minimumStock) {}
+    public record InventoryCatalog(UUID branchId, List<WarehouseOption> warehouses, List<ProductOption> products) {}
     public record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
                         BigDecimal available, long version) {}
     public record ReserveCommand(UUID productId, UUID warehouseId, UUID orderId,
