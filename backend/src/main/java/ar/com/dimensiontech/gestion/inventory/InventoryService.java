@@ -31,6 +31,33 @@ public class InventoryService {
         return loadStock(productId, warehouseId, false);
     }
 
+    @Transactional(readOnly = true)
+    public List<ReservationSummary> reservationsForOrder(SessionUser actor, UUID orderId) {
+        List<UUID> branches = jdbc.query("""
+                SELECT sucursal_id FROM dimension_tech.ordenes WHERE id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), orderId);
+        if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        auth.requirePermission(actor, "inventario.ver", branches.get(0));
+        return jdbc.query("""
+                SELECT r.id, r.producto_id, r.deposito_id, r.orden_id, r.cantidad, r.estado,
+                       r.idempotencia,
+                       COALESCE(sum(m.cantidad) FILTER (
+                           WHERE m.tipo_movimiento IN ('consumo_reparacion', 'venta')), 0) AS consumida
+                  FROM dimension_tech.inventario_reservas r
+                  LEFT JOIN dimension_tech.inventario_movimientos m ON m.reserva_id = r.id
+                 WHERE r.orden_id = ?
+                 GROUP BY r.id
+                 ORDER BY r.reservada_en, r.id
+                """, (rs, row) -> {
+                    BigDecimal quantity = rs.getBigDecimal("cantidad");
+                    BigDecimal consumed = rs.getBigDecimal("consumida");
+                    return new ReservationSummary(rs.getObject("id", UUID.class),
+                            rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
+                            rs.getObject("orden_id", UUID.class), quantity, consumed,
+                            quantity.subtract(consumed), rs.getString("estado"), rs.getString("idempotencia"));
+                }, orderId);
+    }
+
     @Transactional
     public Reservation reserve(SessionUser actor, ReserveCommand command) {
         validateQuantity(command == null ? null : command.quantity());
@@ -403,6 +430,9 @@ public class InventoryService {
                                  BigDecimal quantity, Instant expiresAt, String idempotencyKey) {}
     public record Reservation(UUID id, UUID productId, UUID warehouseId, UUID orderId,
                                BigDecimal quantity, String state, String idempotencyKey) {}
+    public record ReservationSummary(UUID id, UUID productId, UUID warehouseId, UUID orderId,
+                                      BigDecimal quantity, BigDecimal consumedQuantity,
+                                      BigDecimal remainingQuantity, String state, String idempotencyKey) {}
     public record Movement(UUID id, UUID productId, UUID warehouseId, UUID orderId,
                            BigDecimal quantity, String direction, String idempotencyKey) {}
     public record AdjustmentCommand(UUID productId, UUID warehouseId, BigDecimal quantity,
