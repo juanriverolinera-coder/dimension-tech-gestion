@@ -62,6 +62,7 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     val offlineStore = remember { OfflineStore.get(context) }
     val offlineScope = remember { OfflineStore.scopeKey(context) }
     var offlineData by remember { mutableStateOf(false) }
+    var reconnecting by remember { mutableStateOf(false) }
     var rows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
     var first by remember { mutableStateOf("") }
     var last by remember { mutableStateOf("") }
@@ -601,13 +602,80 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             } catch (e: Exception) { error = e.message }
         }
     }
+
+    fun retryOnline() {
+        if (selectedBranch.isBlank() || reconnecting) return
+        reconnecting = true
+        error = null
+        scope.launch {
+            try {
+                val branchScope = OfflineStore.scopeKey(context, selectedBranch)
+                branchPermissions = authApi.permissions(selectedBranch).also {
+                    offlineStore.putSnapshot(branchScope, "session-permissions", Gson().toJson(it))
+                }
+                orders = if (branchPermissions.contains("intervenciones.ver")) {
+                    api.workshopOrders(selectedBranch).also {
+                        offlineStore.putSnapshot(branchScope, "workshop-orders", Gson().toJson(it))
+                    }
+                } else emptyList()
+
+                if (branchPermissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch) else employees = emptyList()
+                if (branchPermissions.contains("presupuestos.crear")) tariffs = api.tariffsForBranch(selectedBranch) else tariffs = emptyList()
+                if (branchPermissions.contains("inventario.ver")) {
+                    partCatalog = api.inventoryCatalog(selectedBranch)
+                    partProductId = partCatalog?.products?.firstOrNull()?.id.orEmpty()
+                    partWarehouseId = partCatalog?.warehouses?.firstOrNull()?.id.orEmpty()
+                } else {
+                    partCatalog = null
+                    partStock = null
+                    reservations = emptyList()
+                }
+
+                if (selectedOrder.isNotBlank()) {
+                    if (branchPermissions.contains("intervenciones.ver")) {
+                        interventions = api.interventionsForOrder(selectedOrder)
+                        offlineStore.putSnapshot(branchScope, "workshop-interventions:$selectedOrder", Gson().toJson(interventions))
+                    } else interventions = emptyList()
+                    if (branchPermissions.contains("calidad.ver")) {
+                        controls = api.qualityControls(selectedOrder)
+                        offlineStore.putSnapshot(branchScope, "workshop-quality-controls:$selectedOrder", Gson().toJson(controls))
+                    } else controls = emptyList()
+                    budget = if (branchPermissions.contains("presupuestos.ver")) runCatching { api.currentBudget(selectedOrder) }.getOrNull() else null
+                    reservations = if (branchPermissions.contains("inventario.ver")) api.reservationsForOrder(selectedOrder) else emptyList()
+                } else {
+                    interventions = emptyList()
+                    controls = emptyList()
+                    budget = null
+                    reservations = emptyList()
+                }
+                if (branchPermissions.contains("inventario.ver") && partProductId.isNotBlank() && partWarehouseId.isNotBlank()) {
+                    partStock = api.stock(partProductId, partWarehouseId)
+                } else partStock = null
+
+                // Only after every permitted live query succeeds can write controls become available.
+                offlineData = false
+                message = "Conexión restablecida. Datos actualizados desde el servidor."
+            } catch (e: Exception) {
+                // Fail closed: cached data remains read-only and no local command is replayed.
+                offlineData = true
+                error = e.message ?: "No se pudo recuperar la conexión con el servidor."
+            } finally {
+                reconnecting = false
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Seguimiento del taller", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch) { selectedBranch = it; selectedOrder = ""; partInterventionId = "" }
-        if (offlineData) Text("Modo sin conexión · cola, intervenciones y calidad son datos guardados de solo lectura; pueden estar desactualizados.", color = Color(0xFF9A6700), modifier = Modifier.padding(top = 8.dp))
+        if (offlineData) {
+            Text("Modo sin conexión · cola, intervenciones y calidad son datos guardados de solo lectura; pueden estar desactualizados.", color = Color(0xFF9A6700), modifier = Modifier.padding(top = 8.dp))
+            OutlinedButton(enabled = !reconnecting, onClick = { retryOnline() }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (reconnecting) "Verificando conexión..." else "Reintentar conexión y actualizar")
+            }
+        }
         DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder) { selectedOrder = it; partInterventionId = "" }
         if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
         if (selectedOrder.isNotBlank()) {
