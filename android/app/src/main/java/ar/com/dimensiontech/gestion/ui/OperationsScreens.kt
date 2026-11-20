@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import ar.com.dimensiontech.gestion.data.remote.AuthApi
 import ar.com.dimensiontech.gestion.data.remote.BudgetAuthorizationDto
 import ar.com.dimensiontech.gestion.data.remote.CompleteInterventionDto
 import ar.com.dimensiontech.gestion.data.remote.CreateBudgetDto
@@ -287,10 +288,11 @@ private fun Notice(message: String?, error: String?) {
 
 
 @Composable
-fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
+fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
     var selectedBranch by remember { mutableStateOf("") }
+    var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
     var selectedOrder by remember { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
@@ -317,22 +319,23 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     LaunchedEffect(selectedBranch) {
         if (selectedBranch.isNotBlank()) {
             try {
+                branchPermissions = authApi.permissions(selectedBranch)
                 orders = api.orders(selectedBranch)
-                if (permissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch)
-                if (permissions.contains("presupuestos.crear")) tariffs = api.tariffsForBranch(selectedBranch)
+                if (branchPermissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch)
+                if (branchPermissions.contains("presupuestos.crear")) tariffs = api.tariffsForBranch(selectedBranch)
             } catch (e: Exception) { error = e.message ?: "No se pudieron cargar los datos del taller." }
         }
     }
     LaunchedEffect(selectedOrder) {
         if (selectedOrder.isNotBlank()) {
             try {
-                if (permissions.contains("intervenciones.ver")) {
+                if (branchPermissions.contains("intervenciones.ver")) {
                     interventions = api.interventionsForOrder(selectedOrder)
                     periodsByIntervention = interventions.associate { it.id to api.workPeriods(it.id) }
                 }
-                if (permissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
-                if (permissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
-                if (permissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
+                if (branchPermissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
+                if (branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
+                if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
             } catch (e: Exception) { error = e.message ?: "No se pudo cargar el seguimiento de la orden." }
         }
     }
@@ -341,13 +344,13 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     fun refresh() {
         scope.launch {
             try {
-                if (permissions.contains("intervenciones.ver")) {
+                if (branchPermissions.contains("intervenciones.ver")) {
                     interventions = api.interventionsForOrder(selectedOrder)
                     periodsByIntervention = interventions.associate { it.id to api.workPeriods(it.id) }
                 }
-                if (permissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
-                if (permissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
-                if (permissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
+                if (branchPermissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
+                if (branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
+                if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
             } catch (e: Exception) { error = e.message }
         }
     }
@@ -360,7 +363,7 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
         DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder) { selectedOrder = it }
         if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
         if (selectedOrder.isNotBlank()) {
-            if (permissions.contains("intervenciones.crear")) {
+            if (branchPermissions.contains("intervenciones.crear")) {
                 Text("Nueva intervención", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 DropdownField("Tipo", listOf("DIAGNOSTICO" to "Diagnóstico", "REPARACION" to "Reparación", "MICROELECTRONICA" to "Microelectrónica", "PRUEBAS" to "Pruebas"), workType) { workType = it }
                 Field("Descripción del trabajo", description) { description = it }
@@ -390,13 +393,13 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         }
-                        if (permissions.contains("intervenciones.asignar")) {
+                        if (branchPermissions.contains("intervenciones.asignar")) {
                             DropdownField("Técnico", employees.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
                             OutlinedButton(enabled = !assignedEmployees[item.id].isNullOrBlank(), onClick = {
                                 scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado." } catch (e: Exception) { error = e.message } }
                             }) { Text("Asignar técnico") }
                         }
-                        if (permissions.contains("intervenciones.trabajar")) {
+                        if (branchPermissions.contains("intervenciones.trabajar")) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(enabled = item.state == "PENDIENTE" || item.state == "PAUSADA", onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar / reanudar") }
                                 OutlinedButton(enabled = item.state == "EN_CURSO", onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
@@ -406,7 +409,7 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                     }
                 }
             }
-            if (permissions.contains("presupuestos.crear")) {
+            if (branchPermissions.contains("presupuestos.crear")) {
                 Text("Presupuesto de mano de obra", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 Text(tariff?.let { "${it.name} · ${it.currentVersion?.currency}" } ?: "No hay tarifa vigente.", color = Color(0xFF718096))
                 DropdownField("Trabajo tarifado", tariffDetails.map { it.id to "${it.workCode} · ${it.description} · ${it.amount}" }, tariffDetailId) { tariffDetailId = it }
@@ -420,11 +423,11 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Crear presupuesto") }
             }
-            if (permissions.contains("presupuestos.ver")) {
+            if (branchPermissions.contains("presupuestos.ver")) {
                 Text("Presupuesto vigente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                 budget?.let { current ->
                     Text("${current.number} · ${current.status} · ${current.total} ${current.currency}")
-                    if (permissions.contains("presupuestos.autorizar") && current.status != "AUTORIZADO" && current.status != "RECHAZADO") {
+                    if (branchPermissions.contains("presupuestos.autorizar") && current.status != "AUTORIZADO" && current.status != "RECHAZADO") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(true)); message = "Presupuesto autorizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Autorizar") }
                             OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(false)); message = "Presupuesto rechazado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Rechazar") }
@@ -432,7 +435,7 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                     }
                 } ?: Text("Todavía no hay presupuesto.", color = Color(0xFF718096))
             }
-            if (permissions.contains("inventario.ver")) {
+            if (branchPermissions.contains("inventario.ver")) {
                 Text("Repuestos reservados para esta orden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
                 if (reservations.isEmpty()) Text("No hay reservas de repuestos registradas.", color = Color(0xFF718096))
                 reservations.forEach { reservation ->
@@ -441,7 +444,7 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                             Text("Reserva ${reservation.id.take(8)} · ${reservation.state}", style = MaterialTheme.typography.titleSmall)
                             Text("Cantidad: ${reservation.quantity} · Consumida: ${reservation.consumedQuantity} · Pendiente: ${reservation.remainingQuantity}", color = Color(0xFF52647B))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0 && permissions.contains("inventario.consumir")) {
+                                if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0 && branchPermissions.contains("inventario.consumir")) {
                                     OutlinedButton(enabled = !busy, onClick = {
                                         busy = true
                                         scope.launch {
@@ -459,7 +462,7 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                     }
                 }
             }
-            if (permissions.contains("calidad.crear")) {
+            if (branchPermissions.contains("calidad.crear")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 Button(enabled = !busy && controls.none { it.finishedAt == null }, onClick = {
                     scope.launch { try { api.createQualityControl(selectedOrder, mapOf("interventionId" to null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
@@ -471,14 +474,14 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                         Text("${control.type} · ${control.result}", style = MaterialTheme.typography.titleSmall)
                         control.results.forEach { test ->
                             Text("${test.name} · ${test.result}${if (test.mandatory) " *" else ""}")
-                            if (permissions.contains("calidad.registrar") && control.finishedAt == null && test.result == "PENDIENTE") {
+                            if (branchPermissions.contains("calidad.registrar") && control.finishedAt == null && test.result == "PENDIENTE") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     OutlinedButton(onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
                                     OutlinedButton(onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
                                 }
                             }
                         }
-                        if (permissions.contains("calidad.finalizar") && control.finishedAt == null) {
+                        if (branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
                             Button(onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Finalizar control") }
                         }
                     }
@@ -490,10 +493,11 @@ fun WorkshopScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
 }
 
 @Composable
-fun InventoryScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
+fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var branches by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryBranchDto>()) }
     var branchId by remember { mutableStateOf("") }
+    var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
     var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
     var productId by remember { mutableStateOf("") }
     var warehouseId by remember { mutableStateOf("") }
@@ -514,8 +518,9 @@ fun InventoryScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
     LaunchedEffect(branchId) {
         if (branchId.isNotBlank()) {
             try {
+                branchPermissions = authApi.permissions(branchId)
                 catalog = api.inventoryCatalog(branchId)
-                if (permissions.contains("ordenes.ver")) orders = api.orders(branchId)
+                if (branchPermissions.contains("ordenes.ver")) orders = api.orders(branchId)
                 productId = catalog?.products?.firstOrNull()?.id.orEmpty()
                 warehouseId = catalog?.warehouses?.firstOrNull()?.id.orEmpty()
             } catch (e: Exception) { error = e.message ?: "No se pudo cargar el inventario." }
@@ -540,7 +545,7 @@ fun InventoryScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
             Text("Existencia física: ${current.physical}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
             Text("Reservado: ${current.reserved} · Bloqueado: ${current.blocked} · Disponible: ${current.available}", color = Color(0xFF52647B))
         }
-        if (permissions.contains("inventario.ajustar")) {
+        if (branchPermissions.contains("inventario.ajustar")) {
             Text("Ajuste de stock", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
             DropdownField("Movimiento", listOf("entrada" to "Entrada", "salida" to "Salida"), direction) { direction = it }
             Field("Cantidad", quantity) { quantity = it }
@@ -557,7 +562,7 @@ fun InventoryScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Confirmar ajuste") }
         }
-        if (permissions.contains("inventario.reservar") && permissions.contains("ordenes.ver")) {
+        if (branchPermissions.contains("inventario.reservar") && branchPermissions.contains("ordenes.ver")) {
             Text("Reserva para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
             DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it }
             Field("Cantidad a reservar", quantity) { quantity = it }
@@ -575,7 +580,7 @@ fun InventoryScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
         }
         if (reservationId.isNotBlank()) {
             Text("Reserva: $reservationId", color = Color(0xFF52647B), modifier = Modifier.padding(top = 12.dp))
-            if (permissions.contains("inventario.consumir")) {
+            if (branchPermissions.contains("inventario.consumir")) {
                 OutlinedButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
@@ -589,7 +594,7 @@ fun InventoryScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
                     }
                 }) { Text("Consumir reserva completa") }
             }
-            if (permissions.contains("inventario.liberar")) {
+            if (branchPermissions.contains("inventario.liberar")) {
                 OutlinedButton(enabled = !busy && reason.isNotBlank(), onClick = {
                     busy = true
                     scope.launch {
