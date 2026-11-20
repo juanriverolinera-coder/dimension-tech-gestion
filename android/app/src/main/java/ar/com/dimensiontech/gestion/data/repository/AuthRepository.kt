@@ -12,7 +12,7 @@ class AuthRepository(
     suspend fun login(email: String, password: String): Boolean {
         val result = api.login(LoginRequest(email.trim(), password))
         require(result.accessToken.isNotBlank()) { "El servidor no devolvió una sesión válida." }
-        tokenStore.save(result.accessToken)
+        tokenStore.save(result.accessToken, email.trim().lowercase())
         return result.mustChangeCredential
     }
 
