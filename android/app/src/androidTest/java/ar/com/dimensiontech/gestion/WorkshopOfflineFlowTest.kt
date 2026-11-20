@@ -149,7 +149,8 @@ class WorkshopOfflineFlowTest {
 
             selectCurrentDropdownOption("Seleccionar", "B-CACHED · EN_TALLER")
             composeRule.onNodeWithText("B-INTERVENTION-CACHED").performScrollTo().assertIsDisplayed()
-            assertTrue("La intervención de la sucursal A no debe filtrarse en la sucursal B",\n                composeRule.onAllNodesWithText("A-INTERVENTION").fetchSemanticsNodes().isEmpty())
+            assertTrue("La intervención de la sucursal A no debe filtrarse en la sucursal B",
+                composeRule.onAllNodesWithText("A-INTERVENTION").fetchSemanticsNodes().isEmpty())
 
             // Explicit retry is the only transition back to live data.
             offline.set(false)
