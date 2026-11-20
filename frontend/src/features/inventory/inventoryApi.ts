@@ -6,7 +6,7 @@ export type Warehouse = { id: string; code: string; name: string; type: string }
 export type InventoryCatalog = { branchId: string; warehouses: Warehouse[]; products: Product[] };
 export type Stock = { physical: number; reserved: number; blocked: number; available: number; version: number };
 export type Reservation = { id: string; productId: string; warehouseId: string; orderId: string; interventionId: string | null; quantity: number; state: string; idempotencyKey: string };
-export type ReservationSummary = { id: string; productId: string; warehouseId: string; orderId: string; interventionId: string | null; quantity: number; consumedQuantity: number; remainingQuantity: number; state: string; idempotencyKey: string };
+export type ReservationSummary = { id: string; productId: string; warehouseId: string; orderId: string; interventionId: string | null; quantity: number; consumedQuantity: number; remainingQuantity: number; releasedQuantity: number; state: string; idempotencyKey: string };
 export type Movement = { id: string; productId: string; warehouseId: string; orderId: string | null; interventionId: string | null; quantity: number; direction: string; idempotencyKey: string };
 export const inventoryBranches = () => apiRequest<InventoryBranch[]>("/inventory/branches");
 export const inventoryCatalog = (branchId: string) => apiRequest<InventoryCatalog>(`/inventory/catalog?branchId=${encodeURIComponent(branchId)}`);
