@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -14,7 +15,7 @@ class TokenStore(context: Context) {
     private val preferences = context.getSharedPreferences("dimension-tech-session", Context.MODE_PRIVATE)
 
     @Synchronized
-    fun save(token: String) {
+    fun save(token: String, accountScope: String? = null) {
         require(token.isNotBlank())
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
@@ -22,7 +23,7 @@ class TokenStore(context: Context) {
         preferences.edit()
             .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
             .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .apply()
+            .apply { if (accountScope.isNullOrBlank()) remove(KEY_SCOPE) else putString(KEY_SCOPE, stableHash(accountScope)) }
     }
 
     @Synchronized
@@ -42,6 +43,13 @@ class TokenStore(context: Context) {
             clearAndReturnNull()
         }
     }
+
+    @Synchronized
+    fun scopeIdentity(): String? = preferences.getString(KEY_SCOPE, null) ?: read()?.let { stableHash(it) }
+
+    private fun stableHash(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.trim().lowercase().toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 
     @Synchronized
     fun clear() {
@@ -77,5 +85,6 @@ class TokenStore(context: Context) {
         const val GCM_TAG_BITS = 128
         const val KEY_CIPHERTEXT = "token_ciphertext"
         const val KEY_IV = "token_iv"
+        const val KEY_SCOPE = "account_scope_hash"
     }
 }
