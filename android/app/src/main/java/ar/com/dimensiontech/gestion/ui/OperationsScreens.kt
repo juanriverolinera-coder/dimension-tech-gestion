@@ -628,20 +628,28 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     fun refresh() {
         scope.launch {
             try {
+                val branchScope = OfflineStore.scopeKey(context, selectedBranch)
                 if (branchPermissions.contains("intervenciones.ver")) {
                     interventions = api.interventionsForOrder(selectedOrder)
-                    offlineStore.putSnapshot(OfflineStore.scopeKey(context, selectedBranch), "workshop-interventions:$selectedOrder", Gson().toJson(interventions))
+                    offlineStore.putSnapshot(branchScope, "workshop-interventions:$selectedOrder", Gson().toJson(interventions))
+                    orders = api.workshopOrders(selectedBranch)
+                    offlineStore.putSnapshot(branchScope, "workshop-orders", Gson().toJson(orders))
                 }
                 if (branchPermissions.contains("calidad.ver")) {
                     controls = api.qualityControls(selectedOrder)
-                    offlineStore.putSnapshot(OfflineStore.scopeKey(context, selectedBranch), "workshop-quality-controls:$selectedOrder", Gson().toJson(controls))
+                    offlineStore.putSnapshot(branchScope, "workshop-quality-controls:$selectedOrder", Gson().toJson(controls))
                 }
                 if (branchPermissions.contains("presupuestos.ver")) {
                     budget = api.currentBudget(selectedOrder)
                     budgetConsulted = true
                 }
                 if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
-            } catch (e: Exception) { error = e.message }
+            } catch (e: Exception) {
+                // A partial refresh must never leave write controls enabled against stale state.
+                offlineData = true
+                budgetConsulted = false
+                error = e.message ?: "No se pudieron actualizar los datos del taller."
+            }
         }
     }
 
