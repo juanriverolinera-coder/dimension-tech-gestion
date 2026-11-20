@@ -40,6 +40,9 @@ DECLARE
   v_bad_compatibility_rejected BOOLEAN := FALSE;
   v_update_rejected BOOLEAN := FALSE;
   v_delete_rejected BOOLEAN := FALSE;
+  v_availability_mismatch_rejected BOOLEAN := FALSE;
+  v_truncate_rejected BOOLEAN := FALSE;
+  v_ledger_count INTEGER;
   v_missing_reservation_rejected BOOLEAN := FALSE;
   v_premature_consumed_rejected BOOLEAN := FALSE;
   v_released_reservation_reopen_rejected BOOLEAN := FALSE;
@@ -639,6 +642,39 @@ BEGIN
   IF NOT v_delete_rejected THEN
     RAISE EXCEPTION 'Se permitió borrar un movimiento confirmado';
   END IF;
-END $$;
+
+  -- 10) La disponibilidad debe coincidir exactamente con físico - reservado - bloqueado,
+  -- incluso cuando el valor incorrecto sigue siendo positivo.
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_disponible = cantidad_disponible + 1
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_availability_mismatch_rejected := TRUE;
+  END;
+
+  IF NOT v_availability_mismatch_rejected THEN
+    RAISE EXCEPTION 'Se aceptó una disponibilidad positiva que no coincide con el saldo físico';
+  END IF;
+
+  -- 11) El ledger append-only también debe impedir TRUNCATE, incluso con CASCADE.
+  BEGIN
+    TRUNCATE TABLE dimension_tech.inventario_movimientos CASCADE;
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN
+    v_truncate_rejected := TRUE;
+  END;
+
+  IF NOT v_truncate_rejected THEN
+    RAISE EXCEPTION 'Se permitió truncar el ledger de inventario';
+  END IF;
+
+  SELECT count(*) INTO v_ledger_count
+    FROM dimension_tech.inventario_movimientos
+   WHERE id IN (v_movement, v_full_movement);
+
+  IF v_ledger_count <> 2 THEN
+    RAISE EXCEPTION 'El intento de TRUNCATE alteró el ledger: quedaron % de 2 movimientos', v_ledger_count;
+  END IF;
+END $;
 
 ROLLBACK;
