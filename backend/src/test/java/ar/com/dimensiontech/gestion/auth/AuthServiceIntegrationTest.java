@@ -544,7 +544,7 @@ class AuthServiceIntegrationTest {
         jdbc.execute("""
                 CREATE TABLE dimension_tech.inventario_reservas (
                     id UUID PRIMARY KEY, producto_id UUID, deposito_id UUID, cantidad NUMERIC(18,4),
-                    orden_id UUID, venta_id UUID, estado VARCHAR(16), reservada_por UUID,
+                    orden_id UUID, intervencion_id UUID, venta_id UUID, estado VARCHAR(16), reservada_por UUID,
                     reservada_en TIMESTAMPTZ, vence_en TIMESTAMPTZ, liberada_en TIMESTAMPTZ,
                     motivo_liberacion TEXT, idempotencia VARCHAR(128) UNIQUE,
                     venta_detalle_id UUID
@@ -554,7 +554,7 @@ class AuthServiceIntegrationTest {
                 CREATE TABLE dimension_tech.inventario_movimientos (
                     id UUID PRIMARY KEY, producto_id UUID, deposito_id UUID, tipo_movimiento VARCHAR(32),
                     cantidad NUMERIC(18,4), sentido VARCHAR(8), costo_unitario_snapshot NUMERIC(18,2),
-                    moneda_costo CHAR(3), orden_id UUID, venta_detalle_id UUID,
+                    moneda_costo CHAR(3), orden_id UUID, intervencion_id UUID, venta_detalle_id UUID,
                     compra_recepcion_detalle_id UUID, inventario_devolucion_id UUID,
                     motivo_ajuste TEXT, referencia VARCHAR(100), movimiento_relacionado_id UUID,
                     confirmado_por UUID, confirmado_en TIMESTAMPTZ, idempotencia VARCHAR(128) UNIQUE,
