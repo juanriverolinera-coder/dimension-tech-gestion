@@ -490,6 +490,8 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             tariffs = emptyList()
             budget = null
             partCatalog = null
+            partProductId = ""
+            partWarehouseId = ""
             partStock = null
             val branchScope = OfflineStore.scopeKey(context, selectedBranch)
             try {
@@ -535,7 +537,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
         }
     }
     LaunchedEffect(partProductId, partWarehouseId) {
-        if (partProductId.isNotBlank() && partWarehouseId.isNotBlank() && branchPermissions.contains("inventario.ver")) {
+        if (!offlineData && partProductId.isNotBlank() && partWarehouseId.isNotBlank() && branchPermissions.contains("inventario.ver")) {
             try { partStock = api.stock(partProductId, partWarehouseId) }
             catch (e: Exception) { error = e.message ?: "No se pudo consultar el stock del repuesto." }
         }
