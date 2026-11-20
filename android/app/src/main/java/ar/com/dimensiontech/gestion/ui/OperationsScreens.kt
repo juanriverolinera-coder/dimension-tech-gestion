@@ -444,6 +444,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
     var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
     var budget by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.BudgetDto?>(null) }
+    var budgetConsulted by remember { mutableStateOf(false) }
     var workType by remember { mutableStateOf("DIAGNOSTICO") }
     var description by remember { mutableStateOf("") }
     var assignedEmployees by remember { mutableStateOf(emptyMap<String, String>()) }
@@ -572,6 +573,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             controls = emptyList()
             reservations = emptyList()
             budget = null
+            budgetConsulted = false
             val branchScope = OfflineStore.scopeKey(context, selectedBranch)
             if (branchPermissions.contains("intervenciones.ver")) {
                 val resource = "workshop-interventions:$selectedOrder"
@@ -606,8 +608,14 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 }
             }
             if (allOrderDataLive && branchPermissions.contains("presupuestos.ver")) {
-                try { budget = api.currentBudget(selectedOrder) }
-                catch (e: Exception) { allOrderDataLive = false; error = e.message ?: "No se pudo actualizar el presupuesto." }
+                try {
+                    budget = api.currentBudget(selectedOrder)
+                    budgetConsulted = true
+                } catch (e: Exception) {
+                    budgetConsulted = false
+                    allOrderDataLive = false
+                    error = e.message ?: "No se pudo actualizar el presupuesto."
+                }
             }
             if (allOrderDataLive && branchPermissions.contains("inventario.ver")) {
                 try { reservations = api.reservationsForOrder(selectedOrder) }
@@ -629,7 +637,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     controls = api.qualityControls(selectedOrder)
                     offlineStore.putSnapshot(OfflineStore.scopeKey(context, selectedBranch), "workshop-quality-controls:$selectedOrder", Gson().toJson(controls))
                 }
-                if (branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
+                if (branchPermissions.contains("presupuestos.ver")) {
+                    budget = api.currentBudget(selectedOrder)
+                    budgetConsulted = true
+                }
                 if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
             } catch (e: Exception) { error = e.message }
         }
@@ -672,7 +683,8 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         controls = api.qualityControls(selectedOrder)
                         offlineStore.putSnapshot(branchScope, "workshop-quality-controls:$selectedOrder", Gson().toJson(controls))
                     } else controls = emptyList()
-                    budget = if (branchPermissions.contains("presupuestos.ver")) runCatching { api.currentBudget(selectedOrder) }.getOrNull() else null
+                    budget = if (branchPermissions.contains("presupuestos.ver")) api.currentBudget(selectedOrder) else null
+                    budgetConsulted = branchPermissions.contains("presupuestos.ver")
                     reservations = if (branchPermissions.contains("inventario.ver")) api.reservationsForOrder(selectedOrder) else emptyList()
                 } else {
                     interventions = emptyList()
@@ -784,7 +796,13 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                             OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(false)); message = "Presupuesto rechazado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Rechazar") }
                         }
                     }
-                } ?: Text("Todavía no hay presupuesto.", color = Color(0xFF718096))
+                } ?: Text(
+                    when {
+                        offlineData || !budgetConsulted -> "Presupuesto no consultado sin conexión."
+                        else -> "Todavía no hay presupuesto."
+                    },
+                    color = Color(0xFF718096)
+                )
             }
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("inventario.ver")) {
                 Text("Repuestos de la reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
