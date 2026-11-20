@@ -2,7 +2,6 @@ package ar.com.dimensiontech.gestion
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -150,7 +149,7 @@ class WorkshopOfflineFlowTest {
 
             selectCurrentDropdownOption("Seleccionar", "B-CACHED · EN_TALLER")
             composeRule.onNodeWithText("B-INTERVENTION-CACHED").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("A-INTERVENTION").assertDoesNotExist()
+            assertTrue("La intervención de la sucursal A no debe filtrarse en la sucursal B",\n                composeRule.onAllNodesWithText("A-INTERVENTION").fetchSemanticsNodes().isEmpty())
 
             // Explicit retry is the only transition back to live data.
             offline.set(false)
