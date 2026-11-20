@@ -36,18 +36,18 @@ public class InventoryController {
         return inventory.catalog(auth.authenticate(bearer(authorization)), branchId);
     }
 
-    @GetMapping("/stock")
-    public InventoryService.Stock stock(
-            @RequestHeader(value = "Authorization", required = false) String authorization,
-            @RequestParam UUID productId, @RequestParam UUID warehouseId) {
-        return inventory.getStock(auth.authenticate(bearer(authorization)), productId, warehouseId);
-    }
-
     @GetMapping("/orders/{orderId}/reservations")
     public java.util.List<InventoryService.ReservationSummary> reservationsForOrder(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable UUID orderId) {
         return inventory.reservationsForOrder(auth.authenticate(bearer(authorization)), orderId);
+    }
+
+    @GetMapping("/stock")
+    public InventoryService.Stock stock(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID productId, @RequestParam UUID warehouseId) {
+        return inventory.getStock(auth.authenticate(bearer(authorization)), productId, warehouseId);
     }
 
     @PostMapping("/reservations")
