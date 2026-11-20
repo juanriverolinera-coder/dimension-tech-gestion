@@ -86,7 +86,7 @@ data class QualityResultDto(
 data class MovementDto(val id: String, val productId: String, val warehouseId: String, val orderId: String?, val interventionId: String?, val quantity: Double, val direction: String, val idempotencyKey: String)
 data class InventoryReservationSummaryDto(
     val id: String, val productId: String, val warehouseId: String, val orderId: String,
-    val interventionId: String?, val quantity: Double, val consumedQuantity: Double, val remainingQuantity: Double,
+    val interventionId: String?, val quantity: Double, val consumedQuantity: Double, val remainingQuantity: Double, val releasedQuantity: Double,
     val state: String, val idempotencyKey: String
 )
 data class InventoryConsumeDto(val quantity: Double? = null, val idempotencyKey: String)
