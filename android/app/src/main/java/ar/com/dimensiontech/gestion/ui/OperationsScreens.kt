@@ -297,6 +297,11 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var selectedOrder by remember { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
     var reservations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryReservationSummaryDto>()) }
+    var partCatalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
+    var partProductId by remember { mutableStateOf("") }
+    var partWarehouseId by remember { mutableStateOf("") }
+    var partQuantity by remember { mutableStateOf("1") }
+    var partStock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
     var reservationReleaseReason by remember { mutableStateOf("") }
     var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
     var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
@@ -326,7 +331,18 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 orders = api.workshopOrders(selectedBranch)
                 if (branchPermissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch)
                 if (branchPermissions.contains("presupuestos.crear")) tariffs = api.tariffsForBranch(selectedBranch)
+                if (branchPermissions.contains("inventario.ver")) {
+                    partCatalog = api.inventoryCatalog(selectedBranch)
+                    partProductId = partCatalog?.products?.firstOrNull()?.id.orEmpty()
+                    partWarehouseId = partCatalog?.warehouses?.firstOrNull()?.id.orEmpty()
+                }
             } catch (e: Exception) { error = e.message ?: "No se pudieron cargar los datos del taller." }
+        }
+    }
+    LaunchedEffect(partProductId, partWarehouseId) {
+        if (partProductId.isNotBlank() && partWarehouseId.isNotBlank() && branchPermissions.contains("inventario.ver")) {
+            try { partStock = api.stock(partProductId, partWarehouseId) }
+            catch (e: Exception) { error = e.message ?: "No se pudo consultar el stock del repuesto." }
         }
     }
     LaunchedEffect(selectedOrder) {
@@ -440,7 +456,37 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 } ?: Text("Todavía no hay presupuesto.", color = Color(0xFF718096))
             }
             if (branchPermissions.contains("inventario.ver")) {
-                Text("Repuestos reservados para esta orden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+                Text("Repuestos de la reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+                partCatalog?.let { data ->
+                    DropdownField("Repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, partProductId) { partProductId = it }
+                    DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, partWarehouseId) { partWarehouseId = it }
+                    Field("Cantidad a reservar", partQuantity) { partQuantity = it }
+                    partStock?.let { Text("Disponible: ${it.available}", color = Color(0xFF52647B)) }
+                    if (branchPermissions.contains("inventario.reservar")) {
+                        Button(
+                            enabled = !busy && partProductId.isNotBlank() && partWarehouseId.isNotBlank() && (partQuantity.toDoubleOrNull() ?: 0.0) > 0,
+                            onClick = {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        api.reserveStock(
+                                            ar.com.dimensiontech.gestion.data.remote.InventoryReservationDto(
+                                                partProductId, partWarehouseId, selectedOrder, partQuantity.toDouble(),
+                                                null, java.util.UUID.randomUUID().toString()
+                                            )
+                                        )
+                                        message = "Repuesto reservado para esta orden."
+                                        reservations = api.reservationsForOrder(selectedOrder)
+                                        partStock = api.stock(partProductId, partWarehouseId)
+                                    } catch (e: Exception) { error = e.message ?: "No se pudo reservar el repuesto." }
+                                    finally { busy = false }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Reservar repuesto") }
+                    }
+                }
+                Text("Reservas registradas", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
                 if (reservations.isEmpty()) Text("No hay reservas de repuestos registradas.", color = Color(0xFF718096))
                 reservations.forEach { reservation ->
                     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium) {
