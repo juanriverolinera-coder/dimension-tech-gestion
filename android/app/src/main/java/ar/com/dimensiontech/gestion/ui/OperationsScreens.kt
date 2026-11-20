@@ -313,8 +313,11 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        try { branches = api.orderCatalog().branches; selectedBranch = branches.firstOrNull()?.id.orEmpty() }
-        catch (e: Exception) { error = e.message ?: "No se pudieron cargar las sucursales." }
+        try {
+            val candidates = api.orderCatalog().branches
+            branches = candidates.filter { branch -> authApi.permissions(branch.id).contains("intervenciones.ver") }
+            selectedBranch = branches.firstOrNull()?.id.orEmpty()
+        } catch (e: Exception) { error = e.message ?: "No se pudieron cargar las sucursales." }
     }
     LaunchedEffect(selectedBranch) {
         if (selectedBranch.isNotBlank()) {
@@ -345,7 +348,6 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             try {
                 if (branchPermissions.contains("intervenciones.ver")) {
                     interventions = api.interventionsForOrder(selectedOrder)
-                    periodsByIntervention = interventions.associate { it.id to api.workPeriods(it.id) }
                 }
                 if (branchPermissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
                 if (branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
@@ -383,6 +385,9 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     Column(Modifier.padding(12.dp)) {
                         Text("${item.type} · ${item.state}", style = MaterialTheme.typography.titleSmall)
                         Text(item.description, color = Color(0xFF718096))
+                        item.participants.filter { it.unassignedAt == null }.forEach { participant ->
+                            Text("Asignado: ${participant.firstName} ${participant.lastName} · ${participant.function}", color = Color(0xFF52647B), style = MaterialTheme.typography.bodySmall)
+                        }
                         item.workPeriods.forEachIndexed { index, period ->
                             Text(
                                 "Período ${index + 1}: ${period.firstName} ${period.lastName} · ${period.startedAt} → ${period.finishedAt ?: "en curso"}" +
@@ -395,7 +400,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         if (branchPermissions.contains("intervenciones.asignar")) {
                             DropdownField("Técnico", employees.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
                             OutlinedButton(enabled = !assignedEmployees[item.id].isNullOrBlank(), onClick = {
-                                scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado." } catch (e: Exception) { error = e.message } }
+                                scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado."; refresh() } catch (e: Exception) { error = e.message } }
                             }) { Text("Asignar técnico") }
                         }
                         if (branchPermissions.contains("intervenciones.trabajar")) {
@@ -498,7 +503,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                             }
                         }
                         if (branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
-                            Button(onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Finalizar control") }
+                            Button(
+                                enabled = !busy && control.results.none { it.mandatory && it.result == "PENDIENTE" },
+                                onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } }
+                            ) { Text("Finalizar control") }
                         }
                     }
                 }
