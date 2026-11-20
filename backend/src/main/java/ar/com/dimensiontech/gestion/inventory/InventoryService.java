@@ -66,7 +66,7 @@ public class InventoryService {
                 """, (rs, row) -> new ProductOption(rs.getObject("id", UUID.class),
                 rs.getString("sku"), rs.getString("nombre"), rs.getString("tipo_producto"),
                 rs.getString("unidad_medida"), rs.getBigDecimal("precio_venta_actual"),
-                rs.getString("moneda_precio_venta"), rs.getBigDecimal("stock_minimo")), branchId);
+                rs.getString("moneda_precio_venta"), rs.getBigDecimal("stock_minimo")));
         return new InventoryCatalog(branchId, warehouses, products);
     }
 
