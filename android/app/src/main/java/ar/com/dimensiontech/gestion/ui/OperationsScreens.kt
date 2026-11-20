@@ -289,7 +289,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
             }
             val draftJson = offlineStore.readDraft(branchScope, "order-intake")
             if (draftJson != null) {
-                runCatching { Gson().fromJson(draftJson, OrderIntakeDraft::class.java) }.getOrNull()?.let { draft ->
+                runCatching { Gson().fromJson(draftJson, OrderIntakeDraft::class.java) }.getOrNull()?.takeIf { it.branchId == branchId }?.let { draft ->
                     customerId = draft.customerId; equipmentId = draft.equipmentId; priority = draft.priority
                     fault = draft.fault; history = draft.history; accessories = draft.accessories
                     notes = draft.notes; lockDeclared = draft.lockDeclared
