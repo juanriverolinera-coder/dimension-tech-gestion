@@ -70,6 +70,13 @@ data class QualityResultDto(
     val testedBy: String?, val testedAt: String?
 )
 data class MovementDto(val id: String, val productId: String, val warehouseId: String, val orderId: String?, val quantity: Double, val direction: String, val idempotencyKey: String)
+data class WorkPeriodDto(val id: String, val employeeId: String, val startedAt: String, val finishedAt: String?, val reason: String?, val type: String)
+data class InventoryReservationSummaryDto(
+    val id: String, val productId: String, val warehouseId: String, val orderId: String,
+    val quantity: Double, val consumedQuantity: Double, val remainingQuantity: Double,
+    val state: String, val idempotencyKey: String
+)
+data class InventoryConsumeDto(val quantity: Double? = null, val idempotencyKey: String)
 data class RecordQualityResultDto(val result: String, val notes: String?)
 
 
@@ -130,6 +137,9 @@ interface OperationsApi {
     @GET("api/v1/interventions/{interventionId}")
     suspend fun intervention(@Path("interventionId") interventionId: String): InterventionDto
 
+    @GET("api/v1/interventions/{interventionId}/periods")
+    suspend fun workPeriods(@Path("interventionId") interventionId: String): List<WorkPeriodDto>
+
     @POST("api/v1/orders/{orderId}/quality-controls")
     suspend fun createQualityControl(@Path("orderId") orderId: String, @Body request: Map<String, String?>): QualityControlDto
 
@@ -182,8 +192,14 @@ interface OperationsApi {
     @POST("api/v1/inventory/adjustments")
     suspend fun adjustStock(@Body request: InventoryAdjustmentDto): MovementDto
 
+    @GET("api/v1/inventory/orders/{orderId}/reservations")
+    suspend fun reservationsForOrder(@Path("orderId") orderId: String): List<InventoryReservationSummaryDto>
+
     @POST("api/v1/inventory/reservations")
     suspend fun reserveStock(@Body request: InventoryReservationDto): InventoryReservationResultDto
+
+    @POST("api/v1/inventory/reservations/{reservationId}/consume")
+    suspend fun consumeReservation(@Path("reservationId") reservationId: String, @Body request: InventoryConsumeDto): MovementDto
 
     @POST("api/v1/inventory/reservations/{reservationId}/release")
     suspend fun releaseReservation(@Path("reservationId") reservationId: String, @Body request: InventoryReleaseDto)
