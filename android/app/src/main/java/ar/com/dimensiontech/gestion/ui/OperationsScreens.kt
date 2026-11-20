@@ -293,7 +293,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
     var selectedBranch by remember { mutableStateOf("") }
     var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
-    var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
+    var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto>()) }
     var selectedOrder by remember { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
     var periodsByIntervention by remember { mutableStateOf(emptyMap<String, List<ar.com.dimensiontech.gestion.data.remote.WorkPeriodDto>>()) }
@@ -320,7 +320,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
         if (selectedBranch.isNotBlank()) {
             try {
                 branchPermissions = authApi.permissions(selectedBranch)
-                orders = api.orders(selectedBranch)
+                orders = api.workshopOrders(selectedBranch)
                 if (branchPermissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch)
                 if (branchPermissions.contains("presupuestos.crear")) tariffs = api.tariffsForBranch(selectedBranch)
             } catch (e: Exception) { error = e.message ?: "No se pudieron cargar los datos del taller." }
