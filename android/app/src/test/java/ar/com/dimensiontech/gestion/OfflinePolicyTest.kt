@@ -1,0 +1,28 @@
+package ar.com.dimensiontech.gestion
+
+import ar.com.dimensiontech.gestion.data.offline.OfflinePolicy
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OfflinePolicyTest {
+    @Test
+    fun permitsOnlyReadOnlyOperationalSnapshots() {
+        assertTrue(OfflinePolicy.canCacheRead("customers"))
+        assertTrue(OfflinePolicy.canCacheRead("equipment"))
+        assertTrue(OfflinePolicy.canCacheRead("orders"))
+        assertFalse(OfflinePolicy.canCacheRead("stock"))
+        assertFalse(OfflinePolicy.canCacheRead("cash"))
+        assertFalse(OfflinePolicy.canCacheRead("payments"))
+        assertFalse(OfflinePolicy.canCacheRead("treasury"))
+    }
+
+    @Test
+    fun permitsOnlyReceptionDraftAndNeverFinancialOrStockCommands() {
+        assertTrue(OfflinePolicy.canSaveDraft("order-intake"))
+        assertFalse(OfflinePolicy.canSaveDraft("sale"))
+        assertFalse(OfflinePolicy.canSaveDraft("payment"))
+        assertFalse(OfflinePolicy.canSaveDraft("stock-adjustment"))
+        assertFalse(OfflinePolicy.canSaveDraft("reservation"))
+    }
+}
