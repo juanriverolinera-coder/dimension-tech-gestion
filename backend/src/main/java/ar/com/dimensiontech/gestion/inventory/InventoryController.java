@@ -30,6 +30,13 @@ public class InventoryController {
         return inventory.getStock(auth.authenticate(bearer(authorization)), productId, warehouseId);
     }
 
+    @GetMapping("/orders/{orderId}/reservations")
+    public java.util.List<InventoryService.ReservationSummary> reservationsForOrder(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId) {
+        return inventory.reservationsForOrder(auth.authenticate(bearer(authorization)), orderId);
+    }
+
     @PostMapping("/reservations")
     @ResponseStatus(HttpStatus.CREATED)
     public InventoryService.Reservation reserve(
