@@ -49,3 +49,15 @@ La selección de productos, clientes, proveedores y sucursales todavía requiere
 La pantalla inicial agrupa los módulos disponibles por seis puestos: Recepción, Taller técnico, Inventario y compras, Caja y ventas, Tesorería y Administración y supervisión. En teléfonos, el selector horizontal superior reemplaza la barra lateral de Web y el contenido principal permanece sobre fondo claro.
 
 La navegación muestra únicamente módulos incluidos en los permisos efectivos de la sesión. Esta presentación no concede permisos: cada operación continúa protegida y validada por el backend. Los módulos operativos existentes se reutilizan; este cambio no agrega endpoints ni simula datos.
+
+
+## Taller técnico Android y backend compartido
+
+- La cola de Taller consulta `/api/v1/branches/{branchId}/workshop/orders`, que exige `intervenciones.ver` en la sucursal seleccionada.
+- Las intervenciones, asignaciones, inicio, pausa y finalización se ejecutan mediante los endpoints del backend; Android no calcula transiciones ni tiempos.
+- Los períodos se leen desde `/api/v1/interventions/{interventionId}/periods`; son registros persistidos por el servidor.
+- Los permisos efectivos se vuelven a consultar por sucursal con `/api/v1/auth/me/permissions?branchId=...`. La selección del puesto no otorga permisos.
+- Calidad utiliza los controles y resultados del backend, que valida obligatoriedad, cierre y resultado general.
+- Taller consulta las reservas de repuestos vinculadas a la orden y puede consumir o liberar el remanente mediante Inventario. Cada operación conserva las claves de idempotencia y validaciones de stock del backend.
+- El catálogo de Inventario se obtiene por sucursal; la app no mantiene saldos locales ni replica reglas de reserva, consumo o liberación.
+- La entrega sigue siendo una operación del backend: no se habilita desde Android si faltan calidad aprobada, presupuesto autorizado, intervenciones finalizadas o quedan reservas activas.
