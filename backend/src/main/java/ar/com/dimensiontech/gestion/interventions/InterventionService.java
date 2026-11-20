@@ -146,6 +146,22 @@ public class InterventionService {
         return getInternal(interventionId);
     }
 
+    @Transactional(readOnly = true)
+    public List<WorkPeriod> periods(SessionUser actor, UUID interventionId) {
+        InterventionScope scope = loadIntervention(interventionId);
+        auth.requirePermission(actor, "intervenciones.ver", scope.branchId());
+        return jdbc.query("""
+                SELECT id, empleado_id, inicio_en, fin_en, motivo, tipo_periodo
+                  FROM dimension_tech.intervencion_periodos
+                 WHERE intervencion_id = ?
+                 ORDER BY inicio_en, id
+                """, (rs, row) -> new WorkPeriod(
+                rs.getObject("id", UUID.class), rs.getObject("empleado_id", UUID.class),
+                rs.getTimestamp("inicio_en").toInstant(),
+                rs.getTimestamp("fin_en") == null ? null : rs.getTimestamp("fin_en").toInstant(),
+                rs.getString("motivo"), rs.getString("tipo_periodo")), interventionId);
+    }
+
     private UUID requireAssignedEmployee(SessionUser actor, UUID interventionId) {
         List<UUID> employees = jdbc.query("""
                 SELECT u.empleado_id
@@ -229,4 +245,6 @@ public class InterventionService {
                                      Instant estimatedStart, Instant estimatedEnd) {}
     public record Intervention(UUID id, UUID orderId, String type, String description,
                                String state, String priority, Instant startedAt, Instant completedAt) {}
+    public record WorkPeriod(UUID id, UUID employeeId, Instant startedAt, Instant finishedAt,
+                              String reason, String type) {}
 }
