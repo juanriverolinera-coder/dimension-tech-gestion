@@ -357,7 +357,7 @@ public class InventoryService {
                 SELECT count(*) FROM dimension_tech.orden_intervenciones i
                   JOIN dimension_tech.ordenes o ON o.id = i.orden_id
                   JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
-                 WHERE i.id = ? AND i.orden_id = ? AND i.estado <> 'COMPLETADA' AND eo.es_final = false
+                 WHERE i.id = ? AND i.orden_id = ? AND i.estado NOT IN ('COMPLETADA', 'CANCELADA') AND eo.es_final = false
                 """, Integer.class, interventionId, orderId);
         if (count == null || count == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
