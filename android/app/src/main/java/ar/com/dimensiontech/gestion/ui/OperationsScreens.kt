@@ -460,6 +460,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             if (branchPermissions.contains("inventario.ver")) {
                 Text("Repuestos de la reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
                 partCatalog?.let { data ->
+                    DropdownField("Intervención", interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, partInterventionId) { partInterventionId = it }
                     DropdownField("Repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, partProductId) { partProductId = it }
                     DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, partWarehouseId) { partWarehouseId = it }
                     Field("Cantidad a reservar", partQuantity) { partQuantity = it }
@@ -494,6 +495,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium) {
                         Column(Modifier.padding(12.dp)) {
                             Text("Reserva ${reservation.id.take(8)} · ${reservation.state}", style = MaterialTheme.typography.titleSmall)
+                            Text("Intervención: ${interventions.firstOrNull { it.id == reservation.interventionId }?.description ?: "Reserva general de la orden"}", color = Color(0xFF52647B))
                             Text("Cantidad: ${reservation.quantity} · Consumida: ${reservation.consumedQuantity} · Pendiente: ${reservation.remainingQuantity}", color = Color(0xFF52647B))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0 && branchPermissions.contains("inventario.consumir")) {
