@@ -42,6 +42,10 @@ data class OrderDto(
     val statusId: String, val statusCode: String, val priority: String,
     val intakeChannel: String, val receivedAt: String, val promisedAt: String?, val notes: String?
 )
+data class WorkshopOrderDto(
+    val id: String, val number: String, val statusCode: String, val priority: String,
+    val receivedAt: String, val promisedAt: String?
+)
 data class CreateOrderDto(
     val branchId: String, val customerId: String, val equipmentId: String,
     val initialStatusId: String, val priority: String, val intakeChannel: String,
@@ -129,6 +133,9 @@ interface OperationsApi {
 
     @GET("api/v1/orders")
     suspend fun orders(@Query("branchId") branchId: String, @Query("limit") limit: Int = 100, @Query("status") status: String? = null): List<OrderDto>
+
+    @GET("api/v1/branches/{branchId}/workshop/orders")
+    suspend fun workshopOrders(@Path("branchId") branchId: String): List<WorkshopOrderDto>
 
     @POST("api/v1/orders")
     suspend fun createOrder(@Body request: CreateOrderDto): OrderDto
