@@ -416,6 +416,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     val context = LocalContext.current
     val offlineStore = remember { OfflineStore.get(context) }
     var offlineData by remember { mutableStateOf(false) }
+    var reconnecting by remember { mutableStateOf(false) }
     var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
     var selectedBranch by remember { mutableStateOf("") }
     var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
