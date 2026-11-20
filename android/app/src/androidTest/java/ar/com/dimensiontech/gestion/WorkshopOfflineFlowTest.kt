@@ -2,8 +2,10 @@ package ar.com.dimensiontech.gestion
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -44,6 +46,7 @@ class WorkshopOfflineFlowTest {
         tokenStore.save("offline-flow-token-$nonce", "offline-flow-account-$nonce")
 
         val offline = AtomicBoolean(false)
+        val reconnected = AtomicBoolean(false)
         val writeCalls = CopyOnWriteArrayList<String>()
         val api = proxy<OperationsApi> { method, args ->
             when (method) {
@@ -61,7 +64,8 @@ class WorkshopOfflineFlowTest {
                             id = if (branchId.contains("branch-a")) "order-a-$nonce" else "order-b-$nonce",
                             number = when {
                                 branchId.contains("branch-a") -> "A-CACHED"
-                                else -> "B-UPDATED"
+                                reconnected.get() -> "B-UPDATED"
+                                else -> "B-CACHED"
                             },
                             statusCode = "EN_TALLER",
                             priority = "NORMAL",
@@ -78,7 +82,9 @@ class WorkshopOfflineFlowTest {
                             id = "intervention-$nonce",
                             orderId = orderId,
                             type = "REPARACION",
-                            description = if (orderId.contains("order-b")) "B-INTERVENTION-CACHED" else "A-INTERVENTION",
+                            description = if (orderId.contains("order-b")) {
+                                if (reconnected.get()) "B-INTERVENTION-UPDATED" else "B-INTERVENTION-CACHED"
+                            } else "A-INTERVENTION",
                             state = "PENDIENTE",
                             priority = "NORMAL",
                             startedAt = null,
@@ -121,9 +127,9 @@ class WorkshopOfflineFlowTest {
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("Sucursal B").fetchSemanticsNodes().isNotEmpty()
             }
-            selectCurrentDropdownOption("Seleccionar", "B-UPDATED")
+            selectCurrentDropdownOption("Seleccionar", "B-CACHED")
             composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("B-UPDATED").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("B-CACHED").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("B-INTERVENTION-CACHED").fetchSemanticsNodes().isNotEmpty()
@@ -141,19 +147,20 @@ class WorkshopOfflineFlowTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
 
-            selectCurrentDropdownOption("Seleccionar", "B-UPDATED")
+            selectCurrentDropdownOption("Seleccionar", "B-CACHED")
             composeRule.onNodeWithText("B-INTERVENTION-CACHED").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("A-INTERVENTION").assertDoesNotExist()
 
             // Explicit retry is the only transition back to live data.
             offline.set(false)
+            reconnected.set(true)
             composeRule.onNodeWithText("Reintentar conexión y actualizar").performScrollTo().performClick()
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("Conexión restablecida. Datos actualizados desde el servidor.")
                     .fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithText("B-UPDATED").assertIsDisplayed()
-            composeRule.onNodeWithText("B-INTERVENTION-CACHED").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("B-INTERVENTION-UPDATED").performScrollTo().assertIsDisplayed()
             assertTrue("No se deben ejecutar escrituras al reconectar: $writeCalls", writeCalls.isEmpty())
         } finally {
             composeRule.setContent { }
