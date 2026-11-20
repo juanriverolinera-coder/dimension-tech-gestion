@@ -18,8 +18,8 @@ object OfflinePolicy {
 
     fun canCacheRead(resourceKey: String): Boolean =
         resourceKey in cacheableReads ||
-            resourceKey.startsWith("workshop-interventions:") ||
-            resourceKey.startsWith("workshop-quality-controls:")
+            resourceKey.startsWith("workshop-interventions:") && resourceKey.substringAfter(':').isNotBlank() ||
+            resourceKey.startsWith("workshop-quality-controls:") && resourceKey.substringAfter(':').isNotBlank()
     fun canSaveDraft(draftType: String): Boolean = draftType in allowedDrafts
 
     /** Only transport failures may use a snapshot; authorization and server errors must fail closed. */
