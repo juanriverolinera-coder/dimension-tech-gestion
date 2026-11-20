@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion
 
-import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import android.os.ParcelFileDescriptor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -8,30 +9,24 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import android.content.Context
-import ar.com.dimensiontech.gestion.data.remote.AuthApi
-import ar.com.dimensiontech.gestion.data.remote.BranchDto
-import ar.com.dimensiontech.gestion.data.remote.InterventionDto
-import ar.com.dimensiontech.gestion.data.remote.OperationsApi
-import ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto
-import ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto
+import ar.com.dimensiontech.gestion.data.remote.NetworkModule
 import ar.com.dimensiontech.gestion.data.session.TokenStore
 import ar.com.dimensiontech.gestion.ui.WorkshopScreen
+import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.IOException
-import java.lang.reflect.InvocationHandler
-import java.lang.reflect.Proxy
-import java.util.UUID
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class WorkshopOfflineFlowTest {
@@ -39,169 +34,132 @@ class WorkshopOfflineFlowTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun branchSwitchOfflineUsesIsolatedCacheThenReconnectsWithoutReplayingWrites() {
+    fun branchSwitchOfflineUsesPostgresSnapshotsThenRefreshesRealBackendWithoutReplayingWrites() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val nonce = UUID.randomUUID().toString()
         val tokenStore = TokenStore(context)
-        tokenStore.save("offline-flow-token-$nonce", "offline-flow-account-$nonce")
-
-        val offline = AtomicBoolean(false)
-        val reconnected = AtomicBoolean(false)
-        val writeCalls = CopyOnWriteArrayList<String>()
-        val api = proxy<OperationsApi> { method, args ->
-            when (method) {
-                "orderCatalog" -> OrderCatalogDto(
-                    listOf(
-                        BranchDto("branch-a-$nonce", "A", "Sucursal A", "America/Argentina/Buenos_Aires"),
-                        BranchDto("branch-b-$nonce", "B", "Sucursal B", "America/Argentina/Buenos_Aires")
-                    ), emptyList()
-                )
-                "workshopOrders" -> {
-                    if (offline.get()) throw IOException("Sin conexión simulada")
-                    val branchId = args[0] as String
-                    listOf(
-                        WorkshopOrderDto(
-                            id = if (branchId.contains("branch-a")) "order-a-$nonce" else "order-b-$nonce",
-                            number = when {
-                                branchId.contains("branch-a") -> "A-CACHED"
-                                reconnected.get() -> "B-UPDATED"
-                                else -> "B-CACHED"
-                            },
-                            statusCode = "EN_TALLER",
-                            priority = "NORMAL",
-                            receivedAt = "2026-11-20T10:00:00",
-                            promisedAt = null
-                        )
-                    )
-                }
-                "interventionsForOrder" -> {
-                    if (offline.get()) throw IOException("Sin conexión simulada")
-                    val orderId = args[0] as String
-                    listOf(
-                        InterventionDto(
-                            id = "intervention-$nonce",
-                            orderId = orderId,
-                            type = "REPARACION",
-                            description = if (orderId.contains("order-b")) {
-                                if (reconnected.get()) "B-INTERVENTION-UPDATED" else "B-INTERVENTION-CACHED"
-                            } else "A-INTERVENTION",
-                            state = "PENDIENTE",
-                            priority = "NORMAL",
-                            startedAt = null,
-                            completedAt = null
-                        )
-                    )
-                }
-                else -> {
-                    if (method in setOf(
-                            "createIntervention", "assignEmployee", "startIntervention",
-                            "pauseIntervention", "completeIntervention", "createBudget",
-                            "authorizeBudget", "reserveStock", "consumeReservation",
-                            "releaseReservation", "createQualityControl",
-                            "recordQualityResult", "finalizeQualityControl", "adjustStock"
-                        )) writeCalls += method
-                    emptyList<Any>()
-                }
-            }
-        }
-        val auth = proxy<AuthApi> { method, _ ->
-            if (method == "permissions") listOf("intervenciones.ver") else emptyList<Any>()
-        }
+        val http = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()
+        val fixture = postJson(http, "__test/offline-workshop/fixture", ByteArray(0))
+            .let { Gson().fromJson(it, FixtureResponse::class.java) }
+        tokenStore.save(fixture.accessToken, fixture.accountScope)
+        val api = NetworkModule.operationsApi(tokenStore)
+        val auth = NetworkModule.authApi(tokenStore)
+        val branches = runBlocking { api.orderCatalog().branches }
+        val branchAName = branches.single { it.id == fixture.branchA }.name
+        val branchBName = branches.single { it.id == fixture.branchB }.name
 
         try {
             composeRule.setContent {
-                MaterialTheme {
-                    WorkshopScreen(api, auth, listOf("intervenciones.ver")) {}
-                }
+                MaterialTheme { WorkshopScreen(api, auth, listOf("intervenciones.ver")) {} }
             }
 
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("Sucursal A").fetchSemanticsNodes().isNotEmpty()
+            // Warm both branch-specific snapshots from the real Spring Boot API/PostgreSQL.
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithText(branchAName).fetchSemanticsNodes().isNotEmpty()
             }
-            selectCurrentDropdownOption("Seleccionar", "A-CACHED · EN_TALLER")
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("A-CACHED · EN_TALLER").fetchSemanticsNodes().isNotEmpty()
+            selectCurrentDropdownOption("Seleccionar", fixture.orderANumber)
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithText(fixture.interventionADescription).fetchSemanticsNodes().isNotEmpty()
+            }
+            selectCurrentDropdownOption(branchAName, branchBName)
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithText(branchBName).fetchSemanticsNodes().isNotEmpty()
+            }
+            selectCurrentDropdownOption("Seleccionar", fixture.orderBNumber)
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithText(fixture.interventionBDescription).fetchSemanticsNodes().isNotEmpty()
+            }
+            selectCurrentDropdownOption(branchBName, branchAName)
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithText(fixture.orderANumber).fetchSemanticsNodes().isNotEmpty()
             }
 
-            selectCurrentDropdownOption("Sucursal A", "Sucursal B")
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("Sucursal B").fetchSemanticsNodes().isNotEmpty()
+            // Disable the emulator's network stack: no fake OperationsApi and no mocked responses.
+            shell("cmd connectivity airplane-mode enable")
+            composeRule.waitUntil(20_000) {
+                runCatching { runBlocking { api.workshopOrders(fixture.branchA) } }.isFailure
             }
-            selectCurrentDropdownOption("Seleccionar", "B-CACHED · EN_TALLER")
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("B-CACHED · EN_TALLER").fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("B-INTERVENTION-CACHED").fetchSemanticsNodes().isNotEmpty()
-            }
-
-            // Return to branch A while online, then disconnect and switch to branch B.
-            selectCurrentDropdownOption("Sucursal B", "Sucursal A")
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("Sucursal A").fetchSemanticsNodes().isNotEmpty()
-            }
-            offline.set(true)
-            selectCurrentDropdownOption("Sucursal A", "Sucursal B")
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithText("Modo sin conexión · cola, intervenciones y calidad son datos guardados de solo lectura; pueden estar desactualizados.")
+            selectCurrentDropdownOption(branchAName, branchBName)
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithText("Modo sin conexión", substring = true)
                     .fetchSemanticsNodes().isNotEmpty()
             }
+            selectCurrentDropdownOption("Seleccionar", fixture.orderBNumber)
+            composeRule.onNodeWithText(fixture.interventionBDescription).performScrollTo().assertIsDisplayed()
+            assertTrue(
+                "La intervención de sucursal A no debe filtrarse en sucursal B",
+                composeRule.onAllNodesWithText(fixture.interventionADescription).fetchSemanticsNodes().isEmpty()
+            )
+            assertTrue(
+                "No deben mostrarse controles de escritura mientras se usan snapshots offline",
+                composeRule.onAllNodesWithText("Crear intervención").fetchSemanticsNodes().isEmpty()
+            )
 
-            selectCurrentDropdownOption("Seleccionar", "B-CACHED · EN_TALLER")
-            composeRule.onNodeWithText("B-INTERVENTION-CACHED").performScrollTo().assertIsDisplayed()
-            assertTrue("La intervención de la sucursal A no debe filtrarse en la sucursal B",
-                composeRule.onAllNodesWithText("A-INTERVENTION").fetchSemanticsNodes().isEmpty())
-
-            // Explicit retry is the only transition back to live data.
-            offline.set(false)
-            reconnected.set(true)
-            composeRule.onNodeWithText("Reintentar conexión y actualizar").performScrollTo().performClick()
-            composeRule.waitUntil(10_000) {
+            // Restore connectivity, mutate the real PostgreSQL fixture, then request explicit refresh.
+            shell("cmd connectivity airplane-mode disable")
+            composeRule.waitUntil(30_000) {
+                runCatching { runBlocking { api.workshopOrders(fixture.branchB) } }.isSuccess
+            }
+            postJson(http, "__test/offline-workshop/fixture/${fixture.fixtureId}/refresh", ByteArray(0))
+            composeRule.onNodeWithText("Reintentar conexión y actualizar")
+                .performScrollTo().performClick()
+            composeRule.waitUntil(30_000) {
                 composeRule.onAllNodesWithText("Conexión restablecida. Datos actualizados desde el servidor.")
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithText("B-UPDATED · EN_TALLER").assertIsDisplayed()
-            composeRule.onNodeWithText("B-INTERVENTION-UPDATED").performScrollTo().assertIsDisplayed()
-            assertTrue("No se deben ejecutar escrituras al reconectar: $writeCalls", writeCalls.isEmpty())
+            composeRule.onNodeWithText(fixture.updatedOrderBNumber, substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText(fixture.updatedInterventionBDescription).performScrollTo().assertIsDisplayed()
+
+            // The backend still has exactly the original intervention: no offline command was replayed.
+            val persisted = runBlocking { api.interventionsForOrder(fixture.orderB) }
+            assertEquals(1, persisted.size)
+            assertEquals(fixture.updatedInterventionBDescription, persisted.single().description)
         } finally {
+            runCatching { shell("cmd connectivity airplane-mode disable") }
             composeRule.setContent { }
             tokenStore.clear()
         }
     }
 
     private fun selectCurrentDropdownOption(current: String, option: String) {
-        composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText(current).fetchSemanticsNodes()
-                .any { !it.config.contains(SemanticsProperties.Disabled) }
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText(current, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText(current).performClick()
-        composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText(option).fetchSemanticsNodes().isNotEmpty()
+        composeRule.onNodeWithText(current, substring = true).performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText(option, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText(option).performClick()
+        composeRule.onNodeWithText(option, substring = true).performClick()
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private inline fun <reified T> proxy(
-        crossinline answer: (String, Array<out Any?>) -> Any?
-    ): T {
-        val handler = InvocationHandler { _, method, rawArgs ->
-            val args = rawArgs ?: emptyArray()
-            if (method.name == "toString") return@InvocationHandler "OfflineFlowFake"
-            if (method.name == "hashCode") return@InvocationHandler System.identityHashCode(this)
-            if (method.name == "equals") return@InvocationHandler false
-            val continuation = args.lastOrNull() as? Continuation<Any?>
-            if (continuation == null) {
-                answer(method.name, args)
-            } else {
-                try {
-                    continuation.resumeWith(Result.success(answer(method.name, args.dropLast(1).toTypedArray())))
-                } catch (error: Throwable) {
-                    continuation.resumeWith(Result.failure(error))
-                }
-                COROUTINE_SUSPENDED
-            }
-        }
-        return Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java), handler) as T
+    private fun shell(command: String): String {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
     }
+
+    private fun postJson(client: OkHttpClient, path: String, body: ByteArray): String {
+        val request = Request.Builder()
+            .url(BuildConfig.API_BASE_URL + path)
+            .post(RequestBody.create(MediaType.parse("application/json"), body))
+            .build()
+        client.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "HTTP ${response.code()} en $path: ${response.body()?.string()}" }
+            return response.body()?.string().orEmpty()
+        }
+    }
+
+    private data class FixtureResponse(
+        val fixtureId: String,
+        val accessToken: String,
+        val accountScope: String,
+        val branchA: String,
+        val branchB: String,
+        val orderA: String,
+        val orderB: String,
+        val orderANumber: String,
+        val orderBNumber: String,
+        val interventionADescription: String,
+        val interventionBDescription: String,
+        val updatedOrderBNumber: String,
+        val updatedInterventionBDescription: String
+    )
 }
