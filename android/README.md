@@ -66,8 +66,9 @@ La navegación muestra únicamente módulos incluidos en los permisos efectivos 
 ## Modo offline esencial
 
 - Room conserva instantáneas de solo lectura de clientes, equipos, catálogos de recepción y órdenes por sucursal.
-- Cada payload se cifra con AES-GCM y una clave independiente protegida por Android Keystore. La clave de ámbito combina un hash SHA-256 de la sesión activa con la sucursal; no se guarda el token como clave ni se mezclan datos entre sesiones/sucursales.
-- Las instantáneas vencen a los siete días. WorkManager elimina periódicamente las instantáneas vencidas; nunca elimina borradores.
+- Cada payload se cifra con AES-GCM y una clave independiente protegida por Android Keystore. La clave de ámbito combina un hash SHA-256 de la cuenta autenticada con la sucursal; no se guarda el token ni el correo como clave y no se mezclan datos entre cuentas/sucursales.
+- Las instantáneas y el último conjunto de permisos vencen a las 24 horas. WorkManager elimina periódicamente las instantáneas vencidas; nunca elimina borradores.
+- Si la última consulta de permisos fue verificada hace menos de 24 horas, la sesión puede abrirse en modo consulta cuando no hay red. Si no existe ese dato vigente, el inicio de sesión permanece bloqueado.
 - Recepción permite guardar un único borrador local por cuenta/sucursal. El borrador no se envía ni se reintenta automáticamente.
 - Los consentimientos de diagnóstico y tratamiento de datos no se conservan en el borrador: deben confirmarse nuevamente al registrar la recepción online.
 - Al recuperar conexión, el usuario revisa el borrador y pulsa Confirmar recepción. Solo entonces se llama al backend, que vuelve a validar permisos, estados y reglas.
