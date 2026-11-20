@@ -24,6 +24,7 @@ class TokenStore(context: Context) {
             .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
             .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             .apply { if (accountScope.isNullOrBlank()) remove(KEY_SCOPE) else putString(KEY_SCOPE, stableHash(accountScope)) }
+            .apply()
     }
 
     @Synchronized
