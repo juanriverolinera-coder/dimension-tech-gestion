@@ -90,10 +90,14 @@ public class InventoryService {
                 """, (rs, row) -> {
                     BigDecimal quantity = rs.getBigDecimal("cantidad");
                     BigDecimal consumed = rs.getBigDecimal("consumida");
+                    String state = rs.getString("estado");
+                    BigDecimal unconsumed = quantity.subtract(consumed);
+                    BigDecimal pending = "activa".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO;
+                    BigDecimal released = "liberada".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO;
                     return new ReservationSummary(rs.getObject("id", UUID.class),
                             rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
                             rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), quantity, consumed,
-                            quantity.subtract(consumed), rs.getString("estado"), rs.getString("idempotencia"));
+                            pending, released, state, rs.getString("idempotencia"));
                 }, orderId);
     }
 
@@ -487,7 +491,7 @@ public class InventoryService {
     public record InventoryCatalog(UUID branchId, List<WarehouseOption> warehouses, List<ProductOption> products) {}
     public record ReservationSummary(UUID id, UUID productId, UUID warehouseId, UUID orderId,
                                       UUID interventionId, BigDecimal quantity, BigDecimal consumedQuantity,
-                                      BigDecimal remainingQuantity, String state, String idempotencyKey) {}
+                                      BigDecimal remainingQuantity, BigDecimal releasedQuantity, String state, String idempotencyKey) {}
     public record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
                         BigDecimal available, long version) {}
     public record ReserveCommand(UUID productId, UUID warehouseId, UUID orderId, UUID interventionId,
