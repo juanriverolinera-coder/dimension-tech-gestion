@@ -53,6 +53,7 @@ import ar.com.dimensiontech.gestion.data.remote.CreateOrderDto
 import ar.com.dimensiontech.gestion.data.remote.EquipmentDto
 import ar.com.dimensiontech.gestion.data.remote.OperationsApi
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 @Composable
 fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
@@ -410,6 +411,9 @@ private fun Notice(message: String?, error: String?) {
 @Composable
 fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val offlineStore = remember { OfflineStore.get(context) }
+    var offlineData by remember { mutableStateOf(false) }
     var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
     var selectedBranch by remember { mutableStateOf("") }
     var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
@@ -439,26 +443,90 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        try {
-            val candidates = api.orderCatalog().branches
-            branches = candidates.filter { branch -> authApi.permissions(branch.id).contains("intervenciones.ver") }
-            selectedBranch = branches.firstOrNull()?.id.orEmpty()
-        } catch (e: Exception) { error = e.message ?: "No se pudieron cargar las sucursales." }
+        val globalScope = OfflineStore.scopeKey(context)
+        val candidates = try {
+            api.orderCatalog().also { offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(it)) }.branches
+        } catch (e: IOException) {
+            offlineData = true
+            val cached = offlineStore.getSnapshot(globalScope, "order-catalog")
+            if (cached == null) {
+                error = e.message ?: "No se pudieron cargar las sucursales."
+                emptyList()
+            } else {
+                Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto::class.java).branches
+            }
+        } catch (e: Exception) {
+            error = e.message ?: "No se pudieron cargar las sucursales."
+            emptyList()
+        }
+        val authorized = candidates.mapNotNull { branch ->
+            val branchScope = OfflineStore.scopeKey(context, branch.id)
+            val granted = try {
+                authApi.permissions(branch.id).also {
+                    offlineStore.putSnapshot(branchScope, "session-permissions", Gson().toJson(it))
+                }
+            } catch (e: IOException) {
+                offlineData = true
+                offlineStore.getSnapshot(branchScope, "session-permissions")?.let {
+                    Gson().fromJson(it, Array<String>::class.java).toList()
+                } ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            branch.takeIf { granted.contains("intervenciones.ver") }
+        }
+        branches = authorized
+        selectedBranch = authorized.firstOrNull()?.id.orEmpty()
     }
     LaunchedEffect(selectedBranch) {
         if (selectedBranch.isNotBlank()) {
+            offlineData = false
+            branchPermissions = emptyList()
+            orders = emptyList()
+            interventions = emptyList()
+            controls = emptyList()
+            reservations = emptyList()
+            val branchScope = OfflineStore.scopeKey(context, selectedBranch)
             try {
-                branchPermissions = emptyList()
-                branchPermissions = authApi.permissions(selectedBranch)
-                orders = api.workshopOrders(selectedBranch)
-                if (branchPermissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch)
-                if (branchPermissions.contains("presupuestos.crear")) tariffs = api.tariffsForBranch(selectedBranch)
-                if (branchPermissions.contains("inventario.ver")) {
+                branchPermissions = authApi.permissions(selectedBranch).also {
+                    offlineStore.putSnapshot(branchScope, "session-permissions", Gson().toJson(it))
+                }
+            } catch (e: IOException) {
+                val cached = offlineStore.getSnapshot(branchScope, "session-permissions")
+                if (cached != null) {
+                    branchPermissions = Gson().fromJson(cached, Array<String>::class.java).toList()
+                    offlineData = true
+                } else error = e.message ?: "No se pudieron verificar los permisos de la sucursal."
+            } catch (e: Exception) {
+                error = e.message ?: "No se pudieron verificar los permisos de la sucursal."
+            }
+            if (branchPermissions.contains("intervenciones.ver")) {
+                try {
+                    orders = api.workshopOrders(selectedBranch)
+                    offlineStore.putSnapshot(branchScope, "workshop-orders", Gson().toJson(orders))
+                } catch (e: IOException) {
+                    val cached = offlineStore.getSnapshot(branchScope, "workshop-orders")
+                    if (cached != null) {
+                        orders = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto>::class.java).toList()
+                        offlineData = true
+                    } else error = e.message ?: "No se pudo consultar la cola del taller."
+                } catch (e: Exception) {
+                    error = e.message ?: "No se pudo consultar la cola del taller."
+                }
+            }
+            if (!offlineData && branchPermissions.contains("intervenciones.asignar")) {
+                runCatching { employees = api.employeesForBranch(selectedBranch) }
+            }
+            if (!offlineData && branchPermissions.contains("presupuestos.crear")) {
+                runCatching { tariffs = api.tariffsForBranch(selectedBranch) }
+            }
+            if (!offlineData && branchPermissions.contains("inventario.ver")) {
+                runCatching {
                     partCatalog = api.inventoryCatalog(selectedBranch)
                     partProductId = partCatalog?.products?.firstOrNull()?.id.orEmpty()
                     partWarehouseId = partCatalog?.warehouses?.firstOrNull()?.id.orEmpty()
                 }
-            } catch (e: Exception) { error = e.message ?: "No se pudieron cargar los datos del taller." }
+            }
         }
     }
     LaunchedEffect(partProductId, partWarehouseId) {
@@ -467,16 +535,41 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             catch (e: Exception) { error = e.message ?: "No se pudo consultar el stock del repuesto." }
         }
     }
-    LaunchedEffect(selectedOrder) {
-        if (selectedOrder.isNotBlank()) {
-            try {
-                if (branchPermissions.contains("intervenciones.ver")) {
+    LaunchedEffect(selectedOrder, selectedBranch, branchPermissions) {
+        if (selectedOrder.isNotBlank() && selectedBranch.isNotBlank()) {
+            val branchScope = OfflineStore.scopeKey(context, selectedBranch)
+            if (branchPermissions.contains("intervenciones.ver")) {
+                val resource = "workshop-interventions:$selectedOrder"
+                try {
                     interventions = api.interventionsForOrder(selectedOrder)
+                    offlineStore.putSnapshot(branchScope, resource, Gson().toJson(interventions))
+                } catch (e: IOException) {
+                    val cached = offlineStore.getSnapshot(branchScope, resource)
+                    if (cached != null) {
+                        interventions = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.InterventionDto>::class.java).toList()
+                        offlineData = true
+                    } else error = e.message ?: "No se pudieron consultar las intervenciones."
+                } catch (e: Exception) {
+                    error = e.message ?: "No se pudieron consultar las intervenciones."
                 }
-                if (branchPermissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
-                if (branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
-                if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
-            } catch (e: Exception) { error = e.message ?: "No se pudo cargar el seguimiento de la orden." }
+            }
+            if (branchPermissions.contains("calidad.ver")) {
+                val resource = "workshop-quality-controls:$selectedOrder"
+                try {
+                    controls = api.qualityControls(selectedOrder)
+                    offlineStore.putSnapshot(branchScope, resource, Gson().toJson(controls))
+                } catch (e: IOException) {
+                    val cached = offlineStore.getSnapshot(branchScope, resource)
+                    if (cached != null) {
+                        controls = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>::class.java).toList()
+                        offlineData = true
+                    } else error = e.message ?: "No se pudieron consultar los controles de calidad."
+                } catch (e: Exception) {
+                    error = e.message ?: "No se pudieron consultar los controles de calidad."
+                }
+            }
+            if (!offlineData && branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
+            if (!offlineData && branchPermissions.contains("inventario.ver")) reservations = runCatching { api.reservationsForOrder(selectedOrder) }.getOrDefault(emptyList())
         }
     }
     val tariff = tariffs.firstOrNull { it.defaultTariff && it.currentVersion != null } ?: tariffs.firstOrNull { it.currentVersion != null }
@@ -486,8 +579,12 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             try {
                 if (branchPermissions.contains("intervenciones.ver")) {
                     interventions = api.interventionsForOrder(selectedOrder)
+                    offlineStore.putSnapshot(OfflineStore.scopeKey(context, selectedBranch), "workshop-interventions:$selectedOrder", Gson().toJson(interventions))
                 }
-                if (branchPermissions.contains("calidad.ver")) controls = api.qualityControls(selectedOrder)
+                if (branchPermissions.contains("calidad.ver")) {
+                    controls = api.qualityControls(selectedOrder)
+                    offlineStore.putSnapshot(OfflineStore.scopeKey(context, selectedBranch), "workshop-quality-controls:$selectedOrder", Gson().toJson(controls))
+                }
                 if (branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
                 if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
             } catch (e: Exception) { error = e.message }
@@ -499,10 +596,11 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch) { selectedBranch = it; selectedOrder = ""; partInterventionId = "" }
+        if (offlineData) Text("Modo sin conexión · cola, intervenciones y calidad son datos guardados de solo lectura; pueden estar desactualizados.", color = Color(0xFF9A6700), modifier = Modifier.padding(top = 8.dp))
         DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder) { selectedOrder = it; partInterventionId = "" }
         if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
         if (selectedOrder.isNotBlank()) {
-            if (branchPermissions.contains("intervenciones.crear")) {
+            if (!offlineData && branchPermissions.contains("intervenciones.crear")) {
                 Text("Nueva intervención", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 DropdownField("Tipo", listOf("DIAGNOSTICO" to "Diagnóstico", "REPARACION" to "Reparación", "MICROELECTRONICA" to "Microelectrónica", "PRUEBAS" to "Pruebas"), workType) { workType = it }
                 Field("Descripción del trabajo", description) { description = it }
@@ -535,13 +633,13 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         }
-                        if (branchPermissions.contains("intervenciones.asignar")) {
+                        if (!offlineData && branchPermissions.contains("intervenciones.asignar")) {
                             DropdownField("Técnico", employees.filterNot { employee -> item.participants.any { it.employeeId == employee.id && it.unassignedAt == null } }.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
                             OutlinedButton(enabled = !assignedEmployees[item.id].isNullOrBlank(), onClick = {
                                 scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado."; refresh() } catch (e: Exception) { error = e.message } }
                             }) { Text("Asignar técnico") }
                         }
-                        if (branchPermissions.contains("intervenciones.trabajar")) {
+                        if (!offlineData && branchPermissions.contains("intervenciones.trabajar")) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(enabled = item.state == "PENDIENTE" || item.state == "PAUSADA", onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar / reanudar") }
                                 OutlinedButton(enabled = item.state == "EN_CURSO", onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
@@ -551,7 +649,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     }
                 }
             }
-            if (branchPermissions.contains("presupuestos.crear")) {
+            if (!offlineData && branchPermissions.contains("presupuestos.crear")) {
                 Text("Presupuesto de mano de obra", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 Text(tariff?.let { "${it.name} · ${it.currentVersion?.currency}" } ?: "No hay tarifa vigente.", color = Color(0xFF718096))
                 DropdownField("Trabajo tarifado", tariffDetails.map { it.id to "${it.workCode} · ${it.description} · ${it.amount}" }, tariffDetailId) { tariffDetailId = it }
@@ -569,7 +667,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 Text("Presupuesto vigente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                 budget?.let { current ->
                     Text("${current.number} · ${current.status} · ${current.total} ${current.currency}")
-                    if (branchPermissions.contains("presupuestos.autorizar") && current.status != "AUTORIZADO" && current.status != "RECHAZADO") {
+                    if (!offlineData && branchPermissions.contains("presupuestos.autorizar") && current.status != "AUTORIZADO" && current.status != "RECHAZADO") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(true)); message = "Presupuesto autorizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Autorizar") }
                             OutlinedButton(onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(false)); message = "Presupuesto rechazado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Rechazar") }
@@ -577,7 +675,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     }
                 } ?: Text("Todavía no hay presupuesto.", color = Color(0xFF718096))
             }
-            if (branchPermissions.contains("inventario.ver")) {
+            if (!offlineData && branchPermissions.contains("inventario.ver")) {
                 Text("Repuestos de la reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
                 partCatalog?.let { data ->
                     DropdownField("Intervención", interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, partInterventionId) { partInterventionId = it }
@@ -655,7 +753,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             if (branchPermissions.contains("inventario.liberar") && reservations.any { it.state.equals("activa", true) }) {
                 Field("Motivo para liberar el repuesto", reservationReleaseReason) { reservationReleaseReason = it }
             }
-            if (branchPermissions.contains("calidad.crear")) {
+            if (!offlineData && branchPermissions.contains("calidad.crear")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 Button(enabled = !busy && controls.none { it.finishedAt == null }, onClick = {
                     scope.launch { try { api.createQualityControl(selectedOrder, mapOf("interventionId" to null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
@@ -667,14 +765,14 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         Text("${control.type} · ${control.result}", style = MaterialTheme.typography.titleSmall)
                         control.results.forEach { test ->
                             Text("${test.name} · ${test.result}${if (test.mandatory) " *" else ""}")
-                            if (branchPermissions.contains("calidad.registrar") && control.finishedAt == null) {
+                            if (!offlineData && branchPermissions.contains("calidad.registrar") && control.finishedAt == null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     OutlinedButton(enabled = !busy, onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
                                     OutlinedButton(enabled = !busy, onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
                                 }
                             }
                         }
-                        if (branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
+                        if (!offlineData && branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
                             Button(
                                 enabled = !busy && control.results.none { it.mandatory && it.result == "PENDIENTE" },
                                 onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } } }
