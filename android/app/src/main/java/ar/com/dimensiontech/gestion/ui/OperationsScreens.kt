@@ -63,7 +63,6 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     val offlineStore = remember { OfflineStore.get(context) }
     val offlineScope = remember { OfflineStore.scopeKey(context) }
     var offlineData by remember { mutableStateOf(false) }
-    var reconnecting by remember { mutableStateOf(false) }
     var rows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
     var first by remember { mutableStateOf("") }
     var last by remember { mutableStateOf("") }
