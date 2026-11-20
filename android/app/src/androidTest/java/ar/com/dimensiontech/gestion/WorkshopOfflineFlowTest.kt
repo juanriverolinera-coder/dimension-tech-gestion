@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
 import ar.com.dimensiontech.gestion.data.remote.AuthApi
@@ -169,7 +170,14 @@ class WorkshopOfflineFlowTest {
     }
 
     private fun selectCurrentDropdownOption(current: String, option: String) {
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText(current).fetchSemanticsNodes()
+                .any { !it.config.contains(SemanticsProperties.Disabled) }
+        }
         composeRule.onNodeWithText(current).performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText(option).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText(option).performClick()
     }
 
