@@ -621,7 +621,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
             Text("Inventario", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        DropdownField("Sucursal", branches.map { it.id to it.name }, branchId) { branchId = it }
+        DropdownField("Sucursal", branches.map { it.id to it.name }, branchId) { branchId = it; orderId = ""; interventionId = "" }
         catalog?.let { data ->
             DropdownField("Producto / repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, productId) { productId = it }
             DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, warehouseId) { warehouseId = it }
@@ -650,6 +650,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         if (branchPermissions.contains("inventario.reservar") && branchPermissions.contains("ordenes.ver")) {
             Text("Reserva para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
             DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it; interventionId = "" }
+            if (!branchPermissions.contains("intervenciones.ver")) Text("Necesitás permiso para consultar intervenciones y asignar el repuesto a una tarea concreta.", color = Color(0xFF718096))
             DropdownField("Intervención", interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, interventionId) { interventionId = it }
             Field("Cantidad a reservar", quantity) { quantity = it }
             Button(enabled = !busy && orderId.isNotBlank() && interventionId.isNotBlank() && productId.isNotBlank() && warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
