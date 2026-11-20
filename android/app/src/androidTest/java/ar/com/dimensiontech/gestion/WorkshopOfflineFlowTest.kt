@@ -148,7 +148,7 @@ class WorkshopOfflineFlowTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
 
-            selectCurrentDropdownOption("Seleccionar", "B-CACHED")
+            selectCurrentDropdownOption("Seleccionar", "B-CACHED · EN_TALLER")
             composeRule.onNodeWithText("B-INTERVENTION-CACHED").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("A-INTERVENTION").assertDoesNotExist()
 
