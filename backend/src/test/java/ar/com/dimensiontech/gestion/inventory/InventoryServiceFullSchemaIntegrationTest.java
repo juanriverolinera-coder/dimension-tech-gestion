@@ -41,6 +41,10 @@ class InventoryServiceFullSchemaIntegrationTest {
             Fixture f = seed(jdbc);
             AuthService.SessionUser actor = new AuthService.SessionUser(
                     UUID.randomUUID(), f.userId(), "inventory-ci@example.invalid", false);
+            assertTrue(inventory.branches(actor).stream().anyMatch(branch -> branch.id().equals(f.branchId())));
+            InventoryService.InventoryCatalog catalog = inventory.catalog(actor, f.branchId());
+            assertTrue(catalog.products().stream().anyMatch(product -> product.id().equals(f.productId())));
+            assertTrue(catalog.warehouses().stream().anyMatch(warehouse -> warehouse.id().equals(f.warehouseId())));
 
             InventoryService.ReserveCommand reserveCommand = new InventoryService.ReserveCommand(
                     f.productId(), f.warehouseId(), f.orderId(), new BigDecimal("3.0000"),
@@ -286,8 +290,8 @@ class InventoryServiceFullSchemaIntegrationTest {
                 VALUES (?, ?, ?, 5, 0, 0, 5, now(), 1)
                 """, stock, product, warehouse);
 
-        return new Fixture(tag, user, order, product, warehouse);
+        return new Fixture(tag, user, branch, order, product, warehouse);
     }
 
-    private record Fixture(String tag, UUID userId, UUID orderId, UUID productId, UUID warehouseId) {}
+    private record Fixture(String tag, UUID userId, UUID branchId, UUID orderId, UUID productId, UUID warehouseId) {}
 }
