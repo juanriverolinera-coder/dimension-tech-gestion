@@ -301,6 +301,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var partProductId by remember { mutableStateOf("") }
     var partWarehouseId by remember { mutableStateOf("") }
     var partQuantity by remember { mutableStateOf("1") }
+    var partInterventionId by remember { mutableStateOf("") }
     var partStock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
     var reservationReleaseReason by remember { mutableStateOf("") }
     var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
@@ -465,7 +466,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     partStock?.let { Text("Disponible: ${it.available}", color = Color(0xFF52647B)) }
                     if (branchPermissions.contains("inventario.reservar")) {
                         Button(
-                            enabled = !busy && partProductId.isNotBlank() && partWarehouseId.isNotBlank() && (partQuantity.toDoubleOrNull() ?: 0.0) > 0,
+                            enabled = !busy && partProductId.isNotBlank() && partWarehouseId.isNotBlank() && partInterventionId.isNotBlank() && (partQuantity.toDoubleOrNull() ?: 0.0) > 0,
                             onClick = {
                                 busy = true
                                 scope.launch {
@@ -473,10 +474,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                         api.reserveStock(
                                             ar.com.dimensiontech.gestion.data.remote.InventoryReservationDto(
                                                 partProductId, partWarehouseId, selectedOrder, partQuantity.toDouble(),
-                                                null, java.util.UUID.randomUUID().toString()
+                                                null, java.util.UUID.randomUUID().toString(), partInterventionId
                                             )
                                         )
-                                        message = "Repuesto reservado para esta orden."
+                                        message = "Repuesto reservado para la intervención seleccionada."
                                         reservations = api.reservationsForOrder(selectedOrder)
                                         partStock = api.stock(partProductId, partWarehouseId)
                                     } catch (e: Exception) { error = e.message ?: "No se pudo reservar el repuesto." }
