@@ -482,7 +482,9 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     }
     LaunchedEffect(selectedBranch) {
         if (selectedBranch.isNotBlank()) {
-            offlineData = false
+            // Fail closed during branch changes; only a complete live reload re-enables writes.
+            offlineData = true
+            var allBranchDataLive = true
             branchPermissions = emptyList()
             orders = emptyList()
             interventions = emptyList()
@@ -501,12 +503,14 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     offlineStore.putSnapshot(branchScope, "session-permissions", Gson().toJson(it))
                 }
             } catch (e: IOException) {
+                allBranchDataLive = false
                 val cached = offlineStore.getSnapshot(branchScope, "session-permissions")
                 if (cached != null) {
                     branchPermissions = Gson().fromJson(cached, Array<String>::class.java).toList()
                     offlineData = true
                 } else error = e.message ?: "No se pudieron verificar los permisos de la sucursal."
             } catch (e: Exception) {
+                allBranchDataLive = false
                 error = e.message ?: "No se pudieron verificar los permisos de la sucursal."
             }
             if (branchPermissions.contains("intervenciones.ver")) {
@@ -514,28 +518,33 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     orders = api.workshopOrders(selectedBranch)
                     offlineStore.putSnapshot(branchScope, "workshop-orders", Gson().toJson(orders))
                 } catch (e: IOException) {
+                    allBranchDataLive = false
                     val cached = offlineStore.getSnapshot(branchScope, "workshop-orders")
                     if (cached != null) {
                         orders = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto>::class.java).toList()
                         offlineData = true
                     } else error = e.message ?: "No se pudo consultar la cola del taller."
                 } catch (e: Exception) {
+                    allBranchDataLive = false
                     error = e.message ?: "No se pudo consultar la cola del taller."
                 }
             }
-            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.asignar")) {
-                runCatching { employees = api.employeesForBranch(selectedBranch) }
+            if (branchPermissions.contains("intervenciones.asignar")) {
+                try { employees = api.employeesForBranch(selectedBranch) }
+                catch (e: Exception) { allBranchDataLive = false; error = e.message ?: "No se pudieron cargar los técnicos." }
             }
-            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("presupuestos.crear")) {
-                runCatching { tariffs = api.tariffsForBranch(selectedBranch) }
+            if (branchPermissions.contains("presupuestos.crear")) {
+                try { tariffs = api.tariffsForBranch(selectedBranch) }
+                catch (e: Exception) { allBranchDataLive = false; error = e.message ?: "No se pudieron cargar las tarifas." }
             }
-            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("inventario.ver")) {
-                runCatching {
+            if (branchPermissions.contains("inventario.ver")) {
+                try {
                     partCatalog = api.inventoryCatalog(selectedBranch)
                     partProductId = partCatalog?.products?.firstOrNull()?.id.orEmpty()
                     partWarehouseId = partCatalog?.warehouses?.firstOrNull()?.id.orEmpty()
-                }
+                } catch (e: Exception) { allBranchDataLive = false; error = e.message ?: "No se pudo cargar el catálogo de repuestos." }
             }
+            if (allBranchDataLive) offlineData = false
         }
     }
     LaunchedEffect(partProductId, partWarehouseId) {
