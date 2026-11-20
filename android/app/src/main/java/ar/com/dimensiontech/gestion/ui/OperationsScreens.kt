@@ -80,12 +80,14 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
             rows = api.customers()
             offlineStore.putSnapshot(offlineScope, "customers", Gson().toJson(rows))
             offlineData = false
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             val cached = offlineStore.getSnapshot(offlineScope, "customers")
             if (cached != null) {
                 rows = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.CustomerDto>::class.java).toList()
                 offlineData = true
             } else error = e.message ?: "No se pudieron cargar los clientes."
+        } catch (e: Exception) {
+            error = e.message ?: "No se pudieron cargar los clientes."
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
@@ -157,19 +159,22 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
         try {
             catalog = api.equipmentCatalog()
             offlineStore.putSnapshot(offlineScope, "equipment-catalog", Gson().toJson(catalog))
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             val cached = offlineStore.getSnapshot(offlineScope, "equipment-catalog")
-            if (cached != null) catalog = Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.EquipmentCatalogDto::class.java)
+            if (cached != null) { catalog = Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.EquipmentCatalogDto::class.java); offlineData = true }
             else error = e.message ?: "No se pudo cargar el catálogo de equipos."
-            offlineData = true
+        } catch (e: Exception) {
+            error = e.message ?: "No se pudo cargar el catálogo de equipos."
         }
         try {
             rows = api.equipment()
             offlineStore.putSnapshot(offlineScope, "equipment", Gson().toJson(rows))
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             val cached = offlineStore.getSnapshot(offlineScope, "equipment")
             if (cached != null) { rows = Gson().fromJson(cached, Array<EquipmentDto>::class.java).toList(); offlineData = true }
             else if (error == null) error = e.message ?: "No se pudieron cargar los equipos."
+        } catch (e: Exception) {
+            if (error == null) error = e.message ?: "No se pudieron cargar los equipos."
         }
     }
     val selectedModels = catalog?.models?.filter { it.brandId == brandId } ?: emptyList()
@@ -252,30 +257,32 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
             branches = catalog.branches
             statuses = catalog.statuses
             offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(catalog))
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             val cached = offlineStore.getSnapshot(globalScope, "order-catalog")
             if (cached != null) {
                 val catalog = Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto::class.java)
                 branches = catalog.branches; statuses = catalog.statuses; offlineData = true
             } else error = e.message ?: "No se pudo cargar el catálogo de recepción."
+        } catch (e: Exception) {
+            error = e.message ?: "No se pudo cargar el catálogo de recepción."
         }
         if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver")) {
             try { customers = api.customers(); offlineStore.putSnapshot(globalScope, "customers", Gson().toJson(customers)) }
-            catch (_: Exception) {
+            catch (e: IOException) {
                 offlineStore.getSnapshot(globalScope, "customers")?.let {
                     customers = Gson().fromJson(it, Array<ar.com.dimensiontech.gestion.data.remote.CustomerDto>::class.java).toList()
                     offlineData = true
                 }
-            }
+            } catch (e: Exception) { if (error == null) error = e.message ?: "No se pudieron consultar los clientes." }
         }
         if (permissions.contains("ordenes.crear") && permissions.contains("equipos.ver")) {
             try { equipment = api.equipment(); offlineStore.putSnapshot(globalScope, "equipment", Gson().toJson(equipment)) }
-            catch (_: Exception) {
+            catch (e: IOException) {
                 offlineStore.getSnapshot(globalScope, "equipment")?.let {
                     equipment = Gson().fromJson(it, Array<EquipmentDto>::class.java).toList()
                     offlineData = true
                 }
-            }
+            } catch (e: Exception) { if (error == null) error = e.message ?: "No se pudieron consultar los equipos." }
         }
         branchId = branches.firstOrNull()?.id.orEmpty()
     }
@@ -285,10 +292,12 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
             try {
                 orders = api.orders(branchId)
                 offlineStore.putSnapshot(branchScope, "orders", Gson().toJson(orders))
-            } catch (e: Exception) {
+            } catch (e: IOException) {
                 val cached = offlineStore.getSnapshot(branchScope, "orders")
                 if (cached != null) { orders = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.OrderDto>::class.java).toList(); offlineData = true }
                 else error = e.message ?: "No se pudieron consultar las órdenes."
+            } catch (e: Exception) {
+                error = e.message ?: "No se pudieron consultar las órdenes."
             }
             val draftJson = offlineStore.readDraft(branchScope, "order-intake")
             if (draftJson != null) {
