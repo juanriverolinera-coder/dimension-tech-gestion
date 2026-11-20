@@ -15,7 +15,6 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import ar.com.dimensiontech.gestion.data.session.TokenStore
 import java.security.KeyStore
-import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -187,11 +186,11 @@ class OfflineStore private constructor(context: Context) {
     }
 
     companion object {
-        private const val SNAPSHOT_TTL_MILLIS = 7L * 24 * 60 * 60 * 1000
+        private const val SNAPSHOT_TTL_MILLIS = 24L * 60 * 60 * 1000
 
         fun get(context: Context): OfflineStore = OfflineStore(context.applicationContext)
 
-        /** User scope is a one-way digest of the active token; branch data is additionally isolated. */
+        /** User scope is a one-way digest of the authenticated account; branch data is additionally isolated. */
         fun scopeKey(context: Context, branchId: String = "global"): String {
             val identity = TokenStore(context.applicationContext).scopeIdentity() ?: return "signed-out:$branchId"
             return "$identity:$branchId"
