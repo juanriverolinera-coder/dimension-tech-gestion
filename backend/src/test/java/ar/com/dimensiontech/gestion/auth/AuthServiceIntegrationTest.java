@@ -1778,6 +1778,12 @@ class AuthServiceIntegrationTest {
                      estado_orden_id, prioridad, canal_ingreso, fecha_recepcion, creado_por, creado_en, actualizado_en)
                 VALUES (?, 'OT-STOCK-1', 1, 2026, ?, ?, ?, ?, 'NORMAL', 'MOSTRADOR', now(), ?, now(), now())
                 """, order, branch, customer, equipmentId, status, adminUser);
+        UUID repairIntervention = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.orden_intervenciones
+                    (id, orden_id, tipo_intervencion, descripcion, estado, prioridad, creado_por, creado_en)
+                VALUES (?, ?, 'REPARACION', 'Reparación de prueba', 'EN_CURSO', 'NORMAL', ?, now())
+                """, repairIntervention, order, adminUser);
 
         String[] codes = {"inventario.ver", "inventario.reservar", "inventario.consumir", "inventario.liberar", "inventario.ajustar"};
         for (String code : codes) {
@@ -1789,7 +1795,7 @@ class AuthServiceIntegrationTest {
         }
 
         var command = new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
-                product, warehouse, order, java.math.BigDecimal.valueOf(4), null, "reserve-001");
+                product, warehouse, order, repairIntervention, java.math.BigDecimal.valueOf(4), null, "reserve-001");
         var reservation = inventory.reserve(adminSession, command);
         var repeated = inventory.reserve(adminSession, command);
         assertEquals(reservation.id(), repeated.id());
@@ -1806,14 +1812,14 @@ class AuthServiceIntegrationTest {
 
         var secondReservation = inventory.reserve(adminSession,
                 new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
-                        product, warehouse, order, java.math.BigDecimal.ONE, null, "reserve-duplicate-check"));
+                        product, warehouse, order, repairIntervention, java.math.BigDecimal.ONE, null, "reserve-duplicate-check"));
         assertThrows(ResponseStatusException.class,
                 () -> inventory.consumeReservation(adminSession, secondReservation.id(), "consume-001"));
         inventory.releaseReservation(adminSession, secondReservation.id(), "Prueba de idempotencia");
 
         var releaseReservation = inventory.reserve(adminSession,
                 new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
-                        product, warehouse, order, java.math.BigDecimal.valueOf(2), null, "reserve-002"));
+                        product, warehouse, order, repairIntervention, java.math.BigDecimal.valueOf(2), null, "reserve-002"));
         inventory.releaseReservation(adminSession, releaseReservation.id(), "No se utilizó");
         assertEquals(new java.math.BigDecimal("6.0000"), inventory.getStock(adminSession, product, warehouse).available());
 
