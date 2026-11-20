@@ -47,6 +47,7 @@ import ar.com.dimensiontech.gestion.ui.InventoryScreen
 import ar.com.dimensiontech.gestion.ui.FinanceScreen
 import ar.com.dimensiontech.gestion.data.repository.AuthRepository
 import ar.com.dimensiontech.gestion.data.session.TokenStore
+import ar.com.dimensiontech.gestion.data.offline.OfflineMaintenanceScheduler
 import ar.com.dimensiontech.gestion.ui.AuthUiState
 import ar.com.dimensiontech.gestion.ui.AuthViewModel
 
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OfflineMaintenanceScheduler.schedule(applicationContext)
         val tokenStore = TokenStore(applicationContext)
         authViewModel = AuthViewModel(AuthRepository(NetworkModule.authApi(tokenStore), tokenStore))
         setContent {
