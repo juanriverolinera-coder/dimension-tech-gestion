@@ -580,6 +580,8 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     var stock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
     var orderId by remember { mutableStateOf("") }
+    var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
+    var interventionId by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("1") }
     var reason by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf("entrada") }
@@ -602,6 +604,12 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                 warehouseId = catalog?.warehouses?.firstOrNull()?.id.orEmpty()
             } catch (e: Exception) { error = e.message ?: "No se pudo cargar el inventario." }
         }
+    }
+    LaunchedEffect(orderId, branchPermissions) {
+        if (orderId.isNotBlank() && branchPermissions.contains("intervenciones.ver")) {
+            try { interventions = api.interventionsForOrder(orderId); interventionId = "" }
+            catch (e: Exception) { error = e.message ?: "No se pudieron cargar las intervenciones de la orden." }
+        } else { interventions = emptyList(); interventionId = "" }
     }
     LaunchedEffect(productId, warehouseId) {
         if (productId.isNotBlank() && warehouseId.isNotBlank()) {
@@ -641,14 +649,15 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         }
         if (branchPermissions.contains("inventario.reservar") && branchPermissions.contains("ordenes.ver")) {
             Text("Reserva para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
-            DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it }
+            DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it; interventionId = "" }
+            DropdownField("Intervención", interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, interventionId) { interventionId = it }
             Field("Cantidad a reservar", quantity) { quantity = it }
-            Button(enabled = !busy && orderId.isNotBlank() && productId.isNotBlank() && warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+            Button(enabled = !busy && orderId.isNotBlank() && interventionId.isNotBlank() && productId.isNotBlank() && warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
                 busy = true
                 scope.launch {
                     try {
-                        val result = api.reserveStock(InventoryReservationDto(productId, warehouseId, orderId, quantity.toDouble(), null, java.util.UUID.randomUUID().toString()))
-                        reservationId = result.id; message = "Reserva creada."
+                        val result = api.reserveStock(InventoryReservationDto(productId, warehouseId, orderId, quantity.toDouble(), null, java.util.UUID.randomUUID().toString(), interventionId))
+                        reservationId = result.id; message = "Reserva creada para la intervención seleccionada."
                         stock = api.stock(productId, warehouseId)
                     } catch (e: Exception) { error = e.message ?: "No se pudo reservar el stock." }
                     finally { busy = false }
