@@ -83,10 +83,10 @@ data class QualityResultDto(
     val result: String, val mandatory: Boolean, val notes: String?,
     val testedBy: String?, val testedAt: String?
 )
-data class MovementDto(val id: String, val productId: String, val warehouseId: String, val orderId: String?, val quantity: Double, val direction: String, val idempotencyKey: String)
+data class MovementDto(val id: String, val productId: String, val warehouseId: String, val orderId: String?, val interventionId: String?, val quantity: Double, val direction: String, val idempotencyKey: String)
 data class InventoryReservationSummaryDto(
     val id: String, val productId: String, val warehouseId: String, val orderId: String,
-    val quantity: Double, val consumedQuantity: Double, val remainingQuantity: Double,
+    val interventionId: String?, val quantity: Double, val consumedQuantity: Double, val remainingQuantity: Double,
     val state: String, val idempotencyKey: String
 )
 data class InventoryConsumeDto(val quantity: Double? = null, val idempotencyKey: String)
@@ -111,8 +111,8 @@ data class WarehouseOptionDto(val id: String, val code: String, val name: String
 data class InventoryCatalogDto(val branchId: String, val warehouses: List<WarehouseOptionDto>, val products: List<ProductOptionDto>)
 data class StockDto(val physical: Double, val reserved: Double, val blocked: Double, val available: Double, val version: Long)
 data class InventoryAdjustmentDto(val productId: String, val warehouseId: String, val quantity: Double, val direction: String, val reason: String, val idempotencyKey: String)
-data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String)
-data class InventoryReservationResultDto(val id: String, val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val state: String, val idempotencyKey: String)
+data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String? = null)
+data class InventoryReservationResultDto(val id: String, val productId: String, val warehouseId: String, val orderId: String, val interventionId: String?, val quantity: Double, val state: String, val idempotencyKey: String)
 data class InventoryReleaseDto(val reason: String)
 
 interface OperationsApi {
