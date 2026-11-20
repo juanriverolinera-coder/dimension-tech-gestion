@@ -555,6 +555,9 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     }
     LaunchedEffect(selectedOrder, selectedBranch, branchPermissions) {
         if (selectedOrder.isNotBlank() && selectedBranch.isNotBlank()) {
+            // Order changes are read-only until every permissioned live query is refreshed.
+            offlineData = true
+            var allOrderDataLive = true
             interventions = emptyList()
             controls = emptyList()
             reservations = emptyList()
@@ -566,12 +569,13 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     interventions = api.interventionsForOrder(selectedOrder)
                     offlineStore.putSnapshot(branchScope, resource, Gson().toJson(interventions))
                 } catch (e: IOException) {
+                    allOrderDataLive = false
                     val cached = offlineStore.getSnapshot(branchScope, resource)
                     if (cached != null) {
                         interventions = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.InterventionDto>::class.java).toList()
-                        offlineData = true
                     } else error = e.message ?: "No se pudieron consultar las intervenciones."
                 } catch (e: Exception) {
+                    allOrderDataLive = false
                     error = e.message ?: "No se pudieron consultar las intervenciones."
                 }
             }
@@ -581,17 +585,25 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     controls = api.qualityControls(selectedOrder)
                     offlineStore.putSnapshot(branchScope, resource, Gson().toJson(controls))
                 } catch (e: IOException) {
+                    allOrderDataLive = false
                     val cached = offlineStore.getSnapshot(branchScope, resource)
                     if (cached != null) {
                         controls = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>::class.java).toList()
-                        offlineData = true
                     } else error = e.message ?: "No se pudieron consultar los controles de calidad."
                 } catch (e: Exception) {
+                    allOrderDataLive = false
                     error = e.message ?: "No se pudieron consultar los controles de calidad."
                 }
             }
-            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("presupuestos.ver")) budget = runCatching { api.currentBudget(selectedOrder) }.getOrNull()
-            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("inventario.ver")) reservations = runCatching { api.reservationsForOrder(selectedOrder) }.getOrDefault(emptyList())
+            if (allOrderDataLive && branchPermissions.contains("presupuestos.ver")) {
+                try { budget = api.currentBudget(selectedOrder) }
+                catch (e: Exception) { allOrderDataLive = false; error = e.message ?: "No se pudo actualizar el presupuesto." }
+            }
+            if (allOrderDataLive && branchPermissions.contains("inventario.ver")) {
+                try { reservations = api.reservationsForOrder(selectedOrder) }
+                catch (e: Exception) { allOrderDataLive = false; error = e.message ?: "No se pudieron actualizar las reservas." }
+            }
+            offlineData = !allOrderDataLive
         }
     }
     val tariff = tariffs.firstOrNull { it.defaultTariff && it.currentVersion != null } ?: tariffs.firstOrNull { it.currentVersion != null }
