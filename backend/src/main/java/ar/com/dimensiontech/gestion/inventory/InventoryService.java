@@ -349,8 +349,10 @@ public class InventoryService {
     private void ensureInterventionOrder(UUID interventionId, UUID orderId) {
         if (interventionId == null) return;
         Integer count = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.orden_intervenciones
-                 WHERE id = ? AND orden_id = ? AND estado <> 'COMPLETADA'
+                SELECT count(*) FROM dimension_tech.orden_intervenciones i
+                  JOIN dimension_tech.ordenes o ON o.id = i.orden_id
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE i.id = ? AND i.orden_id = ? AND i.estado <> 'COMPLETADA' AND eo.es_final = false
                 """, Integer.class, interventionId, orderId);
         if (count == null || count == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
