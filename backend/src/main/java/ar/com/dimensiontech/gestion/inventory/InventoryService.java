@@ -326,7 +326,7 @@ public class InventoryService {
                 actor.userId(), Timestamp.from(now), key);
         audit(actor.userId(), "STOCK_AJUSTADO", movementId);
         return new Movement(movementId, command.productId(), command.warehouseId(),
-                null, command.quantity(), command.direction(), key);
+                null, null, command.quantity(), command.direction(), key);
     }
 
     private UUID requireWarehouse(UUID productId, UUID warehouseId) {
