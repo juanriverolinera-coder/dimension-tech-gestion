@@ -37,10 +37,3 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: gradle -p android :app:connectedDebugAndroidTest
-      - name: Publish debug APK for manual device testing
-        uses: actions/upload-artifact@v4
-        with:
-          name: dimension-tech-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
