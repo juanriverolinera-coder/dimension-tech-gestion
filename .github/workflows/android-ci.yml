@@ -37,7 +37,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -al /dev/kvm
-      - name: Run offline storage and reconnection guard tests on emulator
+      - name: Run offline workshop integration, storage and reconnection tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
