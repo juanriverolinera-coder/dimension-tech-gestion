@@ -54,6 +54,9 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertTrue(catalog.products().stream().anyMatch(product -> product.id().equals(f.productId())));
             assertTrue(catalog.warehouses().stream().anyMatch(warehouse -> warehouse.id().equals(f.warehouseId())));
 
+            assertThrows(ResponseStatusException.class, () -> inventory.reserve(actor,
+                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
+                            new BigDecimal("1.0000"), null, "full-schema-reserve-without-intervention-" + f.tag())));
             InventoryService.ReserveCommand reserveCommand = new InventoryService.ReserveCommand(
                     f.productId(), f.warehouseId(), f.orderId(), interventionId, new BigDecimal("3.0000"),
                     null, "full-schema-reserve-" + f.tag());
