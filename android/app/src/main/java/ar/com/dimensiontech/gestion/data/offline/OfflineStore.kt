@@ -137,6 +137,7 @@ class OfflineStore private constructor(context: Context) {
     private val cipher = OfflinePayloadCipher()
 
     suspend fun putSnapshot(scopeKey: String, resourceKey: String, json: String) {
+        require(OfflinePolicy.canCacheRead(resourceKey)) { "Recurso no habilitado para caché offline." }
         val encrypted = cipher.encrypt(json)
         val now = System.currentTimeMillis()
         dao.saveSnapshot(
@@ -148,6 +149,7 @@ class OfflineStore private constructor(context: Context) {
     }
 
     suspend fun getSnapshot(scopeKey: String, resourceKey: String): String? {
+        require(OfflinePolicy.canCacheRead(resourceKey)) { "Recurso no habilitado para caché offline." }
         val row = dao.findSnapshot(scopeKey, resourceKey, System.currentTimeMillis()) ?: return null
         return try {
             cipher.decrypt(row.ciphertext, row.iv)
@@ -157,6 +159,7 @@ class OfflineStore private constructor(context: Context) {
     }
 
     suspend fun saveDraft(scopeKey: String, draftType: String, json: String) {
+        require(OfflinePolicy.canSaveDraft(draftType)) { "Tipo de borrador no habilitado sin conexión." }
         val previous = dao.findDraft(scopeKey, draftType)
         val encrypted = cipher.encrypt(json)
         val now = System.currentTimeMillis()
@@ -169,6 +172,7 @@ class OfflineStore private constructor(context: Context) {
     }
 
     suspend fun readDraft(scopeKey: String, draftType: String): String? {
+        require(OfflinePolicy.canSaveDraft(draftType)) { "Tipo de borrador no habilitado sin conexión." }
         val row = dao.findDraft(scopeKey, draftType) ?: return null
         return try {
             cipher.decrypt(row.ciphertext, row.iv)
@@ -178,6 +182,7 @@ class OfflineStore private constructor(context: Context) {
     }
 
     suspend fun deleteDraft(scopeKey: String, draftType: String) {
+        require(OfflinePolicy.canSaveDraft(draftType)) { "Tipo de borrador no habilitado sin conexión." }
         dao.deleteDraft(scopeKey, draftType)
     }
 
