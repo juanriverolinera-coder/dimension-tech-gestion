@@ -505,7 +505,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         if (branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
                             Button(
                                 enabled = !busy && control.results.none { it.mandatory && it.result == "PENDIENTE" },
-                                onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } }
+                                onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } } }
                             ) { Text("Finalizar control") }
                         }
                     }
