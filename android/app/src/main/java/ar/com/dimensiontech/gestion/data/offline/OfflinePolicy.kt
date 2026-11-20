@@ -21,4 +21,18 @@ object OfflinePolicy {
             resourceKey.startsWith("workshop-interventions:") ||
             resourceKey.startsWith("workshop-quality-controls:")
     fun canSaveDraft(draftType: String): Boolean = draftType in allowedDrafts
+
+    /** Only transport failures may use a snapshot; authorization and server errors must fail closed. */
+    fun mayFallbackToSnapshot(error: Throwable): Boolean = error is java.io.IOException
+
+    /** Offline writes are never queued for later replay. */
+    fun mayQueueWrite(commandType: String): Boolean = false
+
+    fun canExecuteWrite(offline: Boolean): Boolean = !offline
+
+    fun scopeKey(accountIdentity: String?, branchId: String): String {
+        require(branchId.isNotBlank()) { "La sucursal es obligatoria para aislar datos offline." }
+        require(!accountIdentity.isNullOrBlank()) { "La cuenta autenticada es obligatoria para aislar datos offline." }
+        return "${accountIdentity.trim()}:${branchId.trim()}"
+    }
 }
