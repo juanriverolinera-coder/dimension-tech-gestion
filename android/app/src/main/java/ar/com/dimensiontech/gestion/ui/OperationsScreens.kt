@@ -327,6 +327,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     LaunchedEffect(selectedBranch) {
         if (selectedBranch.isNotBlank()) {
             try {
+                branchPermissions = emptyList()
                 branchPermissions = authApi.permissions(selectedBranch)
                 orders = api.workshopOrders(selectedBranch)
                 if (branchPermissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch)
@@ -414,7 +415,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                             )
                         }
                         if (branchPermissions.contains("intervenciones.asignar")) {
-                            DropdownField("Técnico", employees.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
+                            DropdownField("Técnico", employees.filterNot { employee -> item.participants.any { it.employeeId == employee.id && it.unassignedAt == null } }.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
                             OutlinedButton(enabled = !assignedEmployees[item.id].isNullOrBlank(), onClick = {
                                 scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado."; refresh() } catch (e: Exception) { error = e.message } }
                             }) { Text("Asignar técnico") }
@@ -502,6 +503,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                                 api.consumeReservation(reservation.id, ar.com.dimensiontech.gestion.data.remote.InventoryConsumeDto(null, java.util.UUID.randomUUID().toString()))
                                                 message = "Consumo de repuesto registrado."
                                                 reservations = api.reservationsForOrder(selectedOrder)
+                                                if (partProductId.isNotBlank() && partWarehouseId.isNotBlank()) partStock = api.stock(partProductId, partWarehouseId)
                                             } catch (e: Exception) { error = e.message ?: "No se pudo consumir la reserva." }
                                             finally { busy = false }
                                         }
@@ -516,6 +518,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                                 message = "Reserva liberada."
                                                 reservationReleaseReason = ""
                                                 reservations = api.reservationsForOrder(selectedOrder)
+                                                if (partProductId.isNotBlank() && partWarehouseId.isNotBlank()) partStock = api.stock(partProductId, partWarehouseId)
                                             } catch (e: Exception) { error = e.message ?: "No se pudo liberar la reserva." }
                                             finally { busy = false }
                                         }
@@ -541,10 +544,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         Text("${control.type} · ${control.result}", style = MaterialTheme.typography.titleSmall)
                         control.results.forEach { test ->
                             Text("${test.name} · ${test.result}${if (test.mandatory) " *" else ""}")
-                            if (branchPermissions.contains("calidad.registrar") && control.finishedAt == null && test.result == "PENDIENTE") {
+                            if (branchPermissions.contains("calidad.registrar") && control.finishedAt == null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    OutlinedButton(onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
-                                    OutlinedButton(onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
+                                    OutlinedButton(enabled = !busy, onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
+                                    OutlinedButton(enabled = !busy, onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
                                 }
                             }
                         }
@@ -588,6 +591,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     LaunchedEffect(branchId) {
         if (branchId.isNotBlank()) {
             try {
+                branchPermissions = emptyList()
                 branchPermissions = authApi.permissions(branchId)
                 catalog = api.inventoryCatalog(branchId)
                 if (branchPermissions.contains("ordenes.ver")) orders = api.orders(branchId)
