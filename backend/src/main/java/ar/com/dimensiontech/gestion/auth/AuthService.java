@@ -359,13 +359,19 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal de destino no existe o no está habilitada");
         }
-        UUID employeeId = jdbc.queryForObject("""
-                SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
-                """, UUID.class, targetUserId);
-        if (employeeId == null) {
+        Integer activeEmployee = jdbc.queryForObject("""
+                SELECT count(*)
+                  FROM dimension_tech.usuarios u
+                  JOIN dimension_tech.empleados e ON e.id = u.empleado_id
+                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO' AND e.fecha_egreso IS NULL
+                """, Integer.class, targetUserId);
+        if (activeEmployee == null || activeEmployee == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "La cuenta no está vinculada a un empleado");
+                    "La cuenta no está vinculada a un empleado activo");
         }
+        jdbc.queryForObject("""
+                SELECT id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
+                """, UUID.class, targetUserId);
         if (hasAdministratorRole(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Las cuentas de Administración no se transfieren como puestos operativos");
@@ -383,7 +389,7 @@ public class AuthService {
             return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, false);
         }
         List<UUID> roleIds = jdbc.query("""
-                SELECT rol_id FROM dimension_tech.usuario_roles
+                SELECT DISTINCT rol_id FROM dimension_tech.usuario_roles
                  WHERE usuario_id = ? AND revocado_en IS NULL
                 """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
         if (roleIds.isEmpty()) {
