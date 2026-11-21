@@ -153,7 +153,20 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
                 FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { changeBranch(it) }
                 FinanceButton("Cargar medios y sesiones disponibles", busy, branchId.isNotBlank()) {
-                    report("Catálogos de venta cargados.") { customerOptions = operationsApi.customers(100); inventoryCatalog = operationsApi.inventoryCatalog(branchId); cashCatalog = api.cashCatalog(branchId); paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty(); paymentMethodId = paymentMethodOptions.firstOrNull()?.id.orEmpty(); sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty() }
+                    report("Catálogos de venta cargados.") {
+                        warehouseId = ""
+                        productId = ""
+                        sessionId = ""
+                        paymentMethodId = ""
+                        additionalPaymentMethodId = ""
+                        additionalPayments = emptyList()
+                        customerOptions = operationsApi.customers(100)
+                        inventoryCatalog = operationsApi.inventoryCatalog(branchId)
+                        cashCatalog = api.cashCatalog(branchId)
+                        paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull()?.id.orEmpty()
+                        sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
+                    }
                 }
                 cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to (it.boxCode + " · " + it.posCode + " · " + it.currency) }) { sessionId = it }
@@ -249,7 +262,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 Text("Orden de compra", style = MaterialTheme.typography.titleMedium)
                 FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to "${it.code} · ${it.name}" }) { supplierId = it }
                 FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
-                FinanceButton("Cargar productos y depósitos", busy, branchId.isNotBlank()) { report("Catálogo de inventario cargado.") { inventoryCatalog = operationsApi.inventoryCatalog(branchId) } }
+                FinanceButton("Cargar productos y depósitos", busy, branchId.isNotBlank()) {
+                    report("Catálogo de inventario cargado.") {
+                        warehouseId = ""
+                        productId = ""
+                        inventoryCatalog = operationsApi.inventoryCatalog(branchId)
+                    }
+                }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", purchaseQuantity) { purchaseQuantity = it }
                 FinanceField("Costo unitario", purchaseCost) { purchaseCost = it }
@@ -315,7 +334,12 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceField("Importe", transferAmount) { transferAmount = it }
                 FinanceSelect("Sucursal para consultar cuentas", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
                 FinanceButton("Consultar cuentas", busy, branchId.isNotBlank()) {
-                    report("Cuentas cargadas.") { treasuryAccounts = api.treasuryAccounts(branchId); message = "Cuentas disponibles: ${treasuryAccounts.size}" }
+                    report("Cuentas cargadas.") {
+                        treasuryAccountId = ""
+                        destinationAccountId = ""
+                        treasuryAccounts = api.treasuryAccounts(branchId)
+                        message = "Cuentas disponibles: ${treasuryAccounts.size}"
+                    }
                 }
                 FinanceButton("Transferir entre cuentas", busy, treasuryAccountId.isNotBlank() && destinationAccountId.isNotBlank() && transferAmount.toDoubleOrNull() != null) {
                     report("Transferencia registrada.") { api.bankTransfer(BankTransferRequestDto(treasuryAccountId, destinationAccountId, transferAmount.toDouble(), "ARS", null, UUID.randomUUID().toString())) }
