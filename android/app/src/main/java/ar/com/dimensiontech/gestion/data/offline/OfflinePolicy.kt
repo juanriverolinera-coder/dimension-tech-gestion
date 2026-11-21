@@ -4,6 +4,7 @@ package ar.com.dimensiontech.gestion.data.offline
 object OfflinePolicy {
     private val cacheableReads = setOf(
         "session-permissions",
+        "session-work-context",
         "customers",
         "equipment",
         "equipment-catalog",
