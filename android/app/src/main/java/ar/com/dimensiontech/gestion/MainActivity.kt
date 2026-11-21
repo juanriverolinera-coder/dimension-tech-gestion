@@ -193,7 +193,7 @@ private fun Dashboard(
     val workstationTitle = if (workContext.isAdministrator) {
         "Administración central"
     } else {
-        workContext.workstationTitle ?: workContext.roleName ?: "Puesto no asignado"
+        workContext.positionName ?: workContext.workstationTitle ?: workContext.roleName ?: "Puesto no asignado"
     }
     val assignedTitles = if (workContext.isAdministrator) {
         emptyList()
