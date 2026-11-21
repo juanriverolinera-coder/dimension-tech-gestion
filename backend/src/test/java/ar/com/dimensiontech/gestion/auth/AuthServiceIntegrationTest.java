@@ -648,6 +648,7 @@ class AuthServiceIntegrationTest {
                 CREATE TABLE dimension_tech.roles (
                     id UUID PRIMARY KEY,
                     codigo VARCHAR(40) NOT NULL,
+                    nombre VARCHAR(100),
                     activo BOOLEAN NOT NULL
                 )
                 """);
@@ -733,6 +734,37 @@ class AuthServiceIntegrationTest {
                 CREATE UNIQUE INDEX uq_test_usuario_rol_puesto_activo
                   ON dimension_tech.usuario_roles(usuario_id)
                   WHERE es_puesto = true AND revocado_en IS NULL
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.dispositivos_acceso (
+                    id UUID PRIMARY KEY,
+                    usuario_id UUID NOT NULL,
+                    identificador_hash BYTEA NOT NULL,
+                    nombre VARCHAR(100),
+                    plataforma VARCHAR(20) NOT NULL,
+                    confianza VARCHAR(16) NOT NULL,
+                    registrado_en TIMESTAMPTZ NOT NULL,
+                    ultimo_acceso_en TIMESTAMPTZ,
+                    revocado_en TIMESTAMPTZ,
+                    sucursal_id UUID,
+                    puesto_codigo VARCHAR(40),
+                    asignado_por UUID,
+                    asignado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.dispositivo_vinculaciones (
+                    id UUID PRIMARY KEY,
+                    codigo_hash BYTEA NOT NULL UNIQUE,
+                    sucursal_id UUID NOT NULL,
+                    puesto_codigo VARCHAR(40) NOT NULL,
+                    creado_por UUID NOT NULL,
+                    creado_en TIMESTAMPTZ NOT NULL,
+                    vence_en TIMESTAMPTZ NOT NULL,
+                    consumido_en TIMESTAMPTZ,
+                    consumido_por UUID,
+                    revocado_en TIMESTAMPTZ
+                )
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.sesiones (
