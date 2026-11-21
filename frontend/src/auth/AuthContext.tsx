@@ -45,7 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const storageKey = "dimension-tech-device-fingerprint";
     let deviceFingerprint = window.localStorage.getItem(storageKey);
     if (!deviceFingerprint) {
-      deviceFingerprint = window.crypto.randomUUID();
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      deviceFingerprint = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
       window.localStorage.setItem(storageKey, deviceFingerprint);
     }
     const result = await apiRequest<LoginResult>("/auth/login", {
