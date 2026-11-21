@@ -225,17 +225,16 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
 }
 
 @Composable
-fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
+fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val offlineStore = remember { OfflineStore.get(context) }
     var offlineData by remember { mutableStateOf(false) }
-    var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
     var statuses by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderStatusDto>()) }
     var customers by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
     var equipment by remember { mutableStateOf(emptyList<EquipmentDto>()) }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
-    var branchId by remember { mutableStateOf("") }
+    val branchId = assignedBranchId
     var customerId by remember { mutableStateOf("") }
     var equipmentId by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf("NORMAL") }
@@ -253,14 +252,13 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
         val globalScope = OfflineStore.scopeKey(context)
         try {
             val catalog = api.orderCatalog()
-            branches = catalog.branches
             statuses = catalog.statuses
             offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(catalog))
         } catch (e: IOException) {
             val cached = offlineStore.getSnapshot(globalScope, "order-catalog")
             if (cached != null) {
                 val catalog = Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto::class.java)
-                branches = catalog.branches; statuses = catalog.statuses; offlineData = true
+                statuses = catalog.statuses; offlineData = true
             } else error = e.message ?: "No se pudo cargar el catálogo de recepción."
         } catch (e: Exception) {
             error = e.message ?: "No se pudo cargar el catálogo de recepción."
@@ -283,7 +281,6 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
                 }
             } catch (e: Exception) { if (error == null) error = e.message ?: "No se pudieron consultar los equipos." }
         }
-        branchId = branches.firstOrNull()?.id.orEmpty()
     }
     LaunchedEffect(branchId) {
         if (branchId.isNotBlank()) {
@@ -316,7 +313,6 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, onBack: () 
             Text("Recepción y órdenes", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        DropdownField("Sucursal autorizada", branches.map { it.id to it.name }, branchId) { branchId = it }
         if (offlineData) Text("Modo sin conexión · consultas de solo lectura guardadas localmente.", color = Color(0xFF718096), modifier = Modifier.padding(top = 6.dp))
         if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver") && permissions.contains("equipos.ver")) {
         Text("Registrar ingreso", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
@@ -419,14 +415,13 @@ private fun Notice(message: String?, error: String?) {
 
 
 @Composable
-fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, onBack: () -> Unit) {
+fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val offlineStore = remember { OfflineStore.get(context) }
     var offlineData by remember { mutableStateOf(false) }
     var reconnecting by remember { mutableStateOf(false) }
-    var branches by remember { mutableStateOf(emptyList<BranchDto>()) }
-    var selectedBranch by remember { mutableStateOf("") }
+    val selectedBranch = assignedBranchId
     var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto>()) }
     var selectedOrder by remember { mutableStateOf("") }
@@ -454,42 +449,6 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        val globalScope = OfflineStore.scopeKey(context)
-        val candidates = try {
-            api.orderCatalog().also { offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(it)) }.branches
-        } catch (e: IOException) {
-            offlineData = true
-            val cached = offlineStore.getSnapshot(globalScope, "order-catalog")
-            if (cached == null) {
-                error = e.message ?: "No se pudieron cargar las sucursales."
-                emptyList()
-            } else {
-                Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto::class.java).branches
-            }
-        } catch (e: Exception) {
-            error = e.message ?: "No se pudieron cargar las sucursales."
-            emptyList()
-        }
-        val authorized = candidates.mapNotNull { branch ->
-            val branchScope = OfflineStore.scopeKey(context, branch.id)
-            val granted = try {
-                authApi.permissions(branch.id).also {
-                    offlineStore.putSnapshot(branchScope, "session-permissions", Gson().toJson(it))
-                }
-            } catch (e: IOException) {
-                offlineData = true
-                offlineStore.getSnapshot(branchScope, "session-permissions")?.let {
-                    Gson().fromJson(it, Array<String>::class.java).toList()
-                } ?: emptyList()
-            } catch (_: Exception) {
-                emptyList()
-            }
-            branch.takeIf { granted.contains("intervenciones.ver") }
-        }
-        branches = authorized
-        selectedBranch = authorized.firstOrNull()?.id.orEmpty()
-    }
     LaunchedEffect(selectedBranch) {
         if (selectedBranch.isNotBlank()) {
             // Fail closed during branch changes; only a complete live reload re-enables writes.
@@ -720,7 +679,6 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             Text("Seguimiento del taller", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        DropdownField("Sucursal", branches.map { it.id to it.name }, selectedBranch, enabled = !reconnecting) { selectedBranch = it; selectedOrder = ""; partInterventionId = "" }
         WorkshopOfflineStatus(
             offlineData = offlineData,
             reconnecting = reconnecting,
@@ -922,10 +880,9 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
 }
 
 @Composable
-fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, onBack: () -> Unit) {
+fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var branches by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryBranchDto>()) }
-    var branchId by remember { mutableStateOf("") }
+    val branchId = assignedBranchId
     var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
     var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
     var productId by remember { mutableStateOf("") }
@@ -942,10 +899,6 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        try { branches = api.inventoryBranches(); branchId = branches.firstOrNull()?.id.orEmpty() }
-        catch (e: Exception) { error = e.message ?: "No se pudieron cargar las sucursales." }
-    }
     LaunchedEffect(branchId) {
         if (branchId.isNotBlank()) {
             try {
@@ -974,7 +927,6 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
             Text("Inventario", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        DropdownField("Sucursal", branches.map { it.id to it.name }, branchId) { branchId = it; orderId = ""; interventionId = "" }
         catalog?.let { data ->
             DropdownField("Producto / repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, productId) { productId = it }
             DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, warehouseId) { warehouseId = it }
