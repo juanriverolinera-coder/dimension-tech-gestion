@@ -308,8 +308,8 @@ La venta confirmada reduce stock incluso si queda saldo a cobrar. Carrito suspen
 - Promociones deben tener vigencia, reglas validadas en backend y auditoría; no ejecutar fórmulas arbitrarias de JSONB.
 - Venta, pago, factura y stock conservan estados independientes y se concilian por referencias.
 
-## D. Pendientes antes de migraciones
+## D. Pendientes de definición y reglas operativas
 - Definir tratamiento exacto de impuestos por renglón y redondeos junto al módulo fiscal/contador.
 - Cerrar numeración de ventas, compras, recepciones y devoluciones por sucursal/año.
-- Resolver integridad FK de devoluciones de inventario hacia venta/recepción con relaciones tipadas.
+- Integridad FK de `inventario_devoluciones` hacia `ventas_detalles` y `compras_recepciones_detalles`: las dos FK tipadas ya están declaradas en `0001_initial_schema_draft.sql`, y `0020_inventory_lifecycle_integrity.sql` exige exactamente un origen compatible con `tipo_devolucion`. Se agrega cobertura de regresión en `0013_inventory_reservation_lifecycle.sql` para comprobar los destinos de ambas FK y rechazar referencias huérfanas; la validación CI de esa ampliación queda pendiente.
 - Definir si consumidor final se representa como cliente genérico canónico o cliente_id NULL según flujo fiscal; evitar crear múltiples identidades ficticias.
