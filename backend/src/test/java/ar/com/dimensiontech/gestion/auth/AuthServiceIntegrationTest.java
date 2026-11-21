@@ -708,7 +708,8 @@ class AuthServiceIntegrationTest {
                     sucursal_id UUID,
                     asignado_por UUID NOT NULL,
                     asignado_en TIMESTAMPTZ NOT NULL,
-                    revocado_en TIMESTAMPTZ
+                    revocado_en TIMESTAMPTZ,
+                    es_puesto BOOLEAN NOT NULL DEFAULT false
                 )
                 """);
         jdbc.execute("""
