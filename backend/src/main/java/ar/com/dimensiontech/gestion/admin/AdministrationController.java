@@ -7,6 +7,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -212,6 +214,96 @@ public class AdministrationController {
                     rs.getString("puesto_codigo")));
     }
 
+    @PostMapping("/employees")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    public EmployeeCreated createEmployee(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody CreateEmployeeRequest request) {
+        AuthService.SessionUser actor = administrator(authorization);
+        String firstName = request.firstName().trim();
+        String lastName = request.lastName().trim();
+        String documentNumber = request.documentNumber().replaceAll("[^0-9]", "");
+        String employeeCode = request.employeeCode().trim().toUpperCase(Locale.ROOT);
+        Integer duplicateDocument = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.personas
+                 WHERE tipo_documento = 'DNI' AND numero_documento = ? AND pais_documento = 'AR'
+                """, Integer.class, documentNumber);
+        Integer duplicateCode = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.empleados WHERE upper(legajo) = upper(?)
+                """, Integer.class, employeeCode);
+        if (duplicateDocument != null && duplicateDocument > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una persona con ese DNI");
+        }
+        if (duplicateCode != null && duplicateCode > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El legajo ya está utilizado");
+        }
+        UUID personId = UUID.randomUUID();
+        UUID employeeId = UUID.randomUUID();
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.personas
+                    (id, nombres, apellidos, tipo_documento, numero_documento, pais_documento,
+                     email_principal, telefono_principal, estado, creado_en, actualizado_en,
+                     creado_por, actualizado_por)
+                VALUES (?, ?, ?, 'DNI', ?, 'AR', ?, ?, 'ACTIVO', ?, ?, ?, ?)
+                """, personId, firstName, lastName, documentNumber,
+                blankToNull(request.email()), blankToNull(request.phone()),
+                timestamp(now), timestamp(now), actor.userId(), actor.userId());
+        LocalDate hireDate = request.hireDate() == null
+                ? LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires")) : request.hireDate();
+        jdbc.update("""
+                INSERT INTO dimension_tech.empleados
+                    (id, persona_id, legajo, fecha_ingreso, estado_laboral, tipo_contratacion, creado_en)
+                VALUES (?, ?, ?, ?, 'ACTIVO', 'EMPLEADO', ?)
+                """, employeeId, personId, employeeCode, java.sql.Date.valueOf(hireDate), timestamp(now));
+        audit(actor.userId(), "EMPLEADO_CREADO", "empleados", employeeId, employeeCode + " - " + firstName + " " + lastName);
+        return new EmployeeCreated(employeeId, personId, employeeCode, firstName + " " + lastName, "ACTIVO");
+    }
+
+    @PostMapping("/employees/{employeeId}/deactivate")
+    @Transactional
+    public EmployeeStatus deactivateEmployee(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID employeeId) {
+        AuthService.SessionUser actor = administrator(authorization);
+        List<UUID> employees = jdbc.query("""
+                SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
+        if (employees.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Empleado inexistente");
+        List<UUID> users = jdbc.query("""
+                SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ? FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
+        Instant now = Instant.now();
+        jdbc.update("""
+                UPDATE dimension_tech.empleados
+                   SET fecha_egreso = COALESCE(fecha_egreso, ?), estado_laboral = 'INACTIVO'
+                 WHERE id = ?
+                """, java.sql.Date.valueOf(LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"))), employeeId);
+        for (UUID userId : users) {
+            jdbc.update("UPDATE dimension_tech.usuarios SET estado = 'INACTIVO' WHERE id = ?", userId);
+            jdbc.update("""
+                    UPDATE dimension_tech.sesiones
+                       SET revocada_en = ?, motivo_revocacion = 'EMPLEADO_BAJA'
+                     WHERE usuario_id = ? AND revocada_en IS NULL
+                    """, timestamp(now), userId);
+            jdbc.update("""
+                    UPDATE dimension_tech.dispositivos_acceso SET revocado_en = ?
+                     WHERE usuario_id = ? AND revocado_en IS NULL
+                    """, timestamp(now), userId);
+            jdbc.update("""
+                    UPDATE dimension_tech.usuario_sucursal_asignaciones SET revocado_en = ?
+                     WHERE usuario_id = ? AND revocado_en IS NULL
+                    """, timestamp(now), userId);
+            jdbc.update("""
+                    UPDATE dimension_tech.usuario_roles SET revocado_en = ?
+                     WHERE usuario_id = ? AND revocado_en IS NULL
+                    """, timestamp(now), userId);
+        }
+        audit(actor.userId(), "EMPLEADO_DADO_DE_BAJA", "empleados", employeeId, "Baja administrativa");
+        return new EmployeeStatus(employeeId, "INACTIVO");
+    }
+
     @GetMapping("/roles")
     public List<RoleItem> roles(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
@@ -386,6 +478,15 @@ public class AdministrationController {
     public record BranchStatus(UUID id, String status) {}
     public record BranchIndicator(UUID branchId, String branchName, int openOrders, int overdueOrders,
                                   int salesToday, int openCashSessions, int lowStockProducts) {}
+    public record CreateEmployeeRequest(@NotBlank @Size(max = 120) String firstName,
+                                        @NotBlank @Size(max = 120) String lastName,
+                                        @NotBlank @Size(max = 32) String documentNumber,
+                                        @NotBlank @Size(max = 24) String employeeCode,
+                                        @Size(max = 254) String email, @Size(max = 32) String phone,
+                                        LocalDate hireDate) {}
+    public record EmployeeCreated(UUID employeeId, UUID personId, String employeeCode,
+                                  String name, String status) {}
+    public record EmployeeStatus(UUID employeeId, String status) {}
     public record EmployeeItem(UUID employeeId, UUID personId, UUID userId, String name, String email,
                                String employeeCode, String status, UUID branchId, String branchName,
                                UUID roleId, String roleName, String roleCode) {}
