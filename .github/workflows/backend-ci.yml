@@ -85,10 +85,23 @@ jobs:
         env:
           PGPASSWORD: dimension_test_password
         run: |
+          set -euo pipefail
           psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_schema"
+          psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_legacy_schema"
           for migration in $(find db/migrations -maxdepth 1 -name '*.sql' | sort); do
             echo "Applying $migration to full-schema validation database"
             psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f "$migration"
+
+            if [[ "$migration" == "db/migrations/0049_employee_single_branch_assignment.sql" ]]; then
+              echo "Seeding a pre-0049 historical employee before applying assignment migrations"
+              psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0035_employee_position_backfill_legacy_fixture.sql
+            fi
+
+            echo "Applying $migration to historical employee migration database"
+            psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f "$migration"
+            if [[ "$migration" == "db/migrations/0055_backfill_employee_position_permission_mapping.sql" ]]; then
+              psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0036_employee_position_backfill_assertions.sql
+            fi
           done
       - name: Validate versioned tariff integrity and temporal rules
         env:
