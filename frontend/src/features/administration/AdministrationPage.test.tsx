@@ -28,7 +28,11 @@ describe("administración central", () => {
       }]), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify([]), {
         status: 200, headers: { "Content-Type": "application/json" }
-      }));
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        branchId: "branch-1", branchName: "Sucursal Caseros", openOrders: 4,
+        overdueOrders: 1, salesToday: 6, openCashSessions: 1, lowStockProducts: 2
+      }]), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
 
     render(<AdministrationPage onBack={() => undefined} />);
@@ -41,6 +45,6 @@ describe("administración central", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Dispositivos" }));
     expect(await screen.findByText(/Todavía no hay dispositivos registrados/)).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 });
