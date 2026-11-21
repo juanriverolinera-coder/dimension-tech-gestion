@@ -169,7 +169,7 @@ public class AuthService {
                            ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
                          JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
                          JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
-                        WHERE d.id = s.dispositivo_id AND d.usuario_id = u.id
+                        WHERE d.id = s.dispositivo_id
                           AND d.revocado_en IS NULL
                           AND d.sucursal_id = a.sucursal_id
                           AND d.sucursal_id = ur.sucursal_id
@@ -625,13 +625,13 @@ public class AuthService {
         String roleCode = roleCodes.get(0);
         List<DeviceBinding> existing = jdbc.query("""
                 SELECT id, sucursal_id, puesto_codigo, revocado_en
-                  FROM dimension_tech.dispositivos_acceso
-                 WHERE usuario_id = ? AND identificador_hash = ?
+                  FROM dimension_tech.dispositivos_terminales
+                 WHERE identificador_hash = ?
                  FOR UPDATE
                 """, (rs, row) -> new DeviceBinding(
                     rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
                     rs.getString("puesto_codigo"), rs.getTimestamp("revocado_en") != null),
-                userId, tokens.digest(fingerprint));
+                tokens.digest(fingerprint));
         if (existing.size() > 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El identificador del equipo está duplicado; requiere revisión administrativa");
@@ -640,8 +640,13 @@ public class AuthService {
         if (binding != null && binding.revoked()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Este equipo fue revocado por Administración");
         }
-        if (binding != null && branchId.equals(binding.branchId())
-                && roleMatchesDevice(roleCode, binding.workstationCode())) {
+        if (binding != null && (!branchId.equals(binding.branchId())
+                || !roleMatchesDevice(roleCode, binding.workstationCode()))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Esta computadora está asignada a otra sucursal o puesto. Solo Administración puede reasignarla.");
+        }
+        if (binding != null) {
+            recordDeviceAccess(userId, binding.deviceId(), fingerprint, deviceName, platform, now);
             return binding.deviceId();
         }
         if (pairingCode == null || pairingCode.isBlank()) {
@@ -667,27 +672,17 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "El código corresponde a otra sucursal o puesto. Solicitá el código correcto a Administración.");
         }
-        UUID deviceId = binding == null ? UUID.randomUUID() : binding.deviceId();
+        UUID deviceId = UUID.randomUUID();
         String name = deviceName == null || deviceName.isBlank() ? "Equipo registrado" : deviceName.trim();
-        if (binding == null) {
-            jdbc.update("""
-                    INSERT INTO dimension_tech.dispositivos_acceso
-                        (id, usuario_id, identificador_hash, nombre, plataforma, confianza,
-                         registrado_en, ultimo_acceso_en, sucursal_id, puesto_codigo, asignado_por, asignado_en)
-                    VALUES (?, ?, ?, ?, ?, 'CONFIABLE', ?, ?, ?, ?, ?, ?)
-                    """, deviceId, userId, tokens.digest(fingerprint), name, normalizedPlatform,
-                    timestamp(now), timestamp(now), branchId, pairing.workstationCode(),
-                    pairing.createdBy(), timestamp(now));
-        } else {
-            jdbc.update("""
-                    UPDATE dimension_tech.dispositivos_acceso
-                       SET nombre = ?, plataforma = ?, confianza = 'CONFIABLE',
-                           ultimo_acceso_en = ?, sucursal_id = ?, puesto_codigo = ?,
-                           asignado_por = ?, asignado_en = ?
-                     WHERE id = ? AND revocado_en IS NULL
-                    """, name, normalizedPlatform, timestamp(now), branchId,
-                    pairing.workstationCode(), pairing.createdBy(), timestamp(now), deviceId);
-        }
+        jdbc.update("""
+                INSERT INTO dimension_tech.dispositivos_terminales
+                    (id, identificador_hash, nombre, plataforma, confianza, sucursal_id,
+                     puesto_codigo, asignado_por, asignado_en, registrado_en, ultimo_acceso_en)
+                VALUES (?, ?, ?, ?, 'CONFIABLE', ?, ?, ?, ?, ?, ?)
+                """, deviceId, tokens.digest(fingerprint), name, normalizedPlatform,
+                branchId, pairing.workstationCode(), pairing.createdBy(),
+                timestamp(now), timestamp(now), timestamp(now));
+        recordDeviceAccess(userId, deviceId, fingerprint, deviceName, platform, now);
         jdbc.update("""
                 UPDATE dimension_tech.dispositivo_vinculaciones
                    SET consumido_en = ?, consumido_por = ?
@@ -696,6 +691,35 @@ public class AuthService {
         audit(userId, "DISPOSITIVO_VINCULADO", "SEGURIDAD", "dispositivos_acceso",
                 deviceId, "EXITO", branchId + " / " + pairing.workstationCode());
         return deviceId;
+    }
+
+    private void recordDeviceAccess(UUID userId, UUID terminalId, String fingerprint,
+                                    String deviceName, String platform, Instant now) {
+        Integer existing = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.dispositivos_acceso
+                 WHERE usuario_id = ? AND terminal_id = ? AND revocado_en IS NULL
+                """, Integer.class, userId, terminalId);
+        if (existing == null || existing == 0) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.dispositivos_acceso
+                        (id, usuario_id, identificador_hash, nombre, plataforma, confianza,
+                         registrado_en, ultimo_acceso_en, terminal_id)
+                    VALUES (?, ?, ?, ?, ?, 'CONFIABLE', ?, ?, ?)
+                    """, UUID.randomUUID(), userId, tokens.digest(fingerprint),
+                    deviceName == null || deviceName.isBlank() ? "Equipo registrado" : deviceName.trim(),
+                    platform.trim().toUpperCase(java.util.Locale.ROOT),
+                    timestamp(now), timestamp(now), terminalId);
+        } else {
+            jdbc.update("""
+                    UPDATE dimension_tech.dispositivos_acceso
+                       SET ultimo_acceso_en = ?, nombre = ?, plataforma = ?
+                     WHERE usuario_id = ? AND terminal_id = ? AND revocado_en IS NULL
+                    """, timestamp(now), deviceName == null || deviceName.isBlank()
+                        ? "Equipo registrado" : deviceName.trim(),
+                    platform.trim().toUpperCase(java.util.Locale.ROOT), userId, terminalId);
+        }
+        jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET ultimo_acceso_en = ? WHERE id = ?",
+                timestamp(now), terminalId);
     }
 
     private boolean roleMatchesDevice(String roleCode, String workstationCode) {
