@@ -1030,7 +1030,8 @@ class AuthServiceIntegrationTest {
         AuthService.SessionUser technicianSession = auth.authenticate(provisional.accessToken());
         assertThrows(ResponseStatusException.class, () -> auth.effectivePermissions(technicianSession, null));
         auth.changeOwnPassword(technicianSession, created.temporaryCredential(), "ClaveTecnicoNueva-2026");
-        assertFalse(auth.authenticate(provisional.accessToken()).mustChangeCredential());
+        technicianSession = auth.authenticate(provisional.accessToken());
+        assertFalse(technicianSession.mustChangeCredential());
         assertEquals(List.of(), auth.effectivePermissions(technicianSession, firstBranch));
         assertThrows(ResponseStatusException.class,
                 () -> auth.effectivePermissions(technicianSession, secondBranch));
