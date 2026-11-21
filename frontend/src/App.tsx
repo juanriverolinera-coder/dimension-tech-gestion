@@ -155,7 +155,7 @@ function Dashboard() {
   );
   const workstationTitle = workContext?.isAdministrator
     ? "Administración central"
-    : workContext?.workstationTitle ?? workContext?.roleName ?? "Puesto no asignado";
+    : workContext?.positionName ?? workContext?.workstationTitle ?? workContext?.roleName ?? "Puesto no asignado";
 
   return (
     <div className="app-shell">
