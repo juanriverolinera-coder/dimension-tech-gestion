@@ -42,6 +42,7 @@ describe("inicio de sesión web", () => {
     renderApp();
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Recepción" })).toBeInTheDocument());
@@ -55,6 +56,10 @@ describe("inicio de sesión web", () => {
     expect(screen.getByRole("heading", { name: "Clientes" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[1][1].headers.get("Authorization")).toBe("Bearer token-de-prueba");
+    const loginPayload = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(loginPayload.pairingCode).toBe("PAIRING12345");
+    expect(loginPayload.deviceFingerprint).toBeTruthy();
+    expect(loginPayload.devicePlatform).toBe("WEB");
   });
 
   it("presenta el cambio obligatorio de contraseña sin consultar permisos", async () => {
