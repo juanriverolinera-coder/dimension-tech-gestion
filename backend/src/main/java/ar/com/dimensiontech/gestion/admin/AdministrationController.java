@@ -112,10 +112,10 @@ public class AdministrationController {
         if (!List.of("ACTIVO", "SUSPENDIDO").contains(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado permitido: ACTIVO o SUSPENDIDO");
         }
-        Integer exists = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.sucursales WHERE id = ? FOR UPDATE
-                """, Integer.class, branchId);
-        if (exists == null || exists == 0) {
+        List<UUID> lockedBranch = jdbc.query("""
+                SELECT id FROM dimension_tech.sucursales WHERE id = ? FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), branchId);
+        if (lockedBranch.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sucursal inexistente");
         }
         jdbc.update("UPDATE dimension_tech.sucursales SET estado = ?, actualizada_en = now() WHERE id = ?",
@@ -221,6 +221,7 @@ public class AdministrationController {
         List<DeviceOwner> owners = jdbc.query("""
                 SELECT d.usuario_id, a.sucursal_id, r.codigo AS puesto_codigo
                   FROM dimension_tech.dispositivos_acceso d
+                  JOIN dimension_tech.usuarios u ON u.id = d.usuario_id AND upper(u.estado) = 'ACTIVO'
                   JOIN dimension_tech.usuario_sucursal_asignaciones a
                     ON a.usuario_id = d.usuario_id AND a.revocado_en IS NULL
                   JOIN dimension_tech.usuario_roles ur
