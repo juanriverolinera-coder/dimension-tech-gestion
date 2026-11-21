@@ -74,6 +74,7 @@ describe("inicio de sesión web", () => {
     render(<AuthProvider><App /></AuthProvider>);
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Temporary123!" } });
+    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Actualizá tu contraseña" })).toBeInTheDocument());
