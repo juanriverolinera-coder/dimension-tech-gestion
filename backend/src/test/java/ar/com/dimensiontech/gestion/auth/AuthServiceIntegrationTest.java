@@ -1037,10 +1037,10 @@ class AuthServiceIntegrationTest {
 
         AuthService.LoginResult provisional = auth.login("tecnico@dimension.test", created.temporaryCredential());
         assertTrue(provisional.mustChangeCredential());
+        AuthService.SessionUser initialTechnicianSession = auth.authenticate(provisional.accessToken());
+        assertThrows(ResponseStatusException.class, () -> auth.effectivePermissions(initialTechnicianSession, null));
+        auth.changeOwnPassword(initialTechnicianSession, created.temporaryCredential(), "ClaveTecnicoNueva-2026");
         AuthService.SessionUser technicianSession = auth.authenticate(provisional.accessToken());
-        assertThrows(ResponseStatusException.class, () -> auth.effectivePermissions(technicianSession, null));
-        auth.changeOwnPassword(technicianSession, created.temporaryCredential(), "ClaveTecnicoNueva-2026");
-        technicianSession = auth.authenticate(provisional.accessToken());
         assertFalse(technicianSession.mustChangeCredential());
         UUID rolePermission = UUID.randomUUID();
         UUID adHocPermission = UUID.randomUUID();
@@ -1087,7 +1087,7 @@ class AuthServiceIntegrationTest {
         UUID newPosition = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'RECEPCION', true)", newPosition);
         AuthService.LoginResult reauthenticated = auth.login("tecnico@dimension.test", "ClaveTecnicoNueva-2026");
-        AuthService.SessionUser positionSession = auth.authenticate(reauthenticated.accessToken());
+        assertDoesNotThrow(() -> auth.authenticate(reauthenticated.accessToken()));
         AuthService.EmployeePositionChange positionChange = auth.changeEmployeePosition(
                 adminSession, created.userId(), newPosition, "Cambio autorizado por Administración");
         assertTrue(positionChange.changed());
