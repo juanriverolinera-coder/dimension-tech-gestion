@@ -224,6 +224,9 @@ public class AdministrationController {
         String firstName = request.firstName().trim();
         String lastName = request.lastName().trim();
         String documentNumber = request.documentNumber().replaceAll("[^0-9]", "");
+        if (!documentNumber.matches("\\d{7,9}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El DNI debe contener entre 7 y 9 dígitos");
+        }
         String employeeCode = request.employeeCode().trim().toUpperCase(Locale.ROOT);
         Integer duplicateDocument = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.personas
