@@ -1017,6 +1017,9 @@ class AuthServiceIntegrationTest {
                 VALUES (?, 'CAS-EMP-2', 'Sucursal destino', 'America/Argentina/Buenos_Aires', 'ACTIVO')
                 """, secondBranch);
 
+        assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeeRole, null)));
+
         AuthService.CreatedUser created = auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeeRole, firstBranch));
         assertNotNull(created.temporaryCredential());
