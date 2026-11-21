@@ -8,6 +8,7 @@ import { InventoryPage } from "./features/inventory/InventoryPage";
 import { SalesCashPage } from "./features/sales/SalesCashPage";
 import { ProcurementTreasuryPage } from "./features/procurement/ProcurementTreasuryPage";
 import { useAuth } from "./auth/AuthContext";
+import { AdminPage } from "./features/admin/AdminPage";
 
 const modules = [
   { id: "clientes", title: "Clientes", detail: "Ficha e historial de atención", permission: "clientes.ver" },
@@ -133,12 +134,14 @@ function PasswordChangeScreen() {
 }
 
 function Dashboard() {
-  const { email, permissions, logout } = useAuth();
+  const { email, permissions, workContext, logout } = useAuth();
   const [activeModule, setActiveModule] = useState<string | null>(null);
   const visibleModules = modules.filter((module) => permissions.includes(module.permission));
   const availableWorkstations = workstations.map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) })).filter((station) => station.availableModules.length > 0);
-  const [activeWorkstation, setActiveWorkstation] = useState("reception");
-  const currentWorkstation = availableWorkstations.find((station) => station.id === activeWorkstation) ?? availableWorkstations[0];
+  const currentWorkstation = workContext?.isAdministrator
+    ? { id: "management", title: "Administración y supervisión", description: "Control central de sucursales, empleados, dispositivos y puestos.", availableModules: visibleModules }
+    : availableWorkstations.find((station) => station.title === workContext?.workstationTitle)
+      ?? availableWorkstations[0];
   const workstationModules = currentWorkstation?.availableModules ?? [];
 
   return (
@@ -152,6 +155,7 @@ function Dashboard() {
         <div className="sidebar-workstation">{currentWorkstation?.title ?? "Sin puesto disponible"}</div>
         <nav aria-label="Módulos del puesto activo">
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
+          {workContext?.isAdministrator && <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => setActiveModule("administracion")}>Administración central</button>}
           {workstationModules.map((module) => (
             <button key={module.id}
               className={activeModule === module.id ? "nav-link active" : "nav-link"}
@@ -170,7 +174,9 @@ function Dashboard() {
           <div><span className="topbar-label">{currentWorkstation?.title ?? "PANEL DE CONTROL"}</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
         </header>
-        {activeModule === "clientes" ? (
+        {activeModule === "administracion" ? (
+          <AdminPage onBack={() => setActiveModule(null)} />
+        ) : activeModule === "clientes" ? (
           <CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} />
         ) : activeModule === "equipos" ? (
           <EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} />
@@ -187,13 +193,10 @@ function Dashboard() {
         ) : (
           <>
             <section className="welcome">
-              <p className="eyebrow">DIMENSIÓN TECH · CASEROS</p>
+              <p className="eyebrow">DIMENSIÓN TECH · {workContext?.branchName ?? "CASEROS"}</p>
               <h1>{currentWorkstation?.title ?? "Gestión del taller"}</h1>
               <p className="muted">{currentWorkstation?.description ?? "La plataforma está conectada al backend central."} Los accesos visibles respetan los permisos de tu cuenta.</p>
-              <label className="workstation-switch-label" htmlFor="workstation-switch">Cambiar puesto de trabajo</label>
-              <select id="workstation-switch" className="workstation-switch" value={currentWorkstation?.id ?? ""} onChange={(event) => { setActiveWorkstation(event.target.value); setActiveModule(null); }}>
-                {availableWorkstations.map((station) => <option key={station.id} value={station.id}>{station.title}</option>)}
-              </select>
+              <p className="field-hint">Puesto asignado: <strong>{workContext?.positionName ?? "Sin puesto informado"}</strong>. La sucursal y los permisos están fijados por Administración.</p>
             </section>
             <section className="module-section" id="modulos">
               <div className="section-heading"><div><p className="eyebrow">HERRAMIENTAS DEL PUESTO</p><h2>Accesos de trabajo</h2><p className="muted">Entrá a cada módulo. Las operaciones y autorizaciones continúan verificándose en el servidor.</p></div></div>
@@ -202,12 +205,6 @@ function Dashboard() {
                 : <div className="module-grid">{workstationModules.map((module, index) => <button key={module.id} className="module-card module-card-action" onClick={() => setActiveModule(module.id)}>
                     <span className="module-number">MÓDULO {String(index + 1).padStart(2, "0")}</span><h3>{module.title}</h3><p>{module.detail}</p><span className="module-status">Abrir módulo →</span>
                   </button>)}</div>}
-            </section>
-            <section className="module-section workstation-picker-section">
-              <div className="section-heading"><div><p className="eyebrow">OTROS PUESTOS</p><h2>Cambiar de área</h2></div></div>
-              <div className="workstation-grid">{availableWorkstations.filter((station) => station.id !== currentWorkstation?.id).map((station) => <button className="workstation-card workstation-card-button" key={station.id} onClick={() => { setActiveWorkstation(station.id); setActiveModule(null); }}>
-                <div className="workstation-card-heading"><span className="workstation-mark">{station.title.slice(0, 1)}</span><div><h3>{station.title}</h3><p>{station.description}</p></div></div><span className="module-status">Cambiar a este puesto →</span>
-              </button>)}</div>
             </section>
             <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
           </>
