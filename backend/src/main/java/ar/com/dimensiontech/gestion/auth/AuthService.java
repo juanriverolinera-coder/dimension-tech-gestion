@@ -124,7 +124,7 @@ public class AuthService {
                  WHERE id = ?
                 """, timestamp(now), user.id);
         UUID deviceId = null;
-        if (enforceDevice && user.employeeId != null) {
+        if (enforceDevice && user.employeeId != null && !hasAdministratorRole(user.id)) {
             deviceId = resolveEmployeeDevice(user.id, deviceFingerprint, deviceName, devicePlatform, pairingCode, now);
         }
         String rawToken = tokens.generate();
