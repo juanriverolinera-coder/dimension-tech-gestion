@@ -168,6 +168,11 @@ public class AuthService {
                          JOIN dimension_tech.usuario_roles ur
                            ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
                          JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
+                         JOIN dimension_tech.asignaciones_laborales la
+                           ON la.empleado_id = u.empleado_id AND la.vigente_hasta IS NULL
+                          AND la.sucursal_id = a.sucursal_id AND la.puesto_id = ur.puesto_id
+                         JOIN dimension_tech.puesto_roles pr
+                           ON pr.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id AND pr.activo = true
                          JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
                         WHERE d.id = s.dispositivo_id
                           AND d.revocado_en IS NULL
@@ -266,9 +271,14 @@ public class AuthService {
                       SELECT 1
                         FROM dimension_tech.usuario_roles ur
                         JOIN dimension_tech.roles r ON r.id = ur.rol_id
-                        JOIN dimension_tech.rol_permisos rp ON rp.rol_id = r.id
+                        LEFT JOIN dimension_tech.asignaciones_laborales la
+                          ON la.empleado_id = (SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ur.usuario_id)
+                         AND la.vigente_hasta IS NULL AND la.sucursal_id = ur.sucursal_id
+                       LEFT JOIN dimension_tech.puesto_roles pr
+                          ON pr.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id AND pr.activo = true
+                       JOIN dimension_tech.rol_permisos rp ON rp.rol_id = r.id
                        WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL AND r.activo = true
-                         AND (? = false OR ur.es_puesto = true)
+                         AND (? = false OR (ur.es_puesto = true AND ur.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id))
                          AND rp.permiso_id = p.id
                          AND (rp.alcance = 'GLOBAL' OR
                               (rp.alcance = 'SUCURSAL' AND ur.sucursal_id = ?))
@@ -698,6 +708,10 @@ public class AuthService {
         List<UUID> branches = jdbc.query("""
                 SELECT a.sucursal_id
                   FROM dimension_tech.usuario_sucursal_asignaciones a
+                  JOIN dimension_tech.usuarios u ON u.id = a.usuario_id
+                  JOIN dimension_tech.asignaciones_laborales la
+                    ON la.empleado_id = u.empleado_id AND la.vigente_hasta IS NULL
+                   AND la.sucursal_id = a.sucursal_id
                   JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
                  WHERE a.usuario_id = ? AND a.revocado_en IS NULL
                    AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
@@ -720,8 +734,15 @@ public class AuthService {
                 SELECT r.codigo
                   FROM dimension_tech.usuario_roles ur
                   JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
+                  JOIN dimension_tech.asignaciones_laborales la
+                    ON la.empleado_id = ? AND la.vigente_hasta IS NULL
+                   AND la.puesto_id = ur.puesto_id AND la.sucursal_id = ur.sucursal_id
+                  JOIN dimension_tech.puesto_roles pr
+                    ON pr.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id AND pr.activo = true
                  WHERE ur.usuario_id = ? AND ur.es_puesto = true AND ur.revocado_en IS NULL
-                """, (rs, row) -> rs.getString(1), userId);
+                """, (rs, row) -> rs.getString(1),
+                jdbc.queryForObject("SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ?", UUID.class, userId),
+                userId);
         if (branchId == null || roleCodes.size() != 1) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "La cuenta no tiene una única sucursal y un puesto activo asignados");
