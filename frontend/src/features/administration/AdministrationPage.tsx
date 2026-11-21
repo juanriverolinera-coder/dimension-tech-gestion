@@ -125,7 +125,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
     try {
       const created = await apiRequest<{ userId: string; email: string; temporaryCredential: string }>("/admin/users", {
         method: "POST",
-        body: JSON.stringify({ personId: employee.personId, employeeId: employee.employeeId, email: accountForm.email, branchId: accountForm.branchId, roleId: accountForm.roleId })
+        body: JSON.stringify({ personId: employee.personId, employeeId: employee.employeeId, email: accountForm.email, branchId: accountForm.branchId, positionId: accountForm.positionId })
       });
       setNotice(`Cuenta creada para ${created.email}. Credencial temporal: ${created.temporaryCredential}. Copiala y entregala por un canal seguro; no se volverá a mostrar.`);
       setAccountForm({ employeeId: "", email: "", branchId: "", positionId: "" });
@@ -259,6 +259,14 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
             <label>Fecha de ingreso</label><input type="date" value={employeeForm.hireDate} onChange={(event) => setEmployeeForm({ ...employeeForm, hireDate: event.target.value })} />
             <button type="submit" disabled={busy}>{busy ? "Guardando…" : "Crear legajo"}</button>
             <p className="field-hint">El legajo se crea sin acceso operativo. Luego se asignan una única sucursal y un único puesto.</p>
+          </form>
+          <form className="data-panel admin-form" onSubmit={createPosition}><h2>Crear puesto laboral</h2>
+            <label>Área</label><select required value={positionForm.areaId} onChange={(event) => setPositionForm({ ...positionForm, areaId: event.target.value })}><option value="">Seleccionar área</option>{areas.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            <label>Nombre del puesto</label><input required maxLength={100} value={positionForm.name} onChange={(event) => setPositionForm({ ...positionForm, name: event.target.value })} />
+            <label>Descripción</label><textarea maxLength={500} rows={2} value={positionForm.description} onChange={(event) => setPositionForm({ ...positionForm, description: event.target.value })} />
+            <label>Perfil de permisos</label><select required value={positionForm.roleId} onChange={(event) => setPositionForm({ ...positionForm, roleId: event.target.value })}><option value="">Seleccionar perfil</option>{roles.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select>
+            <button type="submit" disabled={busy || areas.length === 0 || roles.length === 0}>{busy ? "Guardando…" : "Crear puesto y vincular permisos"}</button>
+            <p className="field-hint">Cada puesto laboral queda asociado a un único perfil de permisos. Los empleados reciben los permisos por su puesto, no por asignaciones individuales.</p>
           </form>
           <form className="data-panel admin-form" onSubmit={createAccount}><h2>Crear acceso para un empleado</h2>
             <label>Empleado sin cuenta</label><select required value={accountForm.employeeId} onChange={(event) => setAccountForm({ ...accountForm, employeeId: event.target.value })}><option value="">Seleccionar empleado</option>{unassignedEmployees.map((item) => <option key={item.employeeId} value={item.employeeId}>{item.name} · {item.employeeCode}</option>)}</select>
