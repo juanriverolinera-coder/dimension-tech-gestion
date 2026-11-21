@@ -3,6 +3,9 @@ import { ApiError, apiRequest } from "../../api/client";
 
 type Branch = { id: string; code: string; name: string; address?: string; city?: string; province?: string; status: string; employeeCount: number; deviceCount: number };
 type Organization = { id: string; name: string };
+type Area = { id: string; name: string };
+type PermissionProfile = { id: string; code: string; name: string };
+type Indicator = { branchId: string; branchName: string; openOrders: number; overdueOrders: number; salesToday: number; openCashSessions: number; lowStockProducts: number };
 type Position = { id: string; code: string; name: string; areaName: string; roleCode: string; roleName: string };
 type Employee = { employeeId: string; personId: string; userId?: string; name: string; email?: string; employeeCode: string; status: string; branchId?: string; branchName?: string; positionId?: string; positionName?: string; roleCode?: string };
 type Device = { id: string; name: string; platform: string; confidence: string; userId?: string; employeeName: string; branchId?: string; branchName?: string; workstationCode?: string; lastSeenAt?: string; revoked: boolean };
@@ -23,6 +26,9 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
   const [tab, setTab] = useState<"branches" | "employees" | "devices" | "positions">("branches");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [areas, setAreas] = useState<Area[]>([]);
+  const [permissionProfiles, setPermissionProfiles] = useState<PermissionProfile[]>([]);
+  const [indicators, setIndicators] = useState<Indicator[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
   const [positions, setPositions] = useState<Position[]>([]);
@@ -36,6 +42,8 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
   const [branchForm, setBranchForm] = useState({ organizationId: "", code: "", name: "", address: "", city: "Caseros", province: "Buenos Aires" });
   const [employeeForm, setEmployeeForm] = useState({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "", branchId: "", positionId: "" });
   const [pairForm, setPairForm] = useState({ branchId: "", workstationCode: "RECEPCION", expiresMinutes: "30" });
+  const [positionForm, setPositionForm] = useState({ areaId: "", name: "", description: "", roleId: "" });
+  const [orphanAccess, setOrphanAccess] = useState<Record<string, { email: string; branchId: string; positionId: string }>>({});
   const [rowBranches, setRowBranches] = useState<Record<string, string>>({});
   const [rowPositions, setRowPositions] = useState<Record<string, string>>({});
   const [deviceBranches, setDeviceBranches] = useState<Record<string, string>>({});
@@ -45,14 +53,20 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
     setLoading(true);
     setError("");
     try {
-      const [orgs, branchRows, employeeRows, deviceRows, positionRows] = await Promise.all([
+      const [orgs, branchRows, employeeRows, deviceRows, positionRows, areaRows, profileRows, indicatorRows] = await Promise.all([
         apiRequest<Organization[]>("/admin/organizations"),
         apiRequest<Branch[]>("/admin/branches"),
         apiRequest<Employee[]>("/admin/employees"),
         apiRequest<Device[]>("/admin/devices"),
-        apiRequest<Position[]>("/admin/positions")
+        apiRequest<Position[]>("/admin/positions"),
+        apiRequest<Area[]>("/admin/areas"),
+        apiRequest<PermissionProfile[]>("/admin/roles"),
+        apiRequest<Indicator[]>("/admin/indicators")
       ]);
       setOrganizations(orgs);
+      setAreas(areaRows);
+      setPermissionProfiles(profileRows);
+      setIndicators(indicatorRows);
       setBranches(branchRows);
       setEmployees(employeeRows);
       setDevices(deviceRows);
@@ -60,6 +74,11 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
       setBranchForm((current) => ({ ...current, organizationId: current.organizationId || orgs[0]?.id || "" }));
       setEmployeeForm((current) => ({ ...current, branchId: current.branchId || branchRows.find((b) => b.status === "ACTIVO")?.id || "", positionId: current.positionId || positionRows[0]?.id || "" }));
       setPairForm((current) => ({ ...current, branchId: current.branchId || branchRows.find((b) => b.status === "ACTIVO")?.id || "" }));
+      setPositionForm((current) => ({ ...current, areaId: current.areaId || areaRows[0]?.id || "", roleId: current.roleId || profileRows[0]?.id || "" }));
+      setOrphanAccess(Object.fromEntries(employeeRows.filter((e) => !e.userId).map((e) => [e.employeeId, {
+        email: e.email ?? "", branchId: e.branchId ?? branchRows.find((b) => b.status === "ACTIVO")?.id ?? "",
+        positionId: e.positionId ?? positionRows[0]?.id ?? ""
+      }])));
       setRowBranches(Object.fromEntries(employeeRows.filter((e) => e.userId).map((e) => [e.userId!, e.branchId ?? ""])));
       setRowPositions(Object.fromEntries(employeeRows.filter((e) => e.userId).map((e) => [e.userId!, e.positionId ?? ""])));
       setDeviceBranches(Object.fromEntries(deviceRows.map((d) => [d.id, d.branchId ?? ""])));
@@ -169,6 +188,36 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
     }, "Credencial temporal regenerada. Entregala por un canal seguro.");
   }
 
+  async function createPosition(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await run(async () => {
+      await apiRequest("/admin/positions", { method: "POST", body: JSON.stringify(positionForm) });
+      setPositionForm((v) => ({ ...v, name: "", description: "" }));
+    }, "Puesto creado con su perfil de permisos. Ya puede asignarse a un empleado.");
+  }
+
+  async function deactivatePosition(position: Position) {
+    if (!window.confirm(`¿Desactivar el puesto ${position.name}? Solo se permite si no tiene empleados asignados.`)) return;
+    await run(async () => {
+      await apiRequest(`/admin/positions/${position.id}/deactivate`, { method: "PATCH" });
+    }, "Puesto desactivado.");
+  }
+
+  async function provisionExistingEmployee(employee: Employee) {
+    const access = orphanAccess[employee.employeeId];
+    if (!access?.email || !access.branchId || !access.positionId) return;
+    await run(async () => {
+      const result = await apiRequest<CreatedUser>("/admin/users", {
+        method: "POST",
+        body: JSON.stringify({
+          personId: employee.personId, employeeId: employee.employeeId,
+          email: access.email, positionId: access.positionId, branchId: access.branchId
+        })
+      });
+      setCredential(result);
+    }, "Acceso creado. Entregá la credencial temporal por un canal seguro.");
+  }
+
   async function createPairing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await run(async () => {
@@ -195,7 +244,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
     ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"]
   ] as const;
 
-  return <section className="workspace-page">
+  return <section className="workspace-page admin-management">
     <div className="workspace-heading">
       <div><p className="eyebrow">CONTROL CENTRAL · SOLO ADMINISTRACIÓN</p><h1>Administración del negocio</h1><p className="muted">Sucursales independientes, empleados con un puesto único y terminales fijadas a su ubicación.</p></div>
       <button type="button" className="button-secondary" onClick={onBack}>Volver al inicio</button>
@@ -221,9 +270,9 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
             <label>Provincia<input value={branchForm.province} onChange={(e) => setBranchForm({ ...branchForm, province: e.target.value })} /></label>
           </div><button type="submit" disabled={busy || !organizations.length}>Crear sucursal</button></form>
         </div>
-        <div className="data-panel"><div className="data-panel-heading"><strong>Sucursales registradas</strong><span>{branches.length} en total</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Sucursal</th><th>Ubicación</th><th>Empleados</th><th>Dispositivos</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
-          {branches.map((b) => <tr key={b.id}><td><strong>{b.name}</strong><small>{b.code}</small></td><td>{[b.address, b.city, b.province].filter(Boolean).join(", ") || "—"}</td><td>{b.employeeCount}</td><td>{b.deviceCount}</td><td><span className={b.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{b.status}</span></td><td><button type="button" className="button-secondary compact" disabled={busy} onClick={() => void toggleBranch(b)}>{b.status === "ACTIVO" ? "Suspender" : "Habilitar"}</button></td></tr>)}
-          {branches.length === 0 && <tr><td colSpan={6}>Todavía no hay sucursales.</td></tr>}
+        <div className="data-panel"><div className="data-panel-heading"><strong>Sucursales registradas</strong><span>{branches.length} en total</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Sucursal</th><th>Ubicación</th><th>Empleados</th><th>Dispositivos</th><th>Estado</th><th>Indicadores del local</th><th>Acción</th></tr></thead><tbody>
+          {branches.map((b) => { const metric = indicators.find((i) => i.branchId === b.id); return <tr key={b.id}><td><strong>{b.name}</strong><small>{b.code}</small></td><td>{[b.address, b.city, b.province].filter(Boolean).join(", ") || "—"}</td><td>{b.employeeCount}</td><td>{b.deviceCount}</td><td><span className={b.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{b.status}</span></td><td>{metric ? <small>Órdenes {metric.openOrders} · Vencidas {metric.overdueOrders}<br />Ventas hoy {metric.salesToday} · Cajas abiertas {metric.openCashSessions}<br />Stock bajo {metric.lowStockProducts}</small> : "—"}</td><td><button type="button" className="button-secondary compact" disabled={busy} onClick={() => void toggleBranch(b)}>{b.status === "ACTIVO" ? "Suspender" : "Habilitar"}</button></td></tr>; })}
+          {branches.length === 0 && <tr><td colSpan={7}>Todavía no hay sucursales.</td></tr>}
         </tbody></table></div></div>
       </>}
       {tab === "employees" && <>
@@ -241,10 +290,10 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           </div><button type="submit" disabled={busy || !activeBranches.length || !positions.length}>Crear empleado y acceso</button></form>
         </div>
         <div className="data-panel"><div className="data-panel-heading"><strong>Equipo de trabajo</strong><span>{employees.length} empleados</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Empleado</th><th>Sucursal asignada</th><th>Puesto único</th><th>Estado</th><th>Administrar</th></tr></thead><tbody>
-          {employees.map((e) => <tr key={e.employeeId}><td><strong>{e.name}</strong><small>{e.employeeCode} · {e.email || "Sin acceso"}</small></td><td>{e.userId ? <><select value={rowBranches[e.userId] ?? ""} onChange={(ev) => setRowBranches({ ...rowBranches, [e.userId!]: ev.target.value })}><option value="">Seleccionar sucursal</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select><button type="button" className="button-secondary compact" disabled={busy || !rowBranches[e.userId] || rowBranches[e.userId] === e.branchId} onClick={() => void transferEmployee(e)}>Transferir</button></> : "Sin asignar"}</td>
-            <td>{e.userId ? <><strong>{e.positionName || "Sin puesto"}</strong><select value={rowPositions[e.userId] ?? ""} onChange={(ev) => setRowPositions({ ...rowPositions, [e.userId!]: ev.target.value })}><option value="">Seleccionar puesto</option>{positions.map((p) => <option key={p.id} value={p.id}>{p.areaName} · {p.name}</option>)}</select><button type="button" className="button-secondary compact" disabled={busy || !rowPositions[e.userId] || rowPositions[e.userId] === e.positionId} onClick={() => void changePosition(e)}>Cambiar puesto</button></> : "Pendiente de acceso"}</td>
+          {employees.map((e) => <tr key={e.employeeId}><td><strong>{e.name}</strong><small>{e.employeeCode} · {e.email || "Sin acceso"}</small></td><td>{e.userId ? <><select value={rowBranches[e.userId] ?? ""} onChange={(ev) => setRowBranches({ ...rowBranches, [e.userId!]: ev.target.value })}><option value="">Seleccionar sucursal</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select><button type="button" className="button-secondary compact" disabled={busy || !rowBranches[e.userId] || rowBranches[e.userId] === e.branchId} onClick={() => void transferEmployee(e)}>Transferir</button></> : <select value={orphanAccess[e.employeeId]?.branchId ?? ""} onChange={(ev) => setOrphanAccess({ ...orphanAccess, [e.employeeId]: { ...orphanAccess[e.employeeId], branchId: ev.target.value } })}><option value="">Seleccionar sucursal</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</td>
+            <td>{e.userId ? <><strong>{e.positionName || "Sin puesto"}</strong><select value={rowPositions[e.userId] ?? ""} onChange={(ev) => setRowPositions({ ...rowPositions, [e.userId!]: ev.target.value })}><option value="">Seleccionar puesto</option>{positions.map((p) => <option key={p.id} value={p.id}>{p.areaName} · {p.name}</option>)}</select><button type="button" className="button-secondary compact" disabled={busy || !rowPositions[e.userId] || rowPositions[e.userId] === e.positionId} onClick={() => void changePosition(e)}>Cambiar puesto</button></> : <select value={orphanAccess[e.employeeId]?.positionId ?? ""} onChange={(ev) => setOrphanAccess({ ...orphanAccess, [e.employeeId]: { ...orphanAccess[e.employeeId], positionId: ev.target.value } })}><option value="">Seleccionar puesto</option>{positions.map((p) => <option key={p.id} value={p.id}>{p.areaName} · {p.name}</option>)}</select>}</td>
             <td><span className={e.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{e.status}</span></td>
-            <td>{e.userId ? <><button type="button" className="button-secondary compact" disabled={busy} onClick={() => void resetCredential(e)}>Restablecer clave</button> <button type="button" className="button-secondary compact" disabled={busy || e.status !== "ACTIVO"} onClick={() => void deactivateEmployee(e)}>Dar de baja</button></> : "—"}</td>
+            <td>{e.userId ? <><button type="button" className="button-secondary compact" disabled={busy} onClick={() => void resetCredential(e)}>Restablecer clave</button> <button type="button" className="button-secondary compact" disabled={busy || e.status !== "ACTIVO"} onClick={() => void deactivateEmployee(e)}>Dar de baja</button></> : <div className="orphan-access"><input type="email" placeholder="Email de acceso" value={orphanAccess[e.employeeId]?.email ?? ""} onChange={(ev) => setOrphanAccess({ ...orphanAccess, [e.employeeId]: { ...orphanAccess[e.employeeId], email: ev.target.value } })} /><button type="button" className="button-secondary compact" disabled={busy || !orphanAccess[e.employeeId]?.email || !orphanAccess[e.employeeId]?.branchId || !orphanAccess[e.employeeId]?.positionId} onClick={() => void provisionExistingEmployee(e)}>Crear acceso</button></div>}</td>
           </tr>)}
           {employees.length === 0 && <tr><td colSpan={5}>No hay empleados registrados.</td></tr>}
         </tbody></table></div></div>
@@ -262,7 +311,15 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           {devices.length === 0 && <tr><td colSpan={6}>No hay terminales registradas.</td></tr>}
         </tbody></table></div></div>
       </>}
-      {tab === "positions" && <div className="data-panel"><div className="data-panel-heading"><strong>Catálogo de puestos laborales</strong><span>{positions.length} puestos activos</span></div><p className="field-hint">Cada empleado tiene un solo puesto laboral vigente. El puesto determina su perfil de permisos; al transferirlo de sucursal se conserva automáticamente. Los cambios de puesto revocan las sesiones previas.</p><div className="table-scroll"><table className="data-table"><thead><tr><th>Área</th><th>Puesto</th><th>Código</th><th>Perfil de permisos</th></tr></thead><tbody>{positions.map((p) => <tr key={p.id}><td>{p.areaName}</td><td><strong>{p.name}</strong></td><td>{p.code}</td><td>{p.roleName} <small>{p.roleCode}</small></td></tr>)}{positions.length === 0 && <tr><td colSpan={4}>No hay puestos activos configurados.</td></tr>}</tbody></table></div></div>}
+      {tab === "positions" && <>
+        <div className="data-panel"><h2>Crear puesto laboral</h2><p className="field-hint">Cada puesto se vincula a un único perfil de permisos. No se crean permisos directos por empleado.</p><form className="customer-form" onSubmit={createPosition}><div className="form-grid">
+          <label>Área<select required value={positionForm.areaId} onChange={(e) => setPositionForm({ ...positionForm, areaId: e.target.value })}><option value="">Seleccionar área</option>{areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+          <label>Nombre del puesto<input required maxLength={100} value={positionForm.name} onChange={(e) => setPositionForm({ ...positionForm, name: e.target.value })} /></label>
+          <label>Perfil de permisos<select required value={positionForm.roleId} onChange={(e) => setPositionForm({ ...positionForm, roleId: e.target.value })}><option value="">Seleccionar perfil</option>{permissionProfiles.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.code}</option>)}</select></label>
+          <label>Descripción<input value={positionForm.description} onChange={(e) => setPositionForm({ ...positionForm, description: e.target.value })} /></label>
+        </div><button type="submit" disabled={busy || !areas.length || !permissionProfiles.length}>Crear puesto</button></form></div>
+        <div className="data-panel"><div className="data-panel-heading"><strong>Catálogo de puestos laborales</strong><span>{positions.length} puestos activos</span></div><p className="field-hint">Cada empleado tiene un solo puesto laboral vigente. El puesto determina su perfil de permisos; al transferirlo de sucursal se conserva automáticamente. Los cambios de puesto revocan las sesiones previas.</p><div className="table-scroll"><table className="data-table"><thead><tr><th>Área</th><th>Puesto</th><th>Código</th><th>Perfil de permisos</th><th>Acción</th></tr></thead><tbody>{positions.map((p) => <tr key={p.id}><td>{p.areaName}</td><td><strong>{p.name}</strong></td><td>{p.code}</td><td>{p.roleName} <small>{p.roleCode}</small></td><td><button type="button" className="button-secondary compact" disabled={busy || employees.some((e) => e.positionId === p.id && e.status === "ACTIVO")} onClick={() => void deactivatePosition(p)}>Desactivar</button></td></tr>)}{positions.length === 0 && <tr><td colSpan={5}>No hay puestos activos configurados.</td></tr>}</tbody></table></div></div>
+      </>}<div className="data-panel-heading"><strong>Catálogo de puestos laborales</strong><span>{positions.length} puestos activos</span></div><p className="field-hint">Cada empleado tiene un solo puesto laboral vigente. El puesto determina su perfil de permisos; al transferirlo de sucursal se conserva automáticamente. Los cambios de puesto revocan las sesiones previas.</p><div className="table-scroll"><table className="data-table"><thead><tr><th>Área</th><th>Puesto</th><th>Código</th><th>Perfil de permisos</th></tr></thead><tbody>{positions.map((p) => <tr key={p.id}><td>{p.areaName}</td><td><strong>{p.name}</strong></td><td>{p.code}</td><td>{p.roleName} <small>{p.roleCode}</small></td></tr>)}{positions.length === 0 && <tr><td colSpan={4}>No hay puestos activos configurados.</td></tr>}</tbody></table></div></div>}
     </>}
     <p className="app-footer">Toda alta, transferencia, cambio de puesto, suspensión y reasignación se valida y registra en el backend. Los puestos operativos no pueden cambiar su sucursal.</p>
   </section>;
