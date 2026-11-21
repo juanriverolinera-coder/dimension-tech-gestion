@@ -738,6 +738,22 @@ class AuthServiceIntegrationTest {
                   WHERE es_puesto = true AND revocado_en IS NULL
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.dispositivos_terminales (
+                    id UUID PRIMARY KEY,
+                    identificador_hash BYTEA NOT NULL UNIQUE,
+                    nombre VARCHAR(100),
+                    plataforma VARCHAR(20) NOT NULL,
+                    confianza VARCHAR(16) NOT NULL,
+                    sucursal_id UUID NOT NULL,
+                    puesto_codigo VARCHAR(40) NOT NULL,
+                    asignado_por UUID NOT NULL,
+                    asignado_en TIMESTAMPTZ NOT NULL,
+                    registrado_en TIMESTAMPTZ NOT NULL,
+                    ultimo_acceso_en TIMESTAMPTZ,
+                    revocado_en TIMESTAMPTZ
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.dispositivos_acceso (
                     id UUID PRIMARY KEY,
                     usuario_id UUID NOT NULL,
@@ -751,7 +767,8 @@ class AuthServiceIntegrationTest {
                     sucursal_id UUID,
                     puesto_codigo VARCHAR(40),
                     asignado_por UUID,
-                    asignado_en TIMESTAMPTZ
+                    asignado_en TIMESTAMPTZ,
+                    terminal_id UUID
                 )
                 """);
         jdbc.execute("""
@@ -1190,11 +1207,15 @@ class AuthServiceIntegrationTest {
                 """, UUID.class, login.sessionId());
         assertNotNull(deviceId);
         assertEquals(branch, jdbc.queryForObject("""
-                SELECT sucursal_id FROM dimension_tech.dispositivos_acceso WHERE id = ?
+                SELECT sucursal_id FROM dimension_tech.dispositivos_terminales WHERE id = ?
                 """, UUID.class, deviceId));
         assertEquals("TALLER_TECNICO", jdbc.queryForObject("""
-                SELECT puesto_codigo FROM dimension_tech.dispositivos_acceso WHERE id = ?
+                SELECT puesto_codigo FROM dimension_tech.dispositivos_terminales WHERE id = ?
                 """, String.class, deviceId));
+        assertEquals(deviceId, jdbc.queryForObject("""
+                SELECT terminal_id FROM dimension_tech.dispositivos_acceso
+                 WHERE usuario_id = ? AND revocado_en IS NULL
+                """, UUID.class, created.userId()));
 
         AuthService.SessionUser session = auth.authenticate(login.accessToken());
         AuthService.WorkContext context = auth.workContext(session);
