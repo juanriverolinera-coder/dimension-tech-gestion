@@ -24,6 +24,8 @@ data class WorkContextResponse(
     val isAdministrator: Boolean,
     val branchId: String?,
     val branchName: String?,
+    val positionId: String?,
+    val positionName: String?,
     val roleCode: String?,
     val roleName: String?,
     val workstationTitle: String?
