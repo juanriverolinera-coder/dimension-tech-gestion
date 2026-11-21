@@ -8,6 +8,7 @@ type Employee = { employeeId: string; personId: string; userId?: string; name: s
 type Device = { id: string; name: string; platform: string; confidence: string; userId?: string; employeeName: string; branchId?: string; branchName?: string; workstationCode?: string; lastSeenAt?: string; revoked: boolean };
 type Pairing = { code: string; expiresAt: string; branchId: string; workstationCode: string };
 type CreatedUser = { userId: string; email: string; temporaryCredential: string; temporaryCredentialExpiresAt: string };
+type CreatedEmployee = { employeeId: string; personId: string; name: string; employeeCode: string };
 
 const workstationOptions = [
   ["RECEPCION", "Recepción"], ["TALLER_TECNICO", "Taller técnico"],
@@ -100,7 +101,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
     setBusy(true); setError(""); setNotice(""); setCredential(null);
     let created: { employeeId: string; personId: string; name: string; employeeCode: string };
     try {
-      created = await apiRequest("/admin/employees", {
+      created = await apiRequest<CreatedEmployee>("/admin/employees", {
         method: "POST",
         body: JSON.stringify({
           firstName: employeeForm.firstName, lastName: employeeForm.lastName,
