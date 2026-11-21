@@ -1,0 +1,46 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { AdministrationPage } from "./AdministrationPage";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("administración central", () => {
+  it("carga sucursales, empleados, puestos y dispositivos desde la API", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        id: "branch-1", code: "CAS", name: "Sucursal Caseros", address: "Av. San Martín",
+        city: "Caseros", province: "Buenos Aires", status: "ACTIVO", employeeCount: 3, deviceCount: 2
+      }]), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        employeeId: "employee-1", personId: "person-1", userId: "user-1",
+        name: "Técnico de prueba", email: "tecnico@example.test", employeeCode: "DT-001",
+        status: "ACTIVO", branchId: "branch-1", branchName: "Sucursal Caseros",
+        roleId: "role-1", roleName: "Taller técnico", roleCode: "TALLER_TECNICO"
+      }]), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        id: "role-1", code: "TALLER_TECNICO", name: "Taller técnico"
+      }]), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        id: "org-1", name: "Dimensión Tech"
+      }]), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), {
+        status: 200, headers: { "Content-Type": "application/json" }
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AdministrationPage onBack={() => undefined} />);
+    expect(await screen.findByText("Sucursal Caseros")).toBeInTheDocument();
+    expect(screen.getByText("3 habilitadas")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Empleados y puestos" }));
+    expect(await screen.findByText("Técnico de prueba")).toBeInTheDocument();
+    expect(screen.getByText("Taller técnico")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dispositivos" }));
+    expect(await screen.findByText(/Todavía no hay dispositivos registrados/)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+});
