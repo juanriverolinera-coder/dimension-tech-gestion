@@ -27,15 +27,10 @@ BEGIN
               'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
             )
        )
-     GROUP BY u.id
-    HAVING count(*) FILTER (WHERE EXISTS (
-      SELECT 1 FROM dimension_tech.usuario_roles active_ur
-       WHERE active_ur.usuario_id = u.id AND active_ur.revocado_en IS NULL
-    )) > 1
-       OR count(*) FILTER (WHERE EXISTS (
-      SELECT 1 FROM dimension_tech.usuario_roles active_ur
-       WHERE active_ur.usuario_id = u.id AND active_ur.revocado_en IS NULL
-    )) = 0
+       AND (
+         SELECT count(*) FROM dimension_tech.usuario_roles active_ur
+          WHERE active_ur.usuario_id = u.id AND active_ur.revocado_en IS NULL
+       ) <> 1
   ) THEN
     RAISE EXCEPTION 'Hay empleados operativos sin exactamente un rol activo. Corregir asignaciones antes de aplicar 0050.';
   END IF;
