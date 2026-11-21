@@ -33,7 +33,7 @@ import java.util.UUID
 private enum class FinanceArea { SALES, CASH, PURCHASES, SUPPLIERS, TREASURY }
 
 @Composable
-fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, onBack: () -> Unit, initialArea: String = "SALES") {
+fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit, initialArea: String = "SALES") {
     var area by remember { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -72,7 +72,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var cashReason by remember { mutableStateOf("") }
     var countedCash by remember { mutableStateOf("") }
     var countDifferenceReason by remember { mutableStateOf("") }
-    var branchId by remember { mutableStateOf("") }
+    val branchId = assignedBranchId
     var cashCatalog by remember { mutableStateOf<CashCatalogDto?>(null) }
     var supplierId by remember { mutableStateOf("") }
     var purchaseId by remember { mutableStateOf("") }
@@ -96,44 +96,10 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var treasuryMovementId by remember { mutableStateOf("") }
     var treasuryMovementOptions by remember { mutableStateOf<List<TreasuryMovementCandidateDto>>(emptyList()) }
     var customerOptions by remember { mutableStateOf<List<CustomerDto>>(emptyList()) }
-    var inventoryBranches by remember { mutableStateOf<List<InventoryBranchDto>>(emptyList()) }
     var inventoryCatalog by remember { mutableStateOf<InventoryCatalogDto?>(null) }
     var supplierOptions by remember { mutableStateOf<List<SupplierDto>>(emptyList()) }
     var treasuryAccounts by remember { mutableStateOf<List<TreasuryAccountDto>>(emptyList()) }
     var paymentMethodOptions by remember { mutableStateOf<List<PaymentMethodOptionDto>>(emptyList()) }
-
-    // Los IDs de caja, depósito, producto, sesión y tesorería pertenecen al contexto
-    // de sucursal. Al cambiarla se descartan para evitar enviar referencias cruzadas.
-    fun changeBranch(nextBranchId: String) {
-        if (nextBranchId == branchId) return
-        branchId = nextBranchId
-        sessionId = ""
-        warehouseId = ""
-        productId = ""
-        paymentMethodId = ""
-        additionalPaymentMethodId = ""
-        additionalPayments = emptyList()
-        cashCatalog = null
-        inventoryCatalog = null
-        paymentMethodOptions = emptyList()
-        boxId = ""
-        posId = ""
-        treasuryAccounts = emptyList()
-        treasuryAccountId = ""
-        destinationAccountId = ""
-        treasuryMovementOptions = emptyList()
-        treasuryMovementId = ""
-        reconId = ""
-        reconciliationDetailId = ""
-        saleId = ""
-        saleDetailId = ""
-        replacementProductId = ""
-        purchaseId = ""
-        purchaseLineId = ""
-        treasuryMovementId = ""
-        countedCash = ""
-        paymentCountsText = ""
-    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -147,11 +113,11 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
             }
         }
-        FinanceButton("Cargar sucursales y proveedores", busy, true) { report("Catálogos generales cargados.") { if ("inventario.ver" in permissions || "*" in permissions) inventoryBranches = operationsApi.inventoryBranches(); if ("compras.ver" in permissions || "*" in permissions) supplierOptions = api.suppliers() } }
+        Text("Sucursal asignada: $branchId", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+        FinanceButton("Cargar proveedores", busy, true) { report("Proveedores cargados.") { if ("compras.ver" in permissions || "*" in permissions) supplierOptions = api.suppliers() } }
         when (area) {
             FinanceArea.SALES -> {
                 Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
-                FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { changeBranch(it) }
                 FinanceButton("Cargar medios y sesiones disponibles", busy, branchId.isNotBlank()) {
                     report("Catálogos de venta cargados.") {
                         warehouseId = ""
@@ -221,7 +187,6 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             }
             FinanceArea.CASH -> {
                 Text("Apertura de caja", style = MaterialTheme.typography.titleMedium)
-                FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
                 FinanceButton("Cargar cajas y puestos POS", busy, branchId.isNotBlank()) {
                     report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); boxId = cashCatalog?.boxes?.firstOrNull()?.id.orEmpty(); posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == boxId }?.id.orEmpty(); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty() }
                 }
@@ -332,7 +297,6 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceSelect("Cuenta origen", treasuryAccountId, treasuryAccounts.map { it.id to (it.code + " · " + it.name) }) { treasuryAccountId = it }
                 FinanceSelect("Cuenta destino", destinationAccountId, treasuryAccounts.filter { it.id != treasuryAccountId }.map { it.id to (it.code + " · " + it.name) }) { destinationAccountId = it }
                 FinanceField("Importe", transferAmount) { transferAmount = it }
-                FinanceSelect("Sucursal para consultar cuentas", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
                 FinanceButton("Consultar cuentas", busy, branchId.isNotBlank()) {
                     report("Cuentas cargadas.") {
                         treasuryAccountId = ""
