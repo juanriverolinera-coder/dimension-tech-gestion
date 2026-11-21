@@ -20,6 +20,7 @@ on:
       - 'db/**'
       - 'scripts/**'
       - 'android/**'
+      - 'frontend/**'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
@@ -53,6 +54,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install Web dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: frontend
+      - name: Validate Web TypeScript
+        run: npm run lint
+        working-directory: frontend
+      - name: Run Web tests
+        run: npm test
+        working-directory: frontend
+      - name: Build Web production bundle
+        run: npm run build
+        working-directory: frontend
       - name: Validate ARCA same-origin screen assets
         run: |
           node --check backend/src/main/resources/static/admin/arca/arca-setup.js
