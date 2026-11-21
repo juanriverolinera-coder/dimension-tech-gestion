@@ -21,6 +21,12 @@ public class AuthController {
         return auth.login(request.email(), request.password());
     }
 
+    @GetMapping("/auth/me/context")
+    public AuthService.WorkContext workContext(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return auth.workContext(auth.authenticate(bearer(authorization)));
+    }
+
     @GetMapping("/auth/me/permissions")
     public java.util.List<String> permissions(
             @RequestHeader(value = "Authorization", required = false) String authorization,
