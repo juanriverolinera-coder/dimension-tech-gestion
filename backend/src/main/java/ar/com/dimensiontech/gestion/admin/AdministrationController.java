@@ -274,6 +274,22 @@ public class AdministrationController {
         List<UUID> users = jdbc.query("""
                 SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ? FOR UPDATE
                 """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
+        for (UUID userId : users) {
+            Integer administratorCount = jdbc.queryForObject("""
+                    SELECT count(*)
+                      FROM dimension_tech.usuario_roles ur
+                      JOIN dimension_tech.roles r ON r.id = ur.rol_id
+                     WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL AND r.activo = true
+                       AND upper(r.codigo) IN (
+                         'ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                         'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
+                       )
+                    """, Integer.class, userId);
+            if (administratorCount != null && administratorCount > 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "No se puede dar de baja una cuenta de Administración desde el legajo operativo");
+            }
+        }
         Instant now = Instant.now();
         jdbc.update("""
                 UPDATE dimension_tech.empleados
