@@ -864,28 +864,44 @@ public class AuthService {
     public WorkContext workContext(SessionUser actor) {
         ensureCredentialChanged(actor);
         if (hasAdministratorRole(actor.userId())) {
-            return new WorkContext(true, null, "Administración central",
+            return new WorkContext(true, null, "Administración central", null, "Administración central",
                     "ADMINISTRACION", "Administración central", "Administración central");
         }
         UUID branchId = findActiveEmployeeBranch(actor.userId());
         if (branchId == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "No hay una única sucursal activa asignada a esta cuenta");
+                    "No hay una única sucursal y asignación laboral vigente para esta cuenta");
         }
         List<WorkContext> contexts = jdbc.query("""
-                SELECT b.id, b.nombre, r.codigo, r.nombre
-                  FROM dimension_tech.usuario_roles ur
-                  JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
-                  JOIN dimension_tech.sucursales b ON b.id = ur.sucursal_id
-                 WHERE ur.usuario_id = ? AND ur.es_puesto = true AND ur.revocado_en IS NULL
-                   AND ur.sucursal_id = ? AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
+                SELECT b.id, b.nombre, p.id AS puesto_id, p.nombre AS puesto_nombre,
+                       r.codigo AS rol_codigo, r.nombre AS rol_nombre
+                  FROM dimension_tech.usuarios u
+                  JOIN dimension_tech.asignaciones_laborales al
+                    ON al.empleado_id = u.empleado_id AND al.vigente_hasta IS NULL
+                  JOIN dimension_tech.puestos p ON p.id = al.puesto_id AND p.activo = true
+                  JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa = true
+                  JOIN dimension_tech.puesto_roles pr
+                    ON pr.puesto_id = p.id AND pr.activo = true
+                  JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo = true
+                  JOIN dimension_tech.usuario_sucursal_asignaciones usa
+                    ON usa.usuario_id = u.id AND usa.sucursal_id = al.sucursal_id
+                   AND usa.revocado_en IS NULL
+                  JOIN dimension_tech.usuario_roles ur
+                    ON ur.usuario_id = u.id AND ur.puesto_id = p.id
+                   AND ur.rol_id = r.id AND ur.sucursal_id = usa.sucursal_id
+                   AND ur.es_puesto = true AND ur.revocado_en IS NULL
+                  JOIN dimension_tech.sucursales b ON b.id = al.sucursal_id
+                 WHERE u.id = ? AND al.sucursal_id = ?
+                   AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
                 """, (rs, row) -> new WorkContext(false,
-                    rs.getObject(1, UUID.class), rs.getString(2),
-                    rs.getString(3), rs.getString(4), workstationTitle(rs.getString(3))),
+                    rs.getObject("id", UUID.class), rs.getString("nombre"),
+                    rs.getObject("puesto_id", UUID.class), rs.getString("puesto_nombre"),
+                    rs.getString("rol_codigo"), rs.getString("rol_nombre"),
+                    workstationTitle(rs.getString("rol_codigo"))),
                 actor.userId(), branchId);
         if (contexts.size() != 1) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "La cuenta no tiene exactamente un puesto operativo habilitado");
+                    "El empleado debe tener exactamente un puesto laboral y un perfil de permisos asociado");
         }
         return contexts.get(0);
     }
@@ -1072,7 +1088,8 @@ public class AuthService {
                                          UUID previousRoleId, UUID newRoleId,
                                          UUID branchId, boolean changed) {}
     public record WorkContext(boolean isAdministrator, UUID branchId, String branchName,
-                              String roleCode, String roleName, String workstationTitle) {}
+                              UUID positionId, String positionName, String roleCode,
+                              String roleName, String workstationTitle) {}
     private record UserRow(UUID id, UUID employeeId, String passwordHash, String state, boolean mfaRequired,
                            boolean mustChange, Instant temporaryUntil, int failedAttempts, Instant lockedUntil) {}
 }
