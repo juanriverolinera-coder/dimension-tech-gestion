@@ -196,7 +196,7 @@ private fun Dashboard(
         workContext.workstationTitle ?: workContext.roleName ?: "Puesto no asignado"
     }
     val assignedTitles = if (workContext.isAdministrator) {
-        visible.map { it.title }
+        emptyList()
     } else {
         roleModules[workContext.roleCode?.uppercase()] ?: emptyList()
     }
@@ -205,13 +205,13 @@ private fun Dashboard(
     when (activeScreen) {
         "Clientes" -> CustomerScreen(api, permissions, onBack = { activeScreen = null })
         "Equipos" -> EquipmentScreen(api, permissions, onBack = { activeScreen = null })
-        "Recepción y órdenes" -> OrderIntakeScreen(api, permissions, onBack = { activeScreen = null })
-        "Taller" -> WorkshopScreen(api, authApi, permissions, onBack = { activeScreen = null })
-        "Inventario" -> InventoryScreen(api, authApi, permissions, onBack = { activeScreen = null })
-        "Ventas" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "SALES")
-        "Caja y cobros" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "CASH")
-        "Compras y proveedores" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "PURCHASES")
-        "Tesorería" -> FinanceScreen(financeApi, api, permissions, onBack = { activeScreen = null }, initialArea = "TREASURY")
+        "Recepción y órdenes" -> OrderIntakeScreen(api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
+        "Taller" -> WorkshopScreen(api, authApi, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
+        "Inventario" -> InventoryScreen(api, authApi, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
+        "Ventas" -> FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "SALES")
+        "Caja y cobros" -> FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "CASH")
+        "Compras y proveedores" -> FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "PURCHASES")
+        "Tesorería" -> FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "TREASURY")
         else -> Column(Modifier.fillMaxSize()) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
@@ -248,7 +248,14 @@ private fun Dashboard(
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 18.dp)) {
                 Text("Accesos de trabajo", color = Color(0xFF25354D), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (workstationModules.isEmpty()) {
-                    Text("La cuenta no tiene un puesto operativo habilitado. Contactá a Administración.", color = Color(0xFF718096), modifier = Modifier.padding(top = 12.dp))
+                    Text(
+                        if (workContext.isAdministrator)
+                            "La supervisión consolidada y la administración de sucursales, empleados, puestos y dispositivos se realizan desde la Administración Web."
+                        else
+                            "La cuenta no tiene un puesto operativo habilitado. Contactá a Administración.",
+                        color = Color(0xFF718096),
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
                         items(workstationModules) { module ->
