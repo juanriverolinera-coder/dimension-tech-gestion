@@ -226,7 +226,6 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             FinanceArea.PURCHASES -> {
                 Text("Orden de compra", style = MaterialTheme.typography.titleMedium)
                 FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to "${it.code} · ${it.name}" }) { supplierId = it }
-                FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
                 FinanceButton("Cargar productos y depósitos", busy, branchId.isNotBlank()) {
                     report("Catálogo de inventario cargado.") {
                         warehouseId = ""
