@@ -136,6 +136,51 @@ public class AdministrationController {
         return new BranchStatus(branchId, status);
     }
 
+    @GetMapping("/indicators")
+    public List<BranchIndicator> indicators(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        administrator(authorization);
+        return jdbc.query("""
+                SELECT b.id, b.nombre,
+                       (SELECT count(*)
+                          FROM dimension_tech.ordenes o
+                          JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                         WHERE o.sucursal_id = b.id AND eo.es_final = false) AS ordenes_abiertas,
+                       (SELECT count(*)
+                          FROM dimension_tech.ordenes o
+                          JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                         WHERE o.sucursal_id = b.id AND eo.es_final = false
+                           AND o.fecha_prometida IS NOT NULL AND o.fecha_prometida < now()) AS ordenes_vencidas,
+                       (SELECT count(*)
+                          FROM dimension_tech.ventas v
+                         WHERE v.sucursal_id = b.id AND v.estado = 'CONFIRMADA'
+                           AND v.anulada_en IS NULL
+                           AND v.confirmado_en >= (date_trunc('day', now() AT TIME ZONE b.zona_horaria)
+                                                    AT TIME ZONE b.zona_horaria)
+                           AND v.confirmado_en < ((date_trunc('day', now() AT TIME ZONE b.zona_horaria)
+                                                    + interval '1 day') AT TIME ZONE b.zona_horaria)) AS ventas_hoy,
+                       (SELECT count(*)
+                          FROM dimension_tech.caja_sesiones cs
+                          JOIN dimension_tech.cajas c ON c.id = cs.caja_id
+                         WHERE c.sucursal_id = b.id AND upper(cs.estado) = 'ABIERTA') AS cajas_abiertas,
+                       (SELECT count(*) FROM (
+                          SELECT ie.producto_id
+                            FROM dimension_tech.inventario_existencias ie
+                            JOIN dimension_tech.depositos d ON d.id = ie.deposito_id
+                            JOIN dimension_tech.productos p ON p.id = ie.producto_id
+                           WHERE d.sucursal_id = b.id AND d.activo = true AND p.controla_stock = true
+                           GROUP BY ie.producto_id, p.stock_minimo
+                          HAVING sum(ie.cantidad_disponible) <= p.stock_minimo
+                       ) low_stock) AS productos_bajo_minimo
+                  FROM dimension_tech.sucursales b
+                 ORDER BY b.nombre
+                """, (rs, row) -> new BranchIndicator(
+                    rs.getObject("id", UUID.class), rs.getString("nombre"),
+                    rs.getInt("ordenes_abiertas"), rs.getInt("ordenes_vencidas"),
+                    rs.getInt("ventas_hoy"), rs.getInt("cajas_abiertas"),
+                    rs.getInt("productos_bajo_minimo")));
+    }
+
     @GetMapping("/employees")
     public List<EmployeeItem> employees(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
@@ -338,6 +383,8 @@ public class AdministrationController {
     public record BranchCreated(UUID id, String code, String name, String status) {}
     public record BranchStatusRequest(@NotBlank String status) {}
     public record BranchStatus(UUID id, String status) {}
+    public record BranchIndicator(UUID branchId, String branchName, int openOrders, int overdueOrders,
+                                  int salesToday, int openCashSessions, int lowStockProducts) {}
     public record EmployeeItem(UUID employeeId, UUID personId, UUID userId, String name, String email,
                                String employeeCode, String status, UUID branchId, String branchName,
                                UUID roleId, String roleName, String roleCode) {}
