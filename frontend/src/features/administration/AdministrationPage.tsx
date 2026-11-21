@@ -100,7 +100,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
       const created = await apiRequest<{ name: string; employeeCode: string }>("/admin/employees", {
-        method: "POST", body: JSON.stringify(employeeForm)
+        method: "POST", body: JSON.stringify({ ...employeeForm, hireDate: employeeForm.hireDate || null })
       });
       setNotice(`Legajo creado: ${created.name} · ${created.employeeCode}. Ahora podés asignarle sucursal, puesto y acceso.`);
       setEmployeeForm({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "" });
