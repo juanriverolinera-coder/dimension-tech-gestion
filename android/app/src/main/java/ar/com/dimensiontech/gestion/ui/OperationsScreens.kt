@@ -253,7 +253,9 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
         try {
             val catalog = api.orderCatalog()
             statuses = catalog.statuses
-            offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(catalog))
+            offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(
+                ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto(emptyList(), catalog.statuses)
+            ))
         } catch (e: IOException) {
             val cached = offlineStore.getSnapshot(globalScope, "order-catalog")
             if (cached != null) {
