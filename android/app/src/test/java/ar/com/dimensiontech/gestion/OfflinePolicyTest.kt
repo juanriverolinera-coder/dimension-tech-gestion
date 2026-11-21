@@ -12,6 +12,7 @@ class OfflinePolicyTest {
     @Test
     fun permitsOnlyReadOnlyOperationalSnapshots() {
         assertTrue(OfflinePolicy.canCacheRead("session-permissions"))
+        assertTrue(OfflinePolicy.canCacheRead("session-work-context"))
         assertTrue(OfflinePolicy.canCacheRead("customers"))
         assertTrue(OfflinePolicy.canCacheRead("equipment"))
         assertTrue(OfflinePolicy.canCacheRead("orders"))
