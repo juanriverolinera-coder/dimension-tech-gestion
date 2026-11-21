@@ -162,7 +162,7 @@ public class AuthService {
                      u.empleado_id IS NULL OR s.dispositivo_id IS NULL
                      OR EXISTS (
                        SELECT 1
-                         FROM dimension_tech.dispositivos_acceso d
+                         FROM dimension_tech.dispositivos_terminales d
                          JOIN dimension_tech.usuario_sucursal_asignaciones a
                            ON a.usuario_id = u.id AND a.revocado_en IS NULL
                          JOIN dimension_tech.usuario_roles ur
