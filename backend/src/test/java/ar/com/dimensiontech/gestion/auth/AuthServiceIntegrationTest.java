@@ -1042,7 +1042,23 @@ class AuthServiceIntegrationTest {
         auth.changeOwnPassword(technicianSession, created.temporaryCredential(), "ClaveTecnicoNueva-2026");
         technicianSession = auth.authenticate(provisional.accessToken());
         assertFalse(technicianSession.mustChangeCredential());
-        assertEquals(List.of(), auth.effectivePermissions(technicianSession, firstBranch));
+        UUID rolePermission = UUID.randomUUID();
+        UUID adHocPermission = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'taller.ver', 'TALLER', 'VER', 'TALLER')",
+                rolePermission);
+        jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'tesoreria.ver', 'TESORERIA', 'VER', 'TESORERIA')",
+                adHocPermission);
+        jdbc.update("""
+                INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en)
+                VALUES (?, ?, ?, 'SUCURSAL', now())
+                """, UUID.randomUUID(), employeeRole, rolePermission);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_permisos
+                    (id, usuario_id, permiso_id, efecto, sucursal_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, 'PERMITIR', ?, ?, now())
+                """, UUID.randomUUID(), created.userId(), adHocPermission, firstBranch, adminUser);
+        assertEquals(List.of("taller.ver"), auth.effectivePermissions(technicianSession, firstBranch));
+        assertFalse(auth.effectivePermissions(technicianSession, firstBranch).contains("tesoreria.ver"));
         assertThrows(ResponseStatusException.class,
                 () -> auth.effectivePermissions(technicianSession, secondBranch));
 
