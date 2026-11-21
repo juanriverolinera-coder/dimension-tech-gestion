@@ -102,6 +102,31 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var treasuryAccounts by remember { mutableStateOf<List<TreasuryAccountDto>>(emptyList()) }
     var paymentMethodOptions by remember { mutableStateOf<List<PaymentMethodOptionDto>>(emptyList()) }
 
+    // Los IDs de caja, depósito, producto, sesión y tesorería pertenecen al contexto
+    // de sucursal. Al cambiarla se descartan para evitar enviar referencias cruzadas.
+    fun changeBranch(nextBranchId: String) {
+        if (nextBranchId == branchId) return
+        branchId = nextBranchId
+        sessionId = ""
+        warehouseId = ""
+        productId = ""
+        paymentMethodId = ""
+        additionalPaymentMethodId = ""
+        additionalPayments = emptyList()
+        cashCatalog = null
+        inventoryCatalog = null
+        paymentMethodOptions = emptyList()
+        boxId = ""
+        posId = ""
+        treasuryAccounts = emptyList()
+        treasuryAccountId = ""
+        destinationAccountId = ""
+        treasuryMovementOptions = emptyList()
+        treasuryMovementId = ""
+        reconId = ""
+        reconciliationDetailId = ""
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column { Text("Operaciones comerciales", style = MaterialTheme.typography.headlineSmall); Text("Ventas · Caja · Compras · Proveedores · Tesorería", color = Color(0xFF718096)) }
@@ -118,7 +143,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
         when (area) {
             FinanceArea.SALES -> {
                 Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
-                FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { branchId = it }
+                FinanceSelect("Sucursal", branchId, inventoryBranches.map { it.id to (it.code + " · " + it.name) }) { changeBranch(it) }
                 FinanceButton("Cargar medios y sesiones disponibles", busy, branchId.isNotBlank()) {
                     report("Catálogos de venta cargados.") { customerOptions = operationsApi.customers(100); inventoryCatalog = operationsApi.inventoryCatalog(branchId); cashCatalog = api.cashCatalog(branchId); paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty(); paymentMethodId = paymentMethodOptions.firstOrNull()?.id.orEmpty(); sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty() }
                 }
@@ -333,20 +358,27 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
 
 @Composable
 private fun FinanceSelect(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(label) { mutableStateOf(false) }
     var query by remember(label) { mutableStateOf("") }
     val selectedLabel = options.firstOrNull { it.first == selected }?.second.orEmpty()
     val filtered = options.filter { (_, name) -> name.contains(query, ignoreCase = true) }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        OutlinedTextField(
-            value = if (expanded) query else selectedLabel,
-            onValueChange = { query = it; expanded = true },
-            label = { Text(label + if (options.isEmpty()) " · sin opciones disponibles" else "") },
-            placeholder = { Text("Buscar en el catálogo…") },
-            singleLine = true,
-            enabled = options.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(
+                value = if (expanded) query else selectedLabel,
+                onValueChange = { query = it; expanded = true },
+                label = { Text(label + if (options.isEmpty()) " · sin opciones disponibles" else "") },
+                placeholder = { Text("Buscar en el catálogo…") },
+                singleLine = true,
+                enabled = options.isNotEmpty(),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                onClick = { query = ""; expanded = !expanded },
+                enabled = options.isNotEmpty(),
+                modifier = Modifier.padding(top = 4.dp)
+            ) { Text(if (expanded) "Cerrar" else "Ver") }
+        }
         Box(Modifier.fillMaxWidth()) {
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false; query = "" }) {
                 filtered.take(40).forEach { (id, name) ->
