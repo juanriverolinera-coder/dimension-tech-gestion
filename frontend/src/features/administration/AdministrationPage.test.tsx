@@ -49,7 +49,8 @@ describe("administración central", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Empleados y puestos" }));
     expect(await screen.findByText("Técnico de prueba")).toBeInTheDocument();
-    expect(screen.getByText("Taller técnico")).toBeInTheDocument();
+    expect(screen.getByText("Técnico de celulares")).toBeInTheDocument();
+    expect(screen.getByText("Perfil taller")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Dispositivos" }));
     expect(await screen.findByText(/Todavía no hay dispositivos vinculados/)).toBeInTheDocument();
