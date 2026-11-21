@@ -380,12 +380,12 @@ public class AuthService {
                 SELECT sucursal_id FROM dimension_tech.usuario_sucursal_asignaciones
                  WHERE usuario_id = ? AND revocado_en IS NULL FOR UPDATE
                 """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
-        if (currentAssignments.size() != 1) {
+        if (currentAssignments.size() > 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El empleado debe tener exactamente una sucursal activa antes de transferirlo");
+                    "El empleado tiene asignaciones activas contradictorias; deben corregirse desde Administración");
         }
-        UUID previousBranchId = currentAssignments.get(0);
-        if (previousBranchId.equals(newBranchId)) {
+        UUID previousBranchId = currentAssignments.isEmpty() ? null : currentAssignments.get(0);
+        if (newBranchId.equals(previousBranchId)) {
             return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, false);
         }
         List<UUID> roleIds = jdbc.query("""
