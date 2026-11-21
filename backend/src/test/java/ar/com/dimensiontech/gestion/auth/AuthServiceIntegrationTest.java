@@ -1117,7 +1117,7 @@ class AuthServiceIntegrationTest {
         UUID firstBranch = UUID.randomUUID();
         UUID secondBranch = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
-        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", employee, person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')", employee, person);
         jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, nombre, activo) VALUES (?, 'TECNICO', 'Técnico', true)", employeeRole);
         UUID employeePosition = createPositionForRole(employeeRole, "Técnico");
         jdbc.update("""
@@ -1141,6 +1141,10 @@ class AuthServiceIntegrationTest {
                  WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
                 """, UUID.class, created.userId()));
         assertEquals(employeePosition, jdbc.queryForObject("""
+                SELECT puesto_id FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, UUID.class, created.userId()));
+        assertEquals(employeePosition, jdbc.queryForObject("""
                 SELECT puesto_id FROM dimension_tech.asignaciones_laborales
                  WHERE empleado_id = ? AND vigente_hasta IS NULL
                 """, UUID.class, employee));
@@ -1152,10 +1156,6 @@ class AuthServiceIntegrationTest {
                 SELECT puesto_id FROM dimension_tech.usuario_roles
                  WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
                 """, UUID.class, created.userId()));
-        assertEquals(employeePosition, jdbc.queryForObject("""
-                SELECT puesto_id FROM dimension_tech.asignaciones_laborales
-                 WHERE empleado_id = ? AND vigente_hasta IS NULL
-                """, UUID.class, employee));
 
         AuthService.LoginResult provisional = auth.login("tecnico@dimension.test", created.temporaryCredential());
         assertTrue(provisional.mustChangeCredential());
@@ -1219,7 +1219,7 @@ class AuthServiceIntegrationTest {
         assertEquals(employeeRole, positionChange.previousRoleId());
         assertEquals(newRole, positionChange.newRoleId());
         assertEquals(secondBranch, positionChange.branchId());
-        assertEquals(newPosition, jdbc.queryForObject("""
+        assertEquals(newRole, jdbc.queryForObject("""
                 SELECT rol_id FROM dimension_tech.usuario_roles
                  WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
                 """, UUID.class, created.userId()));
