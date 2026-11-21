@@ -1,0 +1,311 @@
+package ar.com.dimensiontech.gestion.admin;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/api/v1/admin")
+public class AdministrationController {
+    private final JdbcTemplate jdbc;
+    private final AuthService auth;
+
+    public AdministrationController(JdbcTemplate jdbc, AuthService auth) {
+        this.jdbc = jdbc;
+        this.auth = auth;
+    }
+
+    @GetMapping("/access")
+    public Access access(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        auth.requireAdministrator(auth.authenticate(bearer(authorization)));
+        return new Access(true);
+    }
+
+    @GetMapping("/organizations")
+    public List<OrganizationItem> organizations(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        AuthService.SessionUser actor = administrator(authorization);
+        return jdbc.query("""
+                SELECT id, COALESCE(nombre_fantasia, razon_social) AS nombre
+                  FROM dimension_tech.organizaciones
+                 WHERE upper(estado) IN ('ACTIVA', 'ACTIVO')
+                 ORDER BY COALESCE(nombre_fantasia, razon_social)
+                """, (rs, row) -> new OrganizationItem(
+                    rs.getObject("id", UUID.class), rs.getString("nombre")));
+    }
+
+    @GetMapping("/branches")
+    public List<BranchItem> branches(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        administrator(authorization);
+        return jdbc.query("""
+                SELECT b.id, b.codigo, b.nombre, b.direccion_linea, b.localidad,
+                       b.provincia, b.estado,
+                       count(DISTINCT a.usuario_id) FILTER (WHERE a.revocado_en IS NULL) AS empleados,
+                       count(DISTINCT d.id) FILTER (WHERE d.revocado_en IS NULL) AS dispositivos
+                  FROM dimension_tech.sucursales b
+                  LEFT JOIN dimension_tech.usuario_sucursal_asignaciones a ON a.sucursal_id = b.id
+                  LEFT JOIN dimension_tech.dispositivos_acceso d ON d.sucursal_id = b.id
+                 GROUP BY b.id
+                 ORDER BY b.nombre
+                """, (rs, row) -> new BranchItem(
+                    rs.getObject("id", UUID.class), rs.getString("codigo"), rs.getString("nombre"),
+                    rs.getString("direccion_linea"), rs.getString("localidad"), rs.getString("provincia"),
+                    rs.getString("estado"), rs.getInt("empleados"), rs.getInt("dispositivos")));
+    }
+
+    @PostMapping("/branches")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    public BranchCreated createBranch(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody CreateBranchRequest request) {
+        AuthService.SessionUser actor = administrator(authorization);
+        String code = request.code().trim().toUpperCase(Locale.ROOT);
+        String name = request.name().trim();
+        Integer organizationExists = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.organizaciones
+                 WHERE id = ? AND upper(estado) IN ('ACTIVA', 'ACTIVO')
+                """, Integer.class, request.organizationId());
+        if (organizationExists == null || organizationExists == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La organización no existe o está inactiva");
+        }
+        Integer duplicate = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.sucursales
+                 WHERE organizacion_id = ? AND upper(codigo) = upper(?)
+                """, Integer.class, request.organizationId(), code);
+        if (duplicate != null && duplicate > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una sucursal con ese código");
+        }
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales
+                    (id, organizacion_id, codigo, nombre, tipo, direccion_linea,
+                     localidad, provincia, pais, zona_horaria, estado, creada_en, actualizada_en)
+                VALUES (?, ?, ?, ?, 'LOCAL', ?, ?, ?, 'AR',
+                        'America/Argentina/Buenos_Aires', 'SUSPENDIDO', now(), now())
+                """, id, request.organizationId(), code, name, blankToNull(request.address()),
+                blankToNull(request.city()), blankToNull(request.province()));
+        audit(actor.userId(), "SUCURSAL_CREADA", "sucursales", id, code + " - " + name);
+        return new BranchCreated(id, code, name, "SUSPENDIDO");
+    }
+
+    @PatchMapping("/branches/{branchId}/status")
+    @Transactional
+    public BranchStatus setBranchStatus(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID branchId,
+            @Valid @RequestBody BranchStatusRequest request) {
+        AuthService.SessionUser actor = administrator(authorization);
+        String status = request.status().trim().toUpperCase(Locale.ROOT);
+        if (!List.of("ACTIVO", "SUSPENDIDO").contains(status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado permitido: ACTIVO o SUSPENDIDO");
+        }
+        Integer exists = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.sucursales WHERE id = ? FOR UPDATE
+                """, Integer.class, branchId);
+        if (exists == null || exists == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sucursal inexistente");
+        }
+        jdbc.update("UPDATE dimension_tech.sucursales SET estado = ?, actualizada_en = now() WHERE id = ?",
+                status, branchId);
+        if ("SUSPENDIDO".equals(status)) {
+            jdbc.update("""
+                    UPDATE dimension_tech.sesiones s
+                       SET revocada_en = now(), motivo_revocacion = 'SUCURSAL_SUSPENDIDA'
+                      FROM dimension_tech.usuario_sucursal_asignaciones a
+                     WHERE a.usuario_id = s.usuario_id AND a.sucursal_id = ?
+                       AND a.revocado_en IS NULL AND s.revocada_en IS NULL
+                    """, branchId);
+        }
+        audit(actor.userId(), "SUCURSAL_ESTADO_CAMBIADO", "sucursales", branchId, status);
+        return new BranchStatus(branchId, status);
+    }
+
+    @GetMapping("/employees")
+    public List<EmployeeItem> employees(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        administrator(authorization);
+        return jdbc.query("""
+                SELECT e.id AS empleado_id, e.persona_id,
+                       u.id AS usuario_id, p.nombres || ' ' || p.apellidos AS nombre,
+                       u.email_login, e.legajo,
+                       CASE WHEN e.fecha_egreso IS NOT NULL THEN 'INACTIVO'
+                            ELSE upper(e.estado_laboral) END AS estado,
+                       a.sucursal_id, b.nombre AS sucursal_nombre,
+                       ur.rol_id, r.nombre AS puesto_nombre, r.codigo AS puesto_codigo
+                  FROM dimension_tech.empleados e
+                  JOIN dimension_tech.personas p ON p.id = e.persona_id
+                  LEFT JOIN dimension_tech.usuarios u ON u.empleado_id = e.id
+                  LEFT JOIN dimension_tech.usuario_sucursal_asignaciones a
+                    ON a.usuario_id = u.id AND a.revocado_en IS NULL
+                  LEFT JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
+                  LEFT JOIN dimension_tech.usuario_roles ur
+                    ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
+                  LEFT JOIN dimension_tech.roles r ON r.id = ur.rol_id
+                 ORDER BY p.apellidos, p.nombres
+                """, (rs, row) -> new EmployeeItem(
+                    rs.getObject("empleado_id", UUID.class), rs.getObject("persona_id", UUID.class),
+                    rs.getObject("usuario_id", UUID.class), rs.getString("nombre"),
+                    rs.getString("email_login"), rs.getString("legajo"), rs.getString("estado"),
+                    rs.getObject("sucursal_id", UUID.class), rs.getString("sucursal_nombre"),
+                    rs.getObject("rol_id", UUID.class), rs.getString("puesto_nombre"),
+                    rs.getString("puesto_codigo")));
+    }
+
+    @GetMapping("/roles")
+    public List<RoleItem> roles(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        administrator(authorization);
+        return jdbc.query("""
+                SELECT id, codigo, nombre
+                  FROM dimension_tech.roles
+                 WHERE activo = true
+                   AND upper(codigo) NOT IN (
+                     'ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                     'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
+                   )
+                 ORDER BY nivel, nombre
+                """, (rs, row) -> new RoleItem(
+                    rs.getObject("id", UUID.class), rs.getString("codigo"), rs.getString("nombre")));
+    }
+
+    @GetMapping("/devices")
+    public List<DeviceItem> devices(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        administrator(authorization);
+        return jdbc.query("""
+                SELECT d.id, d.nombre, d.plataforma, d.confianza, d.usuario_id,
+                       p.nombres || ' ' || p.apellidos AS empleado_nombre,
+                       d.sucursal_id, b.nombre AS sucursal_nombre, d.puesto_codigo,
+                       d.ultimo_acceso_en, d.revocado_en
+                  FROM dimension_tech.dispositivos_acceso d
+                  JOIN dimension_tech.usuarios u ON u.id = d.usuario_id
+                  LEFT JOIN dimension_tech.empleados e ON e.id = u.empleado_id
+                  LEFT JOIN dimension_tech.personas p ON p.id = e.persona_id
+                  LEFT JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
+                 ORDER BY d.revocado_en NULLS FIRST, d.nombre
+                """, (rs, row) -> new DeviceItem(
+                    rs.getObject("id", UUID.class), rs.getString("nombre"), rs.getString("plataforma"),
+                    rs.getString("confianza"), rs.getObject("usuario_id", UUID.class),
+                    rs.getString("empleado_nombre"), rs.getObject("sucursal_id", UUID.class),
+                    rs.getString("sucursal_nombre"), rs.getString("puesto_codigo"),
+                    rs.getTimestamp("ultimo_acceso_en") == null ? null
+                        : rs.getTimestamp("ultimo_acceso_en").toInstant(),
+                    rs.getTimestamp("revocado_en") != null));
+    }
+
+    @PatchMapping("/devices/{deviceId}/assignment")
+    @Transactional
+    public DeviceAssignment assignDevice(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID deviceId,
+            @Valid @RequestBody DeviceAssignmentRequest request) {
+        AuthService.SessionUser actor = administrator(authorization);
+        String workstation = request.workstationCode().trim().toUpperCase(Locale.ROOT);
+        if (!List.of("RECEPCION", "TALLER_TECNICO", "INVENTARIO_COMPRAS",
+                "CAJA_VENTAS", "TESORERIA").contains(workstation)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Puesto físico no válido");
+        }
+        List<DeviceOwner> owners = jdbc.query("""
+                SELECT d.usuario_id, a.sucursal_id, r.codigo AS puesto_codigo
+                  FROM dimension_tech.dispositivos_acceso d
+                  JOIN dimension_tech.usuario_sucursal_asignaciones a
+                    ON a.usuario_id = d.usuario_id AND a.revocado_en IS NULL
+                  JOIN dimension_tech.usuario_roles ur
+                    ON ur.usuario_id = d.usuario_id AND ur.es_puesto = true AND ur.revocado_en IS NULL
+                  JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
+                  JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
+                 WHERE d.id = ? AND d.revocado_en IS NULL
+                   AND a.sucursal_id = ? AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
+                 FOR UPDATE OF d, a, ur
+                """, (rs, row) -> new DeviceOwner(
+                    rs.getObject("usuario_id", UUID.class), rs.getObject("sucursal_id", UUID.class),
+                    rs.getString("puesto_codigo")), deviceId, request.branchId());
+        if (owners.size() != 1 || !roleMatches(workstation, owners.get(0).roleCode())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El equipo solo puede asignarse a la sucursal y al puesto del empleado propietario");
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.dispositivos_acceso
+                   SET sucursal_id = ?, puesto_codigo = ?, asignado_por = ?, asignado_en = now()
+                 WHERE id = ? AND revocado_en IS NULL
+                """, request.branchId(), workstation, actor.userId(), deviceId);
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET revocada_en = now(), motivo_revocacion = 'REASIGNACION_DISPOSITIVO'
+                 WHERE dispositivo_id = ? AND revocada_en IS NULL
+                """, deviceId);
+        audit(actor.userId(), "DISPOSITIVO_ASIGNADO", "dispositivos_acceso", deviceId,
+                request.branchId() + " / " + workstation);
+        return new DeviceAssignment(deviceId, request.branchId(), workstation);
+    }
+
+    private boolean roleMatches(String workstation, String roleCode) {
+        if (roleCode == null) return false;
+        String role = roleCode.toUpperCase(Locale.ROOT);
+        return switch (workstation) {
+            case "RECEPCION" -> List.of("RECEPCION").contains(role);
+            case "TALLER_TECNICO" -> List.of("TALLER_TECNICO", "TECNICO", "TALLER").contains(role);
+            case "INVENTARIO_COMPRAS" -> List.of("INVENTARIO_COMPRAS", "INVENTARIO", "COMPRAS").contains(role);
+            case "CAJA_VENTAS" -> List.of("CAJA_VENTAS", "CAJA", "VENTAS").contains(role);
+            case "TESORERIA" -> List.of("TESORERIA").contains(role);
+            default -> false;
+        };
+    }
+
+    private AuthService.SessionUser administrator(String authorization) {
+        AuthService.SessionUser actor = auth.authenticate(bearer(authorization));
+        auth.requireAdministrator(actor);
+        return actor;
+    }
+
+    private void audit(UUID actor, String action, String entity, UUID entityId, String reason) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, motivo, ocurrido_en)
+                VALUES (?, ?, ?, 'ADMINISTRACION', ?, ?, 'EXITO', ?, now())
+                """, UUID.randomUUID(), actor, action, entity, entityId, reason);
+    }
+
+    private String bearer(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        return authorization.substring(7).trim();
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    public record Access(boolean allowed) {}
+    public record OrganizationItem(UUID id, String name) {}
+    public record BranchItem(UUID id, String code, String name, String address, String city,
+                             String province, String status, int employeeCount, int deviceCount) {}
+    public record CreateBranchRequest(@NotNull UUID organizationId, @NotBlank @Size(max = 24) String code,
+                                      @NotBlank @Size(max = 100) String name, @Size(max = 180) String address,
+                                      @Size(max = 100) String city, @Size(max = 100) String province) {}
+    public record BranchCreated(UUID id, String code, String name, String status) {}
+    public record BranchStatusRequest(@NotBlank String status) {}
+    public record BranchStatus(UUID id, String status) {}
+    public record EmployeeItem(UUID employeeId, UUID personId, UUID userId, String name, String email,
+                               String employeeCode, String status, UUID branchId, String branchName,
+                               UUID roleId, String roleName, String roleCode) {}
+    public record RoleItem(UUID id, String code, String name) {}
+    public record DeviceItem(UUID id, String name, String platform, String confidence, UUID userId,
+                             String employeeName, UUID branchId, String branchName, String workstationCode,
+                             Instant lastSeenAt, boolean revoked) {}
+    public record DeviceAssignmentRequest(@NotNull UUID branchId, @NotBlank String workstationCode) {}
+    public record DeviceAssignment(UUID deviceId, UUID branchId, String workstationCode) {}
+    private record DeviceOwner(UUID userId, UUID branchId, String roleCode) {}
+}
