@@ -5,7 +5,7 @@ type Branch = { id: string; code: string; name: string; address?: string | null;
 type Employee = { employeeId: string; personId: string; userId?: string | null; name: string; email?: string | null; employeeCode: string; status: string; branchId?: string | null; branchName?: string | null; roleId?: string | null; roleName?: string | null; roleCode?: string | null };
 type Role = { id: string; code: string; name: string };
 type Organization = { id: string; name: string };
-type Device = { id: string; name?: string | null; platform: string; confidence: string; employeeName: string; userId: string; branchId?: string | null; branchName?: string | null; workstationCode?: string | null; lastSeenAt?: string | null; revoked: boolean };
+type Device = { id: string; name?: string | null; platform: string; confidence: string; employeeName: string; userId?: string | null; branchId?: string | null; branchName?: string | null; workstationCode?: string | null; lastSeenAt?: string | null; revoked: boolean };
 type BranchIndicator = { branchId: string; branchName: string; openOrders: number; overdueOrders: number; salesToday: number; openCashSessions: number; lowStockProducts: number };
 type Tab = "branches" | "employees" | "devices";
 
@@ -246,7 +246,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
             {generatedPairing && <div className="pairing-code"><span>Código de un solo uso</span><strong>{generatedPairing.code}</strong><small>Vence: {new Date(generatedPairing.expiresAt).toLocaleString("es-AR")}</small></div>}
           </form>
           <div className="data-panel"><div className="data-panel-heading"><h2>Equipos registrados</h2><span className="muted">{filteredDevices.length} resultados</span></div>
-          <p className="field-hint">Los equipos quedan asignados a la sucursal y puesto del empleado propietario. Transferir al empleado o cambiarle el puesto invalida esta asignación y obliga a revalidarla.</p>
+          <p className="field-hint">Cada equipo físico tiene una única sucursal y puesto. Si se mueve físicamente de local o sector, Administración debe actualizar su asignación; los empleados solo pueden iniciar sesión desde equipos compatibles con su puesto y sucursal.</p>
           <div className="admin-list">{filteredDevices.map((device) => <article className="admin-list-item device-admin-item" key={device.id}>
             <div><strong>{device.name ?? "Dispositivo sin nombre"}</strong><p>{device.employeeName} · {device.platform} · {device.confidence}</p><p>Último acceso: {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString("es-AR") : "Sin registro"}</p></div>
             <div className="admin-row-actions">
