@@ -177,30 +177,14 @@ private fun Dashboard(
 ) {
     var activeScreen by remember { mutableStateOf<String?>(null) }
     val visible = modules.filter { it.permission in permissions || "*" in permissions }
-    val roleModules = mapOf(
-        "RECEPCION" to listOf("Clientes", "Equipos", "Recepción y órdenes"),
-        "TALLER_TECNICO" to listOf("Taller", "Recepción y órdenes"),
-        "TECNICO" to listOf("Taller", "Recepción y órdenes"),
-        "TALLER" to listOf("Taller", "Recepción y órdenes"),
-        "INVENTARIO_COMPRAS" to listOf("Inventario", "Compras y proveedores"),
-        "INVENTARIO" to listOf("Inventario", "Compras y proveedores"),
-        "COMPRAS" to listOf("Inventario", "Compras y proveedores"),
-        "CAJA_VENTAS" to listOf("Ventas", "Caja y cobros"),
-        "CAJA" to listOf("Ventas", "Caja y cobros"),
-        "VENTAS" to listOf("Ventas", "Caja y cobros"),
-        "TESORERIA" to listOf("Tesorería", "Compras y proveedores")
-    )
     val workstationTitle = if (workContext.isAdministrator) {
         "Administración central"
     } else {
         workContext.positionName ?: workContext.workstationTitle ?: workContext.roleName ?: "Puesto no asignado"
     }
-    val assignedTitles = if (workContext.isAdministrator) {
-        emptyList()
-    } else {
-        roleModules[workContext.roleCode?.uppercase()] ?: emptyList()
-    }
-    val workstationModules = visible.filter { it.title in assignedTitles }.distinctBy { it.title }
+    // The backend already returns only the permissions of the employee's single assigned position and branch.
+    // Do not impose a second hard-coded role map here: newly configured positions must follow their server profile.
+    val workstationModules = if (workContext.isAdministrator) emptyList() else visible
 
     when (activeScreen) {
         "Clientes" -> CustomerScreen(api, permissions, onBack = { activeScreen = null })
