@@ -712,6 +712,23 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.usuario_sucursal_asignaciones (
+                    id UUID PRIMARY KEY,
+                    usuario_id UUID NOT NULL,
+                    sucursal_id UUID NOT NULL,
+                    asignado_por UUID NOT NULL,
+                    asignado_en TIMESTAMPTZ NOT NULL,
+                    revocado_por UUID,
+                    revocado_en TIMESTAMPTZ,
+                    motivo VARCHAR(240)
+                )
+                """);
+        jdbc.execute("""
+                CREATE UNIQUE INDEX uq_test_usuario_sucursal_activa
+                  ON dimension_tech.usuario_sucursal_asignaciones(usuario_id)
+                  WHERE revocado_en IS NULL
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.sesiones (
                     id UUID PRIMARY KEY,
                     usuario_id UUID NOT NULL,
@@ -986,12 +1003,22 @@ class AuthServiceIntegrationTest {
         UUID person = UUID.randomUUID();
         UUID employee = UUID.randomUUID();
         UUID employeeRole = UUID.randomUUID();
+        UUID firstBranch = UUID.randomUUID();
+        UUID secondBranch = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
         jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", employee, person);
         jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'TECNICO', true)", employeeRole);
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
+                VALUES (?, 'CAS-EMP-1', 'Caseros empleado', 'America/Argentina/Buenos_Aires', 'ACTIVO')
+                """, firstBranch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
+                VALUES (?, 'CAS-EMP-2', 'Sucursal destino', 'America/Argentina/Buenos_Aires', 'ACTIVO')
+                """, secondBranch);
 
         AuthService.CreatedUser created = auth.createEmployeeUser(adminSession,
-                new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeeRole, null));
+                new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeeRole, firstBranch));
         assertNotNull(created.temporaryCredential());
         assertTrue(created.temporaryCredentialExpiresAt().isAfter(java.time.Instant.now()));
 
@@ -1001,6 +1028,23 @@ class AuthServiceIntegrationTest {
         assertThrows(ResponseStatusException.class, () -> auth.effectivePermissions(technicianSession, null));
         auth.changeOwnPassword(technicianSession, created.temporaryCredential(), "ClaveTecnicoNueva-2026");
         assertFalse(auth.authenticate(provisional.accessToken()).mustChangeCredential());
+        assertEquals(List.of(), auth.effectivePermissions(technicianSession, firstBranch));
+        assertThrows(ResponseStatusException.class,
+                () -> auth.effectivePermissions(technicianSession, secondBranch));
+
+        AuthService.EmployeeBranchTransfer transfer = auth.transferEmployeeBranch(
+                adminSession, created.userId(), secondBranch, "Cambio de puesto");
+        assertTrue(transfer.changed());
+        assertEquals(firstBranch, transfer.previousBranchId());
+        assertEquals(secondBranch, transfer.newBranchId());
+        assertThrows(ResponseStatusException.class,
+                () -> auth.effectivePermissions(technicianSession, firstBranch));
+        assertThrows(ResponseStatusException.class,
+                () -> auth.authenticate(provisional.accessToken()));
+        assertEquals(secondBranch, jdbc.queryForObject("""
+                SELECT sucursal_id FROM dimension_tech.usuario_sucursal_asignaciones
+                 WHERE usuario_id = ? AND revocado_en IS NULL
+                """, UUID.class, created.userId()));
 
         AuthService.ResetCredential reset = auth.resetEmployeeCredential(adminSession, created.userId());
         assertNotNull(reset.temporaryCredential());
