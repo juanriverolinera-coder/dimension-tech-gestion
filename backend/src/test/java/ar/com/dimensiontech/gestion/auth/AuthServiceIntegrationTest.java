@@ -1102,6 +1102,11 @@ class AuthServiceIntegrationTest {
                 SELECT count(*) FROM dimension_tech.usuario_roles
                  WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
                 """, Integer.class, created.userId()));
+        assertThrows(org.springframework.dao.DuplicateKeyException.class, () -> jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto)
+                VALUES (?, ?, ?, ?, ?, now(), true)
+                """, UUID.randomUUID(), created.userId(), employeeRole, secondBranch, adminUser));
         assertThrows(ResponseStatusException.class, () -> auth.authenticate(reauthenticated.accessToken()));
 
         AuthService.ResetCredential reset = auth.resetEmployeeCredential(adminSession, created.userId());
