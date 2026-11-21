@@ -28,7 +28,7 @@ type AuthState = {
 
 type AuthContextValue = AuthState & {
   authenticated: boolean;
-  login(email: string, password: string): Promise<void>;
+  login(email: string, password: string, pairingCode?: string): Promise<void>;
   logout(): Promise<void>;
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
 };
@@ -43,10 +43,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, pairingCode = "") => {
+    const fingerprintKey = "dimension-tech-web-device";
+    let deviceFingerprint = window.localStorage.getItem(fingerprintKey);
+    if (!deviceFingerprint) {
+      deviceFingerprint = window.crypto?.randomUUID?.()
+        ?? `web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      window.localStorage.setItem(fingerprintKey, deviceFingerprint);
+    }
     const result = await apiRequest<LoginResult>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({
+        email, password, deviceFingerprint, deviceName: "Navegador Web",
+        devicePlatform: "WEB", pairingCode: pairingCode.trim() || null
+      })
     });
     if (!result.accessToken) throw new Error("El servidor no devolvió una sesión válida.");
     setAccessToken(result.accessToken);
