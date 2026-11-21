@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.admin;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,10 +21,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class AdministrationController {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
+    private final SessionTokenGenerator tokens;
 
-    public AdministrationController(JdbcTemplate jdbc, AuthService auth) {
+    public AdministrationController(JdbcTemplate jdbc, AuthService auth, SessionTokenGenerator tokens) {
         this.jdbc = jdbc;
         this.auth = auth;
+        this.tokens = tokens;
     }
 
     @GetMapping("/access")
@@ -206,6 +209,42 @@ public class AdministrationController {
                     rs.getTimestamp("revocado_en") != null));
     }
 
+    @PostMapping("/device-pairings")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    public DevicePairingCreated createDevicePairing(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody DevicePairingRequest request) {
+        AuthService.SessionUser actor = administrator(authorization);
+        String workstation = request.workstationCode().trim().toUpperCase(Locale.ROOT);
+        if (!List.of("RECEPCION", "TALLER_TECNICO", "INVENTARIO_COMPRAS",
+                "CAJA_VENTAS", "TESORERIA").contains(workstation)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Puesto físico no válido");
+        }
+        Integer active = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.sucursales
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                """, Integer.class, request.branchId());
+        if (active == null || active == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La sucursal debe estar habilitada");
+        }
+        int minutes = request.expiresMinutes() == null ? 30 : request.expiresMinutes();
+        if (minutes < 5 || minutes > 120) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La vigencia debe ser de 5 a 120 minutos");
+        }
+        String code = tokens.generate().substring(0, 12).toUpperCase(Locale.ROOT);
+        Instant expiresAt = Instant.now().plusSeconds(minutes * 60L);
+        jdbc.update("""
+                INSERT INTO dimension_tech.dispositivo_vinculaciones
+                    (id, codigo_hash, sucursal_id, puesto_codigo, creado_por, creado_en, vence_en)
+                VALUES (?, ?, ?, ?, ?, now(), ?)
+                """, UUID.randomUUID(), tokens.digest(code), request.branchId(),
+                workstation, actor.userId(), java.sql.Timestamp.from(expiresAt));
+        audit(actor.userId(), "CODIGO_VINCULACION_DISPOSITIVO_CREADO",
+                "dispositivo_vinculaciones", null, request.branchId() + " / " + workstation);
+        return new DevicePairingCreated(code, request.branchId(), workstation, expiresAt);
+    }
+
     @PatchMapping("/devices/{deviceId}/assignment")
     @Transactional
     public DeviceAssignment assignDevice(
@@ -307,6 +346,9 @@ public class AdministrationController {
                              String employeeName, UUID branchId, String branchName, String workstationCode,
                              Instant lastSeenAt, boolean revoked) {}
     public record DeviceAssignmentRequest(@NotNull UUID branchId, @NotBlank String workstationCode) {}
+    public record DevicePairingRequest(@NotNull UUID branchId, @NotBlank String workstationCode,
+                                       Integer expiresMinutes) {}
+    public record DevicePairingCreated(String code, UUID branchId, String workstationCode, Instant expiresAt) {}
     public record DeviceAssignment(UUID deviceId, UUID branchId, String workstationCode) {}
     private record DeviceOwner(UUID userId, UUID branchId, String roleCode) {}
 }
