@@ -31,7 +31,12 @@ describe("inicio de sesión web", () => {
       }), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify(["clientes.ver"]), {
         status: 200, headers: { "Content-Type": "application/json" }
-      }));
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        isAdministrator: false, branchId: "branch-1", branchName: "Caseros",
+        positionId: "position-1", positionName: "Recepción",
+        roleCode: "RECEPCION", roleName: "Recepción", workstationTitle: "Recepción"
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
 
     renderApp();
@@ -40,13 +45,15 @@ describe("inicio de sesión web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Recepción" })).toBeInTheDocument());
-    expect(screen.getByLabelText("Cambiar puesto de trabajo")).toHaveValue("reception");
+    expect(screen.getByText(/Puesto asignado:/)).toHaveTextContent("Recepción");
+    expect(screen.queryByLabelText("Cambiar puesto de trabajo")).not.toBeInTheDocument();
+    expect(screen.queryByText("Cambiar de área")).not.toBeInTheDocument();
     const customerEntry = screen.getAllByRole("button", { name: /Clientes/ })[0];
     expect(customerEntry).toBeInTheDocument();
     expect(screen.queryByText("Inventario")).not.toBeInTheDocument();
     fireEvent.click(customerEntry);
     expect(screen.getByRole("heading", { name: "Clientes" })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[1][1].headers.get("Authorization")).toBe("Bearer token-de-prueba");
   });
 
