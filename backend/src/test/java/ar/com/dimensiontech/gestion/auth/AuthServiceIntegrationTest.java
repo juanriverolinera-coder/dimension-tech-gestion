@@ -1148,7 +1148,7 @@ class AuthServiceIntegrationTest {
                 SELECT puesto_id FROM dimension_tech.asignaciones_laborales
                  WHERE empleado_id = ? AND vigente_hasta IS NULL
                 """, UUID.class, employee));
-        assertEquals(secondBranch, jdbc.queryForObject("""
+        assertEquals(firstBranch, jdbc.queryForObject("""
                 SELECT sucursal_id FROM dimension_tech.asignaciones_laborales
                  WHERE empleado_id = ? AND vigente_hasta IS NULL
                 """, UUID.class, employee));
@@ -1197,6 +1197,14 @@ class AuthServiceIntegrationTest {
                 SELECT sucursal_id FROM dimension_tech.usuario_sucursal_asignaciones
                  WHERE usuario_id = ? AND revocado_en IS NULL
                 """, UUID.class, created.userId()));
+        assertEquals(employeePosition, jdbc.queryForObject("""
+                SELECT puesto_id FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                """, UUID.class, employee));
+        assertEquals(secondBranch, jdbc.queryForObject("""
+                SELECT sucursal_id FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                """, UUID.class, employee));
         assertEquals(employeeRole, jdbc.queryForObject("""
                 SELECT rol_id FROM dimension_tech.usuario_roles
                  WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
