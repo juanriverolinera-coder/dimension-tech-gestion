@@ -333,7 +333,7 @@ public class AdministrationController {
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         administrator(authorization);
         return jdbc.query("""
-                SELECT p.id, p.codigo, p.nombre, a.nombre AS area_nombre,
+                SELECT p.id, p.id::text AS codigo, p.nombre, a.nombre AS area_nombre,
                        r.codigo AS role_code, r.nombre AS role_name
                   FROM dimension_tech.puestos p
                   JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa = true
