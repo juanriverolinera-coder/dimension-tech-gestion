@@ -204,6 +204,7 @@ public class AuthService {
                 return List.copyOf(union);
             }
         }
+        boolean puestoExclusivo = !hasAdministratorRole(actor.userId()) && isEmployeeAccount(actor.userId());
         return jdbc.query("""
                 SELECT p.codigo
                   FROM dimension_tech.permisos p
@@ -214,6 +215,7 @@ public class AuthService {
                          AND up.efecto = 'PERMITIR'
                          AND (up.sucursal_id IS NULL OR up.sucursal_id = ?)
                          AND (up.vence_en IS NULL OR up.vence_en > now())
+                         AND ? = false
                     )
                     OR EXISTS (
                       SELECT 1
@@ -221,6 +223,7 @@ public class AuthService {
                         JOIN dimension_tech.roles r ON r.id = ur.rol_id
                         JOIN dimension_tech.rol_permisos rp ON rp.rol_id = r.id
                        WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL AND r.activo = true
+                         AND (? = false OR ur.es_puesto = true)
                          AND rp.permiso_id = p.id
                          AND (rp.alcance = 'GLOBAL' OR
                               (rp.alcance = 'SUCURSAL' AND ur.sucursal_id = ?))
@@ -232,10 +235,13 @@ public class AuthService {
                        AND denied.efecto = 'DENEGAR'
                        AND (denied.sucursal_id IS NULL OR denied.sucursal_id = ?)
                        AND (denied.vence_en IS NULL OR denied.vence_en > now())
+                       AND ? = false
                  )
                  ORDER BY p.codigo
                 """, (rs, n) -> rs.getString(1),
-                actor.userId(), branchId, actor.userId(), branchId, actor.userId(), branchId);
+                actor.userId(), branchId, puestoExclusivo,
+                actor.userId(), puestoExclusivo, branchId,
+                actor.userId(), branchId, puestoExclusivo);
     }
 
     @Transactional(readOnly = true)
@@ -331,8 +337,8 @@ public class AuthService {
         }
         jdbc.update("""
                 INSERT INTO dimension_tech.usuario_roles
-                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto)
+                VALUES (?, ?, ?, ?, ?, ?, true)
                 """, UUID.randomUUID(), userId, command.roleId(), command.branchId(),
                 actor.userId(), timestamp(now));
         jdbc.update("""
@@ -389,12 +395,13 @@ public class AuthService {
             return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, false);
         }
         List<UUID> roleIds = jdbc.query("""
-                SELECT DISTINCT rol_id FROM dimension_tech.usuario_roles
-                 WHERE usuario_id = ? AND revocado_en IS NULL
+                SELECT rol_id FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                 FOR UPDATE
                 """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
-        if (roleIds.isEmpty()) {
+        if (roleIds.size() != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El empleado no tiene roles activos para transferir");
+                    "El empleado debe tener exactamente un puesto activo; corregí la asignación desde Administración");
         }
         Instant now = Instant.now();
         jdbc.update("""
@@ -410,15 +417,15 @@ public class AuthService {
         jdbc.update("""
                 UPDATE dimension_tech.usuario_roles
                    SET revocado_en = ?
-                 WHERE usuario_id = ? AND revocado_en IS NULL
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
                 """, timestamp(now), targetUserId);
-        for (UUID roleId : roleIds) {
-            jdbc.update("""
-                    INSERT INTO dimension_tech.usuario_roles
-                        (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """, UUID.randomUUID(), targetUserId, roleId, newBranchId, actor.userId(), timestamp(now));
-        }
+        UUID retainedPositionId = roleIds.get(0);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto)
+                VALUES (?, ?, ?, ?, ?, ?, true)
+                """, UUID.randomUUID(), targetUserId, retainedPositionId, newBranchId,
+                actor.userId(), timestamp(now));
         jdbc.update("""
                 UPDATE dimension_tech.sesiones
                    SET revocada_en = ?, motivo_revocacion = 'TRANSFERENCIA_SUCURSAL'
@@ -428,6 +435,82 @@ public class AuthService {
                 "usuarios", targetUserId, "EXITO",
                 previousBranchId + " -> " + newBranchId + (reason == null || reason.isBlank() ? "" : ": " + reason));
         return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, true);
+    }
+
+    private boolean isEmployeeAccount(UUID userId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.usuarios
+                 WHERE id = ? AND empleado_id IS NOT NULL
+                """, Integer.class, userId);
+        return count != null && count > 0;
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public EmployeePositionChange changeEmployeePosition(SessionUser actor, UUID targetUserId,
+                                                          UUID newRoleId, String reason) {
+        requireAdmin(actor);
+        if (newRoleId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nuevo puesto es obligatorio");
+        }
+        jdbc.queryForObject("SELECT id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE",
+                UUID.class, targetUserId);
+        Integer activeEmployee = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.usuarios u
+                  JOIN dimension_tech.empleados e ON e.id = u.empleado_id
+                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO' AND e.fecha_egreso IS NULL
+                """, Integer.class, targetUserId);
+        if (activeEmployee == null || activeEmployee == 0 || hasAdministratorRole(targetUserId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El cambio de puesto solo se aplica a empleados operativos activos");
+        }
+        Integer activeRole = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.roles WHERE id = ? AND activo = true
+                """, Integer.class, newRoleId);
+        if (activeRole == null || activeRole == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El puesto no existe o está inactivo");
+        }
+        List<UUID> branches = jdbc.query("""
+                SELECT sucursal_id FROM dimension_tech.usuario_sucursal_asignaciones
+                 WHERE usuario_id = ? AND revocado_en IS NULL FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
+        if (branches.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El empleado debe tener exactamente una sucursal activa asignada");
+        }
+        List<UUID> currentPositions = jdbc.query("""
+                SELECT rol_id FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
+        if (currentPositions.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El empleado debe tener exactamente un puesto activo antes del cambio");
+        }
+        UUID previousRoleId = currentPositions.get(0);
+        if (previousRoleId.equals(newRoleId)) {
+            return new EmployeePositionChange(targetUserId, previousRoleId, newRoleId, branches.get(0), false);
+        }
+        Instant now = Instant.now();
+        jdbc.update("""
+                UPDATE dimension_tech.usuario_roles SET revocado_en = ?
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, timestamp(now), targetUserId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto)
+                VALUES (?, ?, ?, ?, ?, ?, true)
+                """, UUID.randomUUID(), targetUserId, newRoleId, branches.get(0),
+                actor.userId(), timestamp(now));
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET revocada_en = ?, motivo_revocacion = 'CAMBIO_PUESTO'
+                 WHERE usuario_id = ? AND revocada_en IS NULL
+                """, timestamp(now), targetUserId);
+        audit(actor.userId(), "EMPLEADO_CAMBIO_PUESTO", "ADMINISTRACION",
+                "usuarios", targetUserId, "EXITO",
+                previousRoleId + " -> " + newRoleId
+                        + (reason == null || reason.isBlank() ? "" : ": " + reason));
+        return new EmployeePositionChange(targetUserId, previousRoleId, newRoleId, branches.get(0), true);
     }
 
     private UUID findActiveEmployeeBranch(UUID userId) {
@@ -592,6 +675,8 @@ public class AuthService {
     public record CreatedUser(UUID userId, String email, String temporaryCredential, Instant temporaryCredentialExpiresAt) {}
     public record ResetCredential(UUID userId, String temporaryCredential, Instant expiresAt) {}
     public record EmployeeBranchTransfer(UUID userId, UUID previousBranchId, UUID newBranchId, boolean changed) {}
+    public record EmployeePositionChange(UUID userId, UUID previousRoleId, UUID newRoleId,
+                                         UUID branchId, boolean changed) {}
     private record UserRow(UUID id, String passwordHash, String state, boolean mfaRequired,
                            boolean mustChange, Instant temporaryUntil, int failedAttempts, Instant lockedUntil) {}
 }
