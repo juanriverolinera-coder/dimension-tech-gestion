@@ -431,6 +431,12 @@ public class AuthService {
                 """, UUID.randomUUID(), targetUserId, retainedPositionId, newBranchId,
                 actor.userId(), timestamp(now));
         jdbc.update("""
+                UPDATE dimension_tech.dispositivos_acceso
+                   SET sucursal_id = NULL, puesto_codigo = NULL,
+                       asignado_por = NULL, asignado_en = NULL
+                 WHERE usuario_id = ? AND revocado_en IS NULL
+                """, targetUserId);
+        jdbc.update("""
                 UPDATE dimension_tech.sesiones
                    SET revocada_en = ?, motivo_revocacion = 'TRANSFERENCIA_SUCURSAL'
                  WHERE usuario_id = ? AND revocada_en IS NULL
@@ -521,6 +527,12 @@ public class AuthService {
                 VALUES (?, ?, ?, ?, ?, ?, true)
                 """, UUID.randomUUID(), targetUserId, newRoleId, branches.get(0),
                 actor.userId(), timestamp(now));
+        jdbc.update("""
+                UPDATE dimension_tech.dispositivos_acceso
+                   SET sucursal_id = NULL, puesto_codigo = NULL,
+                       asignado_por = NULL, asignado_en = NULL
+                 WHERE usuario_id = ? AND revocado_en IS NULL
+                """, targetUserId);
         jdbc.update("""
                 UPDATE dimension_tech.sesiones
                    SET revocada_en = ?, motivo_revocacion = 'CAMBIO_PUESTO'
