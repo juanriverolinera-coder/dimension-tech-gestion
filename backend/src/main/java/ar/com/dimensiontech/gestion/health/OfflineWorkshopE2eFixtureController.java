@@ -2,6 +2,7 @@ package ar.com.dimensiontech.gestion.health;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
+import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,13 +21,16 @@ public class OfflineWorkshopE2eFixtureController {
     private final JdbcTemplate jdbc;
     private final CredentialEncoder credentials;
     private final AuthService auth;
+    private final SessionTokenGenerator tokens;
     private final ConcurrentHashMap<UUID, Fixture> fixtures = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, AuthFixture> authFixtures = new ConcurrentHashMap<>();
 
     public OfflineWorkshopE2eFixtureController(
-            JdbcTemplate jdbc, CredentialEncoder credentials, AuthService auth) {
+            JdbcTemplate jdbc, CredentialEncoder credentials, AuthService auth, SessionTokenGenerator tokens) {
         this.jdbc = jdbc;
         this.credentials = credentials;
         this.auth = auth;
+        this.tokens = tokens;
     }
 
     @PostMapping("/fixture")
@@ -159,6 +163,138 @@ public class OfflineWorkshopE2eFixtureController {
                 "E2E-B-UPDATED-" + tag, "B-INTERVENTION-UPDATED-" + tag);
     }
 
+
+    @PostMapping("/auth-fixture")
+    public AuthFixtureResponse createAuthFixture() {
+        String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        UUID organization = UUID.randomUUID();
+        UUID branchA = UUID.randomUUID();
+        UUID branchB = UUID.randomUUID();
+        UUID adminPerson = UUID.randomUUID();
+        UUID adminUser = UUID.randomUUID();
+        UUID employeePerson = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID employeeUser = UUID.randomUUID();
+        UUID adminRole = UUID.randomUUID();
+        UUID employeeRole = UUID.randomUUID();
+        UUID area = UUID.randomUUID();
+        UUID position = UUID.randomUUID();
+        String adminEmail = "offline-admin-" + tag + "@example.invalid";
+        String employeeEmail = "offline-employee-" + tag + "@example.invalid";
+        String adminPassword = "Admin-E2E-" + tag + "-Password!";
+        String employeePassword = "Employee-E2E-" + tag + "-Password!";
+        String pairingCode = ("PAIR-" + tag).toUpperCase(java.util.Locale.ROOT);
+        String fingerprint = "android-e2e-" + tag;
+
+        jdbc.update("""
+            INSERT INTO dimension_tech.organizaciones
+                (id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en)
+            VALUES (?, ?, 'empresa', 'AR', 'activa', now(), now())
+            """, organization, "Organización auth E2E " + tag);
+        insertBranch(branchA, organization, "AUTH-A-" + tag, "Sucursal auth A " + tag);
+        insertBranch(branchB, organization, "AUTH-B-" + tag, "Sucursal auth B " + tag);
+
+        jdbc.update("""
+            INSERT INTO dimension_tech.personas
+                (id, nombres, apellidos, tipo_documento, numero_documento,
+                 pais_documento, estado, creado_en, actualizado_en)
+            VALUES (?, 'Admin', ?, 'OTRO', ?, 'AR', 'activo', now(), now())
+            """, adminPerson, tag, "AUTH-ADMIN-" + tag);
+        jdbc.update("""
+            INSERT INTO dimension_tech.usuarios
+                (id, persona_id, email_login, hash_credencial, estado,
+                 mfa_obligatorio, credencial_actualizada_en, creado_en)
+            VALUES (?, ?, ?, ?, 'ACTIVO', false, now(), now())
+            """, adminUser, adminPerson, adminEmail, credentials.encode(adminPassword));
+
+        jdbc.update("""
+            INSERT INTO dimension_tech.personas
+                (id, nombres, apellidos, tipo_documento, numero_documento,
+                 pais_documento, estado, creado_en, actualizado_en)
+            VALUES (?, 'Empleado', ?, 'OTRO', ?, 'AR', 'activo', now(), now())
+            """, employeePerson, tag, "AUTH-EMP-" + tag);
+        jdbc.update("""
+            INSERT INTO dimension_tech.empleados
+                (id, persona_id, legajo, fecha_ingreso, estado_laboral, creado_en)
+            VALUES (?, ?, ?, current_date, 'ACTIVO', now())
+            """, employee, employeePerson, "AUTH-" + tag);
+        jdbc.update("""
+            INSERT INTO dimension_tech.usuarios
+                (id, persona_id, empleado_id, email_login, hash_credencial, estado,
+                 mfa_obligatorio, debe_cambiar_credencial, intentos_fallidos,
+                 credencial_actualizada_en, creado_en)
+            VALUES (?, ?, ?, ?, ?, 'ACTIVO', false, false, 0, now(), now())
+            """, employeeUser, employeePerson, employee, employeeEmail, credentials.encode(employeePassword));
+
+        jdbc.update("""
+            INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
+            VALUES (?, 'ADMIN', 'Administración E2E', 10, true)
+            """, adminRole);
+        jdbc.update("""
+            INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
+            VALUES (?, 'TECNICO', 'Técnico E2E', 1, true)
+            """, employeeRole);
+        jdbc.update("""
+            INSERT INTO dimension_tech.usuario_roles
+                (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
+            VALUES (?, ?, ?, NULL, ?, now())
+            """, UUID.randomUUID(), adminUser, adminRole, adminUser);
+
+        jdbc.update("INSERT INTO dimension_tech.areas (id, nombre, activa) VALUES (?, 'Taller E2E', true)", area);
+        jdbc.update("""
+            INSERT INTO dimension_tech.puestos (id, area_id, nombre, descripcion, activo)
+            VALUES (?, ?, 'Taller técnico E2E', 'Puesto para prueba de autenticación', true)
+            """, position, area);
+        jdbc.update("""
+            INSERT INTO dimension_tech.usuario_sucursal_asignaciones
+                (id, usuario_id, sucursal_id, asignado_por, asignado_en)
+            VALUES (?, ?, ?, ?, now())
+            """, UUID.randomUUID(), employeeUser, branchA, adminUser);
+        jdbc.update("""
+            INSERT INTO dimension_tech.asignaciones_laborales
+                (id, empleado_id, sucursal_id, area_id, puesto_id, vigente_desde)
+            VALUES (?, ?, ?, ?, ?, current_date)
+            """, UUID.randomUUID(), employee, branchA, area, position);
+        jdbc.update("""
+            INSERT INTO dimension_tech.usuario_roles
+                (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
+            VALUES (?, ?, ?, ?, ?, now(), true, ?)
+            """, UUID.randomUUID(), employeeUser, employeeRole, branchA, adminUser, position);
+        jdbc.update("""
+            INSERT INTO dimension_tech.puesto_roles
+                (id, puesto_id, rol_id, activo, asignado_por, asignado_en)
+            VALUES (?, ?, ?, true, ?, now())
+            """, UUID.randomUUID(), position, employeeRole, adminUser);
+
+        byte[] pairingHash = tokens.digest(pairingCode);
+        jdbc.update("""
+            INSERT INTO dimension_tech.dispositivo_vinculaciones
+                (id, codigo_hash, sucursal_id, puesto_codigo, creado_por, creado_en, vence_en)
+            VALUES (?, ?, ?, 'TALLER_TECNICO', ?, now(), now() + interval '30 minutes')
+            """, UUID.randomUUID(), pairingHash, branchA, adminUser);
+
+        AuthService.LoginResult adminLogin = auth.login(adminEmail, adminPassword);
+        AuthService.LoginResult employeeLogin = auth.login(employeeEmail, employeePassword,
+                fingerprint, "Android E2E " + tag, "ANDROID", pairingCode);
+        UUID fixtureId = UUID.randomUUID();
+        authFixtures.put(fixtureId, new AuthFixture(employeeUser, branchB));
+        return new AuthFixtureResponse(fixtureId, employeeLogin.accessToken(), adminLogin.accessToken(),
+                employeeEmail, branchA, branchB, position, "Taller técnico E2E");
+    }
+
+    @PostMapping("/auth-fixture/{fixtureId}/transfer")
+    public void transferAuthFixture(@PathVariable UUID fixtureId,
+                                    @RequestHeader("Authorization") String authorization) {
+        AuthFixture fixture = authFixtures.get(fixtureId);
+        if (fixture == null) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND, "Fixture de autenticación inexistente");
+        String token = authorization != null && authorization.startsWith("Bearer ")
+                ? authorization.substring(7) : "";
+        AuthService.SessionUser administrator = auth.authenticate(token);
+        auth.transferEmployeeBranch(administrator, fixture.employeeUser(), fixture.branchB(),
+                "Prueba E2E Android: transferencia administrativa");
+    }
+
     @PostMapping("/fixture/{fixtureId}/refresh")
     public void refreshFixture(@PathVariable UUID fixtureId) {
         Fixture fixture = fixtures.get(fixtureId);
@@ -200,6 +336,11 @@ public class OfflineWorkshopE2eFixtureController {
             VALUES (?, ?, 'REPARACION', ?, 'PENDIENTE', 'NORMAL', ?, now())
             """, id, order, description, actor);
     }
+
+
+    private record AuthFixture(UUID employeeUser, UUID branchB) {}
+    public record AuthFixtureResponse(UUID fixtureId, String employeeAccessToken, String administratorAccessToken,
+            String employeeEmail, UUID branchA, UUID branchB, UUID positionId, String positionName) {}
 
     private record Fixture(UUID orderB, UUID interventionB,
                            String updatedOrderNumber, String updatedInterventionDescription) {}
