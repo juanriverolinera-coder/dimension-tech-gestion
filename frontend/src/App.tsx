@@ -137,8 +137,14 @@ function Dashboard() {
   const roleModules: Record<string, string[]> = {
     RECEPCION: ["clientes", "equipos", "ordenes"],
     TALLER_TECNICO: ["taller", "ordenes"],
+    TECNICO: ["taller", "ordenes"],
+    TALLER: ["taller", "ordenes"],
     INVENTARIO_COMPRAS: ["inventario", "compras"],
+    INVENTARIO: ["inventario", "compras"],
+    COMPRAS: ["inventario", "compras"],
     CAJA_VENTAS: ["ventas", "caja"],
+    CAJA: ["ventas", "caja"],
+    VENTAS: ["ventas", "caja"],
     TESORERIA: ["tesoreria", "compras"]
   };
   const assignedIds = workContext?.isAdministrator
