@@ -12,6 +12,8 @@ type WorkContext = {
   isAdministrator: boolean;
   branchId: string | null;
   branchName: string | null;
+  positionId?: string | null;
+  positionName?: string | null;
   roleCode: string | null;
   roleName: string | null;
   workstationTitle: string | null;
