@@ -369,7 +369,7 @@ public class AuthService {
                     "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
         }
         Integer employeeMatches = jdbc.queryForObject(
-                "SELECT count(*) FROM dimension_tech.empleados WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL",
+                "SELECT count(*) FROM dimension_tech.empleados WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL AND upper(estado_laboral) = 'ACTIVO'",
                 Integer.class, command.employeeId(), command.personId());
         if (employeeMatches == null || employeeMatches == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -491,6 +491,10 @@ public class AuthService {
                     "El empleado debe tener exactamente un puesto laboral vigente antes de transferirlo");
         }
         EmploymentAssignment currentEmployment = employment.get(0);
+        if (previousBranchId != null && !previousBranchId.equals(currentEmployment.branchId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La sucursal laboral no coincide con la sucursal operativa del empleado");
+        }
         PositionMapping position = findActivePositionMapping(currentEmployment.positionId());
         List<CurrentRole> activeRoles = jdbc.query("""
                 SELECT rol_id, puesto_id FROM dimension_tech.usuario_roles
