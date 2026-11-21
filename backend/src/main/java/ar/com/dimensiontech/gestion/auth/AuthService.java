@@ -173,7 +173,16 @@ public class AuthService {
                           AND d.revocado_en IS NULL
                           AND d.sucursal_id = a.sucursal_id
                           AND d.sucursal_id = ur.sucursal_id
-                          AND upper(d.puesto_codigo) = upper(r.codigo)
+                          AND (
+                            (upper(d.puesto_codigo) = 'RECEPCION' AND upper(r.codigo) = 'RECEPCION')
+                            OR (upper(d.puesto_codigo) = 'TALLER_TECNICO'
+                                AND upper(r.codigo) IN ('TALLER_TECNICO', 'TECNICO', 'TALLER'))
+                            OR (upper(d.puesto_codigo) = 'INVENTARIO_COMPRAS'
+                                AND upper(r.codigo) IN ('INVENTARIO_COMPRAS', 'INVENTARIO', 'COMPRAS'))
+                            OR (upper(d.puesto_codigo) = 'CAJA_VENTAS'
+                                AND upper(r.codigo) IN ('CAJA_VENTAS', 'CAJA', 'VENTAS'))
+                            OR (upper(d.puesto_codigo) = 'TESORERIA' AND upper(r.codigo) = 'TESORERIA')
+                          )
                           AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
                      )
                    )
