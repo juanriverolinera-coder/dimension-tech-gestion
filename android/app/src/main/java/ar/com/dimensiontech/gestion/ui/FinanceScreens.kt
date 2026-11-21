@@ -125,6 +125,14 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
         treasuryMovementId = ""
         reconId = ""
         reconciliationDetailId = ""
+        saleId = ""
+        saleDetailId = ""
+        replacementProductId = ""
+        purchaseId = ""
+        purchaseLineId = ""
+        treasuryMovementId = ""
+        countedCash = ""
+        paymentCountsText = ""
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
