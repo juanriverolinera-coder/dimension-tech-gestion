@@ -35,6 +35,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [branchForm, setBranchForm] = useState({ organizationId: "", code: "", name: "", address: "", city: "Caseros", province: "Buenos Aires" });
+  const [employeeForm, setEmployeeForm] = useState({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "" });
   const [accountForm, setAccountForm] = useState({ employeeId: "", email: "", branchId: "", roleId: "" });
   const [deviceAssignment, setDeviceAssignment] = useState<Record<string, { branchId: string; workstationCode: string }>>({});
   const [pairingForm, setPairingForm] = useState({ branchId: "", workstationCode: "RECEPCION" });
@@ -95,6 +96,18 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
     } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
   }
 
+  async function createEmployee(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      const created = await apiRequest<{ name: string; employeeCode: string }>("/admin/employees", {
+        method: "POST", body: JSON.stringify(employeeForm)
+      });
+      setNotice(`Legajo creado: ${created.name} · ${created.employeeCode}. Ahora podés asignarle sucursal, puesto y acceso.`);
+      setEmployeeForm({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "" });
+      await load();
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const employee = employees.find((item) => item.employeeId === accountForm.employeeId);
@@ -134,11 +147,11 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
   }
 
   async function deactivate(employee: Employee) {
-    if (!employee.userId || !window.confirm(`¿Desactivar el acceso de ${employee.name}? Esta acción no elimina su historial.`)) return;
+    if (!window.confirm(`¿Dar de baja a ${employee.name}? Se revocarán su cuenta, sesiones y asignaciones; el historial se conservará.`)) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      await apiRequest(`/admin/users/${employee.userId}/deactivate`, { method: "POST" });
-      setNotice("Acceso desactivado; el historial se conserva.");
+      await apiRequest(`/admin/employees/${employee.employeeId}/deactivate`, { method: "POST" });
+      setNotice("Empleado dado de baja; cuenta, sesiones y asignaciones revocadas. El historial se conserva.");
       await load();
     } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
   }
@@ -215,6 +228,17 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
           </form>
         </div>}
         {tab === "employees" && <div className="admin-columns">
+          <form className="data-panel admin-form" onSubmit={createEmployee}><h2>Alta de empleado</h2>
+            <label>Nombre</label><input required maxLength={120} value={employeeForm.firstName} onChange={(event) => setEmployeeForm({ ...employeeForm, firstName: event.target.value })} />
+            <label>Apellido</label><input required maxLength={120} value={employeeForm.lastName} onChange={(event) => setEmployeeForm({ ...employeeForm, lastName: event.target.value })} />
+            <label>DNI</label><input required inputMode="numeric" maxLength={32} value={employeeForm.documentNumber} onChange={(event) => setEmployeeForm({ ...employeeForm, documentNumber: event.target.value })} />
+            <label>Legajo</label><input required maxLength={24} value={employeeForm.employeeCode} onChange={(event) => setEmployeeForm({ ...employeeForm, employeeCode: event.target.value.toUpperCase() })} />
+            <label>Email de contacto</label><input type="email" maxLength={254} value={employeeForm.email} onChange={(event) => setEmployeeForm({ ...employeeForm, email: event.target.value })} />
+            <label>Teléfono</label><input maxLength={32} value={employeeForm.phone} onChange={(event) => setEmployeeForm({ ...employeeForm, phone: event.target.value })} />
+            <label>Fecha de ingreso</label><input type="date" value={employeeForm.hireDate} onChange={(event) => setEmployeeForm({ ...employeeForm, hireDate: event.target.value })} />
+            <button type="submit" disabled={busy}>{busy ? "Guardando…" : "Crear legajo"}</button>
+            <p className="field-hint">El legajo se crea sin acceso operativo. Luego se asignan una única sucursal y un único puesto.</p>
+          </form>
           <form className="data-panel admin-form" onSubmit={createAccount}><h2>Crear acceso para un empleado</h2>
             <label>Empleado sin cuenta</label><select required value={accountForm.employeeId} onChange={(event) => setAccountForm({ ...accountForm, employeeId: event.target.value })}><option value="">Seleccionar empleado</option>{unassignedEmployees.map((item) => <option key={item.employeeId} value={item.employeeId}>{item.name} · {item.employeeCode}</option>)}</select>
             <label>Email de acceso</label><input required type="email" maxLength={254} value={accountForm.email} onChange={(event) => setAccountForm({ ...accountForm, email: event.target.value })} />
@@ -229,8 +253,8 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
               {employee.userId && <div className="admin-row-actions">
                 <select aria-label={`Sucursal de ${employee.name}`} value={employee.branchId ?? ""} onChange={(event) => void transfer(employee, event.target.value)} disabled={busy}><option value={employee.branchId ?? ""}>{employee.branchName ?? "Sin sucursal"}</option>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").filter((item) => item.id !== employee.branchId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
                 <select aria-label={`Puesto de ${employee.name}`} value={employee.roleId ?? ""} onChange={(event) => void changePosition(employee, event.target.value)} disabled={busy}><option value={employee.roleId ?? ""}>{employee.roleName ?? "Sin puesto"}</option>{roles.filter((item) => item.id !== employee.roleId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-                <button className="button-secondary compact" disabled={busy} onClick={() => void deactivate(employee)}>Desactivar acceso</button>
               </div>}
+              {employee.status === "ACTIVO" && <button className="button-secondary compact" disabled={busy} onClick={() => void deactivate(employee)}>Dar de baja</button>}
             </article>)}</div>
           </div>
         </div>}
