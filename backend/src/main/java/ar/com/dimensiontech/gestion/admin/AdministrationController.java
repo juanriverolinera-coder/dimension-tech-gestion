@@ -337,8 +337,8 @@ public class AdministrationController {
                        r.codigo AS role_code, r.nombre AS role_name
                   FROM dimension_tech.puestos p
                   JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa = true
-                  JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
-                  JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo = true
+                  LEFT JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
+                  LEFT JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo = true
                  WHERE p.activo = true
                  ORDER BY a.nombre, p.nombre
                 """, (rs, row) -> new PositionItem(
@@ -373,6 +373,94 @@ public class AdministrationController {
                     rs.getObject("id", UUID.class), rs.getObject("area_id", UUID.class),
                     rs.getString("area_nombre"), rs.getString("nombre"),
                     rs.getObject("rol_id", UUID.class), rs.getString("rol_nombre"), rs.getString("rol_codigo")));
+    }
+
+    @PatchMapping("/positions/{positionId}/permission-profile")
+    @Transactional
+    public PositionItem mapPositionPermissionProfile(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID positionId,
+            @Valid @RequestBody MapPositionRoleRequest request) {
+        AuthService.SessionUser actor = administrator(authorization);
+        Integer positionActive = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.puestos p
+                  JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa = true
+                 WHERE p.id = ? AND p.activo = true
+                """, Integer.class, positionId);
+        Integer roleActive = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.roles
+                 WHERE id = ? AND activo = true
+                   AND upper(codigo) NOT IN (
+                     'ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                     'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
+                   )
+                """, Integer.class, request.roleId());
+        if (positionActive == null || positionActive == 0 || roleActive == null || roleActive == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El puesto o el perfil de permisos no está habilitado");
+        }
+        List<UUID> currentRoleIds = jdbc.query("""
+                SELECT rol_id FROM dimension_tech.puesto_roles
+                 WHERE puesto_id = ? AND activo = true FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), positionId);
+        if (currentRoleIds.size() == 1 && currentRoleIds.get(0).equals(request.roleId())) {
+            return position(positionId);
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.puesto_roles SET activo = false
+                 WHERE puesto_id = ? AND activo = true
+                """, positionId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles(id, puesto_id, rol_id, activo, asignado_por, asignado_en)
+                VALUES (?, ?, ?, true, ?, now())
+                """, UUID.randomUUID(), positionId, request.roleId(), actor.userId());
+        List<PositionEmployee> assignedEmployees = jdbc.query("""
+                SELECT u.id AS usuario_id, al.sucursal_id
+                  FROM dimension_tech.asignaciones_laborales al
+                  JOIN dimension_tech.usuarios u ON u.empleado_id = al.empleado_id
+                 WHERE al.puesto_id = ? AND al.vigente_hasta IS NULL
+                 FOR UPDATE OF u, al
+                """, (rs, row) -> new PositionEmployee(
+                    rs.getObject("usuario_id", UUID.class), rs.getObject("sucursal_id", UUID.class)),
+                positionId);
+        Instant now = Instant.now();
+        for (PositionEmployee employee : assignedEmployees) {
+            jdbc.update("""
+                    UPDATE dimension_tech.usuario_roles SET revocado_en = ?
+                     WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                    """, java.sql.Timestamp.from(now), employee.userId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuario_roles
+                        (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
+                    VALUES (?, ?, ?, ?, ?, ?, true, ?)
+                    """, UUID.randomUUID(), employee.userId(), request.roleId(), employee.branchId(),
+                    actor.userId(), java.sql.Timestamp.from(now), positionId);
+            jdbc.update("""
+                    UPDATE dimension_tech.sesiones
+                       SET revocada_en = ?, motivo_revocacion = 'CAMBIO_PERFIL_PUESTO'
+                     WHERE usuario_id = ? AND revocada_en IS NULL
+                    """, java.sql.Timestamp.from(now), employee.userId());
+        }
+        audit(actor.userId(), "PERFIL_PERMISOS_PUESTO_ACTUALIZADO", "ADMINISTRACION",
+                "puestos", positionId, "EXITO", "rol " + request.roleId()
+                        + "; empleados afectados: " + assignedEmployees.size());
+        return position(positionId);
+    }
+
+    private PositionItem position(UUID positionId) {
+        return jdbc.queryForObject("""
+                SELECT p.id, p.area_id, a.nombre AS area_nombre, p.nombre,
+                       pr.rol_id, r.nombre AS rol_nombre, r.codigo AS rol_codigo
+                  FROM dimension_tech.puestos p
+                  JOIN dimension_tech.areas a ON a.id = p.area_id
+                  LEFT JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
+                  LEFT JOIN dimension_tech.roles r ON r.id = pr.rol_id
+                 WHERE p.id = ?
+                """, (rs, row) -> new PositionItem(
+                    rs.getObject("id", UUID.class), rs.getObject("area_id", UUID.class),
+                    rs.getString("area_nombre"), rs.getString("nombre"),
+                    rs.getObject("rol_id", UUID.class), rs.getString("rol_nombre"), rs.getString("rol_codigo")),
+                positionId);
     }
 
     @PostMapping("/positions")
