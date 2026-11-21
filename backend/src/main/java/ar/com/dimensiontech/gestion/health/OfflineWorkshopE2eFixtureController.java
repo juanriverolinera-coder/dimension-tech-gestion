@@ -203,8 +203,9 @@ public class OfflineWorkshopE2eFixtureController {
         jdbc.update("""
             INSERT INTO dimension_tech.usuarios
                 (id, persona_id, email_login, hash_credencial, estado,
-                 mfa_obligatorio, credencial_actualizada_en, creado_en)
-            VALUES (?, ?, ?, ?, 'ACTIVO', false, now(), now())
+                 mfa_obligatorio, debe_cambiar_credencial, intentos_fallidos,
+                 credencial_actualizada_en, creado_en)
+            VALUES (?, ?, ?, ?, 'ACTIVO', false, false, 0, now(), now())
             """, adminUser, adminPerson, adminEmail, credentials.encode(adminPassword));
 
         jdbc.update("""
