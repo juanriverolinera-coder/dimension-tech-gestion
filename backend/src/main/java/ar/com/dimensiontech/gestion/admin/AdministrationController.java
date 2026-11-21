@@ -193,14 +193,23 @@ public class AdministrationController {
                        u.email_login, e.legajo,
                        CASE WHEN e.fecha_egreso IS NOT NULL THEN 'INACTIVO'
                             ELSE upper(e.estado_laboral) END AS estado,
-                       a.sucursal_id, b.nombre AS sucursal_nombre,
-                       ur.rol_id, r.nombre AS puesto_nombre, r.codigo AS puesto_codigo
+                       COALESCE(a.sucursal_id, la.sucursal_id) AS sucursal_id,
+                       b.nombre AS sucursal_nombre,
+                       COALESCE(la.puesto_id, ur.puesto_id) AS puesto_id,
+                       puesto.nombre AS puesto_nombre, area.nombre AS area_nombre,
+                       ur.rol_id, r.codigo AS puesto_codigo
                   FROM dimension_tech.empleados e
                   JOIN dimension_tech.personas p ON p.id = e.persona_id
                   LEFT JOIN dimension_tech.usuarios u ON u.empleado_id = e.id
                   LEFT JOIN dimension_tech.usuario_sucursal_asignaciones a
                     ON a.usuario_id = u.id AND a.revocado_en IS NULL
-                  LEFT JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
+                  LEFT JOIN dimension_tech.asignaciones_laborales la
+                    ON la.empleado_id = e.id AND la.vigente_hasta IS NULL
+                  LEFT JOIN dimension_tech.sucursales b
+                    ON b.id = COALESCE(a.sucursal_id, la.sucursal_id)
+                  LEFT JOIN dimension_tech.puestos puesto
+                    ON puesto.id = COALESCE(la.puesto_id, ur.puesto_id)
+                  LEFT JOIN dimension_tech.areas area ON area.id = puesto.area_id
                   LEFT JOIN dimension_tech.usuario_roles ur
                     ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
                   LEFT JOIN dimension_tech.roles r ON r.id = ur.rol_id
@@ -210,7 +219,7 @@ public class AdministrationController {
                     rs.getObject("usuario_id", UUID.class), rs.getString("nombre"),
                     rs.getString("email_login"), rs.getString("legajo"), rs.getString("estado"),
                     rs.getObject("sucursal_id", UUID.class), rs.getString("sucursal_nombre"),
-                    rs.getObject("rol_id", UUID.class), rs.getString("puesto_nombre"),
+                    rs.getObject("puesto_id", UUID.class), rs.getString("puesto_nombre"),
                     rs.getString("puesto_codigo")));
     }
 
@@ -321,6 +330,24 @@ public class AdministrationController {
         }
         audit(actor.userId(), "EMPLEADO_DADO_DE_BAJA", "empleados", employeeId, "Baja administrativa");
         return new EmployeeStatus(employeeId, "INACTIVO");
+    }
+
+    @GetMapping("/positions")
+    public List<PositionItem> positions(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        administrator(authorization);
+        return jdbc.query("""
+                SELECT p.id, p.codigo, p.nombre, a.nombre AS area_nombre,
+                       r.codigo AS role_code, r.nombre AS role_name
+                  FROM dimension_tech.puestos p
+                  JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa = true
+                  JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
+                  JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo = true
+                 WHERE p.activo = true
+                 ORDER BY a.nombre, p.nombre
+                """, (rs, row) -> new PositionItem(
+                    rs.getObject("id", UUID.class), rs.getString("codigo"), rs.getString("nombre"),
+                    rs.getString("area_nombre"), rs.getString("role_code"), rs.getString("role_name")));
     }
 
     @GetMapping("/roles")
@@ -508,7 +535,9 @@ public class AdministrationController {
     public record EmployeeStatus(UUID employeeId, String status) {}
     public record EmployeeItem(UUID employeeId, UUID personId, UUID userId, String name, String email,
                                String employeeCode, String status, UUID branchId, String branchName,
-                               UUID roleId, String roleName, String roleCode) {}
+                               UUID positionId, String positionName, String roleCode) {}
+    public record PositionItem(UUID id, String code, String name, String areaName,
+                               String roleCode, String roleName) {}
     public record RoleItem(UUID id, String code, String name) {}
     public record DeviceItem(UUID id, String name, String platform, String confidence, UUID userId,
                              String employeeName, UUID branchId, String branchName, String workstationCode,
