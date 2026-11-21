@@ -145,8 +145,8 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
       setEmployeeForm({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "", branchId: employeeForm.branchId, positionId: employeeForm.positionId });
       await refresh();
     } catch (reason) {
-      setError(`El legajo ${created.employeeCode} se creó, pero no se pudo provisionar el acceso: ${errorMessage(reason)}. No vuelvas a crear el legajo; revisá la lista y completá el acceso desde Administración.`);
       await refresh();
+      setError(`El legajo ${created.employeeCode} se creó, pero no se pudo provisionar el acceso: ${errorMessage(reason)}. No vuelvas a crear el legajo; revisá la lista y completá el acceso desde Administración.`);
     } finally { setBusy(false); }
   }
 
