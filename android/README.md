@@ -46,9 +46,19 @@ La selección de productos, clientes, proveedores y sucursales todavía requiere
 
 ## Experiencia por puesto de trabajo
 
-La pantalla inicial agrupa los módulos disponibles por seis puestos: Recepción, Taller técnico, Inventario y compras, Caja y ventas, Tesorería y Administración y supervisión. En teléfonos, el selector horizontal superior reemplaza la barra lateral de Web y el contenido principal permanece sobre fondo claro.
+- Android consulta `GET /api/v1/auth/me/context` después de autenticar y obtiene la sucursal, el puesto laboral y el perfil de permisos asignados.
+- No existe selector de sucursal ni selector de puesto en los workflows operativos. La app muestra exclusivamente el puesto y la sucursal devueltos por el backend.
+- Los módulos visibles se derivan directamente de los permisos efectivos recibidos del backend. No hay una segunda tabla local de roles que pueda ocultar o conceder módulos de forma independiente.
+- La cuenta administrativa ve la indicación de supervisión central; la administración de sucursales, empleados, puestos y terminales se realiza en la Administración Web.
+- Cada operación utiliza el `branchId` del contexto autenticado. La API vuelve a verificar el alcance de sucursal y los permisos en cada operación.
 
-La navegación muestra únicamente módulos incluidos en los permisos efectivos de la sesión. Esta presentación no concede permisos: cada operación continúa protegida y validada por el backend. Los módulos operativos existentes se reutilizan; este cambio no agrega endpoints ni simula datos.
+## Vinculación de terminales y acceso
+
+- Cada instalación Android genera y conserva un identificador aleatorio de terminal cifrado con Android Keystore.
+- En el primer ingreso de un empleado se debe introducir el código temporal generado por Administración Web. El backend valida que el código corresponda a la sucursal y al puesto físico de esa terminal, lo consume una sola vez y registra el dispositivo.
+- En ingresos posteriores se reutiliza el identificador registrado; no se permite cambiar la sucursal o el puesto físico desde Android.
+- Una reasignación de terminal, transferencia de empleado o cambio de puesto se ejecuta desde Administración y revoca las sesiones anteriores. Al reconectar, Android debe volver a validar la sesión y el contexto antes de habilitar operaciones.
+- Los permisos no se derivan de la terminal ni de la pantalla: corresponden al puesto laboral único asignado al empleado y se aplican en backend.
 
 
 ## Taller técnico Android y backend compartido
@@ -78,7 +88,7 @@ La navegación muestra únicamente módulos incluidos en los permisos efectivos 
 - Los permisos efectivos se guardan por cuenta y sucursal solo después de validarlos online. Ante una excepción de red se permite consultar el último conjunto verificado mientras no haya vencido; respuestas HTTP de rechazo no habilitan fallback.
 - Las instantáneas de Taller usan claves de recurso y ámbito de sucursal separados, con el mismo cifrado AES-GCM y vencimiento de 24 horas.
 - No se cachean presupuestos, tarifas, stock, catálogo de repuestos, reservas ni movimientos de inventario. Tampoco se guardan intervenciones nuevas, asignaciones, períodos, resultados de calidad, autorizaciones ni comandos para reintentar.
-- Al cambiar de sucursal u orden, la pantalla entra primero en modo de solo lectura y limpia los datos de la selección anterior. Solo vuelve a habilitar escrituras después de consultar online los permisos y todos los datos necesarios de la nueva selección; si alguna consulta falla, permanece en modo offline/solo lectura.
+- Al cambiar de orden, la pantalla entra primero en modo de solo lectura y limpia los datos de la selección anterior. La sucursal no se puede cambiar desde Android. Solo vuelve a habilitar escrituras después de consultar online los permisos y todos los datos necesarios de la orden; si alguna consulta falla, permanece en modo offline/solo lectura.
 - La recuperación de conexión es explícita mediante **Reintentar conexión y actualizar**. El botón vuelve a consultar permisos, cola, intervenciones, calidad y los datos online necesarios para la sucursal/orden seleccionada. Un error parcial mantiene bloqueadas las escrituras.
 - No existe una cola de comandos offline ni un worker que los reproduzca. WorkManager se utiliza únicamente para limpiar snapshots vencidos; el borrador de recepción es un documento local y no se envía ni se ejecuta al recuperar conexión.
 - En modo offline se ocultan o deshabilitan las acciones de escritura de Taller. Al volver la conexión, las operaciones deben ejecutarse de nuevo contra la API; el backend vuelve a validar permisos, sucursal, estado e invariantes.
