@@ -1,13 +1,11 @@
 name: Validate backend
 
-on:
-  workflow_dispatch:
-
 concurrency:
   group: backend-ci-${{ github.ref }}
   cancel-in-progress: true
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/backend-central-base
