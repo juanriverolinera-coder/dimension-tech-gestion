@@ -33,6 +33,7 @@ public class InventoryService {
 
     @Transactional(readOnly = true)
     public List<BranchOption> branches(SessionUser actor) {
+        AuthService.WorkContext context = auth.workContext(actor);
         List<BranchOption> candidates = jdbc.query("""
                 SELECT id, codigo, nombre
                   FROM dimension_tech.sucursales
@@ -40,6 +41,9 @@ public class InventoryService {
                  ORDER BY nombre, codigo
                 """, (rs, row) -> new BranchOption(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre")));
+        if (!context.isAdministrator()) {
+            candidates = candidates.stream().filter(branch -> branch.id().equals(context.branchId())).toList();
+        }
         return candidates.stream().filter(branch -> {
             List<String> permissions = auth.effectivePermissions(actor, branch.id());
             return List.of("inventario.ver", "inventario.ajustar", "inventario.reservar",
