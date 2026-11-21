@@ -6,6 +6,7 @@ type Employee = { employeeId: string; personId: string; userId?: string | null; 
 type Role = { id: string; code: string; name: string };
 type Organization = { id: string; name: string };
 type Device = { id: string; name?: string | null; platform: string; confidence: string; employeeName: string; userId: string; branchId?: string | null; branchName?: string | null; workstationCode?: string | null; lastSeenAt?: string | null; revoked: boolean };
+type BranchIndicator = { branchId: string; branchName: string; openOrders: number; overdueOrders: number; salesToday: number; openCashSessions: number; lowStockProducts: number };
 type Tab = "branches" | "employees" | "devices";
 
 const workstationOptions = [
@@ -27,6 +28,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
   const [roles, setRoles] = useState<Role[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [indicators, setIndicators] = useState<BranchIndicator[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -42,18 +44,20 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
     setLoading(true);
     setError("");
     try {
-      const [branchRows, employeeRows, roleRows, organizationRows, deviceRows] = await Promise.all([
+      const [branchRows, employeeRows, roleRows, organizationRows, deviceRows, indicatorRows] = await Promise.all([
         apiRequest<Branch[]>("/admin/branches"),
         apiRequest<Employee[]>("/admin/employees"),
         apiRequest<Role[]>("/admin/roles"),
         apiRequest<Organization[]>("/admin/organizations"),
-        apiRequest<Device[]>("/admin/devices")
+        apiRequest<Device[]>("/admin/devices"),
+        apiRequest<BranchIndicator[]>("/admin/indicators")
       ]);
       setBranches(branchRows);
       setEmployees(employeeRows);
       setRoles(roleRows);
       setOrganizations(organizationRows);
       setDevices(deviceRows);
+      setIndicators(indicatorRows);
       setDeviceAssignment(Object.fromEntries(deviceRows.map((device) => [device.id, {
         branchId: device.branchId ?? "",
         workstationCode: device.workstationCode ?? ""
@@ -172,7 +176,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
         <article><span>Sucursales</span><strong>{branches.length}</strong><small>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").length} habilitadas</small></article>
         <article><span>Empleados</span><strong>{employees.length}</strong><small>{employees.filter((item) => item.status === "ACTIVO").length} activos</small></article>
         <article><span>Dispositivos</span><strong>{devices.length}</strong><small>{devices.filter((item) => !item.revoked).length} vigentes</small></article>
-        <article><span>Puestos disponibles</span><strong>{roles.length}</strong><small>Administrados centralmente</small></article>
+        <article><span>Órdenes abiertas</span><strong>{indicators.reduce((sum, item) => sum + item.openOrders, 0)}</strong><small>{indicators.reduce((sum, item) => sum + item.overdueOrders, 0)} vencidas</small></article>
       </div>
       <div className="admin-toolbar">
         <div className="module-tabs" role="tablist" aria-label="Administración">
@@ -191,6 +195,13 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
               <div><strong>{branch.name}</strong><p>{branch.code} · {branch.city ?? "Sin localidad"} · {branch.employeeCount} empleados · {branch.deviceCount} equipos</p><span className={branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "status-pill active" : "status-pill"}>{branch.status}</span></div>
               <button className="button-secondary compact" disabled={busy} onClick={() => void setBranchStatus(branch, branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "SUSPENDIDO" : "ACTIVO")}>{branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "Suspender" : "Habilitar"}</button>
             </article>)}</div>
+          </div>
+          <div className="data-panel branch-indicators"><div className="data-panel-heading"><h2>Indicadores por sucursal</h2><span className="muted">Vista consolidada · solo Administración</span></div>
+            <div className="indicator-list">{indicators.map((item) => <article className="indicator-row" key={item.branchId}>
+              <strong>{item.branchName}</strong>
+              <div><span>Órdenes abiertas <b>{item.openOrders}</b></span><span>Vencidas <b>{item.overdueOrders}</b></span><span>Ventas hoy <b>{item.salesToday}</b></span><span>Cajas abiertas <b>{item.openCashSessions}</b></span><span>Productos bajo mínimo <b>{item.lowStockProducts}</b></span></div>
+            </article>)}</div>
+            {indicators.length === 0 && <p className="muted">No hay sucursales para consolidar.</p>}
           </div>
           <form className="data-panel admin-form" onSubmit={submitBranch}><h2>Crear sucursal</h2>
             <label>Organización</label><select required value={branchForm.organizationId} onChange={(event) => setBranchForm({ ...branchForm, organizationId: event.target.value })}><option value="">Seleccionar organización</option>{organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
