@@ -422,6 +422,99 @@ public class AdministrationController {
                 positionId);
     }
 
+    @GetMapping("/areas")
+    public List<AreaItem> areas(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        administrator(authorization);
+        return jdbc.query("""
+                SELECT id, nombre FROM dimension_tech.areas
+                 WHERE activa = true ORDER BY nombre
+                """, (rs, row) -> new AreaItem(
+                    rs.getObject("id", UUID.class), rs.getString("nombre")));
+    }
+
+    @PostMapping("/positions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    public PositionItem createPosition(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody CreatePositionRequest request) {
+        AuthService.SessionUser actor = administrator(authorization);
+        Integer areaExists = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.areas WHERE id = ? AND activa = true
+                """, Integer.class, request.areaId());
+        if (areaExists == null || areaExists == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El área no existe o está inactiva");
+        }
+        Integer roleExists = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.roles
+                 WHERE id = ? AND activo = true
+                   AND upper(codigo) NOT IN (
+                     'ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                     'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
+                   )
+                """, Integer.class, request.roleId());
+        if (roleExists == null || roleExists == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El perfil de permisos no existe, está inactivo o es administrativo");
+        }
+        String name = request.name().trim();
+        Integer duplicate = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.puestos
+                 WHERE area_id = ? AND upper(nombre) = upper(?)
+                """, Integer.class, request.areaId(), name);
+        if (duplicate != null && duplicate > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe ese puesto en el área");
+        }
+        UUID positionId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.puestos(id, area_id, nombre, descripcion, activo)
+                VALUES (?, ?, ?, ?, true)
+                """, positionId, request.areaId(), name, blankToNull(request.description()));
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles
+                    (id, puesto_id, rol_id, activo, asignado_por, asignado_en)
+                VALUES (?, ?, ?, true, ?, now())
+                """, UUID.randomUUID(), positionId, request.roleId(), actor.userId());
+        audit(actor.userId(), "PUESTO_CREADO", "puestos", positionId, name);
+        return jdbc.queryForObject("""
+                SELECT p.id, p.id::text AS codigo, p.nombre, a.nombre AS area_nombre,
+                       r.codigo AS role_code, r.nombre AS role_name
+                  FROM dimension_tech.puestos p
+                  JOIN dimension_tech.areas a ON a.id = p.area_id
+                  JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
+                  JOIN dimension_tech.roles r ON r.id = pr.rol_id
+                 WHERE p.id = ?
+                """, (rs, row) -> new PositionItem(
+                    rs.getObject("id", UUID.class), rs.getString("codigo"), rs.getString("nombre"),
+                    rs.getString("area_nombre"), rs.getString("role_code"), rs.getString("role_name")),
+                positionId);
+    }
+
+    @PatchMapping("/positions/{positionId}/deactivate")
+    @Transactional
+    public PositionStatus deactivatePosition(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID positionId) {
+        AuthService.SessionUser actor = administrator(authorization);
+        List<UUID> locked = jdbc.query("""
+                SELECT id FROM dimension_tech.puestos WHERE id = ? FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), positionId);
+        if (locked.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Puesto inexistente");
+        Integer assigned = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE puesto_id = ? AND vigente_hasta IS NULL
+                """, Integer.class, positionId);
+        if (assigned != null && assigned > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede desactivar un puesto con empleados asignados. Reasigná primero esos empleados.");
+        }
+        jdbc.update("UPDATE dimension_tech.puestos SET activo = false WHERE id = ?", positionId);
+        jdbc.update("UPDATE dimension_tech.puesto_roles SET activo = false WHERE puesto_id = ? AND activo = true", positionId);
+        audit(actor.userId(), "PUESTO_DESACTIVADO", "puestos", positionId, "Sin empleados asignados");
+        return new PositionStatus(positionId, false);
+    }
+
     @GetMapping("/roles")
     public List<RoleItem> roles(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
@@ -610,6 +703,11 @@ public class AdministrationController {
                                UUID positionId, String positionName, String roleCode) {}
     public record PositionItem(UUID id, String code, String name, String areaName,
                                String roleCode, String roleName) {}
+    public record AreaItem(UUID id, String name) {}
+    public record CreatePositionRequest(@NotNull UUID areaId, @NotNull UUID roleId,
+                                        @NotBlank @Size(max = 100) String name,
+                                        @Size(max = 500) String description) {}
+    public record PositionStatus(UUID id, boolean active) {}
     public record RoleItem(UUID id, String code, String name) {}
     public record DeviceItem(UUID id, String name, String platform, String confidence, UUID userId,
                              String employeeName, UUID branchId, String branchName, String workstationCode,
