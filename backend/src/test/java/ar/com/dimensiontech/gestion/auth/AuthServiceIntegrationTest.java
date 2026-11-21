@@ -655,6 +655,46 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.areas (
+                    id UUID PRIMARY KEY,
+                    nombre VARCHAR(80) NOT NULL,
+                    activa BOOLEAN NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.puestos (
+                    id UUID PRIMARY KEY,
+                    area_id UUID NOT NULL,
+                    nombre VARCHAR(100) NOT NULL,
+                    descripcion TEXT,
+                    activo BOOLEAN NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.puesto_roles (
+                    id UUID PRIMARY KEY,
+                    puesto_id UUID NOT NULL,
+                    rol_id UUID NOT NULL,
+                    activo BOOLEAN NOT NULL,
+                    asignado_por UUID NOT NULL,
+                    asignado_en TIMESTAMPTZ NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.asignaciones_laborales (
+                    id UUID PRIMARY KEY,
+                    empleado_id UUID NOT NULL,
+                    sucursal_id UUID NOT NULL,
+                    area_id UUID NOT NULL,
+                    puesto_id UUID NOT NULL,
+                    supervisor_empleado_id UUID,
+                    jornada VARCHAR(24),
+                    vigente_desde DATE NOT NULL,
+                    vigente_hasta DATE,
+                    motivo_cambio TEXT
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.permisos (
                     id UUID PRIMARY KEY,
                     codigo VARCHAR(100) NOT NULL,
@@ -712,7 +752,8 @@ class AuthServiceIntegrationTest {
                     asignado_por UUID NOT NULL,
                     asignado_en TIMESTAMPTZ NOT NULL,
                     revocado_en TIMESTAMPTZ,
-                    es_puesto BOOLEAN NOT NULL DEFAULT false
+                    es_puesto BOOLEAN NOT NULL DEFAULT false,
+                    puesto_id UUID
                 )
                 """);
         jdbc.execute("""
@@ -1053,6 +1094,19 @@ class AuthServiceIntegrationTest {
                 "SELECT count(*) FROM dimension_tech.tesoreria_movimientos", Integer.class));
         assertEquals(0, jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.caja_movimientos", Integer.class));
+    }
+
+    private UUID createPositionForRole(UUID roleId, String name) {
+        UUID areaId = UUID.randomUUID();
+        UUID positionId = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.areas(id, nombre, activa) VALUES (?, 'Operaciones', true)", areaId);
+        jdbc.update("INSERT INTO dimension_tech.puestos(id, area_id, nombre, descripcion, activo) VALUES (?, ?, ?, ?, true)",
+                positionId, areaId, name, name);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles(id, puesto_id, rol_id, activo, asignado_por, asignado_en)
+                VALUES (?, ?, ?, true, ?, now())
+                """, UUID.randomUUID(), positionId, roleId, adminUser);
+        return positionId;
     }
 
     @Test
