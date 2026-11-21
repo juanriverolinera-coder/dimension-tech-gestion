@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -35,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import ar.com.dimensiontech.gestion.data.remote.WorkContextResponse
 import ar.com.dimensiontech.gestion.data.remote.AuthApi
 import ar.com.dimensiontech.gestion.data.remote.NetworkModule
 import ar.com.dimensiontech.gestion.data.remote.OperationsApi
@@ -94,14 +93,15 @@ private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operatio
             onSubmit = { old, next -> viewModel.changePassword(current.email, old, next) },
             onLogout = viewModel::logout
         )
-        is AuthUiState.SignedIn -> Dashboard(current.email, current.permissions, authApi, operationsApi, financeApi, viewModel::logout)
+        is AuthUiState.SignedIn -> Dashboard(current.email, current.permissions, current.workContext, authApi, operationsApi, financeApi, viewModel::logout)
     }
 }
 
 @Composable
-private fun LoginScreen(error: String? = null, onLogin: (String, String) -> Unit) {
+private fun LoginScreen(error: String? = null, onLogin: (String, String, String?) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var pairingCode by remember { mutableStateOf("") }
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
         verticalArrangement = Arrangement.Center
@@ -111,8 +111,21 @@ private fun LoginScreen(error: String? = null, onLogin: (String, String) -> Unit
         Text("Ingresá con las credenciales asignadas por el administrador.", color = Color(0xFF718096), modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
         OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(password, { password = it }, label = { Text("Contraseña") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        OutlinedTextField(
+            pairingCode,
+            { pairingCode = it.uppercase() },
+            label = { Text("Código de vinculación (primera vez)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+        )
+        Text(
+            "Solicitá el código a Administración. Se utiliza una sola vez para habilitar este equipo en su sucursal y puesto.",
+            color = Color(0xFF718096),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 6.dp)
+        )
         if (error != null) Text(error, color = Color(0xFFB42318), modifier = Modifier.padding(top = 12.dp))
-        Button(onClick = { onLogin(email.trim(), password) }, enabled = email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        Button(onClick = { onLogin(email.trim(), password, pairingCode.trim().takeIf { it.isNotBlank() }) }, enabled = email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
             Text("Ingresar al sistema")
         }
     }
@@ -152,27 +165,42 @@ private val modules = listOf(
     Module("Tesorería", "Transferencias y conciliaciones", "*")
 )
 
-private data class Workstation(val id: String, val title: String, val description: String, val moduleTitles: List<String>)
-
-private val workstations = listOf(
-    Workstation("reception", "Recepción", "Clientes, equipos, ingreso y seguimiento de órdenes.", listOf("Clientes", "Equipos", "Recepción y órdenes")),
-    Workstation("technical", "Taller técnico", "Diagnóstico, intervenciones, presupuestos y calidad.", listOf("Taller", "Recepción y órdenes")),
-    Workstation("inventory", "Inventario y compras", "Existencias, repuestos, compras y proveedores.", listOf("Inventario", "Compras y proveedores")),
-    Workstation("cash", "Caja y ventas", "Punto de venta, cobros, cambios y devoluciones.", listOf("Ventas", "Caja y cobros")),
-    Workstation("treasury", "Tesorería", "Pagos, cuentas, transferencias y conciliaciones.", listOf("Tesorería", "Compras y proveedores")),
-    Workstation("management", "Administración y supervisión", "Visión general de los módulos habilitados para tu cuenta.", modules.map { it.title })
-)
-
 @Composable
-private fun Dashboard(email: String, permissions: List<String>, authApi: AuthApi, api: OperationsApi, financeApi: FinanceApi, onLogout: () -> Unit) {
+private fun Dashboard(
+    email: String,
+    permissions: List<String>,
+    workContext: WorkContextResponse,
+    authApi: AuthApi,
+    api: OperationsApi,
+    financeApi: FinanceApi,
+    onLogout: () -> Unit
+) {
     var activeScreen by remember { mutableStateOf<String?>(null) }
-    var activeWorkstationId by remember { mutableStateOf("reception") }
     val visible = modules.filter { it.permission in permissions || "*" in permissions }
-    val availableWorkstations = workstations.map { station ->
-        station.copy(moduleTitles = station.moduleTitles.filter { title -> visible.any { it.title == title } })
-    }.filter { it.moduleTitles.isNotEmpty() }
-    val activeWorkstation = availableWorkstations.firstOrNull { it.id == activeWorkstationId } ?: availableWorkstations.firstOrNull()
-    val workstationModules = activeWorkstation?.moduleTitles.orEmpty().mapNotNull { title -> visible.find { it.title == title } }.distinctBy { it.title }
+    val roleModules = mapOf(
+        "RECEPCION" to listOf("Clientes", "Equipos", "Recepción y órdenes"),
+        "TALLER_TECNICO" to listOf("Taller", "Recepción y órdenes"),
+        "TECNICO" to listOf("Taller", "Recepción y órdenes"),
+        "TALLER" to listOf("Taller", "Recepción y órdenes"),
+        "INVENTARIO_COMPRAS" to listOf("Inventario", "Compras y proveedores"),
+        "INVENTARIO" to listOf("Inventario", "Compras y proveedores"),
+        "COMPRAS" to listOf("Inventario", "Compras y proveedores"),
+        "CAJA_VENTAS" to listOf("Ventas", "Caja y cobros"),
+        "CAJA" to listOf("Ventas", "Caja y cobros"),
+        "VENTAS" to listOf("Ventas", "Caja y cobros"),
+        "TESORERIA" to listOf("Tesorería", "Compras y proveedores")
+    )
+    val workstationTitle = if (workContext.isAdministrator) {
+        "Administración central"
+    } else {
+        workContext.workstationTitle ?: workContext.roleName ?: "Puesto no asignado"
+    }
+    val assignedTitles = if (workContext.isAdministrator) {
+        visible.map { it.title }
+    } else {
+        roleModules[workContext.roleCode?.uppercase()] ?: emptyList()
+    }
+    val workstationModules = visible.filter { it.title in assignedTitles }.distinctBy { it.title }
 
     when (activeScreen) {
         "Clientes" -> CustomerScreen(api, permissions, onBack = { activeScreen = null })
@@ -192,38 +220,35 @@ private fun Dashboard(email: String, permissions: List<String>, authApi: AuthApi
                 Text("DIMENSIÓN TECH", color = Color(0xFF1769C2), fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
-                        Text("Gestión central", color = Color(0xFF10243F), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(workContext.branchName ?: "Administración central", color = Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
+                        Text(workstationTitle, color = Color(0xFF10243F), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(email, color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(onClick = onLogout) { Text("Salir") }
                 }
             }
             Surface(color = Color(0xFF10243F), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(vertical = 12.dp)) {
-                    Text("PUESTOS DE TRABAJO", color = Color(0xFFB9D5F5), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableWorkstations.forEach { station ->
-                            val selected = station.id == activeWorkstation?.id
-                            if (selected) {
-                                Button(onClick = { activeWorkstationId = station.id }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1769C2), contentColor = Color.White)) { Text(station.title, maxLines = 1) }
-                            } else {
-                                OutlinedButton(onClick = { activeWorkstationId = station.id }) {
-                                    Text(station.title, color = Color.White, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    Text(
+                        if (workContext.isAdministrator) "SUPERVISIÓN CENTRAL" else "PUESTO Y SUCURSAL ASIGNADOS",
+                        color = Color(0xFFB9D5F5),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        if (workContext.isAdministrator)
+                            "Podés supervisar los indicadores de todas las sucursales. La operatoria de cada local permanece aislada."
+                        else
+                            "Operás únicamente en ${workContext.branchName ?: "tu sucursal asignada"}. El puesto y los permisos son definidos por Administración y no se pueden cambiar desde este equipo.",
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 5.dp)
+                    )
                 }
             }
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 18.dp)) {
-                Text(activeWorkstation?.title ?: "Sin puesto disponible", color = Color(0xFF10243F), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(activeWorkstation?.description ?: "No hay módulos autorizados para esta cuenta.", color = Color(0xFF718096), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 5.dp, bottom = 16.dp))
                 Text("Accesos de trabajo", color = Color(0xFF25354D), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (workstationModules.isEmpty()) {
-                    Text("La cuenta inició sesión, pero todavía no tiene permisos para los módulos operativos.", color = Color(0xFF718096), modifier = Modifier.padding(top = 12.dp))
+                    Text("La cuenta no tiene un puesto operativo habilitado. Contactá a Administración.", color = Color(0xFF718096), modifier = Modifier.padding(top = 12.dp))
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
                         items(workstationModules) { module ->
