@@ -1,0 +1,227 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ApiError, apiRequest } from "../../api/client";
+
+type Branch = { id: string; code: string; name: string; address?: string | null; city?: string | null; province?: string | null; status: string; employeeCount: number; deviceCount: number };
+type Employee = { employeeId: string; personId: string; userId?: string | null; name: string; email?: string | null; employeeCode: string; status: string; branchId?: string | null; branchName?: string | null; roleId?: string | null; roleName?: string | null; roleCode?: string | null };
+type Role = { id: string; code: string; name: string };
+type Organization = { id: string; name: string };
+type Device = { id: string; name?: string | null; platform: string; confidence: string; employeeName: string; userId: string; branchId?: string | null; branchName?: string | null; workstationCode?: string | null; lastSeenAt?: string | null; revoked: boolean };
+type Tab = "branches" | "employees" | "devices";
+
+const workstationOptions = [
+  { value: "RECEPCION", label: "Recepción" },
+  { value: "TALLER_TECNICO", label: "Taller técnico" },
+  { value: "INVENTARIO_COMPRAS", label: "Inventario y compras" },
+  { value: "CAJA_VENTAS", label: "Caja y ventas" },
+  { value: "TESORERIA", label: "Tesorería" }
+];
+
+function errorMessage(error: unknown): string {
+  return error instanceof ApiError ? error.message : "No se pudo completar la operación.";
+}
+
+export function AdministrationPage({ onBack }: { onBack: () => void }) {
+  const [tab, setTab] = useState<Tab>("branches");
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [search, setSearch] = useState("");
+  const [branchForm, setBranchForm] = useState({ organizationId: "", code: "", name: "", address: "", city: "Caseros", province: "Buenos Aires" });
+  const [accountForm, setAccountForm] = useState({ employeeId: "", email: "", branchId: "", roleId: "" });
+  const [deviceAssignment, setDeviceAssignment] = useState<Record<string, { branchId: string; workstationCode: string }>>({});
+
+  async function load() {
+    setLoading(true);
+    setError("");
+    try {
+      const [branchRows, employeeRows, roleRows, organizationRows, deviceRows] = await Promise.all([
+        apiRequest<Branch[]>("/admin/branches"),
+        apiRequest<Employee[]>("/admin/employees"),
+        apiRequest<Role[]>("/admin/roles"),
+        apiRequest<Organization[]>("/admin/organizations"),
+        apiRequest<Device[]>("/admin/devices")
+      ]);
+      setBranches(branchRows);
+      setEmployees(employeeRows);
+      setRoles(roleRows);
+      setOrganizations(organizationRows);
+      setDevices(deviceRows);
+      setDeviceAssignment(Object.fromEntries(deviceRows.map((device) => [device.id, {
+        branchId: device.branchId ?? "",
+        workstationCode: device.workstationCode ?? ""
+      }])));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  const unassignedEmployees = useMemo(() => employees.filter((employee) => !employee.userId && employee.status === "ACTIVO"), [employees]);
+  const filteredEmployees = employees.filter((employee) => [employee.name, employee.employeeCode, employee.email ?? "", employee.branchName ?? "", employee.roleName ?? ""].join(" ").toLowerCase().includes(search.toLowerCase()));
+  const filteredBranches = branches.filter((branch) => [branch.name, branch.code, branch.city ?? ""].join(" ").toLowerCase().includes(search.toLowerCase()));
+  const filteredDevices = devices.filter((device) => [device.name ?? "", device.employeeName, device.platform, device.branchName ?? ""].join(" ").toLowerCase().includes(search.toLowerCase()));
+
+  async function submitBranch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest("/admin/branches", { method: "POST", body: JSON.stringify(branchForm) });
+      setBranchForm({ organizationId: "", code: "", name: "", address: "", city: "Caseros", province: "Buenos Aires" });
+      setNotice("Sucursal creada. Queda pendiente su habilitación operativa.");
+      await load();
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
+  async function setBranchStatus(branch: Branch, status: "ACTIVO" | "SUSPENDIDO") {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/admin/branches/${branch.id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+      setNotice(status === "ACTIVO" ? "Sucursal habilitada." : "Sucursal suspendida. Se conserva su historial.");
+      await load();
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
+  async function createAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const employee = employees.find((item) => item.employeeId === accountForm.employeeId);
+    if (!employee) { setError("Seleccioná un empleado válido."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const created = await apiRequest<{ userId: string; email: string; temporaryCredential: string }>("/admin/users", {
+        method: "POST",
+        body: JSON.stringify({ personId: employee.personId, employeeId: employee.employeeId, email: accountForm.email, branchId: accountForm.branchId, roleId: accountForm.roleId })
+      });
+      setNotice(`Cuenta creada para ${created.email}. Credencial temporal: ${created.temporaryCredential}. Copiala y entregala por un canal seguro; no se volverá a mostrar.`);
+      setAccountForm({ employeeId: "", email: "", branchId: "", roleId: "" });
+      await load();
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
+  async function transfer(employee: Employee, branchId: string) {
+    if (!employee.userId || !branchId || branchId === employee.branchId) return;
+    if (!window.confirm(`¿Transferir a ${employee.name}? Mantendrá su puesto actual y deberá iniciar sesión nuevamente.`)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/admin/users/${employee.userId}/branch-transfer`, { method: "POST", body: JSON.stringify({ branchId, reason: "Transferencia gestionada desde Administración" }) });
+      setNotice("Empleado transferido. Se revocaron sus sesiones anteriores y conservó su puesto.");
+      await load();
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
+  async function changePosition(employee: Employee, roleId: string) {
+    if (!employee.userId || !roleId || roleId === employee.roleId) return;
+    if (!window.confirm(`¿Cambiar el puesto de ${employee.name}? Se revocarán sus sesiones activas.`)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/admin/users/${employee.userId}/position`, { method: "POST", body: JSON.stringify({ roleId, reason: "Cambio de puesto gestionado desde Administración" }) });
+      setNotice("Puesto actualizado y sesiones anteriores revocadas.");
+      await load();
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
+  async function deactivate(employee: Employee) {
+    if (!employee.userId || !window.confirm(`¿Desactivar el acceso de ${employee.name}? Esta acción no elimina su historial.`)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/admin/users/${employee.userId}/deactivate`, { method: "POST" });
+      setNotice("Acceso desactivado; el historial se conserva.");
+      await load();
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
+  async function assignDevice(device: Device) {
+    const value = deviceAssignment[device.id];
+    if (!value?.branchId || !value.workstationCode) { setError("Cada dispositivo debe tener sucursal y puesto físico."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await apiRequest(`/admin/devices/${device.id}/assignment`, { method: "PATCH", body: JSON.stringify(value) });
+      setNotice("Asignación del dispositivo actualizada.");
+      await load();
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
+  return (
+    <section className="workspace-page admin-page">
+      <div className="workspace-heading">
+        <div><p className="eyebrow">CONTROL CENTRAL · SOLO ADMINISTRACIÓN</p><h1>Administración del negocio</h1><p className="muted">Sucursales, empleados, puestos y equipos habilitados. Los cambios quedan sujetos a autorización y auditoría del servidor.</p></div>
+        <button className="button-secondary" onClick={onBack}>Volver al resumen</button>
+      </div>
+      <div className="admin-metrics">
+        <article><span>Sucursales</span><strong>{branches.length}</strong><small>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").length} habilitadas</small></article>
+        <article><span>Empleados</span><strong>{employees.length}</strong><small>{employees.filter((item) => item.status === "ACTIVO").length} activos</small></article>
+        <article><span>Dispositivos</span><strong>{devices.length}</strong><small>{devices.filter((item) => !item.revoked).length} vigentes</small></article>
+        <article><span>Puestos disponibles</span><strong>{roles.length}</strong><small>Administrados centralmente</small></article>
+      </div>
+      <div className="admin-toolbar">
+        <div className="module-tabs" role="tablist" aria-label="Administración">
+          <button className={tab === "branches" ? "tab active" : "tab"} onClick={() => { setTab("branches"); setSearch(""); }}>Sucursales</button>
+          <button className={tab === "employees" ? "tab active" : "tab"} onClick={() => { setTab("employees"); setSearch(""); }}>Empleados y puestos</button>
+          <button className={tab === "devices" ? "tab active" : "tab"} onClick={() => { setTab("devices"); setSearch(""); }}>Dispositivos</button>
+        </div>
+        <input aria-label="Buscar en administración" placeholder="Buscar…" value={search} onChange={(event) => setSearch(event.target.value)} />
+      </div>
+      {error && <p className="form-error admin-message" role="alert">{error}</p>}
+      {notice && <p className="success-note admin-message" role="status">{notice}</p>}
+      {loading ? <div className="empty-state">Cargando datos administrativos…</div> : <>
+        {tab === "branches" && <div className="admin-columns">
+          <div className="data-panel"><div className="data-panel-heading"><h2>Sucursales registradas</h2><span className="muted">{filteredBranches.length} resultados</span></div>
+            <div className="admin-list">{filteredBranches.map((branch) => <article className="admin-list-item" key={branch.id}>
+              <div><strong>{branch.name}</strong><p>{branch.code} · {branch.city ?? "Sin localidad"} · {branch.employeeCount} empleados · {branch.deviceCount} equipos</p><span className={branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "status-pill active" : "status-pill"}>{branch.status}</span></div>
+              <button className="button-secondary compact" disabled={busy} onClick={() => void setBranchStatus(branch, branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "SUSPENDIDO" : "ACTIVO")}>{branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "Suspender" : "Habilitar"}</button>
+            </article>)}</div>
+          </div>
+          <form className="data-panel admin-form" onSubmit={submitBranch}><h2>Crear sucursal</h2>
+            <label>Organización</label><select required value={branchForm.organizationId} onChange={(event) => setBranchForm({ ...branchForm, organizationId: event.target.value })}><option value="">Seleccionar organización</option>{organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            <label>Código</label><input required maxLength={24} value={branchForm.code} onChange={(event) => setBranchForm({ ...branchForm, code: event.target.value.toUpperCase() })} />
+            <label>Nombre de sucursal</label><input required maxLength={100} value={branchForm.name} onChange={(event) => setBranchForm({ ...branchForm, name: event.target.value })} />
+            <label>Dirección</label><input maxLength={180} value={branchForm.address} onChange={(event) => setBranchForm({ ...branchForm, address: event.target.value })} />
+            <label>Localidad</label><input maxLength={100} value={branchForm.city} onChange={(event) => setBranchForm({ ...branchForm, city: event.target.value })} />
+            <label>Provincia</label><input maxLength={100} value={branchForm.province} onChange={(event) => setBranchForm({ ...branchForm, province: event.target.value })} />
+            <button type="submit" disabled={busy || organizations.length === 0}>{busy ? "Guardando…" : "Crear sucursal"}</button>
+            <p className="field-hint">La sucursal nueva se crea sin habilitar puestos ni dispositivos. La habilitación operativa se realiza después de asignar recursos.</p>
+          </form>
+        </div>}
+        {tab === "employees" && <div className="admin-columns">
+          <form className="data-panel admin-form" onSubmit={createAccount}><h2>Crear acceso para un empleado</h2>
+            <label>Empleado sin cuenta</label><select required value={accountForm.employeeId} onChange={(event) => setAccountForm({ ...accountForm, employeeId: event.target.value })}><option value="">Seleccionar empleado</option>{unassignedEmployees.map((item) => <option key={item.employeeId} value={item.employeeId}>{item.name} · {item.employeeCode}</option>)}</select>
+            <label>Email de acceso</label><input required type="email" maxLength={254} value={accountForm.email} onChange={(event) => setAccountForm({ ...accountForm, email: event.target.value })} />
+            <label>Sucursal asignada</label><select required value={accountForm.branchId} onChange={(event) => setAccountForm({ ...accountForm, branchId: event.target.value })}><option value="">Seleccionar sucursal</option>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            <label>Puesto único</label><select required value={accountForm.roleId} onChange={(event) => setAccountForm({ ...accountForm, roleId: event.target.value })}><option value="">Seleccionar puesto</option>{roles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            <button type="submit" disabled={busy || !unassignedEmployees.length}>{busy ? "Creando…" : "Crear cuenta y asignar"}</button>
+            <p className="field-hint">El empleado queda vinculado a una sola sucursal y un solo puesto. La credencial temporal se muestra una única vez.</p>
+          </form>
+          <div className="data-panel"><div className="data-panel-heading"><h2>Empleados y asignaciones</h2><span className="muted">{filteredEmployees.length} resultados</span></div>
+            <div className="admin-list">{filteredEmployees.map((employee) => <article className="admin-list-item employee-admin-item" key={employee.employeeId}>
+              <div><strong>{employee.name}</strong><p>{employee.employeeCode} · {employee.email ?? "Sin cuenta de acceso"}</p><p>{employee.branchName ?? "Sin sucursal"} · {employee.roleName ?? "Sin puesto"}</p><span className="status-pill">{employee.status}</span></div>
+              {employee.userId && <div className="admin-row-actions">
+                <select aria-label={`Sucursal de ${employee.name}`} value={employee.branchId ?? ""} onChange={(event) => void transfer(employee, event.target.value)} disabled={busy}><option value={employee.branchId ?? ""}>{employee.branchName ?? "Sin sucursal"}</option>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").filter((item) => item.id !== employee.branchId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+                <select aria-label={`Puesto de ${employee.name}`} value={employee.roleId ?? ""} onChange={(event) => void changePosition(employee, event.target.value)} disabled={busy}><option value={employee.roleId ?? ""}>{employee.roleName ?? "Sin puesto"}</option>{roles.filter((item) => item.id !== employee.roleId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+                <button className="button-secondary compact" disabled={busy} onClick={() => void deactivate(employee)}>Desactivar acceso</button>
+              </div>}
+            </article>)}</div>
+          </div>
+        </div>}
+        {tab === "devices" && <div className="data-panel"><div className="data-panel-heading"><h2>Equipos registrados</h2><span className="muted">{filteredDevices.length} resultados</span></div>
+          <p className="field-hint">Cada equipo debe quedar vinculado a una única sucursal y a un puesto físico. La asignación no habilita por sí sola el acceso: el backend debe validar el dispositivo en cada sesión.</p>
+          <div className="admin-list">{filteredDevices.map((device) => <article className="admin-list-item device-admin-item" key={device.id}>
+            <div><strong>{device.name ?? "Dispositivo sin nombre"}</strong><p>{device.employeeName} · {device.platform} · {device.confidence}</p><p>Último acceso: {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString("es-AR") : "Sin registro"}</p></div>
+            <div className="admin-row-actions">
+              <select aria-label="Sucursal del dispositivo" value={deviceAssignment[device.id]?.branchId ?? ""} onChange={(event) => setDeviceAssignment((current) => ({ ...current, [device.id]: { ...current[device.id], branchId: event.target.value } }))}><option value="">Sucursal</option>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+              <select aria-label="Puesto físico del dispositivo" value={deviceAssignment[device.id]?.workstationCode ?? ""} onChange={(event) => setDeviceAssignment((current) => ({ ...current, [device.id]: { ...current[device.id], workstationCode: event.target.value } }))}><option value="">Puesto físico</option>{workstationOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
+              <button className="button-secondary compact" disabled={busy || device.revoked} onClick={() => void assignDevice(device)}>Guardar asignación</button>
+            </div>
+          </article>)}</div>
+          {devices.length === 0 && <div className="empty-state">Todavía no hay dispositivos registrados para asignar. El enrolamiento seguro del equipo debe completarse antes de habilitarlo.</div>}
+        </div>}
+      </>}
+    </section>
+  );
+}
