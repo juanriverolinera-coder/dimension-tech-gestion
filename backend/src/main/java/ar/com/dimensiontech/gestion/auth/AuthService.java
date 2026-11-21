@@ -535,10 +535,55 @@ public class AuthService {
 
     private UUID findActiveEmployeeBranch(UUID userId) {
         List<UUID> branches = jdbc.query("""
-                SELECT sucursal_id FROM dimension_tech.usuario_sucursal_asignaciones
-                 WHERE usuario_id = ? AND revocado_en IS NULL
+                SELECT a.sucursal_id
+                  FROM dimension_tech.usuario_sucursal_asignaciones a
+                  JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
+                 WHERE a.usuario_id = ? AND a.revocado_en IS NULL
+                   AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
                 """, (rs, row) -> rs.getObject(1, UUID.class), userId);
         return branches.size() == 1 ? branches.get(0) : null;
+    }
+
+    @Transactional(readOnly = true)
+    public WorkContext workContext(SessionUser actor) {
+        ensureCredentialChanged(actor);
+        if (hasAdministratorRole(actor.userId())) {
+            return new WorkContext(true, null, "Administración central",
+                    "ADMINISTRACION", "Administración central", "Administración central");
+        }
+        UUID branchId = findActiveEmployeeBranch(actor.userId());
+        if (branchId == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "No hay una única sucursal activa asignada a esta cuenta");
+        }
+        List<WorkContext> contexts = jdbc.query("""
+                SELECT b.id, b.nombre, r.codigo, r.nombre
+                  FROM dimension_tech.usuario_roles ur
+                  JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
+                  JOIN dimension_tech.sucursales b ON b.id = ur.sucursal_id
+                 WHERE ur.usuario_id = ? AND ur.es_puesto = true AND ur.revocado_en IS NULL
+                   AND ur.sucursal_id = ? AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
+                """, (rs, row) -> new WorkContext(false,
+                    rs.getObject(1, UUID.class), rs.getString(2),
+                    rs.getString(3), rs.getString(4), workstationTitle(rs.getString(3))),
+                actor.userId(), branchId);
+        if (contexts.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "La cuenta no tiene exactamente un puesto operativo habilitado");
+        }
+        return contexts.get(0);
+    }
+
+    private String workstationTitle(String roleCode) {
+        if (roleCode == null) return "Puesto no asignado";
+        return switch (roleCode.toUpperCase(java.util.Locale.ROOT)) {
+            case "RECEPCION" -> "Recepción";
+            case "TALLER_TECNICO", "TECNICO", "TALLER" -> "Taller técnico";
+            case "INVENTARIO_COMPRAS", "INVENTARIO", "COMPRAS" -> "Inventario y compras";
+            case "CAJA_VENTAS", "CAJA", "VENTAS" -> "Caja y ventas";
+            case "TESORERIA" -> "Tesorería";
+            default -> roleCode;
+        };
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
@@ -697,6 +742,8 @@ public class AuthService {
     public record EmployeeBranchTransfer(UUID userId, UUID previousBranchId, UUID newBranchId, boolean changed) {}
     public record EmployeePositionChange(UUID userId, UUID previousRoleId, UUID newRoleId,
                                          UUID branchId, boolean changed) {}
+    public record WorkContext(boolean isAdministrator, UUID branchId, String branchName,
+                              String roleCode, String roleName, String workstationTitle) {}
     private record UserRow(UUID id, String passwordHash, String state, boolean mfaRequired,
                            boolean mustChange, Instant temporaryUntil, int failedAttempts, Instant lockedUntil) {}
 }
