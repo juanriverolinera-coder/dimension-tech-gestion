@@ -207,11 +207,11 @@ public class AdministrationController {
                     ON la.empleado_id = e.id AND la.vigente_hasta IS NULL
                   LEFT JOIN dimension_tech.sucursales b
                     ON b.id = COALESCE(a.sucursal_id, la.sucursal_id)
+                  LEFT JOIN dimension_tech.usuario_roles ur
+                    ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
                   LEFT JOIN dimension_tech.puestos puesto
                     ON puesto.id = COALESCE(la.puesto_id, ur.puesto_id)
                   LEFT JOIN dimension_tech.areas area ON area.id = puesto.area_id
-                  LEFT JOIN dimension_tech.usuario_roles ur
-                    ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
                   LEFT JOIN dimension_tech.roles r ON r.id = ur.rol_id
                  ORDER BY p.apellidos, p.nombres
                 """, (rs, row) -> new EmployeeItem(
