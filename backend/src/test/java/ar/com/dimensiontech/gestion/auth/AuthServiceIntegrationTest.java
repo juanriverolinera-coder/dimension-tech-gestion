@@ -1227,6 +1227,14 @@ class AuthServiceIntegrationTest {
 
         assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
                 "ClavePairingNueva-2026", "second-device-fingerprint", "Otra PC", "WEB", "PAIRING-CODE-01"));
+        UUID otherBranch = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
+                VALUES (?, 'PAIR-02', 'Otra sucursal', 'America/Argentina/Buenos_Aires', 'ACTIVO')
+                """, otherBranch);
+        jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET sucursal_id = ? WHERE id = ?",
+                otherBranch, deviceId);
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(login.accessToken()));
     }
 
     @Test
