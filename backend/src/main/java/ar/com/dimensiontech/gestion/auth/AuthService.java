@@ -53,10 +53,22 @@ public class AuthService {
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
     public LoginResult login(String email, String password) {
+        return loginInternal(email, password, null, null, null, null, false);
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public LoginResult login(String email, String password, String deviceFingerprint,
+                             String deviceName, String devicePlatform, String pairingCode) {
+        return loginInternal(email, password, deviceFingerprint, deviceName, devicePlatform, pairingCode, true);
+    }
+
+    private LoginResult loginInternal(String email, String password, String deviceFingerprint,
+                                      String deviceName, String devicePlatform, String pairingCode,
+                                      boolean enforceDevice) {
         String normalized = normalizeEmail(email);
         Instant now = Instant.now();
         List<UserRow> rows = jdbc.query("""
-                SELECT id, hash_credencial, estado, mfa_obligatorio, debe_cambiar_credencial,
+                SELECT id, empleado_id, hash_credencial, estado, mfa_obligatorio, debe_cambiar_credencial,
                        credencial_temporal_hasta, intentos_fallidos, bloqueado_hasta
                   FROM dimension_tech.usuarios
                  WHERE lower(email_login) = lower(?)
@@ -111,14 +123,19 @@ public class AuthService {
                        ultimo_intento_fallido_en = NULL, ultimo_acceso_en = ?
                  WHERE id = ?
                 """, timestamp(now), user.id);
+        UUID deviceId = null;
+        if (enforceDevice && user.employeeId != null) {
+            deviceId = resolveEmployeeDevice(user.id, deviceFingerprint, deviceName, devicePlatform, pairingCode, now);
+        }
         String rawToken = tokens.generate();
         UUID sessionId = UUID.randomUUID();
         Instant expiresAt = now.plus(sessionMaximumDuration(sessionMaxHours));
         jdbc.update("""
                 INSERT INTO dimension_tech.sesiones
-                    (id, usuario_id, token_hash, creada_en, expira_en, ultima_actividad_en)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, sessionId, user.id, tokens.digest(rawToken), timestamp(now), timestamp(expiresAt), timestamp(now));
+                    (id, usuario_id, token_hash, dispositivo_id, creada_en, expira_en, ultima_actividad_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, sessionId, user.id, tokens.digest(rawToken), deviceId,
+                timestamp(now), timestamp(expiresAt), timestamp(now));
         recordAttempt(loginHash, user.id, "EXITO", now);
         audit(user.id, "LOGIN_EXITOSO", "SEGURIDAD", "sesiones", sessionId, "EXITO", null);
         return new LoginResult(rawToken, sessionId, expiresAt, user.mustChange);
@@ -141,6 +158,25 @@ public class AuthService {
                    AND s.creada_en > now() - make_interval(hours => ?::int)
                    AND s.ultima_actividad_en > now() - make_interval(mins => ?::int)
                    AND upper(u.estado) = 'ACTIVO'
+                   AND (
+                     u.empleado_id IS NULL OR s.dispositivo_id IS NULL
+                     OR EXISTS (
+                       SELECT 1
+                         FROM dimension_tech.dispositivos_acceso d
+                         JOIN dimension_tech.usuario_sucursal_asignaciones a
+                           ON a.usuario_id = u.id AND a.revocado_en IS NULL
+                         JOIN dimension_tech.usuario_roles ur
+                           ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
+                         JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
+                         JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
+                        WHERE d.id = s.dispositivo_id AND d.usuario_id = u.id
+                          AND d.revocado_en IS NULL
+                          AND d.sucursal_id = a.sucursal_id
+                          AND d.sucursal_id = ur.sucursal_id
+                          AND upper(d.puesto_codigo) = upper(r.codigo)
+                          AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
+                     )
+                   )
                 RETURNING s.id AS session_id, u.id AS user_id, u.email_login,
                           u.debe_cambiar_credencial
                 """, (rs, n) -> new SessionUser(
@@ -556,6 +592,116 @@ public class AuthService {
         return branches.size() == 1 ? branches.get(0) : null;
     }
 
+    private UUID resolveEmployeeDevice(UUID userId, String fingerprint, String deviceName,
+                                       String platform, String pairingCode, Instant now) {
+        if (fingerprint == null || fingerprint.isBlank() || fingerprint.length() > 160) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Este acceso requiere identificar el equipo. Ingresá desde un dispositivo habilitado.");
+        }
+        String normalizedPlatform = platform == null ? "" : platform.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!List.of("WEB", "ANDROID").contains(normalizedPlatform)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Plataforma de dispositivo no válida");
+        }
+        UUID branchId = findActiveEmployeeBranch(userId);
+        List<String> roleCodes = jdbc.query("""
+                SELECT r.codigo
+                  FROM dimension_tech.usuario_roles ur
+                  JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
+                 WHERE ur.usuario_id = ? AND ur.es_puesto = true AND ur.revocado_en IS NULL
+                """, (rs, row) -> rs.getString(1), userId);
+        if (branchId == null || roleCodes.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "La cuenta no tiene una única sucursal y un puesto activo asignados");
+        }
+        String roleCode = roleCodes.get(0);
+        List<DeviceBinding> existing = jdbc.query("""
+                SELECT id, sucursal_id, puesto_codigo, revocado_en
+                  FROM dimension_tech.dispositivos_acceso
+                 WHERE usuario_id = ? AND identificador_hash = ?
+                 FOR UPDATE
+                """, (rs, row) -> new DeviceBinding(
+                    rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
+                    rs.getString("puesto_codigo"), rs.getTimestamp("revocado_en") != null),
+                userId, tokens.digest(fingerprint));
+        if (existing.size() > 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El identificador del equipo está duplicado; requiere revisión administrativa");
+        }
+        DeviceBinding binding = existing.isEmpty() ? null : existing.get(0);
+        if (binding != null && binding.revoked()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Este equipo fue revocado por Administración");
+        }
+        if (binding != null && branchId.equals(binding.branchId())
+                && roleMatchesDevice(roleCode, binding.workstationCode())) {
+            return binding.deviceId();
+        }
+        if (pairingCode == null || pairingCode.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Equipo pendiente de habilitación. Solicitá a Administración un código de vinculación.");
+        }
+        List<DevicePairing> pairings = jdbc.query("""
+                SELECT id, sucursal_id, puesto_codigo, creado_por
+                  FROM dimension_tech.dispositivo_vinculaciones
+                 WHERE codigo_hash = ? AND consumido_en IS NULL AND revocado_en IS NULL
+                   AND vence_en > ?
+                 FOR UPDATE
+                """, (rs, row) -> new DevicePairing(
+                    rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
+                    rs.getString("puesto_codigo"), rs.getObject("creado_por", UUID.class)),
+                tokens.digest(pairingCode.trim().toUpperCase(java.util.Locale.ROOT)), timestamp(now));
+        if (pairings.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "El código de vinculación es inválido, venció o ya fue utilizado");
+        }
+        DevicePairing pairing = pairings.get(0);
+        if (!branchId.equals(pairing.branchId()) || !roleMatchesDevice(roleCode, pairing.workstationCode())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "El código corresponde a otra sucursal o puesto. Solicitá el código correcto a Administración.");
+        }
+        UUID deviceId = binding == null ? UUID.randomUUID() : binding.deviceId();
+        String name = deviceName == null || deviceName.isBlank() ? "Equipo registrado" : deviceName.trim();
+        if (binding == null) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.dispositivos_acceso
+                        (id, usuario_id, identificador_hash, nombre, plataforma, confianza,
+                         registrado_en, ultimo_acceso_en, sucursal_id, puesto_codigo, asignado_por, asignado_en)
+                    VALUES (?, ?, ?, ?, ?, 'CONFIABLE', ?, ?, ?, ?, ?, ?)
+                    """, deviceId, userId, tokens.digest(fingerprint), name, normalizedPlatform,
+                    timestamp(now), timestamp(now), branchId, pairing.workstationCode(),
+                    pairing.createdBy(), timestamp(now));
+        } else {
+            jdbc.update("""
+                    UPDATE dimension_tech.dispositivos_acceso
+                       SET nombre = ?, plataforma = ?, confianza = 'CONFIABLE',
+                           ultimo_acceso_en = ?, sucursal_id = ?, puesto_codigo = ?,
+                           asignado_por = ?, asignado_en = ?
+                     WHERE id = ? AND revocado_en IS NULL
+                    """, name, normalizedPlatform, timestamp(now), branchId,
+                    pairing.workstationCode(), pairing.createdBy(), timestamp(now), deviceId);
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.dispositivo_vinculaciones
+                   SET consumido_en = ?, consumido_por = ?
+                 WHERE id = ? AND consumido_en IS NULL
+                """, timestamp(now), userId, pairing.id());
+        audit(userId, "DISPOSITIVO_VINCULADO", "SEGURIDAD", "dispositivos_acceso",
+                deviceId, "EXITO", branchId + " / " + pairing.workstationCode());
+        return deviceId;
+    }
+
+    private boolean roleMatchesDevice(String roleCode, String workstationCode) {
+        if (roleCode == null || workstationCode == null) return false;
+        String role = roleCode.toUpperCase(java.util.Locale.ROOT);
+        return switch (workstationCode.toUpperCase(java.util.Locale.ROOT)) {
+            case "RECEPCION" -> List.of("RECEPCION").contains(role);
+            case "TALLER_TECNICO" -> List.of("TALLER_TECNICO", "TECNICO", "TALLER").contains(role);
+            case "INVENTARIO_COMPRAS" -> List.of("INVENTARIO_COMPRAS", "INVENTARIO", "COMPRAS").contains(role);
+            case "CAJA_VENTAS" -> List.of("CAJA_VENTAS", "CAJA", "VENTAS").contains(role);
+            case "TESORERIA" -> List.of("TESORERIA").contains(role);
+            default -> false;
+        };
+    }
+
     @Transactional(readOnly = true)
     public WorkContext workContext(SessionUser actor) {
         ensureCredentialChanged(actor);
@@ -678,7 +824,7 @@ public class AuthService {
     private UserRow loadUserForUpdate(UUID id) {
         try {
             return jdbc.queryForObject("""
-                    SELECT id, hash_credencial, estado, mfa_obligatorio, debe_cambiar_credencial,
+                    SELECT id, empleado_id, hash_credencial, estado, mfa_obligatorio, debe_cambiar_credencial,
                            credencial_temporal_hasta, intentos_fallidos, bloqueado_hasta
                       FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
                     """, (rs, n) -> mapUser(rs), id);
@@ -690,8 +836,8 @@ public class AuthService {
     private UserRow mapUser(ResultSet rs) throws SQLException {
         Timestamp temporary = rs.getTimestamp("credencial_temporal_hasta");
         Timestamp locked = rs.getTimestamp("bloqueado_hasta");
-        return new UserRow(rs.getObject("id", UUID.class), rs.getString("hash_credencial"),
-                rs.getString("estado"), rs.getBoolean("mfa_obligatorio"),
+        return new UserRow(rs.getObject("id", UUID.class), rs.getObject("empleado_id", UUID.class),
+                rs.getString("hash_credencial"), rs.getString("estado"), rs.getBoolean("mfa_obligatorio"),
                 rs.getBoolean("debe_cambiar_credencial"), temporary == null ? null : temporary.toInstant(),
                 rs.getInt("intentos_fallidos"), locked == null ? null : locked.toInstant());
     }
@@ -753,6 +899,8 @@ public class AuthService {
     public record LoginResult(String accessToken, UUID sessionId, Instant expiresAt, boolean mustChangeCredential) {}
     public record SessionUser(UUID sessionId, UUID userId, String email, boolean mustChangeCredential) {}
     private record ExpiredSession(UUID sessionId, UUID userId, String reason) {}
+    private record DeviceBinding(UUID deviceId, UUID branchId, String workstationCode, boolean revoked) {}
+    private record DevicePairing(UUID id, UUID branchId, String workstationCode, UUID createdBy) {}
     public record CreateUserCommand(UUID personId, UUID employeeId, String email, UUID roleId, UUID branchId) {}
     public record CreatedUser(UUID userId, String email, String temporaryCredential, Instant temporaryCredentialExpiresAt) {}
     public record ResetCredential(UUID userId, String temporaryCredential, Instant expiresAt) {}
@@ -761,6 +909,6 @@ public class AuthService {
                                          UUID branchId, boolean changed) {}
     public record WorkContext(boolean isAdministrator, UUID branchId, String branchName,
                               String roleCode, String roleName, String workstationTitle) {}
-    private record UserRow(UUID id, String passwordHash, String state, boolean mfaRequired,
+    private record UserRow(UUID id, UUID employeeId, String passwordHash, String state, boolean mfaRequired,
                            boolean mustChange, Instant temporaryUntil, int failedAttempts, Instant lockedUntil) {}
 }
