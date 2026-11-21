@@ -35,6 +35,8 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
   const [branchForm, setBranchForm] = useState({ organizationId: "", code: "", name: "", address: "", city: "Caseros", province: "Buenos Aires" });
   const [accountForm, setAccountForm] = useState({ employeeId: "", email: "", branchId: "", roleId: "" });
   const [deviceAssignment, setDeviceAssignment] = useState<Record<string, { branchId: string; workstationCode: string }>>({});
+  const [pairingForm, setPairingForm] = useState({ branchId: "", workstationCode: "RECEPCION" });
+  const [generatedPairing, setGeneratedPairing] = useState<{ code: string; expiresAt: string } | null>(null);
 
   async function load() {
     setLoading(true);
@@ -137,6 +139,18 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
     } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
   }
 
+  async function generatePairingCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError(""); setNotice(""); setGeneratedPairing(null);
+    try {
+      const result = await apiRequest<{ code: string; expiresAt: string }>("/admin/device-pairings", {
+        method: "POST", body: JSON.stringify({ ...pairingForm, expiresMinutes: 30 })
+      });
+      setGeneratedPairing(result);
+      setNotice("Código de vinculación generado. Entregalo al empleado del puesto indicado; vence en 30 minutos y solo puede utilizarse una vez.");
+    } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
+  }
+
   async function assignDevice(device: Device) {
     const value = deviceAssignment[device.id];
     if (!value?.branchId || !value.workstationCode) { setError("Cada dispositivo debe tener sucursal y puesto físico."); return; }
@@ -209,8 +223,19 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
             </article>)}</div>
           </div>
         </div>}
-        {tab === "devices" && <div className="data-panel"><div className="data-panel-heading"><h2>Equipos registrados</h2><span className="muted">{filteredDevices.length} resultados</span></div>
-          <p className="field-hint">Cada equipo debe quedar vinculado a una única sucursal y a un puesto físico. La asignación no habilita por sí sola el acceso: el backend debe validar el dispositivo en cada sesión.</p>
+        {tab === "devices" && <>
+          <form className="data-panel admin-form pairing-form" onSubmit={generatePairingCode}>
+            <h2>Habilitar una computadora nueva</h2>
+            <p className="field-hint">Generá un código temporal para la sucursal y el puesto físico donde se instalará el sistema. El empleado lo ingresará en el primer inicio de sesión.</p>
+            <div className="pairing-controls">
+              <label>Sucursal<select required value={pairingForm.branchId} onChange={(event) => setPairingForm({ ...pairingForm, branchId: event.target.value })}><option value="">Seleccionar sucursal</option>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              <label>Puesto físico<select required value={pairingForm.workstationCode} onChange={(event) => setPairingForm({ ...pairingForm, workstationCode: event.target.value })}>{workstationOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+              <button type="submit" disabled={busy || !branches.some((item) => item.id === pairingForm.branchId && (item.status === "ACTIVO" || item.status === "ACTIVA"))}>{busy ? "Generando…" : "Generar código de alta"}</button>
+            </div>
+            {generatedPairing && <div className="pairing-code"><span>Código de un solo uso</span><strong>{generatedPairing.code}</strong><small>Vence: {new Date(generatedPairing.expiresAt).toLocaleString("es-AR")}</small></div>}
+          </form>
+          <div className="data-panel"><div className="data-panel-heading"><h2>Equipos registrados</h2><span className="muted">{filteredDevices.length} resultados</span></div>
+          <p className="field-hint">Los equipos quedan asignados a la sucursal y puesto del empleado propietario. Transferir al empleado o cambiarle el puesto invalida esta asignación y obliga a revalidarla.</p>
           <div className="admin-list">{filteredDevices.map((device) => <article className="admin-list-item device-admin-item" key={device.id}>
             <div><strong>{device.name ?? "Dispositivo sin nombre"}</strong><p>{device.employeeName} · {device.platform} · {device.confidence}</p><p>Último acceso: {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString("es-AR") : "Sin registro"}</p></div>
             <div className="admin-row-actions">
@@ -219,8 +244,9 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
               <button className="button-secondary compact" disabled={busy || device.revoked} onClick={() => void assignDevice(device)}>Guardar asignación</button>
             </div>
           </article>)}</div>
-          {devices.length === 0 && <div className="empty-state">Todavía no hay dispositivos registrados para asignar. El enrolamiento seguro del equipo debe completarse antes de habilitarlo.</div>}
-        </div>}
+          {devices.length === 0 && <div className="empty-state">Todavía no hay dispositivos vinculados. Generá un código arriba y utilizalo en el primer inicio de sesión de la computadora.</div>}
+        </div>
+        </>}
       </>}
     </section>
   );
