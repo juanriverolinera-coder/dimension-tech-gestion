@@ -9,6 +9,7 @@ import static org.mockito.Mockito.times;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
+import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.util.UUID;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,7 @@ class AuthServiceIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AuthService auth;
     @Autowired private CredentialEncoder encoder;
+    @Autowired private SessionTokenGenerator sessionTokens;
     @Autowired private ar.com.dimensiontech.gestion.customers.CustomerService customers;
     @Autowired private ar.com.dimensiontech.gestion.equipment.EquipmentService equipment;
     @Autowired private ar.com.dimensiontech.gestion.orders.OrderService orders;
@@ -1154,6 +1156,56 @@ class AuthServiceIntegrationTest {
         Integer retainedUser = jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.usuarios WHERE id = ?", Integer.class, created.userId());
         assertEquals(1, retainedUser);
+    }
+
+    @Test
+    void employeeLoginRequiresOneTimeAdministratorDevicePairingAndBindsSession() {
+        UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID role = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                employee, person);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, nombre, activo) VALUES (?, 'TECNICO', 'Taller técnico', true)",
+                role);
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
+                VALUES (?, 'PAIR-01', 'Sucursal pairing', 'America/Argentina/Buenos_Aires', 'ACTIVO')
+                """, branch);
+        AuthService.CreatedUser created = auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(person, employee, "pairing@dimension.test", role, branch));
+        byte[] codeHash = sessionTokens.digest("PAIRING-CODE-01");
+        jdbc.update("""
+                INSERT INTO dimension_tech.dispositivo_vinculaciones
+                    (id, codigo_hash, sucursal_id, puesto_codigo, creado_por, creado_en, vence_en)
+                VALUES (?, ?, ?, 'TALLER_TECNICO', ?, now(), now() + interval '30 minutes')
+                """, UUID.randomUUID(), codeHash, branch, adminUser);
+
+        AuthService.LoginResult login = auth.login("pairing@dimension.test", created.temporaryCredential(),
+                "browser-device-fingerprint-01", "PC Taller", "WEB", "PAIRING-CODE-01");
+        assertTrue(login.mustChangeCredential());
+        UUID deviceId = jdbc.queryForObject("""
+                SELECT dispositivo_id FROM dimension_tech.sesiones WHERE id = ?
+                """, UUID.class, login.sessionId());
+        assertNotNull(deviceId);
+        assertEquals(branch, jdbc.queryForObject("""
+                SELECT sucursal_id FROM dimension_tech.dispositivos_acceso WHERE id = ?
+                """, UUID.class, deviceId));
+        assertEquals("TALLER_TECNICO", jdbc.queryForObject("""
+                SELECT puesto_codigo FROM dimension_tech.dispositivos_acceso WHERE id = ?
+                """, String.class, deviceId));
+
+        AuthService.SessionUser session = auth.authenticate(login.accessToken());
+        AuthService.WorkContext context = auth.workContext(session);
+        assertFalse(context.isAdministrator());
+        assertEquals(branch, context.branchId());
+        assertEquals("Taller técnico", context.workstationTitle());
+        auth.changeOwnPassword(session, created.temporaryCredential(), "ClavePairingNueva-2026");
+        assertDoesNotThrow(() -> auth.authenticate(login.accessToken()));
+
+        assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
+                "ClavePairingNueva-2026", "second-device-fingerprint", "Otra PC", "WEB", "PAIRING-CODE-01"));
     }
 
     @Test
