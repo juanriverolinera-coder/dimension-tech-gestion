@@ -28,6 +28,39 @@ class TokenStore(context: Context) {
     }
 
     @Synchronized
+    fun deviceFingerprint(): String {
+        val ciphertext = preferences.getString(KEY_DEVICE_CIPHERTEXT, null)
+        val iv = preferences.getString(KEY_DEVICE_IV, null)
+        if (ciphertext != null && iv != null) {
+            try {
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    secretKey(),
+                    GCMParameterSpec(GCM_TAG_BITS, Base64.decode(iv, Base64.NO_WRAP))
+                )
+                val value = String(
+                    cipher.doFinal(Base64.decode(ciphertext, Base64.NO_WRAP)),
+                    Charsets.UTF_8
+                )
+                if (value.isNotBlank()) return value
+            } catch (_: Exception) {
+                preferences.edit().remove(KEY_DEVICE_CIPHERTEXT).remove(KEY_DEVICE_IV).apply()
+            }
+        }
+        val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val value = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        preferences.edit()
+            .putString(KEY_DEVICE_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString(KEY_DEVICE_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .apply()
+        return value
+    }
+
+    @Synchronized
     fun read(): String? {
         val ciphertext = preferences.getString(KEY_CIPHERTEXT, null) ?: return null
         val iv = preferences.getString(KEY_IV, null) ?: return clearAndReturnNull()
@@ -87,5 +120,7 @@ class TokenStore(context: Context) {
         const val KEY_CIPHERTEXT = "token_ciphertext"
         const val KEY_IV = "token_iv"
         const val KEY_SCOPE = "account_scope_hash"
+        const val KEY_DEVICE_CIPHERTEXT = "device_fingerprint_ciphertext"
+        const val KEY_DEVICE_IV = "device_fingerprint_iv"
     }
 }
