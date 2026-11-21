@@ -312,6 +312,10 @@ public class AuthService {
                 Integer.class, command.roleId()) == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El rol no existe o está inactivo");
         }
+        if (isAdministratorRole(command.roleId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Los roles de Administración no se asignan como puestos operativos");
+        }
         Integer employeeMatches = jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.empleados WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL",
                 Integer.class, command.employeeId(), command.personId());
@@ -437,6 +441,18 @@ public class AuthService {
         return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, true);
     }
 
+    private boolean isAdministratorRole(UUID roleId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.roles
+                 WHERE id = ? AND activo = true
+                   AND upper(codigo) IN (
+                     'ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                     'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
+                   )
+                """, Integer.class, roleId);
+        return count != null && count > 0;
+    }
+
     private boolean isEmployeeAccount(UUID userId) {
         Integer count = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.usuarios
@@ -468,6 +484,10 @@ public class AuthService {
                 """, Integer.class, newRoleId);
         if (activeRole == null || activeRole == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El puesto no existe o está inactivo");
+        }
+        if (isAdministratorRole(newRoleId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Los roles de Administración no se asignan como puestos operativos");
         }
         List<UUID> branches = jdbc.query("""
                 SELECT sucursal_id FROM dimension_tech.usuario_sucursal_asignaciones
