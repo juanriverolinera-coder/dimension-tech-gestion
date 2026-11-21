@@ -45,7 +45,7 @@ END $$;
 -- Migrar automáticamente las asignaciones inequívocas existentes.
 INSERT INTO dimension_tech.usuario_sucursal_asignaciones
     (id, usuario_id, sucursal_id, asignado_por, asignado_en)
-SELECT gen_random_uuid(), ur.usuario_id, min(ur.sucursal_id),
+SELECT gen_random_uuid(), ur.usuario_id, (array_agg(ur.sucursal_id ORDER BY ur.sucursal_id))[1],
        (array_agg(ur.asignado_por ORDER BY ur.asignado_en DESC))[1],
        now()
   FROM dimension_tech.usuario_roles ur
