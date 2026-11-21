@@ -35,6 +35,7 @@ function LoginScreen() {
   const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [pairingCode, setPairingCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +44,7 @@ function LoginScreen() {
     setError("");
     setBusy(true);
     try {
-      await login(email.trim(), password);
+      await login(email.trim(), password, pairingCode);
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "No se pudo iniciar sesión.");
     } finally {
@@ -73,6 +74,10 @@ function LoginScreen() {
           <label htmlFor="password">Contraseña</label>
           <input id="password" type="password" autoComplete="current-password" required maxLength={128}
             value={password} onChange={(event) => setPassword(event.target.value)} />
+          <label htmlFor="pairing-code">Código de vinculación del equipo (solo empleados)</label>
+          <input id="pairing-code" type="text" autoComplete="one-time-code" maxLength={32}
+            value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())}
+            placeholder="Ingresá el código entregado por Administración" />
           {error && <p className="form-error" role="alert">{error}</p>}
           <button type="submit" disabled={busy}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
         </form>
