@@ -440,14 +440,15 @@ public class AuthService {
                 SELECT count(*)
                   FROM dimension_tech.usuarios u
                   JOIN dimension_tech.empleados e ON e.id = u.empleado_id
-                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO' AND e.fecha_egreso IS NULL
+                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO'
+                   AND upper(e.estado_laboral) = 'ACTIVO' AND e.fecha_egreso IS NULL
                 """, Integer.class, targetUserId);
         if (activeEmployee == null || activeEmployee == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La cuenta no está vinculada a un empleado activo");
         }
-        jdbc.queryForObject("""
-                SELECT id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
+        UUID employeeId = jdbc.queryForObject("""
+                SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
                 """, UUID.class, targetUserId);
         if (hasAdministratorRole(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -465,16 +466,37 @@ public class AuthService {
         if (newBranchId.equals(previousBranchId)) {
             return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, false);
         }
-        List<UUID> roleIds = jdbc.query("""
-                SELECT rol_id FROM dimension_tech.usuario_roles
+        List<EmploymentAssignment> employment = jdbc.query("""
+                SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id
+                  FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                 FOR UPDATE
+                """, (rs, row) -> new EmploymentAssignment(
+                    rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
+                    rs.getObject("area_id", UUID.class), rs.getObject("puesto_id", UUID.class),
+                    rs.getString("jornada"), rs.getObject("supervisor_empleado_id", UUID.class)),
+                employeeId);
+        if (employment.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El empleado debe tener exactamente un puesto laboral vigente antes de transferirlo");
+        }
+        EmploymentAssignment currentEmployment = employment.get(0);
+        PositionMapping position = findActivePositionMapping(currentEmployment.positionId());
+        List<CurrentRole> activeRoles = jdbc.query("""
+                SELECT rol_id, puesto_id FROM dimension_tech.usuario_roles
                  WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
                  FOR UPDATE
-                """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
-        if (roleIds.size() != 1) {
+                """, (rs, row) -> new CurrentRole(
+                    rs.getObject("rol_id", UUID.class), rs.getObject("puesto_id", UUID.class)), targetUserId);
+        if (position == null || activeRoles.size() != 1
+                || !currentEmployment.positionId().equals(activeRoles.get(0).positionId())
+                || !position.roleId().equals(activeRoles.get(0).roleId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El empleado debe tener exactamente un puesto activo; corregí la asignación desde Administración");
+                    "El puesto laboral y el perfil de permisos no coinciden. Corregí la asignación desde Administración.");
         }
         Instant now = Instant.now();
+        java.sql.Date today = java.sql.Date.valueOf(
+                java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")));
         jdbc.update("""
                 UPDATE dimension_tech.usuario_sucursal_asignaciones
                    SET revocado_en = ?, revocado_por = ?, motivo = ?
@@ -486,31 +508,39 @@ public class AuthService {
                 VALUES (?, ?, ?, ?, ?, ?)
                 """, UUID.randomUUID(), targetUserId, newBranchId, actor.userId(), timestamp(now), reason);
         jdbc.update("""
+                UPDATE dimension_tech.asignaciones_laborales
+                   SET vigente_hasta = ?, motivo_cambio = ?
+                 WHERE id = ? AND vigente_hasta IS NULL
+                """, today, reason == null ? "TRANSFERENCIA DE SUCURSAL" : reason, currentEmployment.id());
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, sucursal_id, area_id, puesto_id, supervisor_empleado_id,
+                     jornada, vigente_desde, motivo_cambio)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), employeeId, newBranchId, currentEmployment.areaId(),
+                currentEmployment.positionId(), currentEmployment.supervisorEmployeeId(),
+                currentEmployment.workday(), today,
+                reason == null ? "TRANSFERENCIA DE SUCURSAL" : reason);
+        jdbc.update("""
                 UPDATE dimension_tech.usuario_roles
                    SET revocado_en = ?
                  WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
                 """, timestamp(now), targetUserId);
-        UUID retainedPositionId = roleIds.get(0);
         jdbc.update("""
                 INSERT INTO dimension_tech.usuario_roles
-                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto)
-                VALUES (?, ?, ?, ?, ?, ?, true)
-                """, UUID.randomUUID(), targetUserId, retainedPositionId, newBranchId,
-                actor.userId(), timestamp(now));
-        jdbc.update("""
-                UPDATE dimension_tech.dispositivos_acceso
-                   SET sucursal_id = NULL, puesto_codigo = NULL,
-                       asignado_por = NULL, asignado_en = NULL
-                 WHERE usuario_id = ? AND revocado_en IS NULL
-                """, targetUserId);
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
+                VALUES (?, ?, ?, ?, ?, ?, true, ?)
+                """, UUID.randomUUID(), targetUserId, position.roleId(), newBranchId,
+                actor.userId(), timestamp(now), currentEmployment.positionId());
         jdbc.update("""
                 UPDATE dimension_tech.sesiones
                    SET revocada_en = ?, motivo_revocacion = 'TRANSFERENCIA_SUCURSAL'
-                 WHERE usuario_id = ? AND revocada_en IS NULL
+                  WHERE usuario_id = ? AND revocada_en IS NULL
                 """, timestamp(now), targetUserId);
         audit(actor.userId(), "EMPLEADO_TRANSFERIDO_SUCURSAL", "ADMINISTRACION",
                 "usuarios", targetUserId, "EXITO",
-                previousBranchId + " -> " + newBranchId + (reason == null || reason.isBlank() ? "" : ": " + reason));
+                previousBranchId + " -> " + newBranchId + " · puesto " + currentEmployment.positionId()
+                        + (reason == null || reason.isBlank() ? "" : ": " + reason));
         return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, true);
     }
 
@@ -976,6 +1006,7 @@ public class AuthService {
                                    String roleCode, String roleName) {}
     private record EmploymentAssignment(UUID id, UUID branchId, UUID areaId, UUID positionId,
                                          String workday, UUID supervisorEmployeeId) {}
+    private record CurrentRole(UUID roleId, UUID positionId) {}
     public record CreateUserCommand(UUID personId, UUID employeeId, String email, UUID positionId, UUID branchId) {}
     public record CreatedUser(UUID userId, String email, String temporaryCredential, Instant temporaryCredentialExpiresAt) {}
     public record ResetCredential(UUID userId, String temporaryCredential, Instant expiresAt) {}
