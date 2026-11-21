@@ -87,7 +87,11 @@ class TokenStore(context: Context) {
 
     @Synchronized
     fun clear() {
-        preferences.edit().clear().apply()
+        preferences.edit()
+            .remove(KEY_CIPHERTEXT)
+            .remove(KEY_IV)
+            .remove(KEY_SCOPE)
+            .apply()
     }
 
     private fun clearAndReturnNull(): String? {
