@@ -8,10 +8,20 @@ type LoginResult = {
   mustChangeCredential: boolean;
 };
 
+type WorkContext = {
+  isAdministrator: boolean;
+  branchId: string | null;
+  branchName: string | null;
+  roleCode: string | null;
+  roleName: string | null;
+  workstationTitle: string | null;
+};
+
 type AuthState = {
   email: string;
   mustChangeCredential: boolean;
   permissions: string[];
+  workContext: WorkContext | null;
 };
 
 type AuthContextValue = AuthState & {
@@ -42,7 +52,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const permissions = result.mustChangeCredential
         ? []
         : await apiRequest<string[]>("/auth/me/permissions");
-      setState({ email, mustChangeCredential: result.mustChangeCredential, permissions });
+      const workContext = result.mustChangeCredential
+        ? null
+        : await apiRequest<WorkContext>("/auth/me/context");
+      setState({ email, mustChangeCredential: result.mustChangeCredential, permissions, workContext });
     } catch (error) {
       clearAccessToken();
       throw error;
@@ -66,9 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({ currentPassword, newPassword })
     });
     try {
-      const permissions = await apiRequest<string[]>("/auth/me/permissions");
+      const [permissions, workContext] = await Promise.all([
+        apiRequest<string[]>("/auth/me/permissions"),
+        apiRequest<WorkContext>("/auth/me/context")
+      ]);
       setState((current) => current
-        ? { ...current, mustChangeCredential: false, permissions }
+        ? { ...current, mustChangeCredential: false, permissions, workContext }
         : current);
     } catch {
       // La contraseña ya cambió en el servidor: se fuerza un nuevo login en lugar de repetir la clave provisional.
@@ -82,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: state?.email ?? "",
     mustChangeCredential: state?.mustChangeCredential ?? false,
     permissions: state?.permissions ?? [],
+    workContext: state?.workContext ?? null,
     login,
     logout,
     changePassword
