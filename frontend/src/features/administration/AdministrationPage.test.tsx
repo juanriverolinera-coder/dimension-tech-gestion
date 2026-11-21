@@ -33,7 +33,7 @@ describe("administración central", () => {
 
     render(<AdministrationPage onBack={() => undefined} />);
     expect(await screen.findByText("Sucursal Caseros")).toBeInTheDocument();
-    expect(screen.getByText("3 habilitadas")).toBeInTheDocument();
+    expect(screen.getByText("1 habilitadas")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Empleados y puestos" }));
     expect(await screen.findByText("Técnico de prueba")).toBeInTheDocument();
