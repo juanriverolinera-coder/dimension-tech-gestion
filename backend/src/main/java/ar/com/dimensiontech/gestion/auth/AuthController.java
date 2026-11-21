@@ -51,6 +51,15 @@ public class AuthController {
                         request.email(), request.roleId(), request.branchId()));
     }
 
+    @PostMapping("/admin/users/{userId}/branch-transfer")
+    public AuthService.EmployeeBranchTransfer transferEmployeeBranch(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID userId,
+            @Valid @RequestBody TransferEmployeeBranchRequest request) {
+        return auth.transferEmployeeBranch(auth.authenticate(bearer(authorization)), userId,
+                request.branchId(), request.reason());
+    }
+
     @PostMapping("/admin/users/{userId}/reset-credential")
     public AuthService.ResetCredential resetCredential(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -77,5 +86,7 @@ public class AuthController {
                                         @NotBlank @Size(min = 12, max = 128) String newPassword) {}
     public record CreateUserRequest(@NotNull UUID personId, @NotNull UUID employeeId,
                                     @NotBlank @Email @Size(max = 254) String email,
-                                    @NotNull UUID roleId, UUID branchId) {}
+                                    @NotNull UUID roleId, @NotNull UUID branchId) {}
+    public record TransferEmployeeBranchRequest(@NotNull UUID branchId,
+                                                @Size(max = 240) String reason) {}
 }
