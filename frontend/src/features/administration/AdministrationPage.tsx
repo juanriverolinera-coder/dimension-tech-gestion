@@ -141,7 +141,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
     setBusy(true); setError(""); setNotice("");
     try {
       await apiRequest(`/admin/users/${employee.userId}/position`, { method: "POST", body: JSON.stringify({ roleId, reason: "Cambio de puesto gestionado desde Administración" }) });
-      setNotice("Puesto actualizado y sesiones anteriores revocadas.");
+      setNotice("Puesto actualizado y sesiones anteriores revocadas. Administración debe reasignar las computadoras compatibles con el nuevo puesto.");
       await load();
     } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
   }
