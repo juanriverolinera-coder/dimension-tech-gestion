@@ -18,7 +18,8 @@ public class AuthController {
 
     @PostMapping("/auth/login")
     public AuthService.LoginResult login(@Valid @RequestBody LoginRequest request) {
-        return auth.login(request.email(), request.password());
+        return auth.login(request.email(), request.password(), request.deviceFingerprint(),
+                request.deviceName(), request.devicePlatform(), request.pairingCode());
     }
 
     @GetMapping("/auth/me/context")
@@ -96,7 +97,11 @@ public class AuthController {
     }
 
     public record LoginRequest(@NotBlank @Email @Size(max = 254) String email,
-                               @NotBlank @Size(max = 128) String password) {}
+                               @NotBlank @Size(max = 128) String password,
+                               @Size(max = 160) String deviceFingerprint,
+                               @Size(max = 100) String deviceName,
+                               @Size(max = 20) String devicePlatform,
+                               @Size(max = 32) String pairingCode) {}
     public record ChangePasswordRequest(@NotBlank String currentPassword,
                                         @NotBlank @Size(min = 12, max = 128) String newPassword) {}
     public record CreateUserRequest(@NotNull UUID personId, @NotNull UUID employeeId,
