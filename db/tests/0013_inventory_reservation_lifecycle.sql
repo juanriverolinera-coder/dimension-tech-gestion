@@ -35,6 +35,9 @@ DECLARE
   v_bad_reservation_state_rejected BOOLEAN := FALSE;
   v_bad_release_rejected BOOLEAN := FALSE;
   v_bad_return_origin_rejected BOOLEAN := FALSE;
+  v_return_client_fk_rejected BOOLEAN := FALSE;
+  v_return_supplier_fk_rejected BOOLEAN := FALSE;
+  v_return_fk_count INTEGER;
   v_bad_product_stock_rejected BOOLEAN := FALSE;
   v_bad_product_price_rejected BOOLEAN := FALSE;
   v_bad_compatibility_rejected BOOLEAN := FALSE;
@@ -565,6 +568,57 @@ BEGIN
 
   IF NOT v_bad_return_origin_rejected THEN
     RAISE EXCEPTION 'Se aceptó una devolución sin origen tipado';
+  END IF;
+
+  -- Las dos referencias tipadas deben existir como FK reales y apuntar a sus tablas canónicas.
+  SELECT count(*) INTO v_return_fk_count
+    FROM pg_constraint
+   WHERE conrelid = 'dimension_tech.inventario_devoluciones'::regclass
+     AND contype = 'f'
+     AND (
+       (conname = 'fk_inventario_devolucione_venta_detalle_id_142'
+        AND confrelid = 'dimension_tech.ventas_detalles'::regclass)
+       OR
+       (conname = 'fk_inventario_devolucione_recepcion_compra_detal_143'
+        AND confrelid = 'dimension_tech.compras_recepciones_detalles'::regclass)
+     );
+
+  IF v_return_fk_count <> 2 THEN
+    RAISE EXCEPTION 'Las devoluciones de inventario deben conservar las dos FK tipadas; encontradas: %', v_return_fk_count;
+  END IF;
+
+  -- Una devolución de cliente no puede apuntar a un renglón de venta inexistente.
+  BEGIN
+    INSERT INTO dimension_tech.inventario_devoluciones (
+      tipo_devolucion, venta_detalle_id, producto_id, cantidad, motivo,
+      estado, creado_por, creado_en
+    ) VALUES (
+      'cliente', gen_random_uuid(), v_product, 1,
+      'Origen de venta inexistente — fixture CI', 'recibida', v_user, now()
+    );
+  EXCEPTION WHEN foreign_key_violation THEN
+    v_return_client_fk_rejected := TRUE;
+  END;
+
+  IF NOT v_return_client_fk_rejected THEN
+    RAISE EXCEPTION 'Se aceptó una devolución de cliente con venta_detalle_id inexistente';
+  END IF;
+
+  -- Una devolución a proveedor no puede apuntar a un renglón de recepción inexistente.
+  BEGIN
+    INSERT INTO dimension_tech.inventario_devoluciones (
+      tipo_devolucion, recepcion_compra_detalle_id, producto_id, cantidad, motivo,
+      estado, creado_por, creado_en
+    ) VALUES (
+      'proveedor', gen_random_uuid(), v_product, 1,
+      'Origen de recepción inexistente — fixture CI', 'recibida', v_user, now()
+    );
+  EXCEPTION WHEN foreign_key_violation THEN
+    v_return_supplier_fk_rejected := TRUE;
+  END;
+
+  IF NOT v_return_supplier_fk_rejected THEN
+    RAISE EXCEPTION 'Se aceptó una devolución a proveedor con recepcion_compra_detalle_id inexistente';
   END IF;
 
   -- 8) Stock mínimo, objetivo y precio no aceptan valores negativos/incoherentes.
