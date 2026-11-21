@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ar.com.dimensiontech.gestion.data.repository.AuthRepository
+import ar.com.dimensiontech.gestion.data.remote.WorkContextResponse
 import ar.com.dimensiontech.gestion.domain.PasswordPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +15,11 @@ sealed interface AuthUiState {
     data object SignedOut : AuthUiState
     data class Error(val message: String) : AuthUiState
     data class MustChangePassword(val email: String, val error: String? = null) : AuthUiState
-    data class SignedIn(val email: String, val permissions: List<String>) : AuthUiState
+    data class SignedIn(
+        val email: String,
+        val permissions: List<String>,
+        val workContext: WorkContextResponse
+    ) : AuthUiState
 }
 
 class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
@@ -25,15 +30,17 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         restoreSession()
     }
 
-    fun login(email: String, password: String) {
+    fun login(email: String, password: String, pairingCode: String? = null) {
         viewModelScope.launch {
             mutableState.value = AuthUiState.Loading
             try {
-                val mustChange = repository.login(email, password)
+                val mustChange = repository.login(email, password, pairingCode)
                 if (mustChange) {
                     mutableState.value = AuthUiState.MustChangePassword(email)
                 } else {
-                    mutableState.value = AuthUiState.SignedIn(email, repository.permissions())
+                    val permissions = repository.permissions()
+                    val workContext = repository.workContext()
+                    mutableState.value = AuthUiState.SignedIn(email, permissions, workContext)
                 }
             } catch (error: Exception) {
                 repository.clearSession()
@@ -54,8 +61,8 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
             mutableState.value = AuthUiState.Loading
             try {
                 repository.changePassword(current, next)
-                val permissions = try {
-                    repository.permissions()
+                val (permissions, workContext) = try {
+                    repository.permissions() to repository.workContext()
                 } catch (_: Exception) {
                     repository.clearSession()
                     mutableState.value = AuthUiState.Error(
@@ -63,7 +70,7 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
                     )
                     return@launch
                 }
-                mutableState.value = AuthUiState.SignedIn(email, permissions)
+                mutableState.value = AuthUiState.SignedIn(email, permissions, workContext)
             } catch (error: Exception) {
                 mutableState.value = AuthUiState.MustChangePassword(
                     email,
@@ -90,7 +97,9 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         viewModelScope.launch {
             mutableState.value = AuthUiState.Loading
             try {
-                mutableState.value = AuthUiState.SignedIn("Sesión activa", repository.permissions())
+                val permissions = repository.permissions()
+                val workContext = repository.workContext()
+                mutableState.value = AuthUiState.SignedIn("Sesión activa", permissions, workContext)
             } catch (_: Exception) {
                 repository.clearSession()
                 mutableState.value = AuthUiState.SignedOut
