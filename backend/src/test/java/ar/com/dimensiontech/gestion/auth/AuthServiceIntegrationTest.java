@@ -730,6 +730,11 @@ class AuthServiceIntegrationTest {
                   WHERE revocado_en IS NULL
                 """);
         jdbc.execute("""
+                CREATE UNIQUE INDEX uq_test_usuario_rol_puesto_activo
+                  ON dimension_tech.usuario_roles(usuario_id)
+                  WHERE es_puesto = true AND revocado_en IS NULL
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.sesiones (
                     id UUID PRIMARY KEY,
                     usuario_id UUID NOT NULL,
@@ -1025,6 +1030,10 @@ class AuthServiceIntegrationTest {
                 new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeeRole, firstBranch));
         assertNotNull(created.temporaryCredential());
         assertTrue(created.temporaryCredentialExpiresAt().isAfter(java.time.Instant.now()));
+        assertEquals(employeeRole, jdbc.queryForObject("""
+                SELECT rol_id FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, UUID.class, created.userId()));
 
         AuthService.LoginResult provisional = auth.login("tecnico@dimension.test", created.temporaryCredential());
         assertTrue(provisional.mustChangeCredential());
@@ -1050,6 +1059,34 @@ class AuthServiceIntegrationTest {
                 SELECT sucursal_id FROM dimension_tech.usuario_sucursal_asignaciones
                  WHERE usuario_id = ? AND revocado_en IS NULL
                 """, UUID.class, created.userId()));
+        assertEquals(employeeRole, jdbc.queryForObject("""
+                SELECT rol_id FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, UUID.class, created.userId()));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, Integer.class, created.userId()));
+
+        UUID newPosition = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'RECEPCION', true)", newPosition);
+        AuthService.LoginResult reauthenticated = auth.login("tecnico@dimension.test", "ClaveTecnicoNueva-2026");
+        AuthService.SessionUser positionSession = auth.authenticate(reauthenticated.accessToken());
+        AuthService.EmployeePositionChange positionChange = auth.changeEmployeePosition(
+                adminSession, created.userId(), newPosition, "Cambio autorizado por Administración");
+        assertTrue(positionChange.changed());
+        assertEquals(employeeRole, positionChange.previousRoleId());
+        assertEquals(newPosition, positionChange.newRoleId());
+        assertEquals(secondBranch, positionChange.branchId());
+        assertEquals(newPosition, jdbc.queryForObject("""
+                SELECT rol_id FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, UUID.class, created.userId()));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, Integer.class, created.userId()));
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(reauthenticated.accessToken()));
 
         AuthService.ResetCredential reset = auth.resetEmployeeCredential(adminSession, created.userId());
         assertNotNull(reset.temporaryCredential());
