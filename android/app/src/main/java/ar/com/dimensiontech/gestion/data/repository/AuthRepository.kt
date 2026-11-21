@@ -3,7 +3,9 @@ package ar.com.dimensiontech.gestion.data.repository
 import ar.com.dimensiontech.gestion.data.remote.AuthApi
 import ar.com.dimensiontech.gestion.data.remote.ChangePasswordRequest
 import ar.com.dimensiontech.gestion.data.remote.LoginRequest
+import ar.com.dimensiontech.gestion.data.remote.WorkContextResponse
 import android.content.Context
+import android.os.Build
 import java.io.IOException
 import com.google.gson.Gson
 import ar.com.dimensiontech.gestion.data.session.TokenStore
@@ -16,8 +18,15 @@ class AuthRepository(
 ) {
     private val appContext = context.applicationContext
     private val offlineStore = OfflineStore.get(appContext)
-    suspend fun login(email: String, password: String): Boolean {
-        val result = api.login(LoginRequest(email.trim(), password))
+    suspend fun login(email: String, password: String, pairingCode: String? = null): Boolean {
+        val result = api.login(LoginRequest(
+            email = email.trim(),
+            password = password,
+            deviceFingerprint = tokenStore.deviceFingerprint(),
+            deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(100),
+            devicePlatform = "ANDROID",
+            pairingCode = pairingCode?.trim()?.takeIf { it.isNotBlank() }
+        ))
         require(result.accessToken.isNotBlank()) { "El servidor no devolvió una sesión válida." }
         tokenStore.save(result.accessToken, email.trim().lowercase())
         return result.mustChangeCredential
@@ -32,6 +41,18 @@ class AuthRepository(
         } catch (error: IOException) {
             val cached = offlineStore.getSnapshot(scope, "session-permissions") ?: throw error
             Gson().fromJson(cached, Array<String>::class.java).toList()
+        }
+    }
+
+    suspend fun workContext(): WorkContextResponse {
+        val scope = OfflineStore.scopeKey(appContext)
+        return try {
+            api.workContext().also { context ->
+                offlineStore.putSnapshot(scope, "session-work-context", Gson().toJson(context))
+            }
+        } catch (error: IOException) {
+            val cached = offlineStore.getSnapshot(scope, "session-work-context") ?: throw error
+            Gson().fromJson(cached, WorkContextResponse::class.java)
         }
     }
 
