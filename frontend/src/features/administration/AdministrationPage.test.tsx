@@ -44,7 +44,7 @@ describe("administración central", () => {
     expect(screen.getByText("Taller técnico")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Dispositivos" }));
-    expect(await screen.findByText(/Todavía no hay dispositivos registrados/)).toBeInTheDocument();
+    expect(await screen.findByText(/Todavía no hay dispositivos vinculados/)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 });
