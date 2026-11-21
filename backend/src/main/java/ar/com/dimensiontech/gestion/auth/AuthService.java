@@ -632,6 +632,11 @@ public class AuthService {
         Instant now = Instant.now();
         jdbc.update("UPDATE dimension_tech.usuarios SET estado = 'INACTIVO' WHERE id = ?", targetUserId);
         jdbc.update("""
+                UPDATE dimension_tech.dispositivos_acceso
+                   SET revocado_en = ?
+                 WHERE usuario_id = ? AND revocado_en IS NULL
+                """, timestamp(now), targetUserId);
+        jdbc.update("""
                 UPDATE dimension_tech.sesiones
                    SET revocada_en = ?, motivo_revocacion = 'CUENTA_DESACTIVADA'
                  WHERE usuario_id = ? AND revocada_en IS NULL
