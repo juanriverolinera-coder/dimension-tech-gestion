@@ -132,3 +132,14 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .pairing-code span,.pairing-code small{color:var(--dt-muted);font-size:11px}
 .pairing-code strong{font-size:24px;letter-spacing:.14em;color:var(--dt-navy);font-variant-numeric:tabular-nums}
 @media(max-width:760px){.pairing-controls{grid-template-columns:1fr}.pairing-controls button{width:100%}}
+
+
+.branch-indicators{grid-column:1/-1}
+.indicator-list{display:grid;gap:0}
+.indicator-row{display:grid;grid-template-columns:minmax(150px,.7fr) minmax(0,2fr);gap:16px;padding:14px 0;border-bottom:1px solid #edf1f6}
+.indicator-row:last-child{border-bottom:0}
+.indicator-row>strong{font-size:13px;color:var(--dt-ink)}
+.indicator-row>div{display:flex;flex-wrap:wrap;gap:8px 16px}
+.indicator-row span{color:var(--dt-muted);font-size:11px}
+.indicator-row b{margin-left:4px;color:var(--dt-ink);font-variant-numeric:tabular-nums}
+@media(max-width:700px){.indicator-row{grid-template-columns:1fr;gap:8px}}
