@@ -59,7 +59,7 @@ public class AdministrationController {
                        count(DISTINCT d.id) FILTER (WHERE d.revocado_en IS NULL) AS dispositivos
                   FROM dimension_tech.sucursales b
                   LEFT JOIN dimension_tech.usuario_sucursal_asignaciones a ON a.sucursal_id = b.id
-                  LEFT JOIN dimension_tech.dispositivos_acceso d ON d.sucursal_id = b.id
+                  LEFT JOIN dimension_tech.dispositivos_terminales d ON d.sucursal_id = b.id
                  GROUP BY b.id
                  ORDER BY b.nombre
                 """, (rs, row) -> new BranchItem(
@@ -234,19 +234,26 @@ public class AdministrationController {
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         administrator(authorization);
         return jdbc.query("""
-                SELECT d.id, d.nombre, d.plataforma, d.confianza, d.usuario_id,
-                       p.nombres || ' ' || p.apellidos AS empleado_nombre,
+                SELECT d.id, d.nombre, d.plataforma, d.confianza, last_user.user_id,
+                       COALESCE(last_user.empleado_nombre, 'Sin usuario reciente') AS empleado_nombre,
                        d.sucursal_id, b.nombre AS sucursal_nombre, d.puesto_codigo,
                        d.ultimo_acceso_en, d.revocado_en
-                  FROM dimension_tech.dispositivos_acceso d
-                  JOIN dimension_tech.usuarios u ON u.id = d.usuario_id
-                  LEFT JOIN dimension_tech.empleados e ON e.id = u.empleado_id
-                  LEFT JOIN dimension_tech.personas p ON p.id = e.persona_id
+                  FROM dimension_tech.dispositivos_terminales d
                   LEFT JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
+                  LEFT JOIN LATERAL (
+                    SELECT u.id AS user_id, p.nombres || ' ' || p.apellidos AS empleado_nombre
+                      FROM dimension_tech.dispositivos_acceso da
+                      JOIN dimension_tech.usuarios u ON u.id = da.usuario_id
+                      LEFT JOIN dimension_tech.empleados e ON e.id = u.empleado_id
+                      LEFT JOIN dimension_tech.personas p ON p.id = e.persona_id
+                     WHERE da.terminal_id = d.id AND da.revocado_en IS NULL
+                     ORDER BY da.ultimo_acceso_en DESC NULLS LAST
+                     LIMIT 1
+                  ) last_user ON true
                  ORDER BY d.revocado_en NULLS FIRST, d.nombre
                 """, (rs, row) -> new DeviceItem(
                     rs.getObject("id", UUID.class), rs.getString("nombre"), rs.getString("plataforma"),
-                    rs.getString("confianza"), rs.getObject("usuario_id", UUID.class),
+                    rs.getString("confianza"), rs.getObject("user_id", UUID.class),
                     rs.getString("empleado_nombre"), rs.getObject("sucursal_id", UUID.class),
                     rs.getString("sucursal_nombre"), rs.getString("puesto_codigo"),
                     rs.getTimestamp("ultimo_acceso_en") == null ? null
@@ -302,28 +309,22 @@ public class AdministrationController {
                 "CAJA_VENTAS", "TESORERIA").contains(workstation)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Puesto físico no válido");
         }
-        List<DeviceOwner> owners = jdbc.query("""
-                SELECT d.usuario_id, a.sucursal_id, r.codigo AS puesto_codigo
-                  FROM dimension_tech.dispositivos_acceso d
-                  JOIN dimension_tech.usuarios u ON u.id = d.usuario_id AND upper(u.estado) = 'ACTIVO'
-                  JOIN dimension_tech.usuario_sucursal_asignaciones a
-                    ON a.usuario_id = d.usuario_id AND a.revocado_en IS NULL
-                  JOIN dimension_tech.usuario_roles ur
-                    ON ur.usuario_id = d.usuario_id AND ur.es_puesto = true AND ur.revocado_en IS NULL
-                  JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
-                  JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
-                 WHERE d.id = ? AND d.revocado_en IS NULL
-                   AND a.sucursal_id = ? AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
-                 FOR UPDATE OF d, a, ur
-                """, (rs, row) -> new DeviceOwner(
-                    rs.getObject("usuario_id", UUID.class), rs.getObject("sucursal_id", UUID.class),
-                    rs.getString("puesto_codigo")), deviceId, request.branchId());
-        if (owners.size() != 1 || !roleMatches(workstation, owners.get(0).roleCode())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El equipo solo puede asignarse a la sucursal y al puesto del empleado propietario");
+        Integer activeBranch = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.sucursales
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                """, Integer.class, request.branchId());
+        if (activeBranch == null || activeBranch == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La sucursal debe estar habilitada");
+        }
+        List<UUID> terminals = jdbc.query("""
+                SELECT id FROM dimension_tech.dispositivos_terminales
+                 WHERE id = ? AND revocado_en IS NULL FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), deviceId);
+        if (terminals.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Dispositivo inexistente o revocado");
         }
         jdbc.update("""
-                UPDATE dimension_tech.dispositivos_acceso
+                UPDATE dimension_tech.dispositivos_terminales
                    SET sucursal_id = ?, puesto_codigo = ?, asignado_por = ?, asignado_en = now()
                  WHERE id = ? AND revocado_en IS NULL
                 """, request.branchId(), workstation, actor.userId(), deviceId);
@@ -397,5 +398,5 @@ public class AdministrationController {
                                        Integer expiresMinutes) {}
     public record DevicePairingCreated(String code, UUID branchId, String workstationCode, Instant expiresAt) {}
     public record DeviceAssignment(UUID deviceId, UUID branchId, String workstationCode) {}
-    private record DeviceOwner(UUID userId, UUID branchId, String roleCode) {}
+
 }
