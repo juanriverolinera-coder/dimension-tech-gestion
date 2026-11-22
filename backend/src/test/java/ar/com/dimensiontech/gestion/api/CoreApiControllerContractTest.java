@@ -436,6 +436,38 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void inventoryQuarantineWriteOffRequiresAnAuditedReason() throws Exception {
+        UUID returnId = UUID.fromString("90000000-0000-4000-8000-000000000036");
+        UUID productId = UUID.fromString("90000000-0000-4000-8000-000000000037");
+        UUID warehouseId = UUID.fromString("90000000-0000-4000-8000-000000000038");
+        UUID movementId = UUID.fromString("90000000-0000-4000-8000-000000000039");
+        when(inventory.writeOffQuarantine(eq(actor), eq(returnId), any()))
+                .thenReturn(new InventoryService.QuarantineWriteOffResult(returnId, productId,
+                        warehouseId, new java.math.BigDecimal("1.0000"), movementId,
+                        java.time.Instant.parse("2026-11-22T12:00:00Z")));
+        mvc.perform(post("/api/v1/inventory/quarantine/" + returnId + "/write-off")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"reason":"Placa irrecuperable; se autoriza su baja definitiva."}
+                        """))
+                .andExpect(status().isOk());
+        verify(inventory).writeOffQuarantine(eq(actor), eq(returnId), any());
+    }
+
+    @Test
+    void inventoryQuarantineWriteOffRejectsBlankReason() throws Exception {
+        mvc.perform(post("/api/v1/inventory/quarantine/90000000-0000-4000-8000-000000000036/write-off")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"reason":"  "}
+                        """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(inventory);
+    }
+
+    @Test
     void inventoryQuarantineEvaluationRequiresTechnicalObservations() throws Exception {
         UUID returnId = UUID.fromString("90000000-0000-4000-8000-000000000035");
         when(inventory.evaluateQuarantine(eq(actor), eq(returnId), any()))
