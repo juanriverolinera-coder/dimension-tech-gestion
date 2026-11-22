@@ -52,7 +52,8 @@ import org.springframework.web.server.ResponseStatusException;
         ar.com.dimensiontech.gestion.cash.CashController.class,
         ar.com.dimensiontech.gestion.sales.SalesController.class,
         ar.com.dimensiontech.gestion.budgets.BudgetController.class,
-        ar.com.dimensiontech.gestion.budgets.TariffController.class
+        ar.com.dimensiontech.gestion.budgets.TariffController.class,
+        ar.com.dimensiontech.gestion.treasury.TreasuryController.class
 })
 class CoreApiControllerContractTest {
 
@@ -504,6 +505,20 @@ class CoreApiControllerContractTest {
                 .andExpect(status().isOk());
 
         verify(cash).catalog(eq(actor), eq(branchId));
+    }
+
+
+
+    @Test
+    void reconciliationCandidateLookupMapsBothResourceIdentifiers() throws Exception {
+        UUID reconciliationId = UUID.fromString("71000000-0000-4000-8000-000000000010");
+        UUID detailId = UUID.fromString("71000000-0000-4000-8000-000000000011");
+        mvc.perform(get("/api/v1/treasury/reconciliations/" + reconciliationId
+                + "/details/" + detailId + "/candidates")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+
+        verify(reconciliations).candidates(eq(actor), eq(reconciliationId), eq(detailId));
     }
 
 
