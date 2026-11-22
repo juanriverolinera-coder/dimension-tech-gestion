@@ -10,6 +10,8 @@ type Account = { id: string; branchId: string; code: string; name: string; type:
 type ReconciliationView = { id: string; state: string; difference: number; matchedCount: number; unmatchedCount: number; lines: { id: string; movementId: string | null; date: string; description: string | null; amount: number; direction: string; state: string }[] };
 type MovementCandidate = { id: string; reference: string | null; date: string; amount: number; direction: string; type: string };
 type Payable = { invoiceId: string; type: string; number: string; dueDate: string; currency: string; total: number; paid: number; balance: number };
+type ReturnableLine = { receiptId: string; receiptNumber: string; receivedAt: string; purchaseOrderId: string; branchId: string; receiptDetailId: string; sku: string; productName: string; rejectedQuantity: number; returnedQuantity: number; remainingQuantity: number };
+type SupplierReturn = { id: string; number: string; state: string; reason: string; dispatchNote: string | null; supplierReference: string | null; receiptId: string; lines: { id: string; receiptDetailId: string; quantity: number; sku: string; productName: string }[] };
 const amount = (n: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(n);
 
 export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -19,6 +21,8 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const branchId = selectedBranchId || branches.data?.[0]?.id || "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) && permissions.includes("compras.aprobar") });
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: () => apiRequest<Supplier[]>("/suppliers") });
+  const returnableLines = useQuery({ queryKey: ["supplier-returnable-lines", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<ReturnableLine[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/returnable-receipt-lines`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
+  const supplierReturns = useQuery({ queryKey: ["supplier-returns", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierReturn[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/returns`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
   const accounts = useQuery({ queryKey: ["treasury-accounts", branchId], queryFn: () => apiRequest<Account[]>(`/treasury/accounts?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) });
   const [supplierId, setSupplierId] = useState("");
   const [productId, setProductId] = useState("");
@@ -35,6 +39,12 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const [supplierPersonId, setSupplierPersonId] = useState("");
   const [supplierOrgId, setSupplierOrgId] = useState("");
   const [supplierCode, setSupplierCode] = useState("");
+  const [returnLineId, setReturnLineId] = useState("");
+  const [returnQuantity, setReturnQuantity] = useState("1");
+  const [returnReason, setReturnReason] = useState("");
+  const [supplierReturnId, setSupplierReturnId] = useState("");
+  const [returnDispatchNote, setReturnDispatchNote] = useState("");
+  const [returnSupplierReference, setReturnSupplierReference] = useState("");
   const [invoiceType, setInvoiceType] = useState("FACTURA");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceNet, setInvoiceNet] = useState("");
@@ -111,6 +121,35 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
       personId: supplierPersonId || null, organizationId: supplierOrgId || null, code: supplierCode, paymentTerms: "CONTADO", paymentDays: 0, preferredCurrency: "ARS", notes: null
     }) }), "Proveedor registrado.");
     if (result) await suppliers.refetch();
+  }
+  async function createSupplierReturn(e: FormEvent) {
+    e.preventDefault();
+    const selected = returnableLines.data?.find(line => line.receiptDetailId === returnLineId);
+    if (!selected || !activeSupplier) return;
+    const result = await run(() => apiRequest<SupplierReturn>(`/suppliers/${activeSupplier}/returns`, { method: "POST", body: JSON.stringify({
+      receiptId: selected.receiptId, reason: returnReason.trim(), idempotencyKey: crypto.randomUUID(),
+      lines: [{ receiptDetailId: selected.receiptDetailId, quantity: Number(returnQuantity), reason: returnReason.trim() }]
+    }) }), "Devolución preparada. Todavía no se descontó stock vendible porque las unidades fueron rechazadas al recibir.");
+    if (result) {
+      setSupplierReturnId(result.id);
+      setReturnReason("");
+      await returnableLines.refetch();
+      await supplierReturns.refetch();
+    }
+  }
+  async function dispatchSupplierReturn(e: FormEvent) {
+    e.preventDefault(); if (!supplierReturnId) return;
+    const result = await run(() => apiRequest<SupplierReturn>(`/suppliers/returns/${supplierReturnId}/dispatch`, {
+      method: "POST", body: JSON.stringify({ dispatchNote: returnDispatchNote.trim() })
+    }), "Despacho al proveedor registrado.");
+    if (result) { setReturnDispatchNote(""); await supplierReturns.refetch(); }
+  }
+  async function confirmSupplierReturn(e: FormEvent) {
+    e.preventDefault(); if (!supplierReturnId) return;
+    const result = await run(() => apiRequest<SupplierReturn>(`/suppliers/returns/${supplierReturnId}/confirm`, {
+      method: "POST", body: JSON.stringify({ supplierReference: returnSupplierReference.trim() })
+    }), "Devolución confirmada por el proveedor.");
+    if (result) { setReturnSupplierReference(""); await supplierReturns.refetch(); }
   }
   async function createInvoice(e: FormEvent) {
     e.preventDefault(); if (!activeSupplier) return;
@@ -221,7 +260,28 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
     {section === "suppliers" && <>
       <div className="data-panel"><h2>Proveedores</h2>{suppliers.data?.map(s=><div className="supplier-row" key={s.id}><div><strong>{s.name}</strong><small>{s.code} · {s.state} · {s.id}</small></div><button className="button-secondary" onClick={()=>{setSupplierId(s.id);void loadAccount(s.id);}}>Ver cuenta</button></div>)}</div>
       {permissions.includes("compras.crear") && <div className="data-panel"><h2>Alta de proveedor</h2><p className="muted">Vinculá un contacto o una organización previamente registrada.</p><form className="customer-form" onSubmit={createSupplier}><div className="form-grid"><div><label>ID de persona (opcional)</label><input value={supplierPersonId} onChange={e=>setSupplierPersonId(e.target.value)}/></div><div><label>ID de organización (opcional)</label><input value={supplierOrgId} onChange={e=>setSupplierOrgId(e.target.value)}/></div><div><label>Código</label><input required value={supplierCode} onChange={e=>setSupplierCode(e.target.value)}/></div></div><button disabled={busy || (!supplierPersonId && !supplierOrgId) || !supplierCode}>Registrar proveedor</button></form></div>}
-      <div className="data-panel"><h2>Facturas y cuentas por pagar</h2><button className="button-secondary" onClick={()=>void loadAccount(activeSupplier)} disabled={!activeSupplier}>Consultar saldo del proveedor</button>
+      {permissions.includes("compras.ver") && <div className="data-panel"><h2>Devoluciones a proveedores</h2>
+        <p className="muted">Solo se ofrecen unidades rechazadas en una recepción confirmada y todavía no devueltas. Estas unidades nunca ingresaron al stock vendible.</p>
+        {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={createSupplierReturn}>
+          <h3>Preparar devolución</h3>
+          <div className="form-grid">
+            <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setReturnLineId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
+            <div><label>Renglón rechazado de recepción</label><select value={returnLineId} onChange={e=>setReturnLineId(e.target.value)}><option value="">Seleccionar unidad rechazada</option>{returnableLines.data?.map(line=><option key={line.receiptDetailId} value={line.receiptDetailId}>{line.receiptNumber} · {line.sku} · {line.productName} · Disponible {line.remainingQuantity}</option>)}</select></div>
+            <div><label>Cantidad a devolver</label><input type="number" min="0.0001" step="0.0001" value={returnQuantity} onChange={e=>setReturnQuantity(e.target.value)}/></div>
+            <div><label>Motivo</label><input value={returnReason} onChange={e=>setReturnReason(e.target.value)} placeholder="Ej.: producto dañado al recibir"/></div>
+          </div>
+          <button disabled={busy || !activeSupplier || !returnLineId || Number(returnQuantity)<=0 || !returnReason.trim()}>Preparar devolución</button>
+        </form>}
+        {supplierReturns.data?.map(item=><div className="supplier-row" key={item.id}>
+          <div><strong>{item.number} · {item.state}</strong><small>{item.reason} · {item.lines.map(line=>`${line.sku} × ${line.quantity}`).join(", ")}</small></div>
+          <button className="button-secondary" onClick={()=>setSupplierReturnId(item.id)}>Gestionar</button>
+        </div>)}
+        {supplierReturnId && <div className="payment-actions"><p>Devolución seleccionada: <code>{supplierReturnId}</code></p>
+          {permissions.includes("compras.aprobar") && <><form onSubmit={dispatchSupplierReturn}><label>Remito de salida / transporte</label><input value={returnDispatchNote} onChange={e=>setReturnDispatchNote(e.target.value)} placeholder="Número de remito o constancia de despacho"/><button disabled={busy || !returnDispatchNote.trim()}>Registrar despacho</button></form>
+          <form onSubmit={confirmSupplierReturn}><label>Constancia o referencia de recepción del proveedor</label><input value={returnSupplierReference} onChange={e=>setReturnSupplierReference(e.target.value)} placeholder="Acuse, nota de crédito o constancia"/><button disabled={busy || !returnSupplierReference.trim()}>Confirmar recepción del proveedor</button></form></>}
+        </div>}
+      </div>}
+            <div className="data-panel"><h2>Facturas y cuentas por pagar</h2><button className="button-secondary" onClick={()=>void loadAccount(activeSupplier)} disabled={!activeSupplier}>Consultar saldo del proveedor</button>
         {payables.map(p=><div className="supplier-row" key={p.invoiceId}><div><strong>{p.type} {p.number}</strong><small>Vence: {p.dueDate || "Sin vencimiento"} · Pagado {amount(p.paid,p.currency)} · Saldo {amount(p.balance,p.currency)}</small></div><button className="button-secondary" onClick={()=>setPayInvoiceId(p.invoiceId)}>Seleccionar factura</button></div>)}
         {permissions.includes("compras.crear") && <form className="customer-form" onSubmit={createInvoice}><h3>Registrar factura del proveedor</h3><div className="form-grid"><div><label>Tipo</label><select value={invoiceType} onChange={e=>setInvoiceType(e.target.value)}><option value="FACTURA">Factura</option><option value="TICKET">Ticket</option><option value="NOTA_CREDITO">Nota de crédito</option></select></div><div><label>Número</label><input value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)}/></div><div><label>Neto</label><input type="number" min="0" step="0.01" value={invoiceNet} onChange={e=>setInvoiceNet(e.target.value)}/></div><div><label>Impuestos</label><input type="number" min="0" step="0.01" value={invoiceTax} onChange={e=>setInvoiceTax(e.target.value)}/></div><div><label>Total</label><input type="number" min="0.01" step="0.01" value={invoiceTotal} onChange={e=>setInvoiceTotal(e.target.value)}/></div><div><label>Vencimiento</label><input type="date" value={invoiceDue} onChange={e=>setInvoiceDue(e.target.value)}/></div></div><button disabled={busy || !activeSupplier || Number(invoiceTotal)<=0}>Guardar factura</button></form>}
         <form className="customer-form" onSubmit={requestPayment}><h3>Solicitar pago</h3><div className="form-grid"><div><label>Importe</label><input type="number" min="0.01" step="0.01" value={payAmount} onChange={e=>setPayAmount(e.target.value)}/></div><div><label>Fecha programada</label><input type="date" value={payDate} onChange={e=>setPayDate(e.target.value)}/></div></div><button disabled={busy || !activeSupplier || Number(payAmount)<=0}>Crear solicitud</button></form>
