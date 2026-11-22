@@ -185,6 +185,151 @@ public class SupplierService {
         return getInvoiceInternal(invoiceId);
     }
 
+    @Transactional
+    public SupplierCreditNote createSupplierCreditNote(SessionUser actor, UUID supplierId, UUID returnId,
+                                                        CreateSupplierCreditNote command) {
+        if (command == null || command.invoiceId() == null || command.issueDate() == null
+                || blank(command.number()) || command.number().trim().length() > 32
+                || command.pointOfSale() != null && (command.pointOfSale() < 0 || command.pointOfSale() > 99999)
+                || command.amount() == null || command.amount().signum() <= 0
+                || command.amount().scale() > 2 || blank(command.currency())
+                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128) {
+            throw bad("Factura, fecha, número, importe, moneda y clave idempotente son obligatorios");
+        }
+        String key = command.idempotencyKey().trim();
+        String noteCurrency = currency(command.currency());
+        String payload = supplierId + "|" + returnId + "|" + command.invoiceId() + "|"
+                + command.issueDate() + "|" + command.number().trim() + "|"
+                + command.pointOfSale() + "|" + noteCurrency + "|" + command.amount().toPlainString()
+                + "|" + command.fileId();
+        String payloadHash = hash(payload);
+        lockKey(key);
+        List<SupplierCreditNote> replay = supplierCreditNoteByKey(key);
+        if (!replay.isEmpty()) {
+            SupplierCreditNote prior = replay.get(0);
+            if (!prior.supplierId().equals(supplierId) || !prior.supplierReturnId().equals(returnId)
+                    || !prior.invoiceId().equals(command.invoiceId()) || !prior.payloadHash().equals(payloadHash)) {
+                throw conflict("La clave idempotente ya fue utilizada con otros datos");
+            }
+            return prior;
+        }
+        SupplierReturnCreditScope returned = jdbc.query("""
+                SELECT d.proveedor_id, d.estado, oc.sucursal_id
+                  FROM dimension_tech.proveedor_devoluciones d
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = d.orden_compra_id
+                 WHERE d.id = ? FOR UPDATE OF d
+                """, (rs,n) -> new SupplierReturnCreditScope(rs.getObject(1, UUID.class),
+                rs.getString(2), rs.getObject(3, UUID.class)), returnId).stream().findFirst()
+                .orElseThrow(() -> notFound("Devolución al proveedor no encontrada"));
+        if (!supplierId.equals(returned.supplierId())) throw conflict("La devolución pertenece a otro proveedor");
+        if (!"CONFIRMADA".equals(returned.state())) {
+            throw conflict("La nota de crédito solo puede registrarse cuando el proveedor confirmó la devolución");
+        }
+        auth.requirePermission(actor, "compras.aprobar", returned.branchId());
+        auth.requireAdministrator(actor);
+        InvoiceScope invoice = loadInvoiceForUpdate(command.invoiceId());
+        if (!supplierId.equals(invoice.supplierId()) || !"VALIDADA".equals(invoice.validationState())
+                || !noteCurrency.equalsIgnoreCase(invoice.currency())) {
+            throw conflict("La factura debe estar validada y corresponder al mismo proveedor y moneda");
+        }
+        UUID id = UUID.randomUUID();
+        try {
+            jdbc.update("""
+                INSERT INTO dimension_tech.proveedor_notas_credito
+                    (id, proveedor_id, proveedor_devolucion_id, proveedor_factura_id,
+                     tipo_comprobante, punto_venta, numero_comprobante, fecha_emision,
+                     moneda, importe_total, archivo_id, estado, idempotencia, payload_hash,
+                     creado_por, creado_en)
+                VALUES (?, ?, ?, ?, 'NOTA_CREDITO', ?, ?, ?, ?, ?, ?, 'PENDIENTE', ?, ?, ?, now())
+                """, id, supplierId, returnId, command.invoiceId(), command.pointOfSale(),
+                command.number().trim(), command.issueDate(), noteCurrency, command.amount(),
+                command.fileId(), key, payloadHash, actor.userId());
+        } catch (DuplicateKeyException ex) {
+            throw conflict("La nota de crédito ya fue registrada para este proveedor");
+        }
+        audit(actor, "NOTA_CREDITO_PROVEEDOR_CREADA", "proveedor_notas_credito", id);
+        return supplierCreditNoteInternal(id);
+    }
+
+    @Transactional
+    public SupplierCreditNote validateSupplierCreditNote(SessionUser actor, UUID creditNoteId) {
+        SupplierCreditNoteScope note = jdbc.query("""
+                SELECT n.proveedor_id, n.proveedor_devolucion_id, n.proveedor_factura_id,
+                       n.fecha_emision, n.moneda, n.importe_total, n.estado,
+                       f.total, f.estado_validacion
+                  FROM dimension_tech.proveedor_notas_credito n
+                  JOIN dimension_tech.proveedor_facturas f ON f.id = n.proveedor_factura_id
+                 WHERE n.id = ? FOR UPDATE OF n, f
+                """, (rs,n) -> new SupplierCreditNoteScope(rs.getObject("proveedor_id", UUID.class),
+                rs.getObject("proveedor_devolucion_id", UUID.class),
+                rs.getObject("proveedor_factura_id", UUID.class), rs.getDate("fecha_emision").toLocalDate(),
+                rs.getString("moneda").trim(), rs.getBigDecimal("importe_total"), rs.getString("estado"),
+                rs.getBigDecimal("total"), rs.getString("estado_validacion")), creditNoteId)
+                .stream().findFirst().orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        auth.requirePermission(actor, "compras.aprobar", null);
+        auth.requireAdministrator(actor);
+        if (!"PENDIENTE".equals(note.state()) || !"VALIDADA".equals(note.invoiceValidationState())) {
+            throw conflict("La nota debe estar pendiente y su factura asociada validada");
+        }
+        String returnState = jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.proveedor_devoluciones WHERE id = ? FOR UPDATE",
+                String.class, note.supplierReturnId());
+        if (!"CONFIRMADA".equals(returnState)) {
+            throw conflict("La devolución todavía no está confirmada por el proveedor");
+        }
+        BigDecimal paid = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                         ELSE -original.importe_aplicado END), 0)
+                  FROM dimension_tech.proveedor_pagos_aplicaciones a
+                  LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones original
+                    ON original.id = a.reversa_de_id
+                 WHERE a.proveedor_factura_id = ?
+                """, BigDecimal.class, note.invoiceId());
+        BigDecimal credited = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(importe_total), 0)
+                  FROM dimension_tech.proveedor_notas_credito
+                 WHERE proveedor_factura_id = ? AND estado = 'VALIDADA'
+                """, BigDecimal.class, note.invoiceId());
+        BigDecimal available = note.invoiceTotal().subtract(paid).subtract(credited).max(BigDecimal.ZERO);
+        if (note.amount().compareTo(available) > 0) {
+            throw conflict("El importe de la nota supera el saldo pendiente de la factura");
+        }
+        UUID debtDocumentId = jdbc.query("""
+                SELECT id FROM dimension_tech.documentos_cuenta_corriente
+                 WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+                 FOR UPDATE
+                """, (rs,n) -> rs.getObject(1, UUID.class), note.invoiceId()).stream().findFirst()
+                .orElseThrow(() -> conflict("La factura no tiene documento de deuda en cuenta corriente"));
+        UUID creditDocumentId = UUID.randomUUID();
+        String creditDocumentNumber = "NCP-" + creditNoteId.toString().replace("-", "").substring(0, 28);
+        jdbc.update("""
+                INSERT INTO dimension_tech.documentos_cuenta_corriente
+                    (id, tipo, proveedor_id, numero_documento, creado_por,
+                     documento_relacionado_id, fecha_emision, importe_original,
+                     moneda, estado, creado_en)
+                VALUES (?, 'credito_proveedor', ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now())
+                """, creditDocumentId, note.supplierId(), creditDocumentNumber, actor.userId(),
+                debtDocumentId, note.issueDate(), note.amount(), note.currency());
+        jdbc.update("""
+                UPDATE dimension_tech.proveedor_notas_credito
+                   SET estado = 'VALIDADA', documento_cc_id = ?, validado_por = ?, validado_en = now()
+                 WHERE id = ? AND estado = 'PENDIENTE'
+                """, creditDocumentId, actor.userId(), creditNoteId);
+        audit(actor, "NOTA_CREDITO_PROVEEDOR_VALIDADA", "proveedor_notas_credito", creditNoteId);
+        return supplierCreditNoteInternal(creditNoteId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SupplierCreditNote> supplierCreditNotes(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.proveedor_notas_credito
+                 WHERE proveedor_id = ? ORDER BY creado_en DESC, id
+                """, (rs,n) -> rs.getObject(1, UUID.class), supplierId).stream()
+                .map(this::supplierCreditNoteInternal).toList();
+    }
+
     @Transactional(readOnly = true)
     public List<Invoice> invoices(SessionUser actor, UUID supplierId) {
         auth.requirePermission(actor, "compras.ver", null);
@@ -205,24 +350,32 @@ public class SupplierService {
         return jdbc.query("""
             SELECT f.id AS invoice_id, f.tipo_comprobante, f.numero_comprobante,
                    f.fecha_emision, f.fecha_vencimiento, f.moneda, f.total,
-                   COALESCE(SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
-                                     ELSE -orig.importe_aplicado END), 0) AS paid
+                   COALESCE((
+                       SELECT SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                       ELSE -original.importe_aplicado END)
+                         FROM dimension_tech.proveedor_pagos_aplicaciones a
+                         LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones original
+                           ON original.id = a.reversa_de_id
+                        WHERE a.proveedor_factura_id = f.id
+                   ), 0) AS paid,
+                   COALESCE((
+                       SELECT SUM(n.importe_total)
+                         FROM dimension_tech.proveedor_notas_credito n
+                        WHERE n.proveedor_factura_id = f.id AND n.estado = 'VALIDADA'
+                   ), 0) AS credited
               FROM dimension_tech.proveedor_facturas f
-              LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones a
-                ON a.proveedor_factura_id = f.id
-              LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones orig
-                ON orig.id = a.reversa_de_id
              WHERE f.proveedor_id = ? AND f.estado_validacion = 'VALIDADA'
-             GROUP BY f.id
              ORDER BY f.fecha_vencimiento NULLS LAST, f.fecha_emision
             """, (rs,n) -> {
                 BigDecimal total = rs.getBigDecimal("total");
                 BigDecimal paid = rs.getBigDecimal("paid");
+                BigDecimal credited = rs.getBigDecimal("credited");
                 return new PayableBalance(rs.getObject("invoice_id", UUID.class),
                     rs.getString("tipo_comprobante"), rs.getString("numero_comprobante"),
                     rs.getDate("fecha_emision").toLocalDate(),
                     rs.getDate("fecha_vencimiento") == null ? null : rs.getDate("fecha_vencimiento").toLocalDate(),
-                    rs.getString("moneda").trim(), total, paid, total.subtract(paid).max(BigDecimal.ZERO));
+                    rs.getString("moneda").trim(), total, paid, credited,
+                    total.subtract(paid).subtract(credited).max(BigDecimal.ZERO));
             }, supplierId);
     }
 
@@ -923,6 +1076,27 @@ public class SupplierService {
                 .orElseThrow(() -> notFound("Proveedor no encontrado"));
     }
 
+    private List<SupplierCreditNote> supplierCreditNoteByKey(String key) {
+        return jdbc.query("SELECT id FROM dimension_tech.proveedor_notas_credito WHERE idempotencia = ?",
+                (rs,n) -> supplierCreditNoteInternal(rs.getObject(1, UUID.class)), key);
+    }
+
+    private SupplierCreditNote supplierCreditNoteInternal(UUID id) {
+        return jdbc.query("""
+                SELECT id, proveedor_id, proveedor_devolucion_id, proveedor_factura_id,
+                       tipo_comprobante, punto_venta, numero_comprobante, fecha_emision,
+                       moneda, importe_total, estado, documento_cc_id, payload_hash
+                  FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> new SupplierCreditNote(rs.getObject("id", UUID.class),
+                rs.getObject("proveedor_id", UUID.class), rs.getObject("proveedor_devolucion_id", UUID.class),
+                rs.getObject("proveedor_factura_id", UUID.class), rs.getString("tipo_comprobante"),
+                optionalInt(rs, "punto_venta"), rs.getString("numero_comprobante"),
+                rs.getDate("fecha_emision").toLocalDate(), rs.getString("moneda").trim(),
+                rs.getBigDecimal("importe_total"), rs.getString("estado"),
+                rs.getObject("documento_cc_id", UUID.class), rs.getString("payload_hash")), id)
+                .stream().findFirst().orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+    }
+
     private Invoice getInvoiceInternal(UUID id) {
         return jdbc.query("""
             SELECT id, proveedor_id, orden_compra_id, recepcion_id, tipo_comprobante,
@@ -1035,7 +1209,16 @@ public class SupplierService {
                           String currency, BigDecimal net, BigDecimal tax, BigDecimal total, String validationState) {}
     public record PayableBalance(UUID invoiceId, String type, String number, LocalDate issueDate,
                                  LocalDate dueDate, String currency, BigDecimal total,
-                                 BigDecimal paid, BigDecimal balance) {}
+                                 BigDecimal paid, BigDecimal credited, BigDecimal balance) {}
+    public record CreateSupplierCreditNote(UUID invoiceId, LocalDate issueDate, Integer pointOfSale,
+            String number, String currency, BigDecimal amount, UUID fileId, String idempotencyKey) {}
+    public record SupplierCreditNote(UUID id, UUID supplierId, UUID supplierReturnId, UUID invoiceId,
+            String type, Integer pointOfSale, String number, LocalDate issueDate, String currency,
+            BigDecimal amount, String state, UUID accountDocumentId, String payloadHash) {}
+    private record SupplierReturnCreditScope(UUID supplierId, String state, UUID branchId) {}
+    private record SupplierCreditNoteScope(UUID supplierId, UUID supplierReturnId, UUID invoiceId,
+            LocalDate issueDate, String currency, BigDecimal amount, String state,
+            BigDecimal invoiceTotal, String invoiceValidationState) {}
     public record CreatePayment(BigDecimal amount, String currency, LocalDate scheduledDate, String notes, String idempotencyKey) {}
     public record ConfirmPayment(UUID treasuryAccountId, String externalReference, String idempotencyKey) {}
     public record ReturnableReceiptLine(UUID receiptId, String receiptNumber, Instant receivedAt,
