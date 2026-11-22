@@ -712,7 +712,9 @@ public class AuthService {
         }
         UUID previousPositionId = current == null ? null : current.positionId();
         UUID previousRoleId = currentRoles.isEmpty() ? null : currentRoles.get(0).roleId();
-        if (newPositionId.equals(previousPositionId) && mapping.roleId().equals(previousRoleId)
+        if (!currentRoles.isEmpty()
+                && newPositionId.equals(previousPositionId)
+                && mapping.roleId().equals(previousRoleId)
                 && currentRoles.get(0).positionId() != null
                 && newPositionId.equals(currentRoles.get(0).positionId())) {
             return new EmployeePositionChange(targetUserId, previousPositionId, newPositionId,
