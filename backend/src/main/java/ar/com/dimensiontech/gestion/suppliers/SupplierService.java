@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.suppliers;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.inventory.InventoryService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -22,10 +23,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class SupplierService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
+    private final InventoryService inventory;
 
-    public SupplierService(JdbcTemplate jdbc, AuthService auth) {
+    public SupplierService(JdbcTemplate jdbc, AuthService auth, InventoryService inventory) {
         this.jdbc = jdbc;
         this.auth = auth;
+        this.inventory = inventory;
     }
 
     @Transactional
@@ -470,6 +473,105 @@ public class SupplierService {
     }
 
     @Transactional
+    public SupplierReturn createSupplierReturnFromQuarantine(SessionUser actor, UUID supplierId,
+                                                              CreateQuarantineSupplierReturn command) {
+        if (command == null || command.receiptId() == null || blank(command.reason())
+                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128
+                || command.inventoryReturnIds() == null || command.inventoryReturnIds().isEmpty()
+                || command.inventoryReturnIds().stream().anyMatch(java.util.Objects::isNull)
+                || command.inventoryReturnIds().stream().distinct().count() != command.inventoryReturnIds().size()) {
+            throw bad("Recepción, motivo, clave y unidades de cuarentena únicas son obligatorios");
+        }
+        String key = command.idempotencyKey().trim();
+        String payload = supplierId + "|" + command.receiptId() + "|" + command.reason().trim()
+                + "|" + command.inventoryReturnIds().stream().map(UUID::toString).sorted()
+                        .collect(java.util.stream.Collectors.joining("|"));
+        String payloadHash = hash(payload);
+        SupplierReturnScope scope = jdbc.query("""
+                SELECT oc.id, oc.sucursal_id, oc.proveedor_id, r.estado
+                  FROM dimension_tech.compras_recepciones r
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                 WHERE r.id = ?
+                 FOR UPDATE OF r, oc
+                """, (rs, row) -> new SupplierReturnScope(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getObject("proveedor_id", UUID.class),
+                rs.getString("estado")), command.receiptId()).stream().findFirst()
+                .orElseThrow(() -> notFound("Recepción de compra no encontrada"));
+        if (!supplierId.equals(scope.supplierId())) throw conflict("La recepción pertenece a otro proveedor");
+        if (!"CONFIRMADA".equalsIgnoreCase(scope.state())) {
+            throw conflict("Solo se pueden devolver unidades de una recepción confirmada");
+        }
+        auth.requirePermission(actor, "compras.recibir", scope.branchId());
+        lockKey(key);
+        List<SupplierReturn> replay = supplierReturnByKey(key);
+        if (!replay.isEmpty()) {
+            SupplierReturn prior = replay.get(0);
+            if (!prior.supplierId().equals(supplierId) || !prior.receiptId().equals(command.receiptId())
+                    || !prior.payloadHash().equals(payloadHash)) {
+                throw conflict("La clave idempotente ya fue utilizada con otros datos");
+            }
+            return prior;
+        }
+        List<SupplierQuarantineLine> lines = new java.util.ArrayList<>();
+        for (UUID inventoryReturnId : command.inventoryReturnIds()) {
+            SupplierQuarantineLine line = jdbc.query("""
+                    SELECT d.id, d.recepcion_compra_detalle_id, d.cantidad, d.estado,
+                           rd.recepcion_id, oc.proveedor_id, oc.sucursal_id
+                      FROM dimension_tech.inventario_devoluciones d
+                      JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                      JOIN dimension_tech.compras_recepciones_detalles rd
+                        ON rd.id = d.recepcion_compra_detalle_id
+                      JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
+                      JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                     WHERE d.id = ? AND d.tipo_devolucion = 'proveedor'
+                       AND upper(q.tipo) = 'CUARENTENA'
+                     FOR UPDATE OF d, rd
+                    """, (rs, row) -> new SupplierQuarantineLine(
+                    rs.getObject("id", UUID.class), rs.getObject("recepcion_compra_detalle_id", UUID.class),
+                    rs.getBigDecimal("cantidad"), rs.getString("estado"),
+                    rs.getObject("recepcion_id", UUID.class), rs.getObject("proveedor_id", UUID.class),
+                    rs.getObject("sucursal_id", UUID.class)), inventoryReturnId).stream().findFirst()
+                    .orElseThrow(() -> conflict("La unidad seleccionada no pertenece a una cuarentena de proveedor"));
+            if (!command.receiptId().equals(line.receiptId()) || !supplierId.equals(line.supplierId())
+                    || !scope.branchId().equals(line.branchId()) || !"evaluacion".equals(line.state())) {
+                throw conflict("Cada unidad debe estar evaluada y pertenecer al proveedor, recepción y sucursal seleccionados");
+            }
+            Integer linked = jdbc.queryForObject("""
+                    SELECT count(*)
+                      FROM dimension_tech.proveedor_devoluciones_detalles dd
+                      JOIN dimension_tech.proveedor_devoluciones d
+                        ON d.id = dd.proveedor_devolucion_id
+                     WHERE dd.inventario_devolucion_id = ? AND d.estado <> 'CANCELADA'
+                    """, Integer.class, inventoryReturnId);
+            if (linked != null && linked > 0) {
+                throw conflict("Una unidad en cuarentena ya está incluida en otra devolución a proveedor");
+            }
+            lines.add(line);
+        }
+        UUID id = UUID.randomUUID();
+        String number = "DP-" + id.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.proveedor_devoluciones
+                    (id, proveedor_id, orden_compra_id, recepcion_id, numero_devolucion,
+                     estado, motivo, idempotencia, payload_hash, creado_por, creado_en)
+                VALUES (?, ?, ?, ?, ?, 'PREPARADA', ?, ?, ?, ?, ?)
+                """, id, supplierId, scope.purchaseOrderId(), command.receiptId(), number,
+                command.reason().trim(), key, payloadHash, actor.userId(), Timestamp.from(now));
+        for (SupplierQuarantineLine line : lines) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.proveedor_devoluciones_detalles
+                        (id, proveedor_devolucion_id, recepcion_id, recepcion_detalle_id,
+                         inventario_devolucion_id, cantidad, motivo)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), id, command.receiptId(), line.receiptDetailId(),
+                    line.id(), line.quantity(), command.reason().trim());
+        }
+        audit(actor, "DEVOLUCION_PROVEEDOR_CUARENTENA_PREPARADA", "proveedor_devoluciones", id);
+        return supplierReturnInternal(id);
+    }
+
+    @Transactional
     public SupplierReturn markSupplierReturnSent(SessionUser actor, UUID returnId, String supplierDispatchNote) {
         if (blank(supplierDispatchNote) || supplierDispatchNote.trim().length() > 100) {
             throw bad("El remito de salida es obligatorio (máximo 100 caracteres)");
@@ -477,6 +579,7 @@ public class SupplierService {
         SupplierReturnScope scope = loadSupplierReturnScopeForUpdate(returnId);
         auth.requirePermission(actor, "compras.aprobar", scope.branchId());
         if (!"PREPARADA".equals(scope.state())) throw conflict("Solo se puede despachar una devolución preparada");
+        inventory.dispatchSupplierReturnStock(actor, returnId, supplierDispatchNote);
         Instant now = Instant.now();
         int updated = jdbc.update("""
                 UPDATE dimension_tech.proveedor_devoluciones
@@ -549,8 +652,8 @@ public class SupplierService {
                 rs.getString("payload_hash"), List.of()), id).stream().findFirst()
                 .orElseThrow(() -> notFound("Devolución a proveedor no encontrada"));
         List<SupplierReturnLine> lines = jdbc.query("""
-                SELECT dd.id, dd.recepcion_detalle_id, dd.cantidad, dd.motivo,
-                       p.sku, p.nombre
+                SELECT dd.id, dd.recepcion_detalle_id, dd.inventario_devolucion_id,
+                       dd.cantidad, dd.motivo, p.sku, p.nombre
                   FROM dimension_tech.proveedor_devoluciones_detalles dd
                   JOIN dimension_tech.compras_recepciones_detalles rd ON rd.id = dd.recepcion_detalle_id
                   JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
@@ -558,7 +661,8 @@ public class SupplierService {
                  WHERE dd.proveedor_devolucion_id = ?
                  ORDER BY dd.id
                 """, (rs, row) -> new SupplierReturnLine(rs.getObject("id", UUID.class),
-                rs.getObject("recepcion_detalle_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getObject("recepcion_detalle_id", UUID.class),
+                rs.getObject("inventario_devolucion_id", UUID.class), rs.getBigDecimal("cantidad"),
                 rs.getString("motivo"), rs.getString("sku"), rs.getString("nombre")), id);
         return new SupplierReturn(header.id(), header.supplierId(), header.purchaseOrderId(),
                 header.receiptId(), header.number(), header.state(), header.reason(), header.dispatchNote(),
@@ -886,8 +990,12 @@ public class SupplierService {
     public record SupplierReturnLineInput(UUID receiptDetailId, BigDecimal quantity, String reason) {}
     public record CreateSupplierReturn(UUID receiptId, String reason, String idempotencyKey,
                                         List<SupplierReturnLineInput> lines) {}
-    public record SupplierReturnLine(UUID id, UUID receiptDetailId, BigDecimal quantity,
-                                     String reason, String sku, String productName) {}
+    public record SupplierReturnLine(UUID id, UUID receiptDetailId, UUID inventoryReturnId,
+                                     BigDecimal quantity, String reason, String sku, String productName) {}
+    public record CreateQuarantineSupplierReturn(UUID receiptId, String reason, String idempotencyKey,
+                                                  List<UUID> inventoryReturnIds) {}
+    private record SupplierQuarantineLine(UUID id, UUID receiptDetailId, BigDecimal quantity,
+                                          String state, UUID receiptId, UUID supplierId, UUID branchId) {}
     public record SupplierReturn(UUID id, UUID supplierId, UUID purchaseOrderId, UUID receiptId,
                                  String number, String state, String reason, String dispatchNote,
                                  String supplierReference, Instant createdAt, String payloadHash,
