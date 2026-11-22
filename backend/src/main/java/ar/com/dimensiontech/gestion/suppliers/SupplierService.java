@@ -430,6 +430,16 @@ public class SupplierService {
                 rs.getString(5).trim(), rs.getObject(6, UUID.class), rs.getObject(7, UUID.class)), allocationId);
         if (rows.isEmpty()) throw notFound("Aplicación no encontrada");
         OriginalAllocation original = rows.get(0);
+
+        // Serialize reversals with new allocations on the same payment or invoice.
+        // applyPayment locks these two parent rows before calculating available balances.
+        PaymentScope payment = loadPaymentForUpdate(original.paymentId());
+        InvoiceScope invoice = loadInvoiceForUpdate(original.invoiceId());
+        if (!payment.supplierId().equals(invoice.supplierId())
+                || !payment.currency().equalsIgnoreCase(invoice.currency())
+                || !payment.currency().equalsIgnoreCase(original.currency())) {
+            throw conflict("La aplicación no coincide con el proveedor o moneda del pago y la factura");
+        }
         if (original.reversalOf() != null) throw conflict("No se puede revertir una reversa");
         Integer reversed = jdbc.queryForObject(
             "SELECT count(*) FROM dimension_tech.proveedor_pagos_aplicaciones WHERE reversa_de_id = ?",
