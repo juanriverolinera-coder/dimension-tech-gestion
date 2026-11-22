@@ -361,6 +361,7 @@ public class InventoryService {
                  WHERE oc.sucursal_id = ? AND upper(r.estado) = 'CONFIRMADA'
                    AND rd.cantidad_aceptada > 0
                  ORDER BY r.recibida_en DESC, r.numero_recepcion, p.nombre
+                 LIMIT 500
                 """, (rs, row) -> {
                     BigDecimal accepted = rs.getBigDecimal("cantidad_aceptada");
                     BigDecimal committed = rs.getBigDecimal("committed_quantity");
@@ -378,7 +379,8 @@ public class InventoryService {
     public QuarantineItem quarantineSupplierStock(SessionUser actor, SupplierQuarantineCommand command) {
         auth.requireAdministrator(actor);
         validateQuantity(command == null ? null : command.quantity());
-        if (command.receiptDetailId() == null || command.warehouseId() == null || blank(command.reason())) {
+        if (command.receiptDetailId() == null || command.warehouseId() == null || blank(command.reason())
+                || command.reason().trim().length() > 500) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Recepción de origen, depósito, cantidad y motivo son obligatorios");
         }
