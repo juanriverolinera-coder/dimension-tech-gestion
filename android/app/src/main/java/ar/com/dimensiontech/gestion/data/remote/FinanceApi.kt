@@ -84,7 +84,8 @@ data class SupplierInvoiceRequestDto(
 )
 data class PayableDto(
     val invoiceId: String, val type: String, val number: String, val issueDate: String,
-    val dueDate: String?, val currency: String, val total: Double, val paid: Double, val balance: Double
+    val dueDate: String?, val currency: String, val total: Double, val paid: Double,
+    val credited: Double, val balance: Double
 )
 data class SupplierReturnableReceiptLineDto(
     val receiptId: String, val receiptNumber: String, val receivedAt: String,
@@ -109,6 +110,15 @@ data class SupplierQuarantineCandidateDto(
 data class CreateQuarantineSupplierReturnDto(
     val receiptId: String, val reason: String, val idempotencyKey: String,
     val inventoryReturnIds: List<String>
+)
+data class SupplierCreditNoteRequestDto(
+    val invoiceId: String, val issueDate: String, val pointOfSale: Int? = null,
+    val number: String, val currency: String, val amount: Double, val fileId: String? = null
+)
+data class SupplierCreditNoteDto(
+    val id: String, val supplierId: String, val supplierReturnId: String, val invoiceId: String,
+    val type: String, val pointOfSale: Int?, val number: String, val issueDate: String,
+    val currency: String, val amount: Double, val state: String, val accountDocumentId: String?
 )
 data class SupplierReturnDispatchDto(val dispatchNote: String)
 data class SupplierReturnConfirmDto(val supplierReference: String)
@@ -193,6 +203,16 @@ interface FinanceApi {
     suspend fun dispatchSupplierReturn(@Path("returnId") returnId: String, @Body request: SupplierReturnDispatchDto): SupplierReturnDto
     @POST("api/v1/suppliers/returns/{returnId}/confirm")
     suspend fun confirmSupplierReturn(@Path("returnId") returnId: String, @Body request: SupplierReturnConfirmDto): SupplierReturnDto
+
+    @GET("api/v1/suppliers/{supplierId}/credit-notes")
+    suspend fun supplierCreditNotes(@Path("supplierId") supplierId: String): List<SupplierCreditNoteDto>
+    @POST("api/v1/suppliers/{supplierId}/returns/{returnId}/credit-notes")
+    suspend fun createSupplierCreditNote(
+        @Path("supplierId") supplierId: String, @Path("returnId") returnId: String,
+        @Header("Idempotency-Key") idempotencyKey: String, @Body request: SupplierCreditNoteRequestDto
+    ): SupplierCreditNoteDto
+    @POST("api/v1/suppliers/credit-notes/{creditNoteId}/validate")
+    suspend fun validateSupplierCreditNote(@Path("creditNoteId") creditNoteId: String): SupplierCreditNoteDto
 
     @GET("api/v1/suppliers/{supplierId}/account")
     suspend fun payableAccount(@Path("supplierId") supplierId: String): List<PayableDto>
