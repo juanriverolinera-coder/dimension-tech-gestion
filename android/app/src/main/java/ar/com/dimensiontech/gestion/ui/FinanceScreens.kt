@@ -100,6 +100,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var supplierOptions by remember { mutableStateOf<List<SupplierDto>>(emptyList()) }
     var supplierReturnableLines by remember { mutableStateOf<List<SupplierReturnableReceiptLineDto>>(emptyList()) }
     var supplierReturns by remember { mutableStateOf<List<SupplierReturnDto>>(emptyList()) }
+    var supplierQuarantineCandidates by remember { mutableStateOf<List<SupplierQuarantineCandidateDto>>(emptyList()) }
+    var supplierQuarantineReturnId by remember { mutableStateOf("") }
+    var supplierQuarantineReturnReason by remember { mutableStateOf("") }
     var supplierReturnLineId by remember { mutableStateOf("") }
     var supplierReturnQuantity by remember { mutableStateOf("1") }
     var supplierReturnReason by remember { mutableStateOf("") }
@@ -273,6 +276,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     supplierId = it
                     supplierReturnableLines = emptyList()
                     supplierReturns = emptyList()
+                    supplierQuarantineCandidates = emptyList()
+                    supplierQuarantineReturnId = ""
+                    supplierQuarantineReturnReason = ""
                     supplierReturnLineId = ""
                     supplierReturnId = ""
                 }
@@ -310,8 +316,32 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceButton("Consultar unidades rechazadas y devoluciones", busy, supplierId.isNotBlank() && ("compras.ver" in permissions || "*" in permissions)) {
                     report("Devoluciones y unidades rechazadas cargadas.") {
                         supplierReturnableLines = api.supplierReturnableLines(supplierId)
+                        supplierQuarantineCandidates = api.supplierQuarantineCandidates(supplierId)
                         supplierReturns = api.supplierReturns(supplierId)
                         supplierReturnLineId = supplierReturnableLines.firstOrNull()?.receiptDetailId.orEmpty()
+                        supplierQuarantineReturnId = supplierQuarantineCandidates.firstOrNull()?.inventoryReturnId.orEmpty()
+                    }
+                }
+                val selectedSupplierQuarantine = supplierQuarantineCandidates.firstOrNull { it.inventoryReturnId == supplierQuarantineReturnId }
+                if ("compras.recibir" in permissions || "*" in permissions) {
+                    Text("Devolución de productos aceptados que fallaron después", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                    FinanceSelect("Unidad evaluada en cuarentena", supplierQuarantineReturnId,
+                        supplierQuarantineCandidates.map { it.inventoryReturnId to "${it.receiptNumber} · ${it.sku} · ${it.productName} · ${it.quantity}" }
+                    ) { supplierQuarantineReturnId = it }
+                    FinanceField("Motivo de devolución", supplierQuarantineReturnReason) { supplierQuarantineReturnReason = it }
+                    FinanceButton("Preparar devolución desde cuarentena", busy,
+                        selectedSupplierQuarantine != null && supplierQuarantineReturnReason.isNotBlank()) {
+                        report("Devolución preparada. El stock continúa bloqueado hasta registrar el despacho.") {
+                            val candidate = selectedSupplierQuarantine ?: error("Seleccioná una unidad evaluada")
+                            val created = api.createSupplierReturnFromQuarantine(supplierId, CreateQuarantineSupplierReturnDto(
+                                candidate.receiptId, supplierQuarantineReturnReason.trim(),
+                                UUID.randomUUID().toString(), listOf(candidate.inventoryReturnId)
+                            ))
+                            supplierReturnId = created.id
+                            supplierQuarantineReturnReason = ""
+                            supplierQuarantineCandidates = api.supplierQuarantineCandidates(supplierId)
+                            supplierReturns = api.supplierReturns(supplierId)
+                        }
                     }
                 }
                 val selectedSupplierReturnLine = supplierReturnableLines.firstOrNull { it.receiptDetailId == supplierReturnLineId }
@@ -348,7 +378,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     if (selectedSupplierReturn.state == "PREPARADA" && ("compras.aprobar" in permissions || "*" in permissions)) {
                         FinanceField("Remito de salida / transporte", supplierReturnDispatchNote) { supplierReturnDispatchNote = it }
                         FinanceButton("Registrar despacho", busy, supplierReturnDispatchNote.isNotBlank()) {
-                            report("Despacho al proveedor registrado.") {
+                            report("Despacho registrado. Las unidades de cuarentena fueron descontadas al salir hacia el proveedor.") {
                                 api.dispatchSupplierReturn(selectedSupplierReturn.id, SupplierReturnDispatchDto(supplierReturnDispatchNote.trim()))
                                 supplierReturnDispatchNote = ""
                                 supplierReturns = api.supplierReturns(supplierId)
