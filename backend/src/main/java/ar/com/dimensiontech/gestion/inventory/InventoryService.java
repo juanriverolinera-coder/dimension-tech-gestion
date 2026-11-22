@@ -679,6 +679,7 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Primero debe registrarse la evaluación técnica del producto");
         }
+        ensureNotReservedForSupplierReturn(returnId);
         Stock stock = loadStock(item.productId(), item.quarantineWarehouseId(), true);
         if (stock.physical().compareTo(item.quantity()) < 0
                 || stock.blocked().compareTo(item.quantity()) < 0) {
@@ -739,6 +740,7 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Primero debe registrarse y confirmarse la evaluación del producto");
         }
+        ensureNotReservedForSupplierReturn(returnId);
         UUID destinationBranch = jdbc.query("""
                 SELECT sucursal_id FROM dimension_tech.depositos
                  WHERE id = ? AND activo = true AND permite_venta = true
@@ -798,6 +800,21 @@ public class InventoryService {
         return new QuarantineReleaseResult(returnId, item.productId(),
                 item.quarantineWarehouseId(), command.destinationWarehouseId(),
                 item.quantity(), "reparacion", now);
+    }
+
+    private void ensureNotReservedForSupplierReturn(UUID inventoryReturnId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT count(*)
+                  FROM dimension_tech.proveedor_devoluciones_detalles dd
+                  JOIN dimension_tech.proveedor_devoluciones d
+                    ON d.id = dd.proveedor_devolucion_id
+                 WHERE dd.inventario_devolucion_id = ?
+                   AND d.estado IN ('PREPARADA', 'ENVIADA')
+                """, Integer.class, inventoryReturnId);
+        if (count != null && count > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La unidad ya está incluida en una devolución al proveedor y no puede liberarse ni darse de baja por otra vía");
+        }
     }
 
     private UUID requireWarehouse(UUID productId, UUID warehouseId) {
