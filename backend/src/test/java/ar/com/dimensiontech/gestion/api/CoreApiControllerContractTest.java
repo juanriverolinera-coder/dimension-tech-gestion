@@ -439,6 +439,16 @@ class CoreApiControllerContractTest {
     @Test
     void supplierCreditNoteReversalRequiresIdempotencyKeyAndMapsCreditNoteId() throws Exception {
         UUID creditNoteId = UUID.fromString("51000000-0000-4000-8000-000000000011");
+        when(suppliers.reverseSupplierCreditNote(eq(actor), eq(creditNoteId), eq("reverse-credit-note-001")))
+                .thenReturn(new SupplierService.SupplierCreditNote(
+                        creditNoteId, UUID.fromString("51000000-0000-4000-8000-000000000001"),
+                        UUID.fromString("51000000-0000-4000-8000-000000000009"),
+                        UUID.fromString("51000000-0000-4000-8000-000000000010"),
+                        "NOTA_CREDITO", 1, "0001-00001234",
+                        java.time.LocalDate.parse("2026-11-22"), "ARS",
+                        new java.math.BigDecimal("12500.00"), "REVERSADA",
+                        UUID.fromString("51000000-0000-4000-8000-000000000012"),
+                        UUID.fromString("51000000-0000-4000-8000-000000000013"), "d".repeat(64)));
         mvc.perform(post("/api/v1/suppliers/credit-notes/" + creditNoteId + "/reverse")
                 .header("Authorization", "Bearer api-test-token")
                 .header("Idempotency-Key", "reverse-credit-note-001"))
