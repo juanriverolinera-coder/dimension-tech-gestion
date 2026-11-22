@@ -296,14 +296,11 @@ public class SalesReturnsService {
                     "El importe supera los cobros y saldos a favor originales todavía reintegrables");
         }
 
-        BigDecimal remaining = refundAmount;
-        int index = 0;
-        for (RefundSource source : sources) {
-            if (remaining.signum() <= 0) break;
-            BigDecimal share = index == sources.size() - 1 ? remaining
-                    : refundAmount.multiply(source.available()).divide(availableTotal, 2, RoundingMode.DOWN);
-            share = share.min(source.available()).min(remaining);
-            index++;
+        List<BigDecimal> shares = allocateRefundShares(
+                sources.stream().map(RefundSource::available).toList(), refundAmount);
+        for (int index = 0; index < sources.size(); index++) {
+            RefundSource source = sources.get(index);
+            BigDecimal share = shares.get(index);
             if (share.signum() <= 0) continue;
             if (source.payment() != null) {
                 OriginalPayment original = source.payment();
