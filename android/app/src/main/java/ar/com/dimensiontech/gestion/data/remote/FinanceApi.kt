@@ -86,6 +86,23 @@ data class PayableDto(
     val invoiceId: String, val type: String, val number: String, val issueDate: String,
     val dueDate: String?, val currency: String, val total: Double, val paid: Double, val balance: Double
 )
+data class SupplierReturnableReceiptLineDto(
+    val receiptId: String, val receiptNumber: String, val receivedAt: String,
+    val purchaseOrderId: String, val branchId: String, val receiptDetailId: String,
+    val sku: String, val productName: String, val rejectedQuantity: Double,
+    val returnedQuantity: Double, val remainingQuantity: Double
+)
+data class SupplierReturnLineRequestDto(val receiptDetailId: String, val quantity: Double, val reason: String?)
+data class CreateSupplierReturnDto(val receiptId: String, val reason: String, val idempotencyKey: String, val lines: List<SupplierReturnLineRequestDto>)
+data class SupplierReturnLineDto(val id: String, val receiptDetailId: String, val quantity: Double, val reason: String?, val sku: String, val productName: String)
+data class SupplierReturnDto(
+    val id: String, val supplierId: String, val purchaseOrderId: String, val receiptId: String,
+    val number: String, val state: String, val reason: String, val dispatchNote: String?,
+    val supplierReference: String?, val createdAt: String, val payloadHash: String,
+    val lines: List<SupplierReturnLineDto>
+)
+data class SupplierReturnDispatchDto(val dispatchNote: String)
+data class SupplierReturnConfirmDto(val supplierReference: String)
 data class SupplierPaymentRequestDto(val amount: Double, val currency: String, val scheduledDate: String, val notes: String?)
 data class ConfirmSupplierPaymentDto(val treasuryAccountId: String, val externalReference: String, val idempotencyKey: String)
 data class ApplySupplierPaymentDto(val amount: Double, val idempotencyKey: String)
@@ -152,6 +169,17 @@ interface FinanceApi {
     suspend fun suppliers(): List<SupplierDto>
     @POST("api/v1/suppliers")
     suspend fun createSupplier(@Body request: CreateSupplierRequestDto): SupplierDto
+    @GET("api/v1/suppliers/{supplierId}/returnable-receipt-lines")
+    suspend fun supplierReturnableLines(@Path("supplierId") supplierId: String): List<SupplierReturnableReceiptLineDto>
+    @GET("api/v1/suppliers/{supplierId}/returns")
+    suspend fun supplierReturns(@Path("supplierId") supplierId: String): List<SupplierReturnDto>
+    @POST("api/v1/suppliers/{supplierId}/returns")
+    suspend fun createSupplierReturn(@Path("supplierId") supplierId: String, @Body request: CreateSupplierReturnDto): SupplierReturnDto
+    @POST("api/v1/suppliers/returns/{returnId}/dispatch")
+    suspend fun dispatchSupplierReturn(@Path("returnId") returnId: String, @Body request: SupplierReturnDispatchDto): SupplierReturnDto
+    @POST("api/v1/suppliers/returns/{returnId}/confirm")
+    suspend fun confirmSupplierReturn(@Path("returnId") returnId: String, @Body request: SupplierReturnConfirmDto): SupplierReturnDto
+
     @GET("api/v1/suppliers/{supplierId}/account")
     suspend fun payableAccount(@Path("supplierId") supplierId: String): List<PayableDto>
     @POST("api/v1/suppliers/{supplierId}/invoices")
