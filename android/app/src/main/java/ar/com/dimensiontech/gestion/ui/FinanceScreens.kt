@@ -98,6 +98,14 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var customerOptions by remember { mutableStateOf<List<CustomerDto>>(emptyList()) }
     var inventoryCatalog by remember { mutableStateOf<InventoryCatalogDto?>(null) }
     var supplierOptions by remember { mutableStateOf<List<SupplierDto>>(emptyList()) }
+    var supplierReturnableLines by remember { mutableStateOf<List<SupplierReturnableReceiptLineDto>>(emptyList()) }
+    var supplierReturns by remember { mutableStateOf<List<SupplierReturnDto>>(emptyList()) }
+    var supplierReturnLineId by remember { mutableStateOf("") }
+    var supplierReturnQuantity by remember { mutableStateOf("1") }
+    var supplierReturnReason by remember { mutableStateOf("") }
+    var supplierReturnId by remember { mutableStateOf("") }
+    var supplierReturnDispatchNote by remember { mutableStateOf("") }
+    var supplierReturnReference by remember { mutableStateOf("") }
     var treasuryAccounts by remember { mutableStateOf<List<TreasuryAccountDto>>(emptyList()) }
     var paymentMethodOptions by remember { mutableStateOf<List<PaymentMethodOptionDto>>(emptyList()) }
 
@@ -289,6 +297,68 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceField("Referencia bancaria", externalReference) { externalReference = it }
                 FinanceButton("Confirmar pago", busy, paymentId.isNotBlank() && treasuryAccountId.isNotBlank() && externalReference.isNotBlank()) {
                     report("Pago confirmado en tesorería.") { api.confirmSupplierPayment(paymentId, ConfirmSupplierPaymentDto(treasuryAccountId, externalReference, UUID.randomUUID().toString())) }
+                }
+
+                Text("Devoluciones a proveedores", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                Text("Solo se pueden devolver unidades rechazadas durante una recepción confirmada. No se descuenta nuevamente el stock vendible.", color = Color(0xFF718096))
+                FinanceButton("Consultar unidades rechazadas y devoluciones", busy, supplierId.isNotBlank() && ("compras.ver" in permissions || "*" in permissions)) {
+                    report("Devoluciones y unidades rechazadas cargadas.") {
+                        supplierReturnableLines = api.supplierReturnableLines(supplierId)
+                        supplierReturns = api.supplierReturns(supplierId)
+                        supplierReturnLineId = supplierReturnableLines.firstOrNull()?.receiptDetailId.orEmpty()
+                    }
+                }
+                val selectedSupplierReturnLine = supplierReturnableLines.firstOrNull { it.receiptDetailId == supplierReturnLineId }
+                if ("compras.recibir" in permissions || "*" in permissions) {
+                    FinanceSelect("Renglón rechazado de recepción", supplierReturnLineId,
+                        supplierReturnableLines.map { it.receiptDetailId to "${it.receiptNumber} · ${it.sku} · ${it.productName} · disponible ${it.remainingQuantity}" }
+                    ) { supplierReturnLineId = it }
+                    FinanceField("Cantidad a devolver", supplierReturnQuantity) { supplierReturnQuantity = it }
+                    FinanceField("Motivo de devolución", supplierReturnReason) { supplierReturnReason = it }
+                    FinanceButton("Preparar devolución", busy,
+                        selectedSupplierReturnLine != null && supplierReturnQuantity.toDoubleOrNull() != null
+                                && supplierReturnQuantity.toDouble() > 0
+                                && supplierReturnQuantity.toDouble() <= selectedSupplierReturnLine.remainingQuantity
+                                && supplierReturnReason.isNotBlank()) {
+                        report("Devolución preparada. Las unidades rechazadas no se descuentan del stock vendible.") {
+                            val created = api.createSupplierReturn(supplierId, CreateSupplierReturnDto(
+                                selectedSupplierReturnLine.receiptId, supplierReturnReason.trim(), UUID.randomUUID().toString(),
+                                listOf(SupplierReturnLineRequestDto(selectedSupplierReturnLine.receiptDetailId,
+                                    supplierReturnQuantity.toDouble(), supplierReturnReason.trim()))
+                            ))
+                            supplierReturnId = created.id
+                            supplierReturnReason = ""
+                            supplierReturnableLines = api.supplierReturnableLines(supplierId)
+                            supplierReturns = api.supplierReturns(supplierId)
+                        }
+                    }
+                }
+                FinanceSelect("Devolución a gestionar", supplierReturnId,
+                    supplierReturns.map { it.id to "${it.number} · ${it.state}" }
+                ) { supplierReturnId = it }
+                val selectedSupplierReturn = supplierReturns.firstOrNull { it.id == supplierReturnId }
+                if (selectedSupplierReturn != null) {
+                    Text("${selectedSupplierReturn.number} · ${selectedSupplierReturn.state}", style = MaterialTheme.typography.bodyMedium)
+                    if (selectedSupplierReturn.state == "PREPARADA" && ("compras.aprobar" in permissions || "*" in permissions)) {
+                        FinanceField("Remito de salida / transporte", supplierReturnDispatchNote) { supplierReturnDispatchNote = it }
+                        FinanceButton("Registrar despacho", busy, supplierReturnDispatchNote.isNotBlank()) {
+                            report("Despacho al proveedor registrado.") {
+                                api.dispatchSupplierReturn(selectedSupplierReturn.id, SupplierReturnDispatchDto(supplierReturnDispatchNote.trim()))
+                                supplierReturnDispatchNote = ""
+                                supplierReturns = api.supplierReturns(supplierId)
+                            }
+                        }
+                    }
+                    if (selectedSupplierReturn.state == "ENVIADA" && ("compras.aprobar" in permissions || "*" in permissions)) {
+                        FinanceField("Constancia de recepción del proveedor", supplierReturnReference) { supplierReturnReference = it }
+                        FinanceButton("Confirmar recepción del proveedor", busy, supplierReturnReference.isNotBlank()) {
+                            report("Devolución confirmada por el proveedor.") {
+                                api.confirmSupplierReturn(selectedSupplierReturn.id, SupplierReturnConfirmDto(supplierReturnReference.trim()))
+                                supplierReturnReference = ""
+                                supplierReturns = api.supplierReturns(supplierId)
+                            }
+                        }
+                    }
                 }
             }
             FinanceArea.TREASURY -> {
