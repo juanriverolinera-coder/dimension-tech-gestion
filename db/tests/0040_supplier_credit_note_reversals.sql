@@ -18,6 +18,20 @@ BEGIN
          WHERE schemaname = 'dimension_tech'
            AND indexname = 'ix_proveedor_notas_credito_reversadas'
     ) THEN RAISE EXCEPTION 'Falta índice de notas reversadas'; END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'ck_proveedor_nota_credito_estado'
+           AND conrelid = 'dimension_tech.proveedor_notas_credito'::regclass
+    ) THEN RAISE EXCEPTION 'Falta constraint de estados de nota'; END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_indexes
+         WHERE schemaname = 'dimension_tech'
+           AND indexname = 'proveedor_notas_credito_reversa_idempotencia_key'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'proveedor_notas_credito_reversa_idempotencia_key'
+           AND conrelid = 'dimension_tech.proveedor_notas_credito'::regclass
+    ) THEN RAISE EXCEPTION 'Falta unicidad de idempotencia de reversión'; END IF;
 END $$;
 
 ROLLBACK;
