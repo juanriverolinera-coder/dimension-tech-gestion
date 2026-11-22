@@ -436,6 +436,50 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void inventoryQuarantineListIsScopedToTheRequestedBranch() throws Exception {
+        UUID branchId = UUID.fromString("90000000-0000-4000-8000-000000000030");
+        when(inventory.quarantine(eq(actor), eq(branchId))).thenReturn(java.util.List.of());
+        mvc.perform(get("/api/v1/inventory/quarantine")
+                .header("Authorization", "Bearer api-test-token")
+                .param("branchId", branchId.toString()))
+                .andExpect(status().isOk());
+        verify(inventory).quarantine(eq(actor), eq(branchId));
+    }
+
+    @Test
+    void inventoryQuarantineReleaseRequiresDestinationAndReason() throws Exception {
+        UUID returnId = UUID.fromString("90000000-0000-4000-8000-000000000031");
+        UUID productId = UUID.fromString("90000000-0000-4000-8000-000000000032");
+        UUID quarantineId = UUID.fromString("90000000-0000-4000-8000-000000000033");
+        UUID destinationId = UUID.fromString("90000000-0000-4000-8000-000000000034");
+        when(inventory.releaseQuarantine(eq(actor), eq(returnId), any()))
+                .thenReturn(new InventoryService.QuarantineReleaseResult(returnId, productId,
+                        quarantineId, destinationId, new java.math.BigDecimal("1.0000"),
+                        "reparacion", java.time.Instant.parse("2026-11-22T12:00:00Z")));
+        mvc.perform(post("/api/v1/inventory/quarantine/" + returnId + "/release")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"destinationWarehouseId":"90000000-0000-4000-8000-000000000034",
+                         "reason":"Reparación comprobada y aprobada"}
+                        """))
+                .andExpect(status().isOk());
+        verify(inventory).releaseQuarantine(eq(actor), eq(returnId), any());
+    }
+
+    @Test
+    void inventoryQuarantineReleaseRejectsMissingDestination() throws Exception {
+        mvc.perform(post("/api/v1/inventory/quarantine/90000000-0000-4000-8000-000000000031/release")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"reason":"Sin depósito de destino"}
+                        """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(inventory);
+    }
+
+    @Test
     void saleCancellationRequiresAndMapsTheConditionOfEveryReturnedProduct() throws Exception {
         UUID saleId = UUID.fromString("90000000-0000-4000-8000-000000000020");
         UUID detailId = UUID.fromString("90000000-0000-4000-8000-000000000021");
