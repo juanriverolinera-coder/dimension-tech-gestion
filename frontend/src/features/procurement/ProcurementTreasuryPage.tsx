@@ -10,7 +10,7 @@ type Account = { id: string; branchId: string; code: string; name: string; type:
 type ReconciliationView = { id: string; state: string; difference: number; matchedCount: number; unmatchedCount: number; lines: { id: string; movementId: string | null; date: string; description: string | null; amount: number; direction: string; state: string }[] };
 type MovementCandidate = { id: string; reference: string | null; date: string; amount: number; direction: string; type: string };
 type Payable = { invoiceId: string; type: string; number: string; dueDate: string; currency: string; total: number; paid: number; credited: number; balance: number };
-type SupplierCreditNote = { id: string; supplierId: string; supplierReturnId: string; invoiceId: string; type: string; pointOfSale: number | null; number: string; issueDate: string; currency: string; amount: number; state: string; accountDocumentId: string | null };
+type SupplierCreditNote = { id: string; supplierId: string; supplierReturnId: string; invoiceId: string; type: string; pointOfSale: number | null; number: string; issueDate: string; currency: string; amount: number; state: string; accountDocumentId: string | null; reversalDocumentId: string | null };
 type ReturnableLine = { receiptId: string; receiptNumber: string; receivedAt: string; purchaseOrderId: string; branchId: string; receiptDetailId: string; sku: string; productName: string; rejectedQuantity: number; returnedQuantity: number; remainingQuantity: number };
 type SupplierQuarantineCandidate = { inventoryReturnId: string; receiptId: string; receiptNumber: string; branchId: string; productId: string; sku: string; productName: string; quantity: number; state: string; evaluationNotes: string | null };
 type SupplierReturn = { id: string; number: string; state: string; reason: string; dispatchNote: string | null; supplierReference: string | null; receiptId: string; lines: { id: string; receiptDetailId: string; inventoryReturnId: string | null; quantity: number; sku: string; productName: string }[] };
@@ -211,6 +211,17 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
       if (activeSupplier) await loadAccount(activeSupplier);
     }
   }
+  async function reverseSupplierCreditNote() {
+    if (!creditNoteId) return;
+    const result = await run(() => apiRequest<SupplierCreditNote>(`/suppliers/credit-notes/${creditNoteId}/reverse`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }
+    }), "Nota de crédito reversada. Se conservó el documento original y se creó el débito compensatorio.");
+    if (result) {
+      setCreditNoteId(result.id);
+      await supplierCreditNotes.refetch();
+      if (activeSupplier) await loadAccount(activeSupplier);
+    }
+  }
   async function createInvoice(e: FormEvent) {
     e.preventDefault(); if (!activeSupplier) return;
     const result = await run(() => apiRequest(`/suppliers/${activeSupplier}/invoices`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({
@@ -365,6 +376,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
           </form>}
           {creditNoteId && permissions.includes("*") && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="PENDIENTE") && <div className="payment-actions"><p>Nota de crédito seleccionada: <code>{creditNoteId}</code></p><button className="button-secondary" onClick={()=>void validateSupplierCreditNote()} disabled={busy}>Validar y aplicar a la factura</button></div>}
           {supplierCreditNotes.data?.map(note=><div className="supplier-row" key={note.id}><div><strong>NC {note.number} · {note.state}</strong><small>{amount(note.amount,note.currency)} · devolución {note.supplierReturnId} · factura {note.invoiceId}</small></div><button className="button-secondary" onClick={()=>setCreditNoteId(note.id)}>Seleccionar</button></div>)}
+          {creditNoteId && permissions.includes("*") && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="VALIDADA") && <div className="payment-actions"><p>La reversión recuperará el importe de la nota en la deuda de la factura. Se conservará el crédito original y se creará un débito relacionado.</p><button className="button-secondary" onClick={()=>void reverseSupplierCreditNote()} disabled={busy}>Reversar nota de crédito validada</button></div>}
         </div>}
       </div>}
             <div className="data-panel"><h2>Facturas y cuentas por pagar</h2><button className="button-secondary" onClick={()=>void loadAccount(activeSupplier)} disabled={!activeSupplier}>Consultar saldo del proveedor</button>
