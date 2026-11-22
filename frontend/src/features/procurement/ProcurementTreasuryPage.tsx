@@ -363,7 +363,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
             </div>
             <button disabled={busy || !payables.some(p=>p.invoiceId===(creditInvoiceId || payables.find(x=>x.balance>0)?.invoiceId) && p.balance>0) || !creditNoteNumber.trim() || Number(creditNoteAmount)<=0}>Registrar nota pendiente</button>
           </form>}
-          {creditNoteId && permissions.includes("*") && <div className="payment-actions"><p>Nota de crédito seleccionada: <code>{creditNoteId}</code></p><button className="button-secondary" onClick={()=>void validateSupplierCreditNote()} disabled={busy}>Validar y aplicar a la factura</button></div>}
+          {creditNoteId && permissions.includes("*") && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="PENDIENTE") && <div className="payment-actions"><p>Nota de crédito seleccionada: <code>{creditNoteId}</code></p><button className="button-secondary" onClick={()=>void validateSupplierCreditNote()} disabled={busy}>Validar y aplicar a la factura</button></div>}
           {supplierCreditNotes.data?.map(note=><div className="supplier-row" key={note.id}><div><strong>NC {note.number} · {note.state}</strong><small>{amount(note.amount,note.currency)} · devolución {note.supplierReturnId} · factura {note.invoiceId}</small></div><button className="button-secondary" onClick={()=>setCreditNoteId(note.id)}>Seleccionar</button></div>)}
         </div>}
       </div>}
