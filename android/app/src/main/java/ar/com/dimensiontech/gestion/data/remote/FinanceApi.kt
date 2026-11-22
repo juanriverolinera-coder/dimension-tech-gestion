@@ -94,12 +94,21 @@ data class SupplierReturnableReceiptLineDto(
 )
 data class SupplierReturnLineRequestDto(val receiptDetailId: String, val quantity: Double, val reason: String?)
 data class CreateSupplierReturnDto(val receiptId: String, val reason: String, val idempotencyKey: String, val lines: List<SupplierReturnLineRequestDto>)
-data class SupplierReturnLineDto(val id: String, val receiptDetailId: String, val quantity: Double, val reason: String?, val sku: String, val productName: String)
+data class SupplierReturnLineDto(val id: String, val receiptDetailId: String, val inventoryReturnId: String?, val quantity: Double, val reason: String?, val sku: String, val productName: String)
 data class SupplierReturnDto(
     val id: String, val supplierId: String, val purchaseOrderId: String, val receiptId: String,
     val number: String, val state: String, val reason: String, val dispatchNote: String?,
     val supplierReference: String?, val createdAt: String, val payloadHash: String,
     val lines: List<SupplierReturnLineDto>
+)
+data class SupplierQuarantineCandidateDto(
+    val inventoryReturnId: String, val receiptId: String, val receiptNumber: String,
+    val branchId: String, val productId: String, val sku: String, val productName: String,
+    val quantity: Double, val state: String, val evaluationNotes: String?
+)
+data class CreateQuarantineSupplierReturnDto(
+    val receiptId: String, val reason: String, val idempotencyKey: String,
+    val inventoryReturnIds: List<String>
 )
 data class SupplierReturnDispatchDto(val dispatchNote: String)
 data class SupplierReturnConfirmDto(val supplierReference: String)
@@ -171,6 +180,11 @@ interface FinanceApi {
     suspend fun createSupplier(@Body request: CreateSupplierRequestDto): SupplierDto
     @GET("api/v1/suppliers/{supplierId}/returnable-receipt-lines")
     suspend fun supplierReturnableLines(@Path("supplierId") supplierId: String): List<SupplierReturnableReceiptLineDto>
+    @GET("api/v1/suppliers/{supplierId}/quarantine-candidates")
+    suspend fun supplierQuarantineCandidates(@Path("supplierId") supplierId: String): List<SupplierQuarantineCandidateDto>
+    @POST("api/v1/suppliers/{supplierId}/returns/quarantine")
+    suspend fun createSupplierReturnFromQuarantine(@Path("supplierId") supplierId: String, @Body request: CreateQuarantineSupplierReturnDto): SupplierReturnDto
+
     @GET("api/v1/suppliers/{supplierId}/returns")
     suspend fun supplierReturns(@Path("supplierId") supplierId: String): List<SupplierReturnDto>
     @POST("api/v1/suppliers/{supplierId}/returns")
