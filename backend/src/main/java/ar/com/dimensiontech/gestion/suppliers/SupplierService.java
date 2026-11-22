@@ -203,6 +203,8 @@ public class SupplierService {
                 + command.pointOfSale() + "|" + noteCurrency + "|" + command.amount().toPlainString()
                 + "|" + command.fileId();
         String payloadHash = hash(payload);
+        auth.requirePermission(actor, "compras.aprobar", null);
+        auth.requireAdministrator(actor);
         lockKey(key);
         List<SupplierCreditNote> replay = supplierCreditNoteByKey(key);
         if (!replay.isEmpty()) {
@@ -253,6 +255,15 @@ public class SupplierService {
 
     @Transactional
     public SupplierCreditNote validateSupplierCreditNote(SessionUser actor, UUID creditNoteId) {
+        auth.requirePermission(actor, "compras.aprobar", null);
+        auth.requireAdministrator(actor);
+        UUID supplierReturnId = jdbc.query("""
+                SELECT proveedor_devolucion_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        String returnState = jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.proveedor_devoluciones WHERE id = ? FOR UPDATE",
+                String.class, supplierReturnId);
         SupplierCreditNoteScope note = jdbc.query("""
                 SELECT n.proveedor_id, n.proveedor_devolucion_id, n.proveedor_factura_id,
                        n.fecha_emision, n.moneda, n.importe_total, n.estado,
@@ -266,14 +277,9 @@ public class SupplierService {
                 rs.getString("moneda").trim(), rs.getBigDecimal("importe_total"), rs.getString("estado"),
                 rs.getBigDecimal("total"), rs.getString("estado_validacion")), creditNoteId)
                 .stream().findFirst().orElseThrow(() -> notFound("Nota de crédito no encontrada"));
-        auth.requirePermission(actor, "compras.aprobar", null);
-        auth.requireAdministrator(actor);
         if (!"PENDIENTE".equals(note.state()) || !"VALIDADA".equals(note.invoiceValidationState())) {
             throw conflict("La nota debe estar pendiente y su factura asociada validada");
         }
-        String returnState = jdbc.queryForObject(
-                "SELECT estado FROM dimension_tech.proveedor_devoluciones WHERE id = ? FOR UPDATE",
-                String.class, note.supplierReturnId());
         if (!"CONFIRMADA".equals(returnState)) {
             throw conflict("La devolución todavía no está confirmada por el proveedor");
         }
