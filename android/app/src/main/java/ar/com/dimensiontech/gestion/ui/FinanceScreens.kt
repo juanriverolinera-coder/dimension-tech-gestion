@@ -332,7 +332,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     FinanceButton("Preparar devolución desde cuarentena", busy,
                         selectedSupplierQuarantine != null && supplierQuarantineReturnReason.isNotBlank()) {
                         report("Devolución preparada. El stock continúa bloqueado hasta registrar el despacho.") {
-                            val candidate = selectedSupplierQuarantine ?: error("Seleccioná una unidad evaluada")
+                            val candidate = selectedSupplierQuarantine ?: throw IllegalStateException("Seleccioná una unidad evaluada")
                             val created = api.createSupplierReturnFromQuarantine(supplierId, CreateQuarantineSupplierReturnDto(
                                 candidate.receiptId, supplierQuarantineReturnReason.trim(),
                                 UUID.randomUUID().toString(), listOf(candidate.inventoryReturnId)
