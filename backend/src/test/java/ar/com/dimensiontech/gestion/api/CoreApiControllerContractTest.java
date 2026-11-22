@@ -478,4 +478,33 @@ class CoreApiControllerContractTest {
 
         verifyNoInteractions(customers);
     }
+
+    @Test
+    void customerUpdateMapsTheCustomerIdAndValidatedRequest() throws Exception {
+        UUID customerId = UUID.fromString("10000000-0000-4000-8000-000000000010");
+        mvc.perform(put("/api/v1/customers/" + customerId)
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"firstName":"Ana","lastName":"Actualizada","documentType":"DNI",
+                         "documentNumber":"12345678","documentCountry":"AR",
+                         "email":"ana@example.invalid","phone":"1199999999"}
+                        """))
+                .andExpect(status().isOk());
+
+        verify(customers).update(eq(actor), eq(customerId), any(CustomerService.CreateCustomer.class));
+    }
+
+    @Test
+    void cashCatalogRequiresAuthenticatedBranchScopedRequest() throws Exception {
+        UUID branchId = UUID.fromString("70000000-0000-4000-8000-000000000010");
+        mvc.perform(get("/api/v1/cash/catalog")
+                .header("Authorization", "Bearer api-test-token")
+                .param("branchId", branchId.toString()))
+                .andExpect(status().isOk());
+
+        verify(cash).catalog(eq(actor), eq(branchId));
+    }
+
+
 }
