@@ -8,7 +8,11 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -140,8 +144,14 @@ public class SalesReturnsService {
     public ReturnResult cancel(SessionUser actor, UUID saleId, CancelCommand command) {
         if (command == null || !validRefundType(command.refundType())
                 || blank(command.reason()) || command.reason().trim().length() > 500
-                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo y clave de idempotencia obligatorios (máximo 500 y 128 caracteres)");
+                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128
+                || command.lines() == null || command.lines().isEmpty()
+                || command.lines().stream().anyMatch(line -> line == null || line.saleDetailId() == null
+                        || !validProductCondition(line.productCondition()))
+                || command.lines().stream().map(CancelLineCondition::saleDetailId).distinct().count()
+                        != command.lines().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Motivo, clave y condición de cada producto pendiente son obligatorios");
         }
         lockKey(command.idempotencyKey());
         String cancellationHash = cancelPayloadHash(saleId, command);
@@ -173,11 +183,21 @@ public class SalesReturnsService {
                   FROM dimension_tech.ventas_detalles vd
                  WHERE vd.venta_id = ?
                 """, (rs,n) -> new RefundLineInput(rs.getObject("id", UUID.class),
-                rs.getBigDecimal("pendiente"), "BUENO"), saleId).stream()
+                rs.getBigDecimal("pendiente"), null), saleId).stream()
                 .filter(x -> x.quantity() != null && x.quantity().signum() > 0).toList();
         if (remaining.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "La venta ya fue devuelta en su totalidad");
+        Map<UUID, String> conditions = new HashMap<>();
+        command.lines().forEach(line -> conditions.put(line.saleDetailId(), line.productCondition()));
+        Set<UUID> remainingIds = new HashSet<>(remaining.stream().map(RefundLineInput::saleDetailId).toList());
+        if (conditions.size() != remaining.size() || !conditions.keySet().equals(remainingIds)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Debe indicar una condición para cada renglón pendiente de la venta, sin renglones adicionales");
+        }
+        List<RefundLineInput> classified = remaining.stream()
+                .map(line -> new RefundLineInput(line.saleDetailId(), line.quantity(),
+                        conditions.get(line.saleDetailId()))).toList();
         RefundCommand refund = new RefundCommand(command.refundType(), command.reason(),
-                command.idempotencyKey(), command.cashSessionId(), remaining);
+                command.idempotencyKey(), command.cashSessionId(), classified);
         ReturnResult result = refund(actor, saleId, refund);
         jdbc.update("UPDATE dimension_tech.ventas_devoluciones SET payload_hash = ? WHERE id = ?",
                 cancellationHash, result.id());
@@ -499,6 +519,10 @@ public class SalesReturnsService {
         return "MISMO_MEDIO".equals(refundType) || "SALDO_FAVOR".equals(refundType);
     }
 
+    private static boolean validProductCondition(String condition) {
+        return "BUENO".equals(condition) || "DEFECTUOSO".equals(condition);
+    }
+
     static List<BigDecimal> allocateRefundShares(List<BigDecimal> availableAmounts, BigDecimal refundAmount) {
         if (availableAmounts == null || availableAmounts.isEmpty() || refundAmount == null
                 || refundAmount.signum() <= 0 || availableAmounts.stream().anyMatch(
@@ -533,11 +557,15 @@ public class SalesReturnsService {
     }
 
     private String cancelPayloadHash(UUID saleId, CancelCommand command) {
-        String value = saleId + "|" + command.refundType() + "|" + command.reason().trim()
-                + "|" + command.cashSessionId();
+        StringBuilder value = new StringBuilder().append(saleId).append('|')
+                .append(command.refundType()).append('|').append(command.reason().trim())
+                .append('|').append(command.cashSessionId());
+        command.lines().stream().sorted(java.util.Comparator.comparing(x -> x.saleDetailId().toString()))
+                .forEach(line -> value.append('|').append(line.saleDetailId())
+                        .append(':').append(line.productCondition()));
         try {
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    .digest(value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 no está disponible", ex);
         }
@@ -577,7 +605,8 @@ public class SalesReturnsService {
     public record RefundLineInput(UUID saleDetailId, BigDecimal quantity, String productCondition) {}
     public record RefundCommand(String refundType, String reason, String idempotencyKey,
                                 UUID cashSessionId, List<RefundLineInput> lines) {}
-    public record CancelCommand(String refundType, String reason, String idempotencyKey, UUID cashSessionId) {}
+    public record CancelCommand(String refundType, String reason, String idempotencyKey, UUID cashSessionId, List<CancelLineCondition> lines) {}
+    public record CancelLineCondition(UUID saleDetailId, String productCondition) {}
     public record ReturnResult(UUID id, String number, String state, BigDecimal amount, String refundType) {}
     private record Sale(UUID id, UUID branchId, UUID boxId, UUID originalSessionId, UUID customerId,
                         String state, BigDecimal total, String currency) {}
