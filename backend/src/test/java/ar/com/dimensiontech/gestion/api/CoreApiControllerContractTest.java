@@ -395,6 +395,48 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void supplierCreditNoteCreationMapsReturnInvoiceAndIdempotency() throws Exception {
+        UUID supplierId = UUID.fromString("51000000-0000-4000-8000-000000000001");
+        UUID returnId = UUID.fromString("51000000-0000-4000-8000-000000000009");
+        UUID invoiceId = UUID.fromString("51000000-0000-4000-8000-000000000010");
+        when(suppliers.createSupplierCreditNote(eq(actor), eq(supplierId), eq(returnId), any()))
+                .thenReturn(new SupplierService.SupplierCreditNote(
+                        UUID.fromString("51000000-0000-4000-8000-000000000011"), supplierId, returnId,
+                        invoiceId, "NOTA_CREDITO", 1, "0001-00001234",
+                        java.time.LocalDate.parse("2026-11-22"), "ARS",
+                        new java.math.BigDecimal("12500.00"), "PENDIENTE", null, "d".repeat(64)));
+        mvc.perform(post("/api/v1/suppliers/" + supplierId + "/returns/" + returnId + "/credit-notes")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"invoiceId":"51000000-0000-4000-8000-000000000010",
+                         "issueDate":"2026-11-22","pointOfSale":1,"number":"0001-00001234",
+                         "currency":"ARS","amount":12500.00,"fileId":null,
+                         "idempotencyKey":"supplier-credit-note-001"}
+                        """))
+                .andExpect(status().isCreated());
+        verify(suppliers).createSupplierCreditNote(eq(actor), eq(supplierId), eq(returnId), any());
+    }
+
+    @Test
+    void supplierCreditNoteValidationUsesTheCreditNoteId() throws Exception {
+        UUID creditNoteId = UUID.fromString("51000000-0000-4000-8000-000000000011");
+        when(suppliers.validateSupplierCreditNote(eq(actor), eq(creditNoteId)))
+                .thenReturn(new SupplierService.SupplierCreditNote(
+                        creditNoteId, UUID.fromString("51000000-0000-4000-8000-000000000001"),
+                        UUID.fromString("51000000-0000-4000-8000-000000000009"),
+                        UUID.fromString("51000000-0000-4000-8000-000000000010"),
+                        "NOTA_CREDITO", 1, "0001-00001234",
+                        java.time.LocalDate.parse("2026-11-22"), "ARS",
+                        new java.math.BigDecimal("12500.00"), "VALIDADA",
+                        UUID.fromString("51000000-0000-4000-8000-000000000012"), "d".repeat(64)));
+        mvc.perform(post("/api/v1/suppliers/credit-notes/" + creditNoteId + "/validate")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(suppliers).validateSupplierCreditNote(eq(actor), eq(creditNoteId));
+    }
+
+    @Test
     void supplierReturnFromQuarantineRejectsAnEmptyUnitList() throws Exception {
         mvc.perform(post("/api/v1/suppliers/51000000-0000-4000-8000-000000000001/returns/quarantine")
                 .header("Authorization", "Bearer api-test-token")
