@@ -3,6 +3,12 @@
 -- su salida física sin descontar existencias vendibles por segunda vez.
 BEGIN;
 
+ALTER TABLE dimension_tech.ordenes_compra
+    ADD CONSTRAINT uq_orden_compra_id_proveedor UNIQUE (id, proveedor_id);
+
+ALTER TABLE dimension_tech.compras_recepciones
+    ADD CONSTRAINT uq_compras_recepcion_id_orden UNIQUE (id, orden_compra_id);
+
 CREATE TABLE dimension_tech.proveedor_devoluciones (
     id UUID PRIMARY KEY,
     proveedor_id UUID NOT NULL REFERENCES dimension_tech.proveedores(id) ON DELETE RESTRICT,
@@ -21,6 +27,12 @@ CREATE TABLE dimension_tech.proveedor_devoluciones (
     enviado_en TIMESTAMPTZ,
     confirmado_por UUID REFERENCES dimension_tech.usuarios(id) ON DELETE RESTRICT,
     confirmado_en TIMESTAMPTZ,
+    CONSTRAINT fk_proveedor_devolucion_orden_proveedor
+        FOREIGN KEY (orden_compra_id, proveedor_id)
+        REFERENCES dimension_tech.ordenes_compra(id, proveedor_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_proveedor_devolucion_recepcion_orden
+        FOREIGN KEY (recepcion_id, orden_compra_id)
+        REFERENCES dimension_tech.compras_recepciones(id, orden_compra_id) ON DELETE RESTRICT,
     CONSTRAINT uq_proveedor_devolucion_id_recepcion UNIQUE (id, recepcion_id),
     CONSTRAINT ck_proveedor_devolucion_estado
         CHECK (estado IN ('PREPARADA', 'ENVIADA', 'CONFIRMADA', 'CANCELADA')),
