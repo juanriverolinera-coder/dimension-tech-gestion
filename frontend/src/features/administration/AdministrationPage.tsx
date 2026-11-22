@@ -39,8 +39,8 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [branchForm, setBranchForm] = useState({ organizationId: "", code: "", name: "", address: "", city: "Caseros", province: "Buenos Aires" });
-  const [employeeForm, setEmployeeForm] = useState({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "" });
-  const [accountForm, setAccountForm] = useState({ employeeId: "", email: "", branchId: "", positionId: "" });
+  const [employeeForm, setEmployeeForm] = useState({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "", branchId: "", positionId: "" });
+  const [accountForm, setAccountForm] = useState({ employeeId: "", email: "" });
   const [positionForm, setPositionForm] = useState({ areaId: "", name: "", description: "", roleId: "" });
   const [deviceAssignment, setDeviceAssignment] = useState<Record<string, { branchId: string; workstationCode: string }>>({});
   const [pairingForm, setPairingForm] = useState({ branchId: "", workstationCode: "RECEPCION" });
@@ -62,6 +62,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
       ]);
       setBranches(branchRows);
       setEmployees(employeeRows);
+      setEmployeeForm((current) => ({ ...current, branchId: current.branchId || branchRows.find((item) => item.status === "ACTIVO" || item.status === "ACTIVA")?.id || "", positionId: current.positionId || positionRows[0]?.id || "" }));
       setRoles(roleRows);
       setPositions(positionRows);
       setAreas(areaRows);
@@ -111,8 +112,8 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
       const created = await apiRequest<{ name: string; employeeCode: string }>("/admin/employees", {
         method: "POST", body: JSON.stringify({ ...employeeForm, hireDate: employeeForm.hireDate || null })
       });
-      setNotice(`Legajo creado: ${created.name} · ${created.employeeCode}. Ahora podés asignarle sucursal, puesto y acceso.`);
-      setEmployeeForm({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "" });
+      setNotice(`Legajo creado: ${created.name} · ${created.employeeCode}. La sucursal y el puesto quedaron asignados; ahora podés crear su acceso.`);
+      setEmployeeForm({ firstName: "", lastName: "", documentNumber: "", employeeCode: "", email: "", phone: "", hireDate: "", branchId: employeeForm.branchId, positionId: employeeForm.positionId });
       await load();
     } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
   }
@@ -120,15 +121,15 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const employee = employees.find((item) => item.employeeId === accountForm.employeeId);
-    if (!employee) { setError("Seleccioná un empleado válido."); return; }
+    if (!employee || !employee.branchId || !employee.positionId) { setError("Seleccioná un empleado con sucursal y puesto laboral asignados."); return; }
     setBusy(true); setError(""); setNotice("");
     try {
       const created = await apiRequest<{ userId: string; email: string; temporaryCredential: string }>("/admin/users", {
         method: "POST",
-        body: JSON.stringify({ personId: employee.personId, employeeId: employee.employeeId, email: accountForm.email, branchId: accountForm.branchId, positionId: accountForm.positionId })
+        body: JSON.stringify({ personId: employee.personId, employeeId: employee.employeeId, email: accountForm.email, branchId: employee.branchId, positionId: employee.positionId })
       });
       setNotice(`Cuenta creada para ${created.email}. Credencial temporal: ${created.temporaryCredential}. Copiala y entregala por un canal seguro; no se volverá a mostrar.`);
-      setAccountForm({ employeeId: "", email: "", branchId: "", positionId: "" });
+      setAccountForm({ employeeId: "", email: "" });
       await load();
     } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
   }
@@ -257,8 +258,10 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
             <label>Email de contacto</label><input type="email" maxLength={254} value={employeeForm.email} onChange={(event) => setEmployeeForm({ ...employeeForm, email: event.target.value })} />
             <label>Teléfono</label><input maxLength={32} value={employeeForm.phone} onChange={(event) => setEmployeeForm({ ...employeeForm, phone: event.target.value })} />
             <label>Fecha de ingreso</label><input type="date" value={employeeForm.hireDate} onChange={(event) => setEmployeeForm({ ...employeeForm, hireDate: event.target.value })} />
-            <button type="submit" disabled={busy}>{busy ? "Guardando…" : "Crear legajo"}</button>
-            <p className="field-hint">El legajo se crea sin acceso operativo. Luego se asignan una única sucursal y un único puesto.</p>
+            <label>Sucursal asignada</label><select required value={employeeForm.branchId} onChange={(event) => setEmployeeForm({ ...employeeForm, branchId: event.target.value })}><option value="">Seleccionar sucursal</option>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            <label>Puesto laboral único</label><select required value={employeeForm.positionId} onChange={(event) => setEmployeeForm({ ...employeeForm, positionId: event.target.value })}><option value="">Seleccionar puesto</option>{positions.map((item) => <option key={item.id} value={item.id}>{item.areaName} · {item.name}</option>)}</select>
+            <button type="submit" disabled={busy || !employeeForm.branchId || !employeeForm.positionId}>{busy ? "Guardando…" : "Crear legajo"}</button>
+            <p className="field-hint">El legajo se crea con una única sucursal y un único puesto laboral. El acceso se provisiona en un paso separado.</p>
           </form>
           <form className="data-panel admin-form" onSubmit={createPosition}><h2>Crear puesto laboral</h2>
             <label>Área</label><select required value={positionForm.areaId} onChange={(event) => setPositionForm({ ...positionForm, areaId: event.target.value })}><option value="">Seleccionar área</option>{areas.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
@@ -271,10 +274,9 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
           <form className="data-panel admin-form" onSubmit={createAccount}><h2>Crear acceso para un empleado</h2>
             <label>Empleado sin cuenta</label><select required value={accountForm.employeeId} onChange={(event) => setAccountForm({ ...accountForm, employeeId: event.target.value })}><option value="">Seleccionar empleado</option>{unassignedEmployees.map((item) => <option key={item.employeeId} value={item.employeeId}>{item.name} · {item.employeeCode}</option>)}</select>
             <label>Email de acceso</label><input required type="email" maxLength={254} value={accountForm.email} onChange={(event) => setAccountForm({ ...accountForm, email: event.target.value })} />
-            <label>Sucursal asignada</label><select required value={accountForm.branchId} onChange={(event) => setAccountForm({ ...accountForm, branchId: event.target.value })}><option value="">Seleccionar sucursal</option>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-            <label>Puesto laboral único</label><select required value={accountForm.positionId} onChange={(event) => setAccountForm({ ...accountForm, positionId: event.target.value })}><option value="">Seleccionar puesto</option>{positions.map((item) => <option key={item.id} value={item.id}>{item.areaName} · {item.name}</option>)}</select>
-            <button type="submit" disabled={busy || !unassignedEmployees.length}>{busy ? "Creando…" : "Crear cuenta y asignar"}</button>
-            <p className="field-hint">El empleado queda vinculado a una sola sucursal y un puesto laboral. Los permisos se heredan del perfil vinculado a ese puesto.</p>
+            <p className="field-hint">{employees.find((item) => item.employeeId === accountForm.employeeId)?.branchName ?? "La sucursal se toma de la asignación laboral vigente."} · {employees.find((item) => item.employeeId === accountForm.employeeId)?.positionName ?? "El puesto se toma de la asignación laboral vigente."}</p>
+            <button type="submit" disabled={busy || !unassignedEmployees.length}>{busy ? "Creando…" : "Crear acceso"}</button>
+            <p className="field-hint">El acceso hereda el puesto y los permisos ya asignados al legajo; no se puede elegir una sucursal o puesto diferente durante la creación de la cuenta.</p>
           </form>
           <div className="data-panel"><div className="data-panel-heading"><h2>Empleados y asignaciones</h2><span className="muted">{filteredEmployees.length} resultados</span></div>
             <div className="admin-list">{filteredEmployees.map((employee) => <article className="admin-list-item employee-admin-item" key={employee.employeeId}>
