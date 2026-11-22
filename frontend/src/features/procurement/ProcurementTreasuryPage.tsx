@@ -158,6 +158,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
     if (result) {
       setSupplierReturnId(result.id);
       setQuarantineReturnReason("");
+      setQuarantineReturnItemId("");
       await quarantineCandidates.refetch();
       await supplierReturns.refetch();
     }
@@ -291,6 +292,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
           <h3>Preparar devolución de productos que fallaron después de ingresar al stock</h3>
           <p className="muted">Solo aparecen unidades de proveedor ya evaluadas en cuarentena. Al preparar el documento no se modifica el stock; el descuento se realiza al registrar el despacho.</p>
           <div className="form-grid">
+            <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setQuarantineReturnItemId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
             <div><label>Unidad evaluada en cuarentena</label><select value={quarantineReturnItemId} onChange={e=>setQuarantineReturnItemId(e.target.value)}>
               <option value="">Seleccionar unidad evaluada</option>
               {quarantineCandidates.data?.map(item=><option key={item.inventoryReturnId} value={item.inventoryReturnId}>{item.receiptNumber} · {item.sku} · {item.productName} · {item.quantity} · {item.evaluationNotes ?? "Evaluada"}</option>)}
