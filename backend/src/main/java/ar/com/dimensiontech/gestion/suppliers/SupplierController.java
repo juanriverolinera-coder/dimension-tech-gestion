@@ -70,6 +70,13 @@ public class SupplierController {
         return suppliers.account(auth.authenticate(bearer(authorization)), supplierId);
     }
 
+    @GetMapping("/{supplierId}/returnable-receipt-lines")
+    public List<SupplierService.ReturnableReceiptLine> returnableReceiptLines(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId) {
+        return suppliers.returnableReceiptLines(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
     @GetMapping("/{supplierId}/returns")
     public List<SupplierService.SupplierReturn> supplierReturns(
             @RequestHeader(value="Authorization", required=false) String authorization,
