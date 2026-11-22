@@ -436,6 +436,34 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void inventoryQuarantineEvaluationRequiresTechnicalObservations() throws Exception {
+        UUID returnId = UUID.fromString("90000000-0000-4000-8000-000000000035");
+        when(inventory.evaluateQuarantine(eq(actor), eq(returnId), any()))
+                .thenReturn(new InventoryService.QuarantineEvaluationResult(returnId, "evaluacion",
+                        java.time.Instant.parse("2026-11-22T12:00:00Z")));
+        mvc.perform(post("/api/v1/inventory/quarantine/" + returnId + "/evaluate")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"observations":"Se probó encendido, carga y funcionamiento; resultado correcto."}
+                        """))
+                .andExpect(status().isOk());
+        verify(inventory).evaluateQuarantine(eq(actor), eq(returnId), any());
+    }
+
+    @Test
+    void inventoryQuarantineEvaluationRejectsBlankObservations() throws Exception {
+        mvc.perform(post("/api/v1/inventory/quarantine/90000000-0000-4000-8000-000000000035/evaluate")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"observations":"   "}
+                        """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(inventory);
+    }
+
+    @Test
     void inventoryQuarantineListIsScopedToTheRequestedBranch() throws Exception {
         UUID branchId = UUID.fromString("90000000-0000-4000-8000-000000000030");
         when(inventory.quarantine(eq(actor), eq(branchId))).thenReturn(java.util.List.of());
