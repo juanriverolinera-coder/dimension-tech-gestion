@@ -74,4 +74,42 @@ describe("módulo de clientes", () => {
       documentCountry: "AR"
     });
   });
+
+  it("actualiza un cliente mediante el endpoint PUT autorizado y refresca el listado", async () => {
+    const customer = {
+      id: "customer-3",
+      code: "CLI-33333333",
+      firstName: "María",
+      lastName: "López",
+      documentType: "DNI",
+      documentNumber: "33333333",
+      email: null,
+      phone: "1100000000",
+      status: "ACTIVO"
+    };
+    const updated = { ...customer, phone: "1199999999" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify([customer]), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(updated), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([updated]), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderPage(["clientes.ver", "clientes.editar"]);
+    await screen.findByText("López, María");
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    fireEvent.change(screen.getByLabelText("Teléfono"), { target: { value: "1199999999" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+    expect(await screen.findByText("1199999999")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1][0]).toContain("/api/v1/customers/customer-3");
+    expect(fetchMock.mock.calls[1][1].method).toBe("PUT");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+      firstName: "María",
+      lastName: "López",
+      documentNumber: "33333333",
+      phone: "1199999999"
+    });
+  });
+
 });
