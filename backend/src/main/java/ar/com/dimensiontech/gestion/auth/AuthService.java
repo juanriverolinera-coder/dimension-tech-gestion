@@ -346,6 +346,58 @@ public class AuthService {
         audit(actor.userId(), "CAMBIO_CREDENCIAL", "SEGURIDAD", "usuarios", actor.userId(), "EXITO", null);
     }
 
+    @Transactional
+    public void assignEmployeeAtHire(SessionUser actor, UUID employeeId, UUID branchId,
+                                     UUID positionId, java.time.LocalDate hireDate) {
+        requireAdmin(actor);
+        if (employeeId == null || branchId == null || positionId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Empleado, sucursal y puesto laboral son obligatorios");
+        }
+        List<UUID> employees = jdbc.query("""
+                SELECT id FROM dimension_tech.empleados
+                 WHERE id = ? AND fecha_egreso IS NULL AND upper(estado_laboral) = 'ACTIVO'
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
+        if (employees.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El empleado debe estar activo para asignarle sucursal y puesto");
+        }
+        Integer activeBranch = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.sucursales
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                """, Integer.class, branchId);
+        if (activeBranch == null || activeBranch == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La sucursal no existe o no está habilitada");
+        }
+        PositionMapping mapping = findActivePositionMapping(positionId);
+        if (mapping == null || isAdministratorRole(mapping.roleId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
+        }
+        Integer existing = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                """, Integer.class, employeeId);
+        if (existing != null && existing > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El empleado ya tiene un puesto laboral vigente; no se puede duplicar la asignación");
+        }
+        java.time.LocalDate effectiveDate = hireDate == null
+                ? java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires"))
+                : hireDate;
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, sucursal_id, area_id, puesto_id, jornada, vigente_desde, motivo_cambio)
+                VALUES (?, ?, ?, ?, ?, 'COMPLETA', ?, 'ALTA DE EMPLEADO')
+                """, UUID.randomUUID(), employeeId, branchId, mapping.areaId(), positionId,
+                java.sql.Date.valueOf(effectiveDate));
+        audit(actor.userId(), "ASIGNACION_LABORAL_CREADA", "ADMINISTRACION",
+                "empleados", employeeId, "EXITO",
+                "Sucursal " + branchId + " · puesto " + positionId);
+    }
+
     @Transactional(noRollbackFor = ResponseStatusException.class)
     public CreatedUser createEmployeeUser(SessionUser actor, CreateUserCommand command) {
         requireAdmin(actor);
