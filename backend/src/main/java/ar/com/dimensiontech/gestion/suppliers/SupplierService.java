@@ -368,9 +368,13 @@ public class SupplierService {
                             rs.getObject("receipt_detail_id", UUID.class), rs.getString("sku"),
                             rs.getString("nombre"), rejected, returned, rejected.subtract(returned));
                 }, supplierId);
-        return candidates.stream().filter(line ->
-                auth.effectivePermissions(actor, line.branchId()).contains("*")
-                        || auth.effectivePermissions(actor, line.branchId()).contains("compras.recibir"))
+        AuthService.WorkContext context = auth.workContext(actor);
+        return candidates.stream()
+                .filter(line -> context.isAdministrator() || line.branchId().equals(context.branchId()))
+                .filter(line -> {
+                    List<String> effective = auth.effectivePermissions(actor, line.branchId());
+                    return effective.contains("*") || effective.contains("compras.recibir");
+                })
                 .filter(line -> line.remainingQuantity().signum() > 0).toList();
     }
 
