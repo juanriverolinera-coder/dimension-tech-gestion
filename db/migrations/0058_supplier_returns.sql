@@ -37,14 +37,20 @@ CREATE TABLE dimension_tech.proveedor_devoluciones (
         CHECK (payload_hash ~ '^[0-9a-f]{64}$')
 );
 
+ALTER TABLE dimension_tech.compras_recepciones_detalles
+    ADD CONSTRAINT uq_compras_recepcion_detalle_id_recepcion UNIQUE (id, recepcion_id);
+
 CREATE TABLE dimension_tech.proveedor_devoluciones_detalles (
     id UUID PRIMARY KEY,
     proveedor_devolucion_id UUID NOT NULL
         REFERENCES dimension_tech.proveedor_devoluciones(id) ON DELETE RESTRICT,
-    recepcion_detalle_id UUID NOT NULL
-        REFERENCES dimension_tech.compras_recepciones_detalles(id) ON DELETE RESTRICT,
+    recepcion_id UUID NOT NULL,
+    recepcion_detalle_id UUID NOT NULL,
     cantidad NUMERIC(18,4) NOT NULL,
     motivo TEXT,
+    CONSTRAINT fk_proveedor_devolucion_detalle_recepcion
+        FOREIGN KEY (recepcion_detalle_id, recepcion_id)
+        REFERENCES dimension_tech.compras_recepciones_detalles(id, recepcion_id) ON DELETE RESTRICT,
     CONSTRAINT uq_proveedor_devolucion_detalle
         UNIQUE (proveedor_devolucion_id, recepcion_detalle_id),
     CONSTRAINT ck_proveedor_devolucion_detalle_cantidad
