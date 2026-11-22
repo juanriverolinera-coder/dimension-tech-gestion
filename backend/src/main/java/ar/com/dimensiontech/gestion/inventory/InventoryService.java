@@ -350,32 +350,43 @@ public class InventoryService {
         String key = normalizeKey(command.idempotencyKey());
         UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
         lockIdempotencyKey("supplier-quarantine-" + key);
-        List<QuarantineItem> replay = jdbc.query("""
-                SELECT d.id, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
-                       d.estado, d.creado_en, d.deposito_cuarentena_id, d.observaciones_evaluacion
+        List<SupplierQuarantineReplay> replay = jdbc.query("""
+                SELECT d.id, d.producto_id, d.cantidad, d.motivo,
+                       d.recepcion_compra_detalle_id, m.deposito_id
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.inventario_movimientos m ON m.id = d.movimiento_stock_id
-                  JOIN dimension_tech.productos p ON p.id = d.producto_id
                  WHERE m.idempotencia = ?
-                """, (rs, row) -> new QuarantineItem(rs.getObject("id", UUID.class),
-                rs.getObject("producto_id", UUID.class), rs.getString("sku"), rs.getString("nombre"),
-                rs.getBigDecimal("cantidad"), rs.getString("motivo"), rs.getString("estado"),
-                rs.getTimestamp("creado_en").toInstant(),
-                rs.getObject("deposito_cuarentena_id", UUID.class),
-                rs.getString("observaciones_evaluacion")), "supplier-quarantine-" + key);
+                """, (rs, row) -> new SupplierQuarantineReplay(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad"), rs.getString("motivo"),
+                rs.getObject("recepcion_compra_detalle_id", UUID.class),
+                rs.getObject("deposito_id", UUID.class)), "supplier-quarantine-" + key);
         if (!replay.isEmpty()) {
-            QuarantineItem prior = replay.get(0);
+            SupplierQuarantineReplay prior = replay.get(0);
             if (!prior.productId().equals(command.productId())
+                    || !prior.receiptDetailId().equals(command.receiptDetailId())
+                    || !prior.sourceWarehouseId().equals(command.warehouseId())
                     || prior.quantity().compareTo(command.quantity()) != 0
                     || !prior.reason().equals(command.reason().trim())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La clave de idempotencia ya fue utilizada con otros datos");
             }
-            return prior;
+            return jdbc.query("""
+                    SELECT d.id, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
+                           d.estado, d.creado_en, d.deposito_cuarentena_id, d.observaciones_evaluacion
+                      FROM dimension_tech.inventario_devoluciones d
+                      JOIN dimension_tech.productos p ON p.id = d.producto_id
+                     WHERE d.id = ?
+                    """, (rs, row) -> new QuarantineItem(rs.getObject("id", UUID.class),
+                    rs.getObject("producto_id", UUID.class), rs.getString("sku"), rs.getString("nombre"),
+                    rs.getBigDecimal("cantidad"), rs.getString("motivo"), rs.getString("estado"),
+                    rs.getTimestamp("creado_en").toInstant(),
+                    rs.getObject("deposito_cuarentena_id", UUID.class),
+                    rs.getString("observaciones_evaluacion")), prior.id()).get(0);
         }
 
         SupplierReceiptOrigin origin = jdbc.query("""
-                SELECT rd.id, rd.producto_id, rd.cantidad_aceptada, r.id AS recepcion_id,
+                SELECT rd.id, od.producto_id, rd.cantidad_aceptada, r.id AS recepcion_id,
                        r.estado, oc.sucursal_id
                   FROM dimension_tech.compras_recepciones_detalles rd
                   JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
@@ -833,6 +844,8 @@ public class InventoryService {
                                  UUID quarantineWarehouseId, UUID branchId, String state) {}
     private record SupplierReceiptOrigin(UUID receiptDetailId, UUID productId, BigDecimal acceptedQuantity,
                                          UUID receiptId, String state, UUID branchId) {}
+    private record SupplierQuarantineReplay(UUID id, UUID productId, BigDecimal quantity,
+                                            String reason, UUID receiptDetailId, UUID sourceWarehouseId) {}
     public record SupplierQuarantineCommand(UUID productId, UUID warehouseId, UUID receiptDetailId,
                                             BigDecimal quantity, String reason, String idempotencyKey) {}
     public record QuarantineItem(UUID id, UUID productId, String sku, String productName,
