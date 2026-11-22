@@ -109,10 +109,12 @@ public class CustomerService {
                     (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
                 VALUES (?, ?, 'CLIENTE_ACTUALIZADO', 'CLIENTES', 'clientes', ?, 'EXITO', now())
                 """, UUID.randomUUID(), actor.userId(), customerId);
-        return new Customer(customerId, jdbc.queryForObject(
-                "SELECT codigo_cliente FROM dimension_tech.clientes WHERE id = ?",
-                String.class, customerId), command.firstName().trim(), command.lastName().trim(),
-                documentType, documentNumber, email, phone, "ACTIVO");
+        CustomerMetadata metadata = jdbc.queryForObject("""
+                SELECT codigo_cliente, estado FROM dimension_tech.clientes WHERE id = ?
+                """, (rs, row) -> new CustomerMetadata(
+                    rs.getString("codigo_cliente"), rs.getString("estado")), customerId);
+        return new Customer(customerId, metadata.code(), command.firstName().trim(), command.lastName().trim(),
+                documentType, documentNumber, email, phone, metadata.status());
     }
 
     @Transactional(readOnly = true)
@@ -160,6 +162,8 @@ public class CustomerService {
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente no encontrado");
         return rows.get(0);
     }
+
+    private record CustomerMetadata(String code, String status) {}
 
     private void validate(CreateCustomer c) {
         if (c == null || blank(c.firstName()) || blank(c.lastName()) || blank(c.documentType())
