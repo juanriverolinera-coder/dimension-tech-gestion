@@ -43,6 +43,15 @@ public class InventoryController {
         return inventory.reservationsForOrder(auth.authenticate(bearer(authorization)), orderId);
     }
 
+    @PostMapping("/quarantine/supplier-stock")
+    public InventoryService.QuarantineItem quarantineSupplierStock(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody SupplierQuarantineRequest request) {
+        return inventory.quarantineSupplierStock(auth.authenticate(bearer(authorization)),
+                new InventoryService.SupplierQuarantineCommand(request.productId(), request.warehouseId(),
+                        request.receiptDetailId(), request.quantity(), request.reason(), request.idempotencyKey()));
+    }
+
     @GetMapping("/quarantine")
     public java.util.List<InventoryService.QuarantineItem> quarantine(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -134,6 +143,10 @@ public class InventoryController {
                                     @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
                                     @NotBlank String direction, @NotBlank String reason,
                                     @NotBlank @Size(max = 128) String idempotencyKey) {}
+    public record SupplierQuarantineRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
+            @NotNull UUID receiptDetailId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
+            @NotBlank @Size(max = 500) String reason,
+            @NotBlank @Size(max = 128) String idempotencyKey) {}
     public record QuarantineEvaluationRequest(@NotBlank @Size(max = 2000) String observations) {}
     public record QuarantineWriteOffRequest(@NotBlank @Size(max = 500) String reason) {}
     public record QuarantineReleaseRequest(@NotNull UUID destinationWarehouseId,
