@@ -113,7 +113,8 @@ data class CreateQuarantineSupplierReturnDto(
 )
 data class SupplierCreditNoteRequestDto(
     val invoiceId: String, val issueDate: String, val pointOfSale: Int? = null,
-    val number: String, val currency: String, val amount: Double, val fileId: String? = null
+    val number: String, val currency: String, val amount: Double, val fileId: String? = null,
+    val idempotencyKey: String
 )
 data class SupplierCreditNoteDto(
     val id: String, val supplierId: String, val supplierReturnId: String, val invoiceId: String,
@@ -209,7 +210,7 @@ interface FinanceApi {
     @POST("api/v1/suppliers/{supplierId}/returns/{returnId}/credit-notes")
     suspend fun createSupplierCreditNote(
         @Path("supplierId") supplierId: String, @Path("returnId") returnId: String,
-        @Header("Idempotency-Key") idempotencyKey: String, @Body request: SupplierCreditNoteRequestDto
+        @Body request: SupplierCreditNoteRequestDto
     ): SupplierCreditNoteDto
     @POST("api/v1/suppliers/credit-notes/{creditNoteId}/validate")
     suspend fun validateSupplierCreditNote(@Path("creditNoteId") creditNoteId: String): SupplierCreditNoteDto
