@@ -95,9 +95,15 @@ BEGIN
        AND conname = 'fk_proveedor_devolucion_detalle_cuarentena'
        AND contype = 'f'
   ) OR NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'dimension_tech.inventario_devoluciones'::regclass
+       AND conname = 'uq_inventario_devolucion_id_receipt_detail'
+       AND contype = 'u'
+  ) OR NOT EXISTS (
     SELECT 1 FROM pg_indexes
      WHERE schemaname = 'dimension_tech'
        AND indexname = 'uq_proveedor_devolucion_detalle_cuarentena'
+       AND indexdef ILIKE 'CREATE UNIQUE INDEX%'
   ) THEN
     RAISE EXCEPTION 'Falta el vínculo único entre devolución al proveedor y unidad de cuarentena';
   END IF;
