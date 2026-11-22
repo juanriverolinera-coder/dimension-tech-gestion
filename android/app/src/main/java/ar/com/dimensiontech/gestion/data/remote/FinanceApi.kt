@@ -119,7 +119,8 @@ data class SupplierCreditNoteRequestDto(
 data class SupplierCreditNoteDto(
     val id: String, val supplierId: String, val supplierReturnId: String, val invoiceId: String,
     val type: String, val pointOfSale: Int?, val number: String, val issueDate: String,
-    val currency: String, val amount: Double, val state: String, val accountDocumentId: String?
+    val currency: String, val amount: Double, val state: String, val accountDocumentId: String?,
+    val reversalDocumentId: String?
 )
 data class SupplierReturnDispatchDto(val dispatchNote: String)
 data class SupplierReturnConfirmDto(val supplierReference: String)
@@ -214,6 +215,11 @@ interface FinanceApi {
     ): SupplierCreditNoteDto
     @POST("api/v1/suppliers/credit-notes/{creditNoteId}/validate")
     suspend fun validateSupplierCreditNote(@Path("creditNoteId") creditNoteId: String): SupplierCreditNoteDto
+    @POST("api/v1/suppliers/credit-notes/{creditNoteId}/reverse")
+    suspend fun reverseSupplierCreditNote(
+        @Path("creditNoteId") creditNoteId: String,
+        @Header("Idempotency-Key") idempotencyKey: String
+    ): SupplierCreditNoteDto
 
     @GET("api/v1/suppliers/{supplierId}/account")
     suspend fun payableAccount(@Path("supplierId") supplierId: String): List<PayableDto>
