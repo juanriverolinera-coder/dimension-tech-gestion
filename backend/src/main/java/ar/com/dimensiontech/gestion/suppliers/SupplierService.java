@@ -1078,7 +1078,8 @@ public class SupplierService {
 
     private List<SupplierCreditNote> supplierCreditNoteByKey(String key) {
         return jdbc.query("SELECT id FROM dimension_tech.proveedor_notas_credito WHERE idempotencia = ?",
-                (rs,n) -> supplierCreditNoteInternal(rs.getObject(1, UUID.class)), key);
+                (rs,n) -> rs.getObject(1, UUID.class), key).stream()
+                .map(this::supplierCreditNoteInternal).toList();
     }
 
     private SupplierCreditNote supplierCreditNoteInternal(UUID id) {
