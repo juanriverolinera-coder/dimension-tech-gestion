@@ -361,6 +361,39 @@ public class InventoryService {
     }
 
     @Transactional
+    public QuarantineEvaluationResult evaluateQuarantine(SessionUser actor, UUID returnId,
+                                                           QuarantineEvaluationCommand command) {
+        auth.requireAdministrator(actor);
+        if (returnId == null || command == null || blank(command.observations())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Devolución y observaciones de evaluación son obligatorias");
+        }
+        List<UUID> rows = jdbc.query("""
+                SELECT d.id
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                 WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
+                   AND d.estado = 'cuarentena'
+                 FOR UPDATE OF d
+                """, (rs, row) -> rs.getObject("id", UUID.class), returnId);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El producto no está pendiente de evaluación o ya fue evaluado");
+        }
+        Instant now = Instant.now();
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_devoluciones
+                   SET estado = 'evaluacion', evaluado_por = ?, evaluado_en = ?,
+                       observaciones_evaluacion = ?
+                 WHERE id = ? AND estado = 'cuarentena'
+                """, actor.userId(), Timestamp.from(now), command.observations().trim(), returnId);
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "La devolución cambió durante la evaluación; volvé a consultar");
+        audit(actor.userId(), "INVENTARIO_CUARENTENA_EVALUADO", returnId);
+        return new QuarantineEvaluationResult(returnId, "evaluacion", now);
+    }
+
+    @Transactional
     public QuarantineReleaseResult releaseQuarantine(SessionUser actor, UUID returnId,
                                                        QuarantineReleaseCommand command) {
         auth.requireAdministrator(actor);
@@ -382,9 +415,9 @@ public class InventoryService {
                 rs.getObject("sucursal_id", UUID.class), rs.getString("estado")), returnId)
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "No se encontró el producto en cuarentena"));
-        if (!"cuarentena".equals(item.state()) && !"evaluacion".equals(item.state())) {
+        if (!"evaluacion".equals(item.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El producto ya no está pendiente de evaluación");
+                    "Primero debe registrarse y confirmarse la evaluación del producto");
         }
         UUID destinationBranch = jdbc.query("""
                 SELECT sucursal_id FROM dimension_tech.depositos
@@ -611,6 +644,8 @@ public class InventoryService {
     public record QuarantineItem(UUID id, UUID productId, String sku, String productName,
                                  BigDecimal quantity, String reason, String state, Instant createdAt,
                                  UUID quarantineWarehouseId, String evaluationNotes) {}
+    public record QuarantineEvaluationCommand(String observations) {}
+    public record QuarantineEvaluationResult(UUID returnId, String state, Instant evaluatedAt) {}
     public record QuarantineReleaseCommand(UUID destinationWarehouseId, String reason) {}
     public record QuarantineReleaseResult(UUID returnId, UUID productId, UUID quarantineWarehouseId,
                                           UUID destinationWarehouseId, BigDecimal quantity,
