@@ -307,6 +307,11 @@ public class AdministrationController {
                    SET fecha_egreso = COALESCE(fecha_egreso, ?), estado_laboral = 'INACTIVO'
                  WHERE id = ?
                 """, java.sql.Date.valueOf(LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"))), employeeId);
+        jdbc.update("""
+                UPDATE dimension_tech.asignaciones_laborales
+                   SET vigente_hasta = ?, motivo_cambio = 'BAJA ADMINISTRATIVA'
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                """, java.sql.Date.valueOf(LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"))), employeeId);
         for (UUID userId : users) {
             jdbc.update("UPDATE dimension_tech.usuarios SET estado = 'INACTIVO' WHERE id = ?", userId);
             jdbc.update("""
