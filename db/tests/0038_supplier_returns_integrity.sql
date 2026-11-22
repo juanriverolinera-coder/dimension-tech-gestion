@@ -6,6 +6,7 @@ DECLARE
   v_missing_columns TEXT;
   v_has_state_check BOOLEAN;
   v_has_detail_quantity_check BOOLEAN;
+  v_has_receipt_ownership_fk BOOLEAN;
 BEGIN
   SELECT string_agg(required.column_name, ', ')
     INTO v_missing_columns
@@ -17,6 +18,7 @@ BEGIN
       ('proveedor_devoluciones', 'payload_hash'),
       ('proveedor_devoluciones', 'enviado_por'),
       ('proveedor_devoluciones', 'confirmado_por'),
+      ('proveedor_devoluciones_detalles', 'recepcion_id'),
       ('proveedor_devoluciones_detalles', 'recepcion_detalle_id'),
       ('proveedor_devoluciones_detalles', 'cantidad')
     ) AS required(table_name, column_name)
@@ -45,8 +47,15 @@ BEGIN
        AND contype = 'c'
   ) INTO v_has_detail_quantity_check;
 
-  IF NOT v_has_state_check OR NOT v_has_detail_quantity_check THEN
-    RAISE EXCEPTION 'Faltan restricciones de estado o cantidad positiva en devoluciones a proveedores';
+  SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'dimension_tech.proveedor_devoluciones_detalles'::regclass
+       AND conname = 'fk_proveedor_devolucion_detalle_recepcion'
+       AND contype = 'f'
+  ) INTO v_has_receipt_ownership_fk;
+
+  IF NOT v_has_state_check OR NOT v_has_detail_quantity_check OR NOT v_has_receipt_ownership_fk THEN
+    RAISE EXCEPTION 'Faltan restricciones de estado, cantidad positiva o pertenencia a la recepción';
   END IF;
 END $$;
 
