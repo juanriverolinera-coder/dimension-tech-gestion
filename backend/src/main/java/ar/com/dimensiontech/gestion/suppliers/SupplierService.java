@@ -523,6 +523,7 @@ public class SupplierService {
                         ON rd.id = d.recepcion_compra_detalle_id
                       JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
                       JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                      JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
                      WHERE d.id = ? AND d.tipo_devolucion = 'proveedor'
                        AND upper(q.tipo) = 'CUARENTENA'
                        AND od.producto_id = d.producto_id
