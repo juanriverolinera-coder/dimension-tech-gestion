@@ -395,6 +395,20 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void supplierReturnFromQuarantineRejectsAnEmptyUnitList() throws Exception {
+        mvc.perform(post("/api/v1/suppliers/51000000-0000-4000-8000-000000000001/returns/quarantine")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"receiptId":"51000000-0000-4000-8000-000000000002",
+                         "reason":"Falla posterior","idempotencyKey":"supplier-quarantine-return-empty",
+                         "inventoryReturnIds":[]}
+                        """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(suppliers);
+    }
+
+    @Test
     void supplierReturnCreationRejectsMissingLines() throws Exception {
         mvc.perform(post("/api/v1/suppliers/51000000-0000-4000-8000-000000000001/returns")
                 .header("Authorization", "Bearer api-test-token")
