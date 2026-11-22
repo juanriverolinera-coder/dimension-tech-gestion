@@ -338,6 +338,120 @@ public class InventoryService {
                 null, null, command.quantity(), command.direction(), key);
     }
 
+    @Transactional(readOnly = true)
+    public List<QuarantineItem> quarantine(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "inventario.ver", branchId);
+        return jdbc.query("""
+                SELECT d.id, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
+                       d.estado, d.creado_en, d.deposito_cuarentena_id,
+                       d.observaciones_evaluacion
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                  JOIN dimension_tech.productos p ON p.id = d.producto_id
+                 WHERE q.sucursal_id = ? AND d.estado IN ('cuarentena', 'evaluacion')
+                 ORDER BY d.creado_en, d.id
+                """, (rs, row) -> new QuarantineItem(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getString("sku"), rs.getString("nombre"), rs.getBigDecimal("cantidad"),
+                rs.getString("motivo"), rs.getString("estado"),
+                rs.getTimestamp("creado_en").toInstant(),
+                rs.getObject("deposito_cuarentena_id", UUID.class),
+                rs.getString("observaciones_evaluacion")), branchId);
+    }
+
+    @Transactional
+    public QuarantineReleaseResult releaseQuarantine(SessionUser actor, UUID returnId,
+                                                       QuarantineReleaseCommand command) {
+        auth.requireAdministrator(actor);
+        if (returnId == null || command == null || command.destinationWarehouseId() == null
+                || blank(command.reason())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Devolución, depósito de destino y motivo de liberación son obligatorios");
+        }
+        QuarantineRow item = jdbc.query("""
+                SELECT d.id, d.producto_id, d.cantidad, d.deposito_cuarentena_id,
+                       q.sucursal_id, d.estado
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                 WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
+                 FOR UPDATE OF d
+                """, (rs, row) -> new QuarantineRow(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad"), rs.getObject("deposito_cuarentena_id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getString("estado")), returnId)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "No se encontró el producto en cuarentena"));
+        if (!"cuarentena".equals(item.state()) && !"evaluacion".equals(item.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El producto ya no está pendiente de evaluación");
+        }
+        UUID destinationBranch = jdbc.query("""
+                SELECT sucursal_id FROM dimension_tech.depositos
+                 WHERE id = ? AND activo = true AND permite_venta = true
+                   AND upper(tipo) <> 'CUARENTENA'
+                """, (rs, row) -> rs.getObject("sucursal_id", UUID.class),
+                command.destinationWarehouseId()).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "El depósito de destino debe estar activo y permitir ventas"));
+        if (!item.branchId().equals(destinationBranch)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El depósito de destino debe pertenecer a la misma sucursal");
+        }
+
+        ensureStockRow(item.productId(), command.destinationWarehouseId());
+        Stock quarantineStock = loadStock(item.productId(), item.quarantineWarehouseId(), true);
+        Stock destinationStock = loadStock(item.productId(), command.destinationWarehouseId(), true);
+        if (quarantineStock.physical().compareTo(item.quantity()) < 0
+                || quarantineStock.blocked().compareTo(item.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El saldo físico bloqueado de cuarentena no alcanza para liberar esta devolución");
+        }
+        Instant now = Instant.now();
+        updateStock(item.productId(), item.quarantineWarehouseId(),
+                quarantineStock.physical().subtract(item.quantity()), quarantineStock.reserved(),
+                quarantineStock.blocked().subtract(item.quantity()), quarantineStock.available(),
+                quarantineStock.version());
+        updateStock(item.productId(), command.destinationWarehouseId(),
+                destinationStock.physical().add(item.quantity()), destinationStock.reserved(),
+                destinationStock.blocked(), destinationStock.available().add(item.quantity()),
+                destinationStock.version());
+
+        UUID outboundId = UUID.randomUUID();
+        UUID inboundId = UUID.randomUUID();
+        String key = "quarantine-release-" + returnId;
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                     inventario_devolucion_id, referencia, movimiento_relacionado_id,
+                     confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, 'salida_cuarentena', ?, 'salida', ?, ?, ?, ?, ?, ?)
+                """, outboundId, item.productId(), item.quarantineWarehouseId(), item.quantity(),
+                returnId, returnId.toString(), inboundId, actor.userId(), Timestamp.from(now), key + "-out");
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                     inventario_devolucion_id, referencia, movimiento_relacionado_id,
+                     confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, 'liberacion_cuarentena', ?, 'entrada', ?, ?, ?, ?, ?, ?)
+                """, inboundId, item.productId(), command.destinationWarehouseId(), item.quantity(),
+                returnId, returnId.toString(), outboundId, actor.userId(), Timestamp.from(now), key + "-in");
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_devoluciones
+                   SET estado = 'resuelta', resolucion = 'reparacion',
+                       evaluado_por = ?, evaluado_en = ?,
+                       observaciones_evaluacion = ?, resuelto_por = ?,
+                       motivo_resolucion = ?, resuelto_en = ?
+                 WHERE id = ? AND estado IN ('cuarentena', 'evaluacion')
+                """, actor.userId(), Timestamp.from(now), command.reason().trim(),
+                actor.userId(), command.reason().trim(), Timestamp.from(now), returnId);
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "La devolución cambió durante la liberación; volvé a consultar");
+        audit(actor.userId(), "INVENTARIO_CUARENTENA_LIBERADO", returnId);
+        return new QuarantineReleaseResult(returnId, item.productId(),
+                item.quarantineWarehouseId(), command.destinationWarehouseId(),
+                item.quantity(), "reparacion", now);
+    }
+
     private UUID requireWarehouse(UUID productId, UUID warehouseId) {
         if (productId == null || warehouseId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto y depósito son obligatorios");
         List<UUID> branches = jdbc.query("""
@@ -492,6 +606,15 @@ public class InventoryService {
     private boolean blank(String value) { return value == null || value.isBlank(); }
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
+    private record QuarantineRow(UUID id, UUID productId, BigDecimal quantity,
+                                 UUID quarantineWarehouseId, UUID branchId, String state) {}
+    public record QuarantineItem(UUID id, UUID productId, String sku, String productName,
+                                 BigDecimal quantity, String reason, String state, Instant createdAt,
+                                 UUID quarantineWarehouseId, String evaluationNotes) {}
+    public record QuarantineReleaseCommand(UUID destinationWarehouseId, String reason) {}
+    public record QuarantineReleaseResult(UUID returnId, UUID productId, UUID quarantineWarehouseId,
+                                          UUID destinationWarehouseId, BigDecimal quantity,
+                                          String resolution, Instant resolvedAt) {}
     private record ReservationRow(UUID id, UUID productId, UUID warehouseId, BigDecimal quantity,
                                   UUID orderId, UUID interventionId, String state) {}
     private record Cost(BigDecimal amount, String currency) {}
