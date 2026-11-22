@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, evaluateQuarantine, releaseQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, evaluateQuarantine, releaseQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -22,6 +22,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [quarantineDestinationId, setQuarantineDestinationId] = useState("");
   const [quarantineEvaluationNotes, setQuarantineEvaluationNotes] = useState("");
   const [quarantineReason, setQuarantineReason] = useState("");
+  const [quarantineWriteOffReason, setQuarantineWriteOffReason] = useState("");
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
@@ -95,6 +96,14 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
               await client.invalidateQueries({ queryKey: ["stock"] });
               await client.invalidateQueries({ queryKey: ["inventory-catalog", activeBranch] });
             }, "Producto liberado y transferido al depósito vendible.")}>Autorizar liberación</button>
+            <label htmlFor={`quarantine-writeoff-${item.id}`}>Motivo de baja definitiva</label>
+            <input id={`quarantine-writeoff-${item.id}`} value={quarantineWriteOffReason} onChange={(e) => setQuarantineWriteOffReason(e.target.value)} placeholder="Ej.: placa irrecuperable, sin posibilidad de reparación"/>
+            <button type="button" className="button-secondary" disabled={!quarantineWriteOffReason.trim()} onClick={() => void run(async () => {
+              await writeOffQuarantine(item.id, quarantineWriteOffReason.trim());
+              setQuarantineWriteOffReason("");
+              await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
+              await client.invalidateQueries({ queryKey: ["stock"] });
+            }, "Baja definitiva registrada y stock descontado.")}>Autorizar baja definitiva</button>
           </>
           </> : <p className="muted">La liberación está reservada a Administración.</p>}
         </div>
