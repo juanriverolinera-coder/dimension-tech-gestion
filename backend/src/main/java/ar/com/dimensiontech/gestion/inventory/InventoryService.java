@@ -339,6 +339,139 @@ public class InventoryService {
                 null, null, command.quantity(), command.direction(), key);
     }
 
+    @Transactional
+    public QuarantineItem quarantineSupplierStock(SessionUser actor, SupplierQuarantineCommand command) {
+        auth.requireAdministrator(actor);
+        validateQuantity(command == null ? null : command.quantity());
+        if (command.receiptDetailId() == null || command.warehouseId() == null || blank(command.reason())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Recepción de origen, depósito, cantidad y motivo son obligatorios");
+        }
+        String key = normalizeKey(command.idempotencyKey());
+        UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
+        lockIdempotencyKey("supplier-quarantine-" + key);
+        List<QuarantineItem> replay = jdbc.query("""
+                SELECT d.id, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
+                       d.estado, d.creado_en, d.deposito_cuarentena_id, d.observaciones_evaluacion
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.inventario_movimientos m ON m.id = d.movimiento_stock_id
+                  JOIN dimension_tech.productos p ON p.id = d.producto_id
+                 WHERE m.idempotencia = ?
+                """, (rs, row) -> new QuarantineItem(rs.getObject("id", UUID.class),
+                rs.getObject("producto_id", UUID.class), rs.getString("sku"), rs.getString("nombre"),
+                rs.getBigDecimal("cantidad"), rs.getString("motivo"), rs.getString("estado"),
+                rs.getTimestamp("creado_en").toInstant(),
+                rs.getObject("deposito_cuarentena_id", UUID.class),
+                rs.getString("observaciones_evaluacion")), "supplier-quarantine-" + key);
+        if (!replay.isEmpty()) {
+            QuarantineItem prior = replay.get(0);
+            if (!prior.productId().equals(command.productId())
+                    || prior.quantity().compareTo(command.quantity()) != 0
+                    || !prior.reason().equals(command.reason().trim())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La clave de idempotencia ya fue utilizada con otros datos");
+            }
+            return prior;
+        }
+
+        SupplierReceiptOrigin origin = jdbc.query("""
+                SELECT rd.id, rd.producto_id, rd.cantidad_aceptada, r.id AS recepcion_id,
+                       r.estado, oc.sucursal_id
+                  FROM dimension_tech.compras_recepciones_detalles rd
+                  JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                 WHERE rd.id = ? AND od.producto_id = ?
+                 FOR UPDATE OF rd, r
+                """, (rs, row) -> new SupplierReceiptOrigin(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad_aceptada"), rs.getObject("recepcion_id", UUID.class),
+                rs.getString("estado"), rs.getObject("sucursal_id", UUID.class)),
+                command.receiptDetailId(), command.productId()).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "El producto no corresponde al renglón de recepción seleccionado"));
+        if (!"CONFIRMADA".equalsIgnoreCase(origin.state()) || !branchId.equals(origin.branchId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La recepción debe estar confirmada y pertenecer a la sucursal del depósito");
+        }
+        BigDecimal alreadyQuarantinedOrReturned = jdbc.queryForObject("""
+                SELECT COALESCE(sum(cantidad), 0)
+                  FROM dimension_tech.inventario_devoluciones
+                 WHERE tipo_devolucion = 'proveedor'
+                   AND recepcion_compra_detalle_id = ?
+                   AND (estado IN ('cuarentena', 'evaluacion', 'aprobada') OR resolucion = 'rechazo')
+                """, BigDecimal.class, command.receiptDetailId());
+        if (origin.acceptedQuantity().subtract(alreadyQuarantinedOrReturned)
+                .compareTo(command.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad supera las unidades aceptadas de esa recepción que todavía pueden devolverse");
+        }
+
+        UUID quarantineWarehouseId = jdbc.queryForObject("""
+                INSERT INTO dimension_tech.depositos
+                    (id, sucursal_id, codigo, nombre, tipo, permite_venta, activo)
+                VALUES (?, ?, 'CUARENTENA', 'Cuarentena', 'CUARENTENA', false, true)
+                ON CONFLICT (sucursal_id) WHERE upper(tipo) = 'CUARENTENA'
+                DO UPDATE SET activo = true
+                RETURNING id
+                """, UUID.class, UUID.randomUUID(), branchId);
+        ensureStockRow(command.productId(), quarantineWarehouseId);
+        Stock source = loadStock(command.productId(), command.warehouseId(), true);
+        Stock quarantine = loadStock(command.productId(), quarantineWarehouseId, true);
+        if (source.available().compareTo(command.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No hay suficiente stock disponible en el depósito seleccionado");
+        }
+        Instant now = Instant.now();
+        updateStock(command.productId(), command.warehouseId(),
+                source.physical().subtract(command.quantity()), source.reserved(), source.blocked(),
+                source.available().subtract(command.quantity()), source.version());
+        updateStock(command.productId(), quarantineWarehouseId,
+                quarantine.physical().add(command.quantity()), quarantine.reserved(),
+                quarantine.blocked().add(command.quantity()), quarantine.available(), quarantine.version());
+
+        UUID inventoryReturnId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_devoluciones
+                    (id, tipo_devolucion, venta_detalle_id, recepcion_compra_detalle_id,
+                     producto_id, cantidad, motivo, estado, resolucion, deposito_cuarentena_id,
+                     creado_por, creado_en)
+                VALUES (?, 'proveedor', NULL, ?, ?, ?, ?, 'cuarentena', NULL, ?, ?, ?)
+                """, inventoryReturnId, command.receiptDetailId(), command.productId(),
+                command.quantity(), command.reason().trim(), quarantineWarehouseId,
+                actor.userId(), Timestamp.from(now));
+
+        UUID outboundId = UUID.randomUUID();
+        UUID inboundId = UUID.randomUUID();
+        String movementKey = "supplier-quarantine-" + key;
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                     referencia, movimiento_relacionado_id, confirmado_por, confirmado_en, idempotencia)
+                VALUES
+                    (?, ?, ?, 'transferencia_salida', ?, 'salida', ?, ?, ?, ?, ?),
+                    (?, ?, ?, 'transferencia_entrada', ?, 'entrada', ?, ?, ?, ?, ?)
+                """, outboundId, command.productId(), command.warehouseId(), command.quantity(),
+                inventoryReturnId.toString(), inboundId, actor.userId(), Timestamp.from(now), movementKey + "-out",
+                inboundId, command.productId(), quarantineWarehouseId, command.quantity(),
+                inventoryReturnId.toString(), outboundId, actor.userId(), Timestamp.from(now), movementKey);
+        jdbc.update("UPDATE dimension_tech.inventario_devoluciones SET movimiento_stock_id = ? WHERE id = ?",
+                inboundId, inventoryReturnId);
+        audit(actor.userId(), "STOCK_ENVIADO_A_CUARENTENA_PARA_PROVEEDOR", inventoryReturnId);
+        return jdbc.query("""
+                SELECT d.id, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
+                       d.estado, d.creado_en, d.deposito_cuarentena_id, d.observaciones_evaluacion
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.productos p ON p.id = d.producto_id
+                 WHERE d.id = ?
+                """, (rs, row) -> new QuarantineItem(rs.getObject("id", UUID.class),
+                rs.getObject("producto_id", UUID.class), rs.getString("sku"), rs.getString("nombre"),
+                rs.getBigDecimal("cantidad"), rs.getString("motivo"), rs.getString("estado"),
+                rs.getTimestamp("creado_en").toInstant(),
+                rs.getObject("deposito_cuarentena_id", UUID.class),
+                rs.getString("observaciones_evaluacion")), inventoryReturnId).get(0);
+    }
+
     @Transactional(readOnly = true)
     public List<QuarantineItem> quarantine(SessionUser actor, UUID branchId) {
         auth.requirePermission(actor, "inventario.ver", branchId);
@@ -373,7 +506,7 @@ public class InventoryService {
                 SELECT d.id
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
-                 WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
+                 WHERE d.id = ? AND d.tipo_devolucion IN ('cliente', 'proveedor')
                    AND upper(q.tipo) = 'CUARENTENA' AND d.estado = 'cuarentena'
                  FOR UPDATE OF d
                 """, (rs, row) -> rs.getObject("id", UUID.class), returnId);
@@ -407,7 +540,7 @@ public class InventoryService {
                        q.sucursal_id, d.estado
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
-                 WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
+                 WHERE d.id = ? AND d.tipo_devolucion IN ('cliente', 'proveedor')
                    AND upper(q.tipo) = 'CUARENTENA'
                  FOR UPDATE OF d
                 """, (rs, row) -> new QuarantineRow(
@@ -467,7 +600,7 @@ public class InventoryService {
                        q.sucursal_id, d.estado
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
-                 WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
+                 WHERE d.id = ? AND d.tipo_devolucion IN ('cliente', 'proveedor')
                    AND upper(q.tipo) = 'CUARENTENA'
                  FOR UPDATE OF d
                 """, (rs, row) -> new QuarantineRow(
@@ -698,6 +831,10 @@ public class InventoryService {
 
     private record QuarantineRow(UUID id, UUID productId, BigDecimal quantity,
                                  UUID quarantineWarehouseId, UUID branchId, String state) {}
+    private record SupplierReceiptOrigin(UUID receiptDetailId, UUID productId, BigDecimal acceptedQuantity,
+                                         UUID receiptId, String state, UUID branchId) {}
+    public record SupplierQuarantineCommand(UUID productId, UUID warehouseId, UUID receiptDetailId,
+                                            BigDecimal quantity, String reason, String idempotencyKey) {}
     public record QuarantineItem(UUID id, UUID productId, String sku, String productName,
                                  BigDecimal quantity, String reason, String state, Instant createdAt,
                                  UUID quarantineWarehouseId, String evaluationNotes) {}
