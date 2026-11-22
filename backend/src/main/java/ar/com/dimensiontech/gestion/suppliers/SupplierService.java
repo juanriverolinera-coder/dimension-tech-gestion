@@ -476,8 +476,10 @@ public class SupplierService {
     public SupplierReturn createSupplierReturnFromQuarantine(SessionUser actor, UUID supplierId,
                                                               CreateQuarantineSupplierReturn command) {
         if (command == null || command.receiptId() == null || blank(command.reason())
+                || command.reason().trim().length() > 1000
                 || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128
                 || command.inventoryReturnIds() == null || command.inventoryReturnIds().isEmpty()
+                || command.inventoryReturnIds().size() > 100
                 || command.inventoryReturnIds().stream().anyMatch(java.util.Objects::isNull)
                 || command.inventoryReturnIds().stream().distinct().count() != command.inventoryReturnIds().size()) {
             throw bad("Recepción, motivo, clave y unidades de cuarentena únicas son obligatorios");
@@ -641,6 +643,7 @@ public class SupplierService {
                         WHERE dd.inventario_devolucion_id = d.id AND pr.estado <> 'CANCELADA'
                    )
                  ORDER BY r.recibida_en, p.nombre, d.id
+                 LIMIT 250
                 """, (rs, row) -> new SupplierQuarantineCandidate(
                 rs.getObject("id", UUID.class), rs.getObject("recepcion_id", UUID.class),
                 rs.getString("numero_recepcion"), rs.getObject("sucursal_id", UUID.class),
