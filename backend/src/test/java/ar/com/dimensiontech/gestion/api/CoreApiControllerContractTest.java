@@ -336,6 +336,16 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void supplierQuarantineCandidatesAreListedForTheSelectedSupplier() throws Exception {
+        UUID supplierId = UUID.fromString("51000000-0000-4000-8000-000000000001");
+        when(suppliers.supplierQuarantineCandidates(eq(actor), eq(supplierId))).thenReturn(List.of());
+        mvc.perform(get("/api/v1/suppliers/" + supplierId + "/quarantine-candidates")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(suppliers).supplierQuarantineCandidates(eq(actor), eq(supplierId));
+    }
+
+    @Test
     void supplierReturnCreationMapsRejectedReceiptLines() throws Exception {
         UUID supplierId = UUID.fromString("51000000-0000-4000-8000-000000000001");
         UUID receiptId = UUID.fromString("51000000-0000-4000-8000-000000000002");
