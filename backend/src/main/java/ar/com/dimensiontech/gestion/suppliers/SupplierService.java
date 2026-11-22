@@ -353,6 +353,7 @@ public class SupplierService {
                                    JOIN dimension_tech.proveedor_devoluciones d
                                      ON d.id = dd.proveedor_devolucion_id
                                   WHERE dd.recepcion_detalle_id = rd.id
+                                    AND dd.inventario_devolucion_id IS NULL
                                     AND d.estado <> 'CANCELADA'), 0) AS returned_quantity
                   FROM dimension_tech.compras_recepciones r
                   JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
@@ -443,7 +444,9 @@ public class SupplierService {
                       FROM dimension_tech.proveedor_devoluciones_detalles dd
                       JOIN dimension_tech.proveedor_devoluciones d
                         ON d.id = dd.proveedor_devolucion_id
-                     WHERE dd.recepcion_detalle_id = ? AND d.estado <> 'CANCELADA'
+                     WHERE dd.recepcion_detalle_id = ?
+                       AND dd.inventario_devolucion_id IS NULL
+                       AND d.estado <> 'CANCELADA'
                     """, BigDecimal.class, line.receiptDetailId());
             BigDecimal remaining = rejected.rejectedQuantity().subtract(alreadyReturned);
             if (line.quantity().compareTo(remaining) > 0) {
@@ -551,6 +554,9 @@ public class SupplierService {
                 throw conflict("Una unidad en cuarentena ya está incluida en otra devolución a proveedor");
             }
             lines.add(line);
+        }
+        if (lines.stream().map(SupplierQuarantineLine::receiptDetailId).distinct().count() != lines.size()) {
+            throw bad("Prepará una devolución por unidad de cuarentena cuando varias unidades provienen del mismo renglón de compra");
         }
         UUID id = UUID.randomUUID();
         String number = "DP-" + id.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
