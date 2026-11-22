@@ -124,7 +124,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
     if (!sale) return;
     await run(() => apiRequest(`/sales/${sale.id}/exchanges`, { method: "POST", body: JSON.stringify({
       cashSessionId, warehouseId: activeWarehouse, reason: refundReason, idempotencyKey: crypto.randomUUID(),
-      returnLines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "APTO" }],
+      returnLines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "BUENO" }],
       replacementLines: [{ productId: replacementProductId, quantity: Number(replacementQty) }],
       payments: Number(exchangeDifference) > 0 ? [{ paymentMethodId: exchangePaymentMethodId, amount: Number(exchangeDifference) }] : []
     }) }), "Cambio registrado. El servidor calculó la compensación.");
