@@ -73,6 +73,11 @@ BEGIN
      WHERE table_schema = 'dimension_tech'
        AND table_name = 'inventario_devoluciones'
        AND column_name = 'motivo_resolucion'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'dimension_tech'
+       AND table_name = 'inventario_devoluciones'
+       AND column_name = 'movimiento_resolucion_id'
   ) THEN
     RAISE EXCEPTION 'Faltan campos de trazabilidad de evaluación o resolución';
   END IF;
