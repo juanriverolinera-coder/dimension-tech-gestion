@@ -385,38 +385,62 @@ public class SalesReturnsService {
                                          ReturnLine line, String reason, Instant now) {
         UUID inventoryReturnId = UUID.randomUUID();
         boolean good = "BUENO".equals(line.condition());
+        UUID quarantineWarehouseId = null;
+        if (!good) {
+            UUID branchId = jdbc.queryForObject("""
+                    SELECT sucursal_id FROM dimension_tech.depositos WHERE id = ?
+                    """, UUID.class, line.warehouseId());
+            quarantineWarehouseId = jdbc.queryForObject("""
+                    INSERT INTO dimension_tech.depositos
+                        (id, sucursal_id, codigo, nombre, tipo, permite_venta, activo)
+                    VALUES (?, ?, 'CUARENTENA', 'Cuarentena', 'CUARENTENA', false, true)
+                    ON CONFLICT (sucursal_id) WHERE upper(tipo) = 'CUARENTENA'
+                    DO UPDATE SET activo = true
+                    RETURNING id
+                    """, UUID.class, UUID.randomUUID(), branchId);
+        }
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_devoluciones
                     (id, tipo_devolucion, venta_detalle_id, producto_id, cantidad, motivo,
-                     estado, resolucion, creado_por, creado_en, resuelto_en)
-                VALUES (?, 'cliente', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     estado, resolucion, deposito_cuarentena_id, creado_por, creado_en, resuelto_en)
+                VALUES (?, 'cliente', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, inventoryReturnId, line.detailId(), line.productId(), line.quantity(), reason,
                 good ? "resuelta" : "cuarentena", good ? "reintegro" : null,
-                actor.userId(), Timestamp.from(now), good ? Timestamp.from(now) : null);
-        if (!good) return;
+                quarantineWarehouseId, actor.userId(), Timestamp.from(now), good ? Timestamp.from(now) : null);
+        UUID stockWarehouseId = good ? line.warehouseId() : quarantineWarehouseId;
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_existencias
                     (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
                      cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
                 VALUES (?, ?, ?, 0, 0, 0, 0, ?, 0)
                 ON CONFLICT (producto_id, deposito_id) DO NOTHING
-                """, UUID.randomUUID(), line.productId(), line.warehouseId(), Timestamp.from(now));
-        int updated = jdbc.update("""
-                UPDATE dimension_tech.inventario_existencias
-                   SET cantidad_fisica = cantidad_fisica + ?,
-                       cantidad_disponible = cantidad_disponible + ?,
-                       actualizado_en = ?, version = version + 1
-                 WHERE producto_id = ? AND deposito_id = ?
-                """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), line.warehouseId());
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo actualizar el stock de la devolución");
+                """, UUID.randomUUID(), line.productId(), stockWarehouseId, Timestamp.from(now));
+        int updated = good
+                ? jdbc.update("""
+                    UPDATE dimension_tech.inventario_existencias
+                       SET cantidad_fisica = cantidad_fisica + ?,
+                           cantidad_disponible = cantidad_disponible + ?,
+                           actualizado_en = ?, version = version + 1
+                     WHERE producto_id = ? AND deposito_id = ?
+                    """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), stockWarehouseId)
+                : jdbc.update("""
+                    UPDATE dimension_tech.inventario_existencias
+                       SET cantidad_fisica = cantidad_fisica + ?,
+                           cantidad_bloqueada = cantidad_bloqueada + ?,
+                           actualizado_en = ?, version = version + 1
+                     WHERE producto_id = ? AND deposito_id = ?
+                    """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), stockWarehouseId);
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "No se pudo actualizar el stock de la devolución");
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
                     (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, inventario_devolucion_id,
                      referencia, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'devolucion_cliente', ?, 'entrada', ?, ?, ?, ?, ?, ?, ?)
-                """, movementId, line.productId(), line.warehouseId(), line.quantity(),
+                VALUES (?, ?, ?, ?, ?, 'entrada', ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, line.productId(), stockWarehouseId,
+                good ? "devolucion_cliente" : "devolucion_cuarentena", line.quantity(),
                 line.cost(), line.currency(), inventoryReturnId, returnId.toString(),
                 actor.userId(), Timestamp.from(now), "return-stock-" + returnDetailId);
         jdbc.update("UPDATE dimension_tech.inventario_devoluciones SET movimiento_stock_id = ? WHERE id = ?",
