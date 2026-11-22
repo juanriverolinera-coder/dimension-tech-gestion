@@ -128,6 +128,31 @@ public class SupplierController {
                 returnId, r.supplierReference());
     }
 
+    @GetMapping("/{supplierId}/credit-notes")
+    public List<SupplierService.SupplierCreditNote> supplierCreditNotes(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId) {
+        return suppliers.supplierCreditNotes(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @PostMapping("/{supplierId}/returns/{returnId}/credit-notes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.SupplierCreditNote createSupplierCreditNote(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId, @PathVariable UUID returnId,
+            @Valid @RequestBody CreateSupplierCreditNoteRequest r) {
+        return suppliers.createSupplierCreditNote(auth.authenticate(bearer(authorization)), supplierId,
+                returnId, new SupplierService.CreateSupplierCreditNote(r.invoiceId(), r.issueDate(),
+                r.pointOfSale(), r.number(), r.currency(), r.amount(), r.fileId(), r.idempotencyKey()));
+    }
+
+    @PostMapping("/credit-notes/{creditNoteId}/validate")
+    public SupplierService.SupplierCreditNote validateSupplierCreditNote(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID creditNoteId) {
+        return suppliers.validateSupplierCreditNote(auth.authenticate(bearer(authorization)), creditNoteId);
+    }
+
     @PostMapping("/{supplierId}/payments")
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierService.SupplierPayment requestPayment(@RequestHeader(value="Authorization", required=false) String authorization,
@@ -192,6 +217,11 @@ public class SupplierController {
             @NotEmpty @Size(max=100) List<@NotNull UUID> inventoryReturnIds) {}
     public record SupplierReturnDispatchRequest(@NotBlank @Size(max=100) String dispatchNote) {}
     public record SupplierReturnConfirmRequest(@NotBlank @Size(max=100) String supplierReference) {}
+    public record CreateSupplierCreditNoteRequest(@NotNull UUID invoiceId, @NotNull LocalDate issueDate,
+        @Min(0) @Max(99999) Integer pointOfSale, @NotBlank @Size(max=32) String number,
+        @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency,
+        @NotNull @DecimalMin("0.01") BigDecimal amount, UUID fileId,
+        @NotBlank @Size(max=128) String idempotencyKey) {}
     public record CreatePaymentRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
         @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency, @NotNull LocalDate scheduledDate,
         @Size(max=2000) String notes) {}
