@@ -456,10 +456,10 @@ public class SupplierService {
         for (SupplierReturnLineInput line : command.lines()) {
             jdbc.update("""
                     INSERT INTO dimension_tech.proveedor_devoluciones_detalles
-                        (id, proveedor_devolucion_id, recepcion_detalle_id, cantidad, motivo)
-                    VALUES (?, ?, ?, ?, ?)
-                    """, UUID.randomUUID(), id, line.receiptDetailId(), line.quantity(),
-                    blankNull(line.reason()));
+                        (id, proveedor_devolucion_id, recepcion_id, recepcion_detalle_id, cantidad, motivo)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), id, command.receiptId(), line.receiptDetailId(),
+                    line.quantity(), blankNull(line.reason()));
         }
         audit(actor, "DEVOLUCION_PROVEEDOR_PREPARADA", "proveedor_devoluciones", id);
         return supplierReturnInternal(id);
@@ -508,15 +508,17 @@ public class SupplierService {
     public List<SupplierReturn> supplierReturns(SessionUser actor, UUID supplierId) {
         auth.requirePermission(actor, "compras.ver", null);
         ensureSupplier(supplierId);
-        return jdbc.query("""
+        List<UUID> ids = jdbc.query("""
                 SELECT id FROM dimension_tech.proveedor_devoluciones
                  WHERE proveedor_id = ? ORDER BY creado_en DESC, id
-                """, (rs, row) -> supplierReturnInternal(rs.getObject("id", UUID.class)), supplierId);
+                """, (rs, row) -> rs.getObject("id", UUID.class), supplierId);
+        return ids.stream().map(this::supplierReturnInternal).toList();
     }
 
     private List<SupplierReturn> supplierReturnByKey(String key) {
-        return jdbc.query("SELECT id FROM dimension_tech.proveedor_devoluciones WHERE idempotencia = ?",
-                (rs, row) -> supplierReturnInternal(rs.getObject("id", UUID.class)), key);
+        List<UUID> ids = jdbc.query("SELECT id FROM dimension_tech.proveedor_devoluciones WHERE idempotencia = ?",
+                (rs, row) -> rs.getObject("id", UUID.class), key);
+        return ids.stream().map(this::supplierReturnInternal).toList();
     }
 
     private SupplierReturn supplierReturnInternal(UUID id) {
