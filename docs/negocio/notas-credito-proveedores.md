@@ -18,6 +18,7 @@
 - Solo Administración puede registrar y validar notas.
 - La validación serializa operaciones sobre la devolución y la factura para evitar superar el saldo por concurrencia.
 - La nota de crédito no genera un movimiento de tesorería: no representa dinero recibido ni pagado.
+- La aplicación de pagos calcula el saldo disponible descontando pagos netos y créditos validados; las notas pendientes o reversadas no reducen la deuda. Al validar/revertir créditos y aplicar/revertir pagos, se actualiza el estado del documento de deuda.
 - No se altera el historial de pagos ni se borra la deuda original; el crédito queda como documento separado relacionado con ella.
 
 ## Alcance actual
