@@ -70,6 +70,40 @@ public class SupplierController {
         return suppliers.account(auth.authenticate(bearer(authorization)), supplierId);
     }
 
+    @GetMapping("/{supplierId}/returns")
+    public List<SupplierService.SupplierReturn> supplierReturns(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId) {
+        return suppliers.supplierReturns(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @PostMapping("/{supplierId}/returns")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.SupplierReturn createSupplierReturn(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId, @Valid @RequestBody CreateSupplierReturnRequest r) {
+        return suppliers.createSupplierReturn(auth.authenticate(bearer(authorization)), supplierId,
+                new SupplierService.CreateSupplierReturn(r.receiptId(), r.reason(), r.idempotencyKey(),
+                        r.lines().stream().map(line -> new SupplierService.SupplierReturnLineInput(
+                                line.receiptDetailId(), line.quantity(), line.reason())).toList()));
+    }
+
+    @PostMapping("/returns/{returnId}/dispatch")
+    public SupplierService.SupplierReturn markSupplierReturnSent(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID returnId, @Valid @RequestBody SupplierReturnDispatchRequest r) {
+        return suppliers.markSupplierReturnSent(auth.authenticate(bearer(authorization)),
+                returnId, r.dispatchNote());
+    }
+
+    @PostMapping("/returns/{returnId}/confirm")
+    public SupplierService.SupplierReturn confirmSupplierReturn(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID returnId, @Valid @RequestBody SupplierReturnConfirmRequest r) {
+        return suppliers.confirmSupplierReturn(auth.authenticate(bearer(authorization)),
+                returnId, r.supplierReference());
+    }
+
     @PostMapping("/{supplierId}/payments")
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierService.SupplierPayment requestPayment(@RequestHeader(value="Authorization", required=false) String authorization,
@@ -124,6 +158,13 @@ public class SupplierController {
         @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency,
         @NotNull @DecimalMin("0.00") BigDecimal net, @NotNull @DecimalMin("0.00") BigDecimal tax,
         @NotNull @DecimalMin(value="0.01") BigDecimal total, UUID fileId) {}
+    public record SupplierReturnLineRequest(@NotNull UUID receiptDetailId,
+        @NotNull @DecimalMin(value="0.0001") BigDecimal quantity, @Size(max=1000) String reason) {}
+    public record CreateSupplierReturnRequest(@NotNull UUID receiptId, @NotBlank @Size(max=1000) String reason,
+        @NotBlank @Size(max=128) String idempotencyKey,
+        @NotEmpty List<@Valid SupplierReturnLineRequest> lines) {}
+    public record SupplierReturnDispatchRequest(@NotBlank @Size(max=100) String dispatchNote) {}
+    public record SupplierReturnConfirmRequest(@NotBlank @Size(max=100) String supplierReference) {}
     public record CreatePaymentRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
         @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency, @NotNull LocalDate scheduledDate,
         @Size(max=2000) String notes) {}
