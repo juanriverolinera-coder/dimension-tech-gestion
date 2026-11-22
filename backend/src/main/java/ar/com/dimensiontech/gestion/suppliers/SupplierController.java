@@ -95,6 +95,16 @@ public class SupplierController {
                                 line.receiptDetailId(), line.quantity(), line.reason())).toList()));
     }
 
+    @PostMapping("/{supplierId}/returns/quarantine")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.SupplierReturn createSupplierReturnFromQuarantine(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId, @Valid @RequestBody CreateQuarantineSupplierReturnRequest r) {
+        return suppliers.createSupplierReturnFromQuarantine(auth.authenticate(bearer(authorization)),
+                supplierId, new SupplierService.CreateQuarantineSupplierReturn(
+                        r.receiptId(), r.reason(), r.idempotencyKey(), r.inventoryReturnIds()));
+    }
+
     @PostMapping("/returns/{returnId}/dispatch")
     public SupplierService.SupplierReturn markSupplierReturnSent(
             @RequestHeader(value="Authorization", required=false) String authorization,
@@ -170,6 +180,9 @@ public class SupplierController {
     public record CreateSupplierReturnRequest(@NotNull UUID receiptId, @NotBlank @Size(max=1000) String reason,
         @NotBlank @Size(max=128) String idempotencyKey,
         @NotEmpty List<@Valid SupplierReturnLineRequest> lines) {}
+    public record CreateQuarantineSupplierReturnRequest(@NotNull UUID receiptId,
+            @NotBlank @Size(max=1000) String reason, @NotBlank @Size(max=128) String idempotencyKey,
+            @NotEmpty List<@NotNull UUID> inventoryReturnIds) {}
     public record SupplierReturnDispatchRequest(@NotBlank @Size(max=100) String dispatchNote) {}
     public record SupplierReturnConfirmRequest(@NotBlank @Size(max=100) String supplierReference) {}
     public record CreatePaymentRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
