@@ -23,6 +23,49 @@ public class CashService {
         this.auth = auth;
     }
 
+
+    @Transactional(readOnly = true)
+    public CashCatalog catalog(SessionUser actor, UUID branchId) {
+        if (branchId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sucursal obligatoria");
+        auth.requirePermission(actor, "caja.ver", branchId);
+        List<CashBoxOption> boxes = jdbc.query("""
+                SELECT id, codigo, nombre, moneda_base, estado
+                  FROM dimension_tech.cajas
+                 WHERE sucursal_id = ? AND upper(estado) = 'ACTIVA'
+                 ORDER BY codigo
+                """, (rs, row) -> new CashBoxOption(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("moneda_base").trim(),
+                rs.getString("estado")), branchId);
+        List<PosOption> positions = jdbc.query("""
+                SELECT p.id, p.caja_id, p.codigo, p.nombre
+                  FROM dimension_tech.puestos_pos p
+                  JOIN dimension_tech.cajas c ON c.id = p.caja_id
+                 WHERE p.sucursal_id = ? AND p.activo = true AND upper(c.estado) = 'ACTIVA'
+                 ORDER BY c.codigo, p.codigo
+                """, (rs, row) -> new PosOption(rs.getObject("id", UUID.class),
+                rs.getObject("caja_id", UUID.class), rs.getString("codigo"), rs.getString("nombre")), branchId);
+        List<PaymentMethodOption> paymentMethods = jdbc.query("""
+                SELECT id, codigo, nombre, proveedor, requiere_confirmacion, afecta_caja_fisica
+                  FROM dimension_tech.medios_pago
+                 WHERE activo = true
+                 ORDER BY nombre
+                """, (rs, row) -> new PaymentMethodOption(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("proveedor"),
+                rs.getBoolean("requiere_confirmacion"), rs.getBoolean("afecta_caja_fisica")));
+        List<OpenCashSessionOption> openSessions = jdbc.query("""
+                SELECT s.id, s.caja_id, s.puesto_pos_id, c.codigo AS caja_codigo,
+                       p.codigo AS pos_codigo, s.moneda
+                  FROM dimension_tech.caja_sesiones s
+                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
+                  JOIN dimension_tech.puestos_pos p ON p.id = s.puesto_pos_id
+                 WHERE c.sucursal_id = ? AND s.estado = 'ABIERTA'
+                 ORDER BY c.codigo, p.codigo
+                """, (rs, row) -> new OpenCashSessionOption(rs.getObject("id", UUID.class),
+                rs.getObject("caja_id", UUID.class), rs.getObject("puesto_pos_id", UUID.class),
+                rs.getString("caja_codigo"), rs.getString("pos_codigo"), rs.getString("moneda").trim()), branchId);
+        return new CashCatalog(branchId, boxes, positions, paymentMethods, openSessions);
+    }
+
     @Transactional
     public CashSession openSession(SessionUser actor, OpenSession command) {
         if (command == null || command.boxId() == null || command.posId() == null
@@ -340,6 +383,16 @@ public class CashService {
     private record ExistingCashMovement(UUID id, BigDecimal amount, String direction, String currency, String description, UUID sessionId) {}
     private record SessionScope(UUID boxId, String state, BigDecimal initialFund, String currency, UUID branchId) {}
     private record SessionData(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund, String currency, Instant openedAt, Instant closedAt) {}
+
+    public record CashCatalog(UUID branchId, List<CashBoxOption> boxes, List<PosOption> positions,
+                              List<PaymentMethodOption> paymentMethods, List<OpenCashSessionOption> openSessions) {}
+    public record CashBoxOption(UUID id, String code, String name, String currency, String state) {}
+    public record PosOption(UUID id, UUID boxId, String code, String name) {}
+    public record PaymentMethodOption(UUID id, String code, String name, String provider,
+                                      boolean requiresConfirmation, boolean affectsPhysicalCash) {}
+    public record OpenCashSessionOption(UUID id, UUID boxId, UUID posId, String boxCode,
+                                        String posCode, String currency) {}
+
     public record OpenSession(UUID boxId, UUID posId, BigDecimal initialFund) {}
     public record ManualMovement(BigDecimal amount, String direction, String reason, String idempotencyKey) {}
     public record PaymentCount(UUID paymentMethodId, BigDecimal amount) {}
