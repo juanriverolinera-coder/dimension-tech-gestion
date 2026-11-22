@@ -138,7 +138,8 @@ public class SalesReturnsService {
 
     @Transactional
     public ReturnResult cancel(SessionUser actor, UUID saleId, CancelCommand command) {
-        if (command == null || blank(command.reason()) || command.reason().trim().length() > 500
+        if (command == null || !validRefundType(command.refundType())
+                || blank(command.reason()) || command.reason().trim().length() > 500
                 || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo y clave de idempotencia obligatorios (máximo 500 y 128 caracteres)");
         }
@@ -248,14 +249,11 @@ public class SalesReturnsService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El importe supera los cobros y saldos a favor originales todavía reintegrables");
         }
-        BigDecimal remaining = refundAmount;
-        int index = 0;
-        for (RefundSource source : sources) {
-            if (remaining.signum() <= 0) break;
-            BigDecimal share = index == sources.size() - 1 ? remaining
-                    : refundAmount.multiply(source.available()).divide(availableTotal, 2, RoundingMode.DOWN);
-            share = share.min(source.available()).min(remaining);
-            index++;
+        List<BigDecimal> shares = allocateRefundShares(
+                sources.stream().map(RefundSource::available).toList(), refundAmount);
+        for (int index = 0; index < sources.size(); index++) {
+            RefundSource source = sources.get(index);
+            BigDecimal share = shares.get(index);
             if (share.signum() <= 0) continue;
             OriginalPayment payment = source.payment();
             CreditCompensation credit = source.credit();
@@ -271,11 +269,8 @@ public class SalesReturnsService {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, UUID.randomUUID(), returnId, type, paymentId, compensationId, share,
                     currency, "refund-origin-" + returnId + "-" + sourceId, actor.userId(), Timestamp.from(now));
-            remaining = remaining.subtract(share);
         }
-        if (remaining.signum() > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo asignar el origen del importe devuelto");
-        }
+
     }
 
     private void processOriginalPaymentRefund(SessionUser actor, Sale sale, UUID returnId, String number,
@@ -365,11 +360,8 @@ public class SalesReturnsService {
                            SET estado = 'vigente' WHERE id = ?
                         """, credit.creditDocumentId());
             }
-            remaining = remaining.subtract(share);
         }
-        if (remaining.signum() > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo distribuir íntegramente el reintegro");
-        }
+
     }
 
     private void registerInventoryReturn(SessionUser actor, UUID returnId, UUID returnDetailId,
@@ -499,11 +491,48 @@ public class SalesReturnsService {
     }
 
     private void validate(RefundCommand c) {
-        if (c == null || blank(c.refundType()) || blank(c.reason()) || blank(c.idempotencyKey())
+        if (c == null || !validRefundType(c.refundType()) || blank(c.reason()) || blank(c.idempotencyKey())
                 || c.idempotencyKey().trim().length() > 128 || c.reason().trim().length() > 500
                 || c.lines() == null || c.lines().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Modalidad, motivo, clave y renglones de devolución son obligatorios");
         }
+    }
+
+    private static boolean validRefundType(String refundType) {
+        return "MISMO_MEDIO".equals(refundType) || "SALDO_FAVOR".equals(refundType);
+    }
+
+    static List<BigDecimal> allocateRefundShares(List<BigDecimal> availableAmounts, BigDecimal refundAmount) {
+        if (availableAmounts == null || availableAmounts.isEmpty() || refundAmount == null
+                || refundAmount.signum() <= 0 || availableAmounts.stream().anyMatch(
+                        amount -> amount == null || amount.signum() < 0)) {
+            throw new IllegalArgumentException("Importes de origen inválidos");
+        }
+        BigDecimal totalAvailable = availableAmounts.stream()
+                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        if (totalAvailable.compareTo(refundAmount) < 0) {
+            throw new IllegalArgumentException("El importe supera los orígenes disponibles");
+        }
+
+        List<BigDecimal> shares = new ArrayList<>();
+        BigDecimal assigned = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal available : availableAmounts) {
+            BigDecimal proportional = refundAmount.multiply(available)
+                    .divide(totalAvailable, 2, RoundingMode.DOWN).min(available);
+            shares.add(proportional);
+            assigned = assigned.add(proportional);
+        }
+        BigDecimal remaining = refundAmount.subtract(assigned);
+        for (int i = 0; i < shares.size() && remaining.signum() > 0; i++) {
+            BigDecimal capacity = availableAmounts.get(i).subtract(shares.get(i));
+            BigDecimal extra = capacity.min(remaining);
+            shares.set(i, shares.get(i).add(extra));
+            remaining = remaining.subtract(extra);
+        }
+        if (remaining.signum() > 0) {
+            throw new IllegalArgumentException("No se pudo distribuir íntegramente el reintegro");
+        }
+        return List.copyOf(shares);
     }
 
     private String cancelPayloadHash(UUID saleId, CancelCommand command) {
