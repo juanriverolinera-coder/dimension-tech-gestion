@@ -351,7 +351,7 @@ public class InventoryService {
                                   WHERE d.tipo_devolucion = 'proveedor'
                                     AND d.recepcion_compra_detalle_id = rd.id
                                     AND (d.estado IN ('cuarentena', 'evaluacion', 'aprobada')
-                                         OR d.resolucion = 'rechazo')), 0) AS committed_quantity
+                                         OR d.resolucion IN ('rechazo', 'baja'))), 0) AS committed_quantity
                   FROM dimension_tech.compras_recepciones_detalles rd
                   JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
                   JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
