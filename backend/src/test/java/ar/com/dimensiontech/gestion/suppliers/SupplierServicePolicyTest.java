@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.suppliers;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
@@ -47,6 +48,16 @@ class SupplierServicePolicyTest {
     void paymentAmountMustBePositive() {
         assertThrows(ResponseStatusException.class, () -> service.requestPayment(actor, UUID.randomUUID(),
                 new SupplierService.CreatePayment(new BigDecimal("0.00"), "ARS", LocalDate.now(), null, "pay-policy-1")));
+    }
+
+    @Test
+    void remainingPayableSubtractsPaymentsAndValidatedCreditsWithoutGoingNegative() {
+        assertEquals(new BigDecimal("50.00"), SupplierService.remainingPayable(
+                new BigDecimal("100.00"), new BigDecimal("20.00"), new BigDecimal("30.00")));
+        assertEquals(new BigDecimal("0.00"), SupplierService.remainingPayable(
+                new BigDecimal("100.00"), new BigDecimal("70.00"), new BigDecimal("30.00")));
+        assertEquals(new BigDecimal("0.00"), SupplierService.remainingPayable(
+                new BigDecimal("100.00"), new BigDecimal("80.00"), new BigDecimal("30.00")));
     }
 
     @Test
