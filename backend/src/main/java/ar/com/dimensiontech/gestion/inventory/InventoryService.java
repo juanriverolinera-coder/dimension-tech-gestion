@@ -520,6 +520,84 @@ public class InventoryService {
                 rs.getString("observaciones_evaluacion")), inventoryReturnId).get(0);
     }
 
+    @Transactional
+    public int dispatchSupplierReturnStock(SessionUser actor, UUID supplierReturnId, String dispatchNote) {
+        auth.requireAdministrator(actor);
+        if (supplierReturnId == null || blank(dispatchNote)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La devolución y el remito de despacho son obligatorios");
+        }
+        SupplierDispatchScope scope = jdbc.query("""
+                SELECT d.estado, oc.sucursal_id
+                  FROM dimension_tech.proveedor_devoluciones d
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = d.orden_compra_id
+                 WHERE d.id = ?
+                 FOR UPDATE OF d
+                """, (rs, row) -> new SupplierDispatchScope(rs.getString("estado"),
+                rs.getObject("sucursal_id", UUID.class)), supplierReturnId).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Devolución a proveedor no encontrada"));
+        auth.requirePermission(actor, "compras.aprobar", scope.branchId());
+        if (!"PREPARADA".equals(scope.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Solo se puede despachar una devolución preparada");
+        }
+        List<SupplierDispatchItem> items = jdbc.query("""
+                SELECT d.id, d.producto_id, d.cantidad, d.deposito_cuarentena_id,
+                       d.estado, dd.cantidad AS cantidad_documentada
+                  FROM dimension_tech.proveedor_devoluciones_detalles dd
+                  JOIN dimension_tech.inventario_devoluciones d
+                    ON d.id = dd.inventario_devolucion_id
+                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                 WHERE dd.proveedor_devolucion_id = ?
+                   AND d.tipo_devolucion = 'proveedor'
+                   AND upper(q.tipo) = 'CUARENTENA'
+                 ORDER BY d.id
+                 FOR UPDATE OF d
+                """, (rs, row) -> new SupplierDispatchItem(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad"), rs.getObject("deposito_cuarentena_id", UUID.class),
+                rs.getString("estado"), rs.getBigDecimal("cantidad_documentada")), supplierReturnId);
+        Instant now = Instant.now();
+        for (SupplierDispatchItem item : items) {
+            if (!"evaluacion".equals(item.state())
+                    || item.quantity().compareTo(item.documentedQuantity()) != 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Cada unidad a despachar debe estar evaluada y coincidir exactamente con la cantidad documentada");
+            }
+            Stock stock = loadStock(item.productId(), item.quarantineWarehouseId(), true);
+            if (stock.physical().compareTo(item.quantity()) < 0
+                    || stock.blocked().compareTo(item.quantity()) < 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "El stock físico bloqueado de cuarentena no alcanza para despachar la devolución");
+            }
+            updateStock(item.productId(), item.quarantineWarehouseId(),
+                    stock.physical().subtract(item.quantity()), stock.reserved(),
+                    stock.blocked().subtract(item.quantity()), stock.available(), stock.version());
+            UUID movementId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_movimientos
+                        (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                         inventario_devolucion_id, referencia, confirmado_por, confirmado_en, idempotencia)
+                    VALUES (?, ?, ?, 'devolucion_proveedor', ?, 'salida', ?, ?, ?, ?, ?)
+                    """, movementId, item.productId(), item.quarantineWarehouseId(), item.quantity(),
+                    item.id(), supplierReturnId.toString(), actor.userId(), Timestamp.from(now),
+                    "supplier-return-dispatch-" + supplierReturnId + "-" + item.id());
+            int updated = jdbc.update("""
+                    UPDATE dimension_tech.inventario_devoluciones
+                       SET estado = 'resuelta', resolucion = 'rechazo',
+                           resuelto_por = ?, motivo_resolucion = ?, resuelto_en = ?,
+                           movimiento_resolucion_id = ?
+                     WHERE id = ? AND estado = 'evaluacion'
+                    """, actor.userId(), "Despachado al proveedor. Remito: " + dispatchNote.trim(),
+                    Timestamp.from(now), movementId, item.id());
+            if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La unidad cambió de estado mientras se registraba el despacho");
+            audit(actor.userId(), "INVENTARIO_CUARENTENA_DEVUELTO_A_PROVEEDOR", item.id());
+        }
+        return items.size();
+    }
+
     @Transactional(readOnly = true)
     public List<QuarantineItem> quarantine(SessionUser actor, UUID branchId) {
         auth.requirePermission(actor, "inventario.ver", branchId);
@@ -887,6 +965,10 @@ public class InventoryService {
             BigDecimal remainingQuantity) {}
     private record SupplierQuarantineReplay(UUID id, UUID productId, BigDecimal quantity,
                                             String reason, UUID receiptDetailId, UUID sourceWarehouseId) {}
+    private record SupplierDispatchScope(String state, UUID branchId) {}
+    private record SupplierDispatchItem(UUID id, UUID productId, BigDecimal quantity,
+                                        UUID quarantineWarehouseId, String state,
+                                        BigDecimal documentedQuantity) {}
     public record SupplierQuarantineCommand(UUID productId, UUID warehouseId, UUID receiptDetailId,
                                             BigDecimal quantity, String reason, String idempotencyKey) {}
     public record QuarantineItem(UUID id, UUID productId, String sku, String productName,
