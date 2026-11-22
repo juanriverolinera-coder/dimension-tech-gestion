@@ -898,6 +898,9 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     var reason by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf("entrada") }
     var reservationId by remember { mutableStateOf("") }
+    var quarantineRows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineItemDto>()) }
+    var quarantineDestinationId by remember { mutableStateOf("") }
+    var quarantineReason by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -907,6 +910,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                 branchPermissions = emptyList()
                 branchPermissions = authApi.permissions(branchId)
                 catalog = api.inventoryCatalog(branchId)
+                if (branchPermissions.contains("inventario.ver")) quarantineRows = api.inventoryQuarantine(branchId)
                 if (branchPermissions.contains("ordenes.ver")) orders = api.orders(branchId)
                 productId = catalog?.products?.firstOrNull()?.id.orEmpty()
                 warehouseId = catalog?.warehouses?.firstOrNull()?.id.orEmpty()
@@ -936,6 +940,41 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         stock?.let { current ->
             Text("Existencia física: ${current.physical}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
             Text("Reservado: ${current.reserved} · Bloqueado: ${current.blocked} · Disponible: ${current.available}", color = Color(0xFF52647B))
+        }
+        if (branchPermissions.contains("inventario.ver")) {
+            Text("Productos en cuarentena", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            if (quarantineRows.isEmpty()) {
+                Text("No hay productos pendientes de evaluación.", color = Color(0xFF718096))
+            }
+            quarantineRows.forEach { item ->
+                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("${item.sku} · ${item.productName}", style = MaterialTheme.typography.titleSmall)
+                        Text("Cantidad: ${item.quantity} · Estado: ${item.state}", color = Color(0xFF52647B))
+                        Text("Motivo: ${item.reason}", color = Color(0xFF52647B))
+                        item.evaluationNotes?.let { Text("Evaluación: $it", color = Color(0xFF52647B)) }
+                        if (branchPermissions.contains("*")) {
+                            DropdownField("Depósito vendible de destino", catalog?.warehouses?.map { it.id to "${it.name} · ${it.code}" } ?: emptyList(), quarantineDestinationId) { quarantineDestinationId = it }
+                            Field("Evaluación / motivo de liberación", quarantineReason) { quarantineReason = it }
+                            Button(enabled = !busy && quarantineDestinationId.isNotBlank() && quarantineReason.isNotBlank(), onClick = {
+                                busy = true; error = null; message = null
+                                scope.launch {
+                                    try {
+                                        api.releaseQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineResolutionDto(quarantineDestinationId, quarantineReason.trim()))
+                                        quarantineRows = api.inventoryQuarantine(branchId)
+                                        if (productId.isNotBlank() && warehouseId.isNotBlank()) stock = api.stock(productId, warehouseId)
+                                        quarantineReason = ""
+                                        message = "Producto liberado y transferido al depósito vendible."
+                                    } catch (e: Exception) { error = e.message ?: "No se pudo liberar el producto de cuarentena." }
+                                    finally { busy = false }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar liberación") }
+                        } else {
+                            Text("La liberación está reservada a Administración.", color = Color(0xFF718096))
+                        }
+                    }
+                }
+            }
         }
         if (branchPermissions.contains("inventario.ajustar")) {
             Text("Ajuste de stock", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
