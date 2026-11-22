@@ -395,6 +395,64 @@ public class InventoryService {
     }
 
     @Transactional
+    public QuarantineWriteOffResult writeOffQuarantine(SessionUser actor, UUID returnId,
+                                                         QuarantineWriteOffCommand command) {
+        auth.requireAdministrator(actor);
+        if (returnId == null || command == null || blank(command.reason())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Devolución y motivo de baja son obligatorios");
+        }
+        QuarantineRow item = jdbc.query("""
+                SELECT d.id, d.producto_id, d.cantidad, d.deposito_cuarentena_id,
+                       q.sucursal_id, d.estado
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                 WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
+                   AND upper(q.tipo) = 'CUARENTENA'
+                 FOR UPDATE OF d
+                """, (rs, row) -> new QuarantineRow(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad"), rs.getObject("deposito_cuarentena_id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getString("estado")), returnId)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "No se encontró el producto en cuarentena"));
+        if (!"evaluacion".equals(item.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Primero debe registrarse la evaluación técnica del producto");
+        }
+        Stock stock = loadStock(item.productId(), item.quarantineWarehouseId(), true);
+        if (stock.physical().compareTo(item.quantity()) < 0
+                || stock.blocked().compareTo(item.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El saldo físico bloqueado de cuarentena no alcanza para dar de baja este producto");
+        }
+        Instant now = Instant.now();
+        updateStock(item.productId(), item.quarantineWarehouseId(),
+                stock.physical().subtract(item.quantity()), stock.reserved(),
+                stock.blocked().subtract(item.quantity()), stock.available(), stock.version());
+        UUID movementId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                     motivo_ajuste, referencia, confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, 'baja', ?, 'salida', ?, ?, ?, ?, ?)
+                """, movementId, item.productId(), item.quarantineWarehouseId(), item.quantity(),
+                command.reason().trim(), returnId.toString(), actor.userId(), Timestamp.from(now),
+                "quarantine-writeoff-" + returnId);
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_devoluciones
+                   SET estado = 'resuelta', resolucion = 'baja',
+                       resuelto_por = ?, motivo_resolucion = ?, resuelto_en = ?
+                 WHERE id = ? AND estado = 'evaluacion'
+                """, actor.userId(), command.reason().trim(), Timestamp.from(now), returnId);
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "La devolución cambió durante la baja; volvé a consultar");
+        audit(actor.userId(), "INVENTARIO_CUARENTENA_DADO_DE_BAJA", returnId);
+        return new QuarantineWriteOffResult(returnId, item.productId(),
+                item.quarantineWarehouseId(), item.quantity(), movementId, now);
+    }
+
+    @Transactional
     public QuarantineReleaseResult releaseQuarantine(SessionUser actor, UUID returnId,
                                                        QuarantineReleaseCommand command) {
         auth.requireAdministrator(actor);
@@ -646,6 +704,9 @@ public class InventoryService {
                                  UUID quarantineWarehouseId, String evaluationNotes) {}
     public record QuarantineEvaluationCommand(String observations) {}
     public record QuarantineEvaluationResult(UUID returnId, String state, Instant evaluatedAt) {}
+    public record QuarantineWriteOffCommand(String reason) {}
+    public record QuarantineWriteOffResult(UUID returnId, UUID productId, UUID quarantineWarehouseId,
+                                           BigDecimal quantity, UUID movementId, Instant writtenOffAt) {}
     public record QuarantineReleaseCommand(UUID destinationWarehouseId, String reason) {}
     public record QuarantineReleaseResult(UUID returnId, UUID productId, UUID quarantineWarehouseId,
                                           UUID destinationWarehouseId, BigDecimal quantity,
