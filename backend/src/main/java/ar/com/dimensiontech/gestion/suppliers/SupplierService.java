@@ -264,13 +264,18 @@ public class SupplierService {
         String returnState = jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.proveedor_devoluciones WHERE id = ? FOR UPDATE",
                 String.class, supplierReturnId);
+        UUID invoiceId = jdbc.query(
+                "SELECT proveedor_factura_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?",
+                (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        loadInvoiceForUpdate(invoiceId);
         SupplierCreditNoteScope note = jdbc.query("""
                 SELECT n.proveedor_id, n.proveedor_devolucion_id, n.proveedor_factura_id,
                        n.fecha_emision, n.moneda, n.importe_total, n.estado,
                        f.total, f.estado_validacion
                   FROM dimension_tech.proveedor_notas_credito n
                   JOIN dimension_tech.proveedor_facturas f ON f.id = n.proveedor_factura_id
-                 WHERE n.id = ? FOR UPDATE OF n, f
+                 WHERE n.id = ? FOR UPDATE OF n
                 """, (rs,n) -> new SupplierCreditNoteScope(rs.getObject("proveedor_id", UUID.class),
                 rs.getObject("proveedor_devolucion_id", UUID.class),
                 rs.getObject("proveedor_factura_id", UUID.class), rs.getDate("fecha_emision").toLocalDate(),
