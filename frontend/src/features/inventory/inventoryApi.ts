@@ -10,6 +10,8 @@ export type ReservationSummary = { id: string; productId: string; warehouseId: s
 export type Movement = { id: string; productId: string; warehouseId: string; orderId: string | null; interventionId: string | null; quantity: number; direction: string; idempotencyKey: string };
 export type QuarantineItem = { id: string; productId: string; sku: string; productName: string; quantity: number; reason: string; state: string; createdAt: string; quarantineWarehouseId: string; evaluationNotes: string | null };
 export const listQuarantine = (branchId: string) => apiRequest<QuarantineItem[]>(`/inventory/quarantine?branchId=${encodeURIComponent(branchId)}`);
+export const evaluateQuarantine = (returnId: string, observations: string) =>
+  apiRequest<{ returnId: string; state: string; evaluatedAt: string }>(`/inventory/quarantine/${returnId}/evaluate`, { method: "POST", body: JSON.stringify({ observations }) });
 export const releaseQuarantine = (returnId: string, destinationWarehouseId: string, reason: string) =>
   apiRequest<{ returnId: string; productId: string; quarantineWarehouseId: string; destinationWarehouseId: string; quantity: number; resolution: string; resolvedAt: string }>(`/inventory/quarantine/${returnId}/release`, { method: "POST", body: JSON.stringify({ destinationWarehouseId, reason }) });
 export const inventoryBranches = () => apiRequest<InventoryBranch[]>("/inventory/branches");
