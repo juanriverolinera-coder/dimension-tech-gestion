@@ -193,7 +193,7 @@ public class AdministrationController {
                        u.email_login, e.legajo,
                        CASE WHEN e.fecha_egreso IS NOT NULL THEN 'INACTIVO'
                             ELSE upper(e.estado_laboral) END AS estado,
-                       COALESCE(usa.sucursal_id, la.sucursal_id) AS sucursal_id,
+                       la.sucursal_id AS sucursal_id,
                        b.nombre AS sucursal_nombre,
                        la.puesto_id, puesto.nombre AS puesto_nombre,
                        pr.rol_id, r.nombre AS perfil_nombre, r.codigo AS perfil_codigo
@@ -266,6 +266,7 @@ public class AdministrationController {
                     (id, persona_id, legajo, fecha_ingreso, estado_laboral, tipo_contratacion, creado_en)
                 VALUES (?, ?, ?, ?, 'ACTIVO', 'EMPLEADO', ?)
                 """, employeeId, personId, employeeCode, java.sql.Date.valueOf(hireDate), timestamp(now));
+        auth.assignEmployeeAtHire(actor, employeeId, request.branchId(), request.positionId(), hireDate);
         audit(actor.userId(), "EMPLEADO_CREADO", "empleados", employeeId, employeeCode + " - " + firstName + " " + lastName);
         return new EmployeeCreated(employeeId, personId, employeeCode, firstName + " " + lastName, "ACTIVO");
     }
@@ -617,7 +618,8 @@ public class AdministrationController {
                                         @NotBlank @Size(max = 32) String documentNumber,
                                         @NotBlank @Size(max = 24) String employeeCode,
                                         @Size(max = 254) String email, @Size(max = 32) String phone,
-                                        LocalDate hireDate) {}
+                                        LocalDate hireDate, @NotNull UUID branchId,
+                                        @NotNull UUID positionId) {}
     public record EmployeeCreated(UUID employeeId, UUID personId, String employeeCode,
                                   String name, String status) {}
     public record EmployeeStatus(UUID employeeId, String status) {}
