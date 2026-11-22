@@ -1,0 +1,53 @@
+-- Verifica la estructura y restricciones del circuito de devolución a proveedores.
+BEGIN;
+
+DO $$
+DECLARE
+  v_missing_columns TEXT;
+  v_has_state_check BOOLEAN;
+  v_has_detail_quantity_check BOOLEAN;
+BEGIN
+  SELECT string_agg(required.column_name, ', ')
+    INTO v_missing_columns
+    FROM (VALUES
+      ('proveedor_devoluciones', 'proveedor_id'),
+      ('proveedor_devoluciones', 'recepcion_id'),
+      ('proveedor_devoluciones', 'estado'),
+      ('proveedor_devoluciones', 'idempotencia'),
+      ('proveedor_devoluciones', 'payload_hash'),
+      ('proveedor_devoluciones', 'enviado_por'),
+      ('proveedor_devoluciones', 'confirmado_por'),
+      ('proveedor_devoluciones_detalles', 'recepcion_detalle_id'),
+      ('proveedor_devoluciones_detalles', 'cantidad')
+    ) AS required(table_name, column_name)
+   WHERE NOT EXISTS (
+      SELECT 1 FROM information_schema.columns c
+       WHERE c.table_schema = 'dimension_tech'
+         AND c.table_name = required.table_name
+         AND c.column_name = required.column_name
+   );
+
+  IF v_missing_columns IS NOT NULL THEN
+    RAISE EXCEPTION 'Faltan columnas del circuito de devolución a proveedores: %', v_missing_columns;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'dimension_tech.proveedor_devoluciones'::regclass
+       AND conname = 'ck_proveedor_devolucion_estado'
+       AND contype = 'c'
+  ) INTO v_has_state_check;
+
+  SELECT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'dimension_tech.proveedor_devoluciones_detalles'::regclass
+       AND conname = 'ck_proveedor_devolucion_detalle_cantidad'
+       AND contype = 'c'
+  ) INTO v_has_detail_quantity_check;
+
+  IF NOT v_has_state_check OR NOT v_has_detail_quantity_check THEN
+    RAISE EXCEPTION 'Faltan restricciones de estado o cantidad positiva en devoluciones a proveedores';
+  END IF;
+END $$;
+
+ROLLBACK;
