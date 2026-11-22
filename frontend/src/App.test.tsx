@@ -62,6 +62,36 @@ describe("inicio de sesión web", () => {
     expect(loginPayload.devicePlatform).toBe("WEB");
   });
 
+  it("no habilita módulos si el puesto asignado no coincide con un puesto operativo conocido", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        accessToken: "token-de-prueba",
+        sessionId: "session-id",
+        expiresAt: "2026-11-20T12:00:00Z",
+        mustChangeCredential: false
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(["clientes.ver"]), {
+        status: 200, headers: { "Content-Type": "application/json" }
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        isAdministrator: false, branchId: "branch-1", branchName: "Caseros",
+        positionId: "position-unknown", positionName: "Puesto sin catálogo",
+        roleCode: "ROLE_UNKNOWN", roleName: "Perfil sin catálogo",
+        workstationTitle: "Puesto sin catálogo"
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "empleado@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+
+    expect(await screen.findByText(/El puesto asignado no coincide con un puesto operativo habilitado/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Clientes/ })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("presenta el cambio obligatorio de contraseña sin consultar permisos", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
       accessToken: "token-temporal",
