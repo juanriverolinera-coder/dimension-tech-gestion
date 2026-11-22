@@ -58,6 +58,14 @@ public class InventoryController {
                 new InventoryService.QuarantineEvaluationCommand(request.observations()));
     }
 
+    @PostMapping("/quarantine/{returnId}/write-off")
+    public InventoryService.QuarantineWriteOffResult writeOffQuarantine(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID returnId, @Valid @RequestBody QuarantineWriteOffRequest request) {
+        return inventory.writeOffQuarantine(auth.authenticate(bearer(authorization)), returnId,
+                new InventoryService.QuarantineWriteOffCommand(request.reason()));
+    }
+
     @PostMapping("/quarantine/{returnId}/release")
     public InventoryService.QuarantineReleaseResult releaseQuarantine(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -127,6 +135,7 @@ public class InventoryController {
                                     @NotBlank String direction, @NotBlank String reason,
                                     @NotBlank @Size(max = 128) String idempotencyKey) {}
     public record QuarantineEvaluationRequest(@NotBlank @Size(max = 2000) String observations) {}
+    public record QuarantineWriteOffRequest(@NotBlank @Size(max = 500) String reason) {}
     public record QuarantineReleaseRequest(@NotNull UUID destinationWarehouseId,
                                            @NotBlank @Size(max = 500) String reason) {}
 }
