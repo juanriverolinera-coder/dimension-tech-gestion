@@ -64,6 +64,57 @@ public class CustomerService {
                 command.documentNumber().trim(), email, phone, "ACTIVO");
     }
 
+
+    @Transactional
+    public Customer update(SessionUser actor, UUID customerId, CreateCustomer command) {
+        auth.requirePermission(actor, "clientes.editar", null);
+        validate(command);
+        List<UUID> personIds = jdbc.query("""
+                SELECT persona_id FROM dimension_tech.clientes
+                 WHERE id = ? AND upper(estado) <> 'ELIMINADO'
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject("persona_id", UUID.class), customerId);
+        if (personIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente no encontrado");
+        }
+        UUID personId = personIds.get(0);
+        String country = command.documentCountry() == null ? "AR"
+                : command.documentCountry().trim().toUpperCase(java.util.Locale.ROOT);
+        String documentType = command.documentType().trim().toUpperCase(java.util.Locale.ROOT);
+        String documentNumber = command.documentNumber().trim();
+        Integer duplicateDocument = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.personas
+                 WHERE id <> ?
+                   AND upper(tipo_documento) = upper(?)
+                   AND numero_documento = ? AND pais_documento = ?
+                """, Integer.class, personId, documentType, documentNumber, country);
+        if (duplicateDocument != null && duplicateDocument > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una persona con ese documento");
+        }
+        String email = blankToNull(command.email());
+        String phone = blankToNull(command.phone());
+        jdbc.update("""
+                UPDATE dimension_tech.personas
+                   SET nombres = ?, apellidos = ?, tipo_documento = ?, numero_documento = ?,
+                       pais_documento = ?, email_principal = ?, telefono_principal = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, command.firstName().trim(), command.lastName().trim(), documentType,
+                documentNumber, country, email, phone, personId);
+        jdbc.update("""
+                UPDATE dimension_tech.clientes SET actualizado_en = now()
+                 WHERE id = ?
+                """, customerId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, 'CLIENTE_ACTUALIZADO', 'CLIENTES', 'clientes', ?, 'EXITO', now())
+                """, UUID.randomUUID(), actor.userId(), customerId);
+        return new Customer(customerId, jdbc.queryForObject(
+                "SELECT codigo_cliente FROM dimension_tech.clientes WHERE id = ?",
+                String.class, customerId), command.firstName().trim(), command.lastName().trim(),
+                documentType, documentNumber, email, phone, "ACTIVO");
+    }
+
     @Transactional(readOnly = true)
     public List<Customer> list(SessionUser actor, String search, int limit) {
         auth.requirePermission(actor, "clientes.ver", null);
