@@ -423,19 +423,17 @@ public class InventoryService {
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
                     (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
-                     inventario_devolucion_id, referencia, movimiento_relacionado_id,
-                     confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'salida_cuarentena', ?, 'salida', ?, ?, ?, ?, ?, ?)
+                     referencia, movimiento_relacionado_id, confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, 'transferencia_salida', ?, 'salida', ?, ?, ?, ?, ?)
                 """, outboundId, item.productId(), item.quarantineWarehouseId(), item.quantity(),
-                returnId, returnId.toString(), inboundId, actor.userId(), Timestamp.from(now), key + "-out");
+                returnId.toString(), inboundId, actor.userId(), Timestamp.from(now), key + "-out");
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
                     (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
-                     inventario_devolucion_id, referencia, movimiento_relacionado_id,
-                     confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'liberacion_cuarentena', ?, 'entrada', ?, ?, ?, ?, ?, ?)
+                     referencia, movimiento_relacionado_id, confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, 'transferencia_entrada', ?, 'entrada', ?, ?, ?, ?, ?)
                 """, inboundId, item.productId(), command.destinationWarehouseId(), item.quantity(),
-                returnId, returnId.toString(), outboundId, actor.userId(), Timestamp.from(now), key + "-in");
+                returnId.toString(), outboundId, actor.userId(), Timestamp.from(now), key + "-in");
         int updated = jdbc.update("""
                 UPDATE dimension_tech.inventario_devoluciones
                    SET estado = 'resuelta', resolucion = 'reparacion',
