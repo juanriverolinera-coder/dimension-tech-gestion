@@ -50,6 +50,14 @@ public class InventoryController {
         return inventory.quarantine(auth.authenticate(bearer(authorization)), branchId);
     }
 
+    @PostMapping("/quarantine/{returnId}/evaluate")
+    public InventoryService.QuarantineEvaluationResult evaluateQuarantine(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID returnId, @Valid @RequestBody QuarantineEvaluationRequest request) {
+        return inventory.evaluateQuarantine(auth.authenticate(bearer(authorization)), returnId,
+                new InventoryService.QuarantineEvaluationCommand(request.observations()));
+    }
+
     @PostMapping("/quarantine/{returnId}/release")
     public InventoryService.QuarantineReleaseResult releaseQuarantine(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -118,6 +126,7 @@ public class InventoryController {
                                     @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
                                     @NotBlank String direction, @NotBlank String reason,
                                     @NotBlank @Size(max = 128) String idempotencyKey) {}
+    public record QuarantineEvaluationRequest(@NotBlank @Size(max = 2000) String observations) {}
     public record QuarantineReleaseRequest(@NotNull UUID destinationWarehouseId,
                                            @NotBlank @Size(max = 500) String reason) {}
 }
