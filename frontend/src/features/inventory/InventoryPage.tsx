@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -25,6 +25,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
+  const quarantine = useQuery({ queryKey: ["inventory-quarantine", activeBranch], queryFn: () => listQuarantine(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
   const product = catalog.data?.products.find((p) => p.id === activeProduct);
   const warehouse = catalog.data?.warehouses.find((w) => w.id === activeWarehouse);
 
@@ -51,6 +52,21 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
       <div className="stock-card"><small>Reservado</small><strong>{stock.data.reserved} {product?.unit}</strong></div>
       <div className="stock-card"><small>Bloqueado</small><strong>{stock.data.blocked} {product?.unit}</strong></div>
       <div className="stock-card"><small>Disponible</small><strong>{stock.data.available} {product?.unit}</strong></div>
+    </div>}
+    {permissions.includes("inventario.ver") && <div className="data-panel">
+      <div className="data-panel-heading"><strong>Productos en cuarentena</strong><span>{quarantine.data?.length ?? "—"} pendientes</span></div>
+      {quarantine.isPending && <p className="empty-state">Consultando productos en cuarentena…</p>}
+      {quarantine.isError && <p className="form-error">No se pudo consultar la cuarentena de esta sucursal.</p>}
+      {quarantine.data?.length === 0 && <p className="empty-state">No hay productos pendientes de evaluación.</p>}
+      {quarantine.data?.map((item) => <div className="operation-row" key={item.id}>
+        <div><strong>{item.sku} · {item.productName}</strong>
+          <p className="muted">Cantidad: {item.quantity} · Estado: {item.state}</p>
+          <p className="muted">Motivo: {item.reason}</p>
+          <p className="muted">Recibido: {new Date(item.createdAt).toLocaleString("es-AR")}</p>
+          {item.evaluationNotes && <p className="muted">Evaluación: {item.evaluationNotes}</p>}
+        </div>
+      </div>)}
+      <p className="muted">Los productos en cuarentena permanecen bloqueados y no se ofrecen para venta ni para reservas. La liberación requiere autorización administrativa.</p>
     </div>}
     {catalog.data && <div className="data-panel"><div className="data-panel-heading"><strong>{product?.name ?? "Producto"} · {warehouse?.name ?? "Depósito"}</strong><span>Stock mínimo: {product?.minimumStock ?? "—"}</span></div>
       <div className="operation-row">
