@@ -339,6 +339,41 @@ public class InventoryService {
                 null, null, command.quantity(), command.direction(), key);
     }
 
+    @Transactional(readOnly = true)
+    public List<SupplierReceiptOriginOption> supplierReceiptOrigins(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "inventario.ver", branchId);
+        return jdbc.query("""
+                SELECT rd.id AS receipt_detail_id, od.producto_id, p.sku, p.nombre,
+                       oc.proveedor_id, pr.codigo_proveedor, oc.sucursal_id,
+                       r.numero_recepcion, rd.cantidad_aceptada,
+                       COALESCE((SELECT sum(d.cantidad)
+                                   FROM dimension_tech.inventario_devoluciones d
+                                  WHERE d.tipo_devolucion = 'proveedor'
+                                    AND d.recepcion_compra_detalle_id = rd.id
+                                    AND (d.estado IN ('cuarentena', 'evaluacion', 'aprobada')
+                                         OR d.resolucion = 'rechazo')), 0) AS committed_quantity
+                  FROM dimension_tech.compras_recepciones_detalles rd
+                  JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                  JOIN dimension_tech.productos p ON p.id = od.producto_id
+                  JOIN dimension_tech.proveedores pr ON pr.id = oc.proveedor_id
+                 WHERE oc.sucursal_id = ? AND upper(r.estado) = 'CONFIRMADA'
+                   AND rd.cantidad_aceptada > 0
+                 ORDER BY r.recibida_en DESC, r.numero_recepcion, p.nombre
+                """, (rs, row) -> {
+                    BigDecimal accepted = rs.getBigDecimal("cantidad_aceptada");
+                    BigDecimal committed = rs.getBigDecimal("committed_quantity");
+                    BigDecimal remaining = accepted.subtract(committed);
+                    return new SupplierReceiptOriginOption(
+                            rs.getObject("receipt_detail_id", UUID.class),
+                            rs.getObject("producto_id", UUID.class), rs.getString("sku"),
+                            rs.getString("nombre"), rs.getObject("proveedor_id", UUID.class),
+                            rs.getString("codigo_proveedor"), rs.getObject("sucursal_id", UUID.class),
+                            rs.getString("numero_recepcion"), accepted, committed, remaining);
+                }, branchId).stream().filter(item -> item.remainingQuantity().signum() > 0).toList();
+    }
+
     @Transactional
     public QuarantineItem quarantineSupplierStock(SessionUser actor, SupplierQuarantineCommand command) {
         auth.requireAdministrator(actor);
@@ -846,6 +881,10 @@ public class InventoryService {
                                  UUID quarantineWarehouseId, UUID branchId, String state) {}
     private record SupplierReceiptOrigin(UUID receiptDetailId, UUID productId, BigDecimal acceptedQuantity,
                                          UUID receiptId, String state, UUID branchId) {}
+    public record SupplierReceiptOriginOption(UUID receiptDetailId, UUID productId, String sku,
+            String productName, UUID supplierId, String supplierCode, UUID branchId,
+            String receiptNumber, BigDecimal acceptedQuantity, BigDecimal committedQuantity,
+            BigDecimal remainingQuantity) {}
     private record SupplierQuarantineReplay(UUID id, UUID productId, BigDecimal quantity,
                                             String reason, UUID receiptDetailId, UUID sourceWarehouseId) {}
     public record SupplierQuarantineCommand(UUID productId, UUID warehouseId, UUID receiptDetailId,
