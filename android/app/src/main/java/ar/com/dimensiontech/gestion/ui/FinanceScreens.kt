@@ -100,6 +100,12 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var supplierOptions by remember { mutableStateOf<List<SupplierDto>>(emptyList()) }
     var supplierReturnableLines by remember { mutableStateOf<List<SupplierReturnableReceiptLineDto>>(emptyList()) }
     var supplierReturns by remember { mutableStateOf<List<SupplierReturnDto>>(emptyList()) }
+    var supplierPayables by remember { mutableStateOf<List<PayableDto>>(emptyList()) }
+    var supplierCreditNotes by remember { mutableStateOf<List<SupplierCreditNoteDto>>(emptyList()) }
+    var supplierCreditNoteId by remember { mutableStateOf("") }
+    var supplierCreditInvoiceId by remember { mutableStateOf("") }
+    var supplierCreditNoteNumber by remember { mutableStateOf("") }
+    var supplierCreditNoteAmount by remember { mutableStateOf("") }
     var supplierQuarantineCandidates by remember { mutableStateOf<List<SupplierQuarantineCandidateDto>>(emptyList()) }
     var supplierQuarantineReturnId by remember { mutableStateOf("") }
     var supplierQuarantineReturnReason by remember { mutableStateOf("") }
@@ -276,6 +282,10 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     supplierId = it
                     supplierReturnableLines = emptyList()
                     supplierReturns = emptyList()
+                    supplierPayables = emptyList()
+                    supplierCreditNotes = emptyList()
+                    supplierCreditNoteId = ""
+                    supplierCreditInvoiceId = ""
                     supplierQuarantineCandidates = emptyList()
                     supplierQuarantineReturnId = ""
                     supplierQuarantineReturnReason = ""
@@ -283,7 +293,14 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     supplierReturnId = ""
                 }
                 FinanceButton("Consultar cuenta corriente", busy, supplierId.isNotBlank()) {
-                    report("Cuenta consultada.") { val rows = api.payableAccount(supplierId); message = "Facturas pendientes: ${rows.size}" }
+                    report("Cuenta consultada.") {
+                        supplierPayables = api.payableAccount(supplierId)
+                        supplierCreditNotes = api.supplierCreditNotes(supplierId)
+                        message = "Facturas: ${supplierPayables.size} · Notas de crédito: ${supplierCreditNotes.size}"
+                    }
+                }
+                supplierPayables.forEach { payable ->
+                    Text("${payable.type} ${payable.number} · Pagado ${payable.paid} ${payable.currency} · Créditos ${payable.credited} ${payable.currency} · Saldo ${payable.balance} ${payable.currency}", color = Color(0xFF718096))
                 }
                 FinanceField("Número de factura", invoiceNumber) { invoiceNumber = it }
                 FinanceField("Neto", invoiceNet) { invoiceNet = it }
@@ -392,6 +409,46 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                                 api.confirmSupplierReturn(selectedSupplierReturn.id, SupplierReturnConfirmDto(supplierReturnReference.trim()))
                                 supplierReturnReference = ""
                                 supplierReturns = api.supplierReturns(supplierId)
+                            }
+                        }
+                    }
+                    if (selectedSupplierReturn.state == "CONFIRMADA" && "*" in permissions) {
+                        Text("Nota de crédito del proveedor", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                        Text("La nota se registra contra una factura validada. El saldo solo cambia al validarla.", color = Color(0xFF718096))
+                        FinanceSelect("Factura a acreditar", supplierCreditInvoiceId,
+                            supplierPayables.filter { it.balance > 0.0 }.map { it.invoiceId to "${it.type} ${it.number} · pendiente ${it.balance} ${it.currency}" }
+                        ) { supplierCreditInvoiceId = it }
+                        FinanceField("Número de nota de crédito", supplierCreditNoteNumber) { supplierCreditNoteNumber = it }
+                        FinanceField("Importe de la nota", supplierCreditNoteAmount) { supplierCreditNoteAmount = it }
+                        FinanceButton("Registrar nota pendiente", busy,
+                            supplierCreditInvoiceId.isNotBlank() && supplierCreditNoteNumber.isNotBlank()
+                                    && (supplierCreditNoteAmount.toDoubleOrNull() ?: 0.0) > 0.0) {
+                            report("Nota de crédito registrada y pendiente de validación.") {
+                                val invoice = supplierPayables.firstOrNull { it.invoiceId == supplierCreditInvoiceId }
+                                    ?: throw IllegalStateException("Seleccioná una factura con saldo pendiente")
+                                val created = api.createSupplierCreditNote(supplierId, selectedSupplierReturn.id,
+                                    SupplierCreditNoteRequestDto(invoice.invoiceId, java.time.LocalDate.now().toString(),
+                                        null, supplierCreditNoteNumber.trim(), invoice.currency,
+                                        supplierCreditNoteAmount.toDouble(), null, UUID.randomUUID().toString()))
+                                supplierCreditNoteId = created.id
+                                supplierCreditNoteNumber = ""
+                                supplierCreditNoteAmount = ""
+                                supplierCreditNotes = api.supplierCreditNotes(supplierId)
+                            }
+                        }
+                    }
+                    if (supplierCreditNotes.isNotEmpty()) {
+                        FinanceSelect("Nota de crédito", supplierCreditNoteId,
+                            supplierCreditNotes.map { it.id to "${it.number} · ${it.state} · ${it.amount} ${it.currency}" }
+                        ) { supplierCreditNoteId = it }
+                        val selectedCreditNote = supplierCreditNotes.firstOrNull { it.id == supplierCreditNoteId }
+                        if (selectedCreditNote?.state == "PENDIENTE" && "*" in permissions) {
+                            FinanceButton("Validar y aplicar nota de crédito", busy, true) {
+                                report("Nota de crédito validada y aplicada a la factura vinculada.") {
+                                    api.validateSupplierCreditNote(selectedCreditNote.id)
+                                    supplierCreditNotes = api.supplierCreditNotes(supplierId)
+                                    supplierPayables = api.payableAccount(supplierId)
+                                }
                             }
                         }
                     }
