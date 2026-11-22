@@ -32,6 +32,27 @@ class SalesReturnAmountTest {
     }
 
     @Test
+    void distributesRoundingRemainderAcrossSmallRefundSources() {
+        var shares = SalesReturnsService.allocateRefundShares(
+                java.util.List.of(new BigDecimal("0.01"), new BigDecimal("0.01"), new BigDecimal("0.01")),
+                new BigDecimal("0.02"));
+        assertEquals(java.util.List.of(new BigDecimal("0.01"), new BigDecimal("0.01"),
+                new BigDecimal("0.00")), shares);
+        assertEquals(new BigDecimal("0.02"), shares.stream().reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+
+    @Test
+    void neverAllocatesMoreThanTheAvailableAmountOfAnyRefundSource() {
+        var available = java.util.List.of(new BigDecimal("0.01"), new BigDecimal("0.02"),
+                new BigDecimal("0.07"));
+        var shares = SalesReturnsService.allocateRefundShares(available, new BigDecimal("0.08"));
+        assertEquals(new BigDecimal("0.08"), shares.stream().reduce(BigDecimal.ZERO, BigDecimal::add));
+        for (int i = 0; i < shares.size(); i++) {
+            org.junit.jupiter.api.Assertions.assertTrue(shares.get(i).compareTo(available.get(i)) <= 0);
+        }
+    }
+
+    @Test
     void rejectsQuantityBeyondRemainingSoldQuantity() {
         assertThrows(IllegalArgumentException.class, () -> SalesReturnsService.calculateReturnAmount(
                 new BigDecimal("100.00"), new BigDecimal("2.0000"),
