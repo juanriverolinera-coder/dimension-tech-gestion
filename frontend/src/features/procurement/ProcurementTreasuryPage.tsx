@@ -81,6 +81,8 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const activeSupplier = supplierId || suppliers.data?.[0]?.id || "";
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
+  const selectedReturnableLine = returnableLines.data?.find(line => line.receiptDetailId === returnLineId);
+  const selectedSupplierReturn = supplierReturns.data?.find(item => item.id === supplierReturnId);
 
   async function run<T>(action: () => Promise<T>, success: string): Promise<T | undefined> {
     setBusy(true); setError(""); setMessage("");
@@ -267,18 +269,18 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
           <div className="form-grid">
             <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setReturnLineId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
             <div><label>Renglón rechazado de recepción</label><select value={returnLineId} onChange={e=>setReturnLineId(e.target.value)}><option value="">Seleccionar unidad rechazada</option>{returnableLines.data?.map(line=><option key={line.receiptDetailId} value={line.receiptDetailId}>{line.receiptNumber} · {line.sku} · {line.productName} · Disponible {line.remainingQuantity}</option>)}</select></div>
-            <div><label>Cantidad a devolver</label><input type="number" min="0.0001" step="0.0001" value={returnQuantity} onChange={e=>setReturnQuantity(e.target.value)}/></div>
+            <div><label>Cantidad a devolver</label><input type="number" min="0.0001" max={selectedReturnableLine?.remainingQuantity} step="0.0001" value={returnQuantity} onChange={e=>setReturnQuantity(e.target.value)}/></div>
             <div><label>Motivo</label><input value={returnReason} onChange={e=>setReturnReason(e.target.value)} placeholder="Ej.: producto dañado al recibir"/></div>
           </div>
-          <button disabled={busy || !activeSupplier || !returnLineId || Number(returnQuantity)<=0 || !returnReason.trim()}>Preparar devolución</button>
+          <button disabled={busy || !activeSupplier || !returnLineId || Number(returnQuantity)<=0 || Number(returnQuantity)>(selectedReturnableLine?.remainingQuantity ?? 0) || !returnReason.trim()}>Preparar devolución</button>
         </form>}
         {supplierReturns.data?.map(item=><div className="supplier-row" key={item.id}>
           <div><strong>{item.number} · {item.state}</strong><small>{item.reason} · {item.lines.map(line=>`${line.sku} × ${line.quantity}`).join(", ")}</small></div>
           <button className="button-secondary" onClick={()=>setSupplierReturnId(item.id)}>Gestionar</button>
         </div>)}
-        {supplierReturnId && <div className="payment-actions"><p>Devolución seleccionada: <code>{supplierReturnId}</code></p>
-          {permissions.includes("compras.aprobar") && <><form onSubmit={dispatchSupplierReturn}><label>Remito de salida / transporte</label><input value={returnDispatchNote} onChange={e=>setReturnDispatchNote(e.target.value)} placeholder="Número de remito o constancia de despacho"/><button disabled={busy || !returnDispatchNote.trim()}>Registrar despacho</button></form>
-          <form onSubmit={confirmSupplierReturn}><label>Constancia o referencia de recepción del proveedor</label><input value={returnSupplierReference} onChange={e=>setReturnSupplierReference(e.target.value)} placeholder="Acuse, nota de crédito o constancia"/><button disabled={busy || !returnSupplierReference.trim()}>Confirmar recepción del proveedor</button></form></>}
+        {selectedSupplierReturn && <div className="payment-actions"><p>Devolución seleccionada: <strong>{selectedSupplierReturn.number} · {selectedSupplierReturn.state}</strong> · <code>{supplierReturnId}</code></p>
+          {permissions.includes("compras.aprobar") && selectedSupplierReturn.state === "PREPARADA" && <form onSubmit={dispatchSupplierReturn}><label>Remito de salida / transporte</label><input value={returnDispatchNote} onChange={e=>setReturnDispatchNote(e.target.value)} placeholder="Número de remito o constancia de despacho"/><button disabled={busy || !returnDispatchNote.trim()}>Registrar despacho</button></form>}
+          {permissions.includes("compras.aprobar") && selectedSupplierReturn.state === "ENVIADA" && <form onSubmit={confirmSupplierReturn}><label>Constancia o referencia de recepción del proveedor</label><input value={returnSupplierReference} onChange={e=>setReturnSupplierReference(e.target.value)} placeholder="Acuse, nota de crédito o constancia"/><button disabled={busy || !returnSupplierReference.trim()}>Confirmar recepción del proveedor</button></form>}
         </div>}
       </div>}
             <div className="data-panel"><h2>Facturas y cuentas por pagar</h2><button className="button-secondary" onClick={()=>void loadAccount(activeSupplier)} disabled={!activeSupplier}>Consultar saldo del proveedor</button>
