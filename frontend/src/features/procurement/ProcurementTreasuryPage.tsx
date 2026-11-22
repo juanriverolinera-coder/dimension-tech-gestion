@@ -304,7 +304,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
         {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={createSupplierReturn}>
           <h3>Preparar devolución</h3>
           <div className="form-grid">
-            <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setReturnLineId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
+            <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setReturnLineId("");setQuarantineReturnItemId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
             <div><label>Renglón rechazado de recepción</label><select value={returnLineId} onChange={e=>setReturnLineId(e.target.value)}><option value="">Seleccionar unidad rechazada</option>{returnableLines.data?.map(line=><option key={line.receiptDetailId} value={line.receiptDetailId}>{line.receiptNumber} · {line.sku} · {line.productName} · Disponible {line.remainingQuantity}</option>)}</select></div>
             <div><label>Cantidad a devolver</label><input type="number" min="0.0001" max={selectedReturnableLine?.remainingQuantity} step="0.0001" value={returnQuantity} onChange={e=>setReturnQuantity(e.target.value)}/></div>
             <div><label>Motivo</label><input value={returnReason} onChange={e=>setReturnReason(e.target.value)} placeholder="Ej.: producto dañado al recibir"/></div>
