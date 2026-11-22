@@ -206,7 +206,7 @@ public class AdministrationController {
                   LEFT JOIN dimension_tech.asignaciones_laborales la
                     ON la.empleado_id = e.id AND la.vigente_hasta IS NULL
                   LEFT JOIN dimension_tech.sucursales b
-                    ON b.id = COALESCE(usa.sucursal_id, la.sucursal_id)
+                    ON b.id = la.sucursal_id
                   LEFT JOIN dimension_tech.puestos puesto ON puesto.id = la.puesto_id
                   LEFT JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = la.puesto_id AND pr.activo = true
                   LEFT JOIN dimension_tech.roles r ON r.id = pr.rol_id
