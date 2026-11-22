@@ -25,7 +25,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const [supplierId, setSupplierId] = useState("");
   const returnableLines = useQuery({ queryKey: ["supplier-returnable-lines", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<ReturnableLine[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/returnable-receipt-lines`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
   const supplierReturns = useQuery({ queryKey: ["supplier-returns", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierReturn[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/returns`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
-  const quarantineCandidates = useQuery({ queryKey: ["supplier-quarantine-candidates", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierQuarantineCandidate[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/quarantine-candidates`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
+  const quarantineCandidates = useQuery({ queryKey: ["supplier-quarantine-candidates", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierQuarantineCandidate[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/quarantine-candidates`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) && permissions.includes("compras.ver") });
   const accounts = useQuery({ queryKey: ["treasury-accounts", branchId], queryFn: () => apiRequest<Account[]>(`/treasury/accounts?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) });
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
