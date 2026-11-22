@@ -53,7 +53,8 @@ import org.springframework.web.server.ResponseStatusException;
         ar.com.dimensiontech.gestion.sales.SalesController.class,
         ar.com.dimensiontech.gestion.budgets.BudgetController.class,
         ar.com.dimensiontech.gestion.budgets.TariffController.class,
-        ar.com.dimensiontech.gestion.treasury.TreasuryController.class
+        ar.com.dimensiontech.gestion.treasury.TreasuryController.class,
+        ar.com.dimensiontech.gestion.suppliers.SupplierController.class
 })
 class CoreApiControllerContractTest {
 
@@ -321,6 +322,75 @@ class CoreApiControllerContractTest {
                 .andExpect(status().isCreated());
 
         verify(inventory).reserve(eq(actor), any(InventoryService.ReserveCommand.class));
+    }
+
+    @Test
+    void supplierReturnCreationMapsRejectedReceiptLines() throws Exception {
+        UUID supplierId = UUID.fromString("51000000-0000-4000-8000-000000000001");
+        UUID receiptId = UUID.fromString("51000000-0000-4000-8000-000000000002");
+        UUID detailId = UUID.fromString("51000000-0000-4000-8000-000000000003");
+        when(suppliers.createSupplierReturn(eq(actor), eq(supplierId), any()))
+                .thenReturn(new SupplierService.SupplierReturn(
+                        UUID.fromString("51000000-0000-4000-8000-000000000004"), supplierId,
+                        UUID.fromString("51000000-0000-4000-8000-000000000005"), receiptId,
+                        "DP-TEST0001", "PREPARADA", "Producto defectuoso", null, null,
+                        java.time.Instant.parse("2026-11-22T12:00:00Z"), "a".repeat(64), List.of()));
+        mvc.perform(post("/api/v1/suppliers/" + supplierId + "/returns")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"receiptId":"51000000-0000-4000-8000-000000000002",
+                         "reason":"Producto recibido con daño físico",
+                         "idempotencyKey":"supplier-return-001",
+                         "lines":[{"receiptDetailId":"51000000-0000-4000-8000-000000000003",
+                                   "quantity":1.0000,"reason":"Pantalla quebrada"}]}
+                        """))
+                .andExpect(status().isCreated());
+        verify(suppliers).createSupplierReturn(eq(actor), eq(supplierId), any());
+    }
+
+    @Test
+    void supplierReturnCreationRejectsMissingLines() throws Exception {
+        mvc.perform(post("/api/v1/suppliers/51000000-0000-4000-8000-000000000001/returns")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"receiptId":"51000000-0000-4000-8000-000000000002",
+                         "reason":"Producto defectuoso","idempotencyKey":"supplier-return-002","lines":[]}
+                        """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(suppliers);
+    }
+
+    @Test
+    void supplierReturnDispatchAndConfirmationRequireTheirEvidence() throws Exception {
+        UUID returnId = UUID.fromString("51000000-0000-4000-8000-000000000006");
+        UUID supplierId = UUID.fromString("51000000-0000-4000-8000-000000000001");
+        UUID receiptId = UUID.fromString("51000000-0000-4000-8000-000000000002");
+        SupplierService.SupplierReturn response = new SupplierService.SupplierReturn(
+                returnId, supplierId, UUID.fromString("51000000-0000-4000-8000-000000000005"),
+                receiptId, "DP-TEST0002", "ENVIADA", "Producto defectuoso", "REM-DEV-01",
+                null, java.time.Instant.parse("2026-11-22T12:00:00Z"), "b".repeat(64), List.of());
+        when(suppliers.markSupplierReturnSent(eq(actor), eq(returnId), eq("REM-DEV-01"))).thenReturn(response);
+        when(suppliers.confirmSupplierReturn(eq(actor), eq(returnId), eq("CONSTANCIA-01")))
+                .thenReturn(new SupplierService.SupplierReturn(
+                        returnId, supplierId, response.purchaseOrderId(), receiptId,
+                        "DP-TEST0002", "CONFIRMADA", "Producto defectuoso", "REM-DEV-01",
+                        "CONSTANCIA-01", response.createdAt(), "b".repeat(64), List.of()));
+        mvc.perform(post("/api/v1/suppliers/returns/" + returnId + "/dispatch")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"dispatchNote":"REM-DEV-01"}
+                        """)).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/suppliers/returns/" + returnId + "/confirm")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"supplierReference":"CONSTANCIA-01"}
+                        """)).andExpect(status().isOk());
+        verify(suppliers).markSupplierReturnSent(eq(actor), eq(returnId), eq("REM-DEV-01"));
+        verify(suppliers).confirmSupplierReturn(eq(actor), eq(returnId), eq("CONSTANCIA-01"));
     }
 
     @Test
