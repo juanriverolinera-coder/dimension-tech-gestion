@@ -451,6 +451,16 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                                 }
                             }
                         }
+                        if (selectedCreditNote?.state == "VALIDADA" && "*" in permissions) {
+                            Text("La reversión conserva la nota original y genera un débito compensatorio. No modifica pagos ni tesorería.", color = Color(0xFF718096))
+                            FinanceButton("Reversar nota de crédito", busy, true) {
+                                report("Nota de crédito reversada; se recuperó el saldo de la factura.") {
+                                    api.reverseSupplierCreditNote(selectedCreditNote.id, UUID.randomUUID().toString())
+                                    supplierCreditNotes = api.supplierCreditNotes(supplierId)
+                                    supplierPayables = api.payableAccount(supplierId)
+                                }
+                            }
+                        }
                     }
                 }
             }
