@@ -902,6 +902,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     var quarantineDestinationId by remember { mutableStateOf("") }
     var quarantineEvaluationNotes by remember { mutableStateOf("") }
     var quarantineReason by remember { mutableStateOf("") }
+    var quarantineWriteOffReason by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -985,6 +986,19 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                                         finally { busy = false }
                                     }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar liberación") }
+                                Field("Motivo de baja definitiva", quarantineWriteOffReason) { quarantineWriteOffReason = it }
+                                OutlinedButton(enabled = !busy && quarantineWriteOffReason.isNotBlank(), onClick = {
+                                    busy = true; error = null; message = null
+                                    scope.launch {
+                                        try {
+                                            api.writeOffQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineWriteOffDto(quarantineWriteOffReason.trim()))
+                                            quarantineRows = api.inventoryQuarantine(branchId)
+                                            quarantineWriteOffReason = ""
+                                            message = "Baja definitiva registrada y stock descontado."
+                                        } catch (e: Exception) { error = e.message ?: "No se pudo registrar la baja definitiva." }
+                                        finally { busy = false }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar baja definitiva") }
                             }
                         } else {
                             Text("La liberación está reservada a Administración.", color = Color(0xFF718096))
