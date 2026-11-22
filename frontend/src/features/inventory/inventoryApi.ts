@@ -12,6 +12,8 @@ export type QuarantineItem = { id: string; productId: string; sku: string; produ
 export const listQuarantine = (branchId: string) => apiRequest<QuarantineItem[]>(`/inventory/quarantine?branchId=${encodeURIComponent(branchId)}`);
 export const evaluateQuarantine = (returnId: string, observations: string) =>
   apiRequest<{ returnId: string; state: string; evaluatedAt: string }>(`/inventory/quarantine/${returnId}/evaluate`, { method: "POST", body: JSON.stringify({ observations }) });
+export const writeOffQuarantine = (returnId: string, reason: string) =>
+  apiRequest<{ returnId: string; productId: string; quarantineWarehouseId: string; quantity: number; movementId: string; writtenOffAt: string }>(`/inventory/quarantine/${returnId}/write-off`, { method: "POST", body: JSON.stringify({ reason }) });
 export const releaseQuarantine = (returnId: string, destinationWarehouseId: string, reason: string) =>
   apiRequest<{ returnId: string; productId: string; quarantineWarehouseId: string; destinationWarehouseId: string; quantity: number; resolution: string; resolvedAt: string }>(`/inventory/quarantine/${returnId}/release`, { method: "POST", body: JSON.stringify({ destinationWarehouseId, reason }) });
 export const inventoryBranches = () => apiRequest<InventoryBranch[]>("/inventory/branches");
