@@ -638,8 +638,10 @@ public class SupplierService {
                     ON rd.id = d.recepcion_compra_detalle_id
                   JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
                   JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
                   JOIN dimension_tech.productos p ON p.id = d.producto_id
                  WHERE oc.proveedor_id = ? AND d.tipo_devolucion = 'proveedor'
+                   AND od.producto_id = d.producto_id
                    AND upper(q.tipo) = 'CUARENTENA' AND d.estado = 'evaluacion'
                    AND NOT EXISTS (
                        SELECT 1
