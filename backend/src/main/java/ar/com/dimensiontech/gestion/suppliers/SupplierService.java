@@ -326,6 +326,7 @@ public class SupplierService {
                    SET estado = 'VALIDADA', documento_cc_id = ?, validado_por = ?, validado_en = now()
                  WHERE id = ? AND estado = 'PENDIENTE'
                 """, creditDocumentId, actor.userId(), creditNoteId);
+        refreshSupplierInvoiceDocumentState(note.invoiceId());
         audit(actor, "NOTA_CREDITO_PROVEEDOR_VALIDADA", "proveedor_notas_credito", creditNoteId);
         return supplierCreditNoteInternal(creditNoteId);
     }
@@ -414,6 +415,7 @@ public class SupplierService {
                        reversada_por = ?, reversada_en = now(), reversa_idempotencia = ?
                  WHERE id = ? AND estado = 'VALIDADA'
                 """, reversalDocumentId, actor.userId(), key, creditNoteId);
+        refreshSupplierInvoiceDocumentState(invoiceId);
         audit(actor, "NOTA_CREDITO_PROVEEDOR_REVERSADA", "proveedor_notas_credito", creditNoteId);
         return supplierCreditNoteInternal(creditNoteId);
     }
@@ -1013,8 +1015,9 @@ public class SupplierService {
             return a;
         }
         BigDecimal paidOnInvoice = sumApplications("proveedor_factura_id", invoiceId);
+        BigDecimal creditedOnInvoice = sumValidatedCredits(invoiceId);
         BigDecimal appliedOnPayment = sumApplications("proveedor_pago_id", paymentId);
-        BigDecimal invoiceBalance = f.total().subtract(paidOnInvoice);
+        BigDecimal invoiceBalance = remainingPayable(f.total(), paidOnInvoice, creditedOnInvoice);
         BigDecimal paymentBalance = p.amount().subtract(appliedOnPayment);
         if (c.amount().compareTo(invoiceBalance) > 0 || c.amount().compareTo(paymentBalance) > 0)
             throw conflict("La aplicación supera el saldo de la factura o del pago");
@@ -1042,11 +1045,7 @@ public class SupplierService {
                 c.amount(), p.currency(), actor.userId());
         jdbc.update("UPDATE dimension_tech.proveedor_pagos_aplicaciones SET cuenta_corriente_aplicacion_id = ? WHERE id = ?",
                 ccAllocationId, allocationId);
-        BigDecimal newBalance = invoiceBalance.subtract(c.amount());
-        jdbc.update("""
-            UPDATE dimension_tech.documentos_cuenta_corriente
-               SET estado = ? WHERE id = ?
-            """, newBalance.signum() == 0 ? "PAGADO" : "PARCIAL", documentId);
+        refreshSupplierInvoiceDocumentState(invoiceId);
         audit(actor, "PAGO_PROVEEDOR_APLICADO", "proveedor_pagos_aplicaciones", allocationId);
         return new Allocation(allocationId, paymentId, invoiceId, c.amount(), p.currency());
     }
@@ -1121,28 +1120,37 @@ public class SupplierService {
             """, reversalId, original.paymentId(), original.invoiceId(), original.amount(),
                 original.currency(), actor.userId(), allocationId, reversalKey,
                 hash("REVERSA|" + allocationId), ccReversalId);
-        BigDecimal balance = jdbc.queryForObject("""
-            SELECT f.total - COALESCE((
-                SELECT SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
-                                ELSE -o.importe_aplicado END)
-                  FROM dimension_tech.proveedor_pagos_aplicaciones a
-                  LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones o ON o.id = a.reversa_de_id
-                 WHERE a.proveedor_factura_id = f.id
-            ), 0)
-              FROM dimension_tech.proveedor_facturas f WHERE f.id = ?
-            """, BigDecimal.class, original.invoiceId());
-        BigDecimal invoiceTotal = jdbc.queryForObject(
-            "SELECT total FROM dimension_tech.proveedor_facturas WHERE id = ?",
-            BigDecimal.class, original.invoiceId());
-        String documentState = balance.signum() == 0 ? "PAGADO"
-                : balance.compareTo(invoiceTotal) == 0 ? "PENDIENTE" : "PARCIAL";
-        jdbc.update("""
-            UPDATE dimension_tech.documentos_cuenta_corriente
-               SET estado = ? WHERE proveedor_factura_id = ?
-            """, documentState, original.invoiceId());
+        refreshSupplierInvoiceDocumentState(original.invoiceId());
         audit(actor, "APLICACION_PAGO_PROVEEDOR_REVERTIDA", "proveedor_pagos_aplicaciones", reversalId);
         return new Allocation(reversalId, original.paymentId(), original.invoiceId(),
                 original.amount().negate(), original.currency());
+    }
+
+    private BigDecimal sumValidatedCredits(UUID invoiceId) {
+        return jdbc.queryForObject("""
+            SELECT COALESCE(SUM(importe_total), 0)
+              FROM dimension_tech.proveedor_notas_credito
+             WHERE proveedor_factura_id = ? AND estado = 'VALIDADA'
+            """, BigDecimal.class, invoiceId);
+    }
+
+    static BigDecimal remainingPayable(BigDecimal total, BigDecimal paid, BigDecimal credited) {
+        return total.subtract(paid).subtract(credited).max(BigDecimal.ZERO);
+    }
+
+    private void refreshSupplierInvoiceDocumentState(UUID invoiceId) {
+        BigDecimal total = jdbc.queryForObject(
+            "SELECT total FROM dimension_tech.proveedor_facturas WHERE id = ?",
+            BigDecimal.class, invoiceId);
+        BigDecimal paid = sumApplications("proveedor_factura_id", invoiceId);
+        BigDecimal credited = sumValidatedCredits(invoiceId);
+        BigDecimal balance = remainingPayable(total, paid, credited);
+        String state = balance.signum() == 0 ? "PAGADO"
+                : balance.compareTo(total) == 0 ? "PENDIENTE" : "PARCIAL";
+        jdbc.update("""
+            UPDATE dimension_tech.documentos_cuenta_corriente
+               SET estado = ? WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+            """, state, invoiceId);
     }
 
     private BigDecimal sumApplications(String column, UUID id) {
