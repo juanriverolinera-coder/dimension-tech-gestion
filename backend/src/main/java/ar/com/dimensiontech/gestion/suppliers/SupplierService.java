@@ -512,11 +512,22 @@ public class SupplierService {
     public List<SupplierReturn> supplierReturns(SessionUser actor, UUID supplierId) {
         auth.requirePermission(actor, "compras.ver", null);
         ensureSupplier(supplierId);
-        List<UUID> ids = jdbc.query("""
-                SELECT id FROM dimension_tech.proveedor_devoluciones
-                 WHERE proveedor_id = ? ORDER BY creado_en DESC, id
-                """, (rs, row) -> rs.getObject("id", UUID.class), supplierId);
-        return ids.stream().map(this::supplierReturnInternal).toList();
+        AuthService.WorkContext context = auth.workContext(actor);
+        List<SupplierReturnScopedId> candidates = jdbc.query("""
+                SELECT d.id, oc.sucursal_id
+                  FROM dimension_tech.proveedor_devoluciones d
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = d.orden_compra_id
+                 WHERE d.proveedor_id = ?
+                 ORDER BY d.creado_en DESC, d.id
+                """, (rs, row) -> new SupplierReturnScopedId(
+                rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class)), supplierId);
+        return candidates.stream()
+                .filter(item -> context.isAdministrator() || item.branchId().equals(context.branchId()))
+                .filter(item -> {
+                    List<String> effective = auth.effectivePermissions(actor, item.branchId());
+                    return effective.contains("*") || effective.contains("compras.ver");
+                })
+                .map(item -> supplierReturnInternal(item.id())).toList();
     }
 
     private List<SupplierReturn> supplierReturnByKey(String key) {
@@ -882,6 +893,7 @@ public class SupplierService {
                                  String supplierReference, Instant createdAt, String payloadHash,
                                  List<SupplierReturnLine> lines) {}
     private record SupplierReturnScope(UUID purchaseOrderId, UUID branchId, UUID supplierId, String state) {}
+    private record SupplierReturnScopedId(UUID id, UUID branchId) {}
     private record RejectedReceiptLine(UUID id, BigDecimal rejectedQuantity) {}
     public record ApplyPayment(BigDecimal amount, String idempotencyKey) {}
     public record SupplierPayment(UUID id, UUID supplierId, String state, BigDecimal amount, String currency,
