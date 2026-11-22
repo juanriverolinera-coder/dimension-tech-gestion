@@ -119,6 +119,16 @@ data class InventoryQuarantineItemDto(
     val quantity: Double, val reason: String, val state: String, val createdAt: String,
     val quarantineWarehouseId: String, val evaluationNotes: String?
 )
+data class SupplierReceiptOriginOptionDto(
+    val receiptDetailId: String, val productId: String, val sku: String, val productName: String,
+    val supplierId: String, val supplierCode: String, val branchId: String,
+    val receiptNumber: String, val acceptedQuantity: Double, val committedQuantity: Double,
+    val remainingQuantity: Double
+)
+data class SupplierStockQuarantineRequestDto(
+    val productId: String, val warehouseId: String, val receiptDetailId: String,
+    val quantity: Double, val reason: String, val idempotencyKey: String
+)
 data class InventoryQuarantineWriteOffDto(val reason: String)
 data class InventoryQuarantineWriteOffResultDto(
     val returnId: String, val productId: String, val quarantineWarehouseId: String,
@@ -217,6 +227,12 @@ interface OperationsApi {
 
     @GET("api/v1/inventory/catalog")
     suspend fun inventoryCatalog(@Query("branchId") branchId: String): InventoryCatalogDto
+
+    @GET("api/v1/inventory/supplier-receipt-origins")
+    suspend fun supplierReceiptOrigins(@Query("branchId") branchId: String): List<SupplierReceiptOriginOptionDto>
+
+    @POST("api/v1/inventory/quarantine/supplier-stock")
+    suspend fun quarantineSupplierStock(@Body request: SupplierStockQuarantineRequestDto): InventoryQuarantineItemDto
 
     @GET("api/v1/inventory/quarantine")
     suspend fun inventoryQuarantine(@Query("branchId") branchId: String): List<InventoryQuarantineItemDto>
