@@ -400,16 +400,6 @@ public class SupplierService {
                     .append(":").append(blankNull(line.reason()));
         }
         String payloadHash = hash(payload.toString());
-        lockKey(key);
-        List<SupplierReturn> replay = supplierReturnByKey(key);
-        if (!replay.isEmpty()) {
-            SupplierReturn prior = replay.get(0);
-            if (!prior.supplierId().equals(supplierId) || !prior.receiptId().equals(command.receiptId())
-                    || !prior.payloadHash().equals(payloadHash)) {
-                throw conflict("La clave idempotente ya fue utilizada con otros datos");
-            }
-            return prior;
-        }
         SupplierReturnScope scope = jdbc.query("""
                 SELECT oc.id, oc.sucursal_id, oc.proveedor_id, r.estado
                   FROM dimension_tech.compras_recepciones r
@@ -425,6 +415,16 @@ public class SupplierService {
             throw conflict("Solo se pueden devolver unidades de una recepción confirmada");
         }
         auth.requirePermission(actor, "compras.recibir", scope.branchId());
+        lockKey(key);
+        List<SupplierReturn> replay = supplierReturnByKey(key);
+        if (!replay.isEmpty()) {
+            SupplierReturn prior = replay.get(0);
+            if (!prior.supplierId().equals(supplierId) || !prior.receiptId().equals(command.receiptId())
+                    || !prior.payloadHash().equals(payloadHash)) {
+                throw conflict("La clave idempotente ya fue utilizada con otros datos");
+            }
+            return prior;
+        }
         for (SupplierReturnLineInput line : command.lines()) {
             RejectedReceiptLine rejected = jdbc.query("""
                     SELECT rd.id, rd.cantidad_rechazada
