@@ -361,6 +361,30 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void supplierReturnFromEvaluatedQuarantineRequiresReceiptAndItems() throws Exception {
+        UUID supplierId = UUID.fromString("51000000-0000-4000-8000-000000000001");
+        UUID receiptId = UUID.fromString("51000000-0000-4000-8000-000000000002");
+        UUID quarantineId = UUID.fromString("51000000-0000-4000-8000-000000000007");
+        when(suppliers.createSupplierReturnFromQuarantine(eq(actor), eq(supplierId), any()))
+                .thenReturn(new SupplierService.SupplierReturn(
+                        UUID.fromString("51000000-0000-4000-8000-000000000008"), supplierId,
+                        UUID.fromString("51000000-0000-4000-8000-000000000005"), receiptId,
+                        "DP-TEST0003", "PREPARADA", "Falla posterior", null, null,
+                        java.time.Instant.parse("2026-11-22T12:00:00Z"), "c".repeat(64), List.of()));
+        mvc.perform(post("/api/v1/suppliers/" + supplierId + "/returns/quarantine")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"receiptId":"51000000-0000-4000-8000-000000000002",
+                         "reason":"Falla detectada luego de la recepción",
+                         "idempotencyKey":"supplier-quarantine-return-001",
+                         "inventoryReturnIds":["51000000-0000-4000-8000-000000000007"]}
+                        """))
+                .andExpect(status().isCreated());
+        verify(suppliers).createSupplierReturnFromQuarantine(eq(actor), eq(supplierId), any());
+    }
+
+    @Test
     void supplierReturnCreationRejectsMissingLines() throws Exception {
         mvc.perform(post("/api/v1/suppliers/51000000-0000-4000-8000-000000000001/returns")
                 .header("Authorization", "Bearer api-test-token")
