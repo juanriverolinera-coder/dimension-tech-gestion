@@ -442,9 +442,10 @@ public class InventoryService {
         int updated = jdbc.update("""
                 UPDATE dimension_tech.inventario_devoluciones
                    SET estado = 'resuelta', resolucion = 'baja',
-                       resuelto_por = ?, motivo_resolucion = ?, resuelto_en = ?
+                       resuelto_por = ?, motivo_resolucion = ?, resuelto_en = ?,
+                       movimiento_resolucion_id = ?
                  WHERE id = ? AND estado = 'evaluacion'
-                """, actor.userId(), command.reason().trim(), Timestamp.from(now), returnId);
+                """, actor.userId(), command.reason().trim(), Timestamp.from(now), movementId, returnId);
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "La devolución cambió durante la baja; volvé a consultar");
         audit(actor.userId(), "INVENTARIO_CUARENTENA_DADO_DE_BAJA", returnId);
@@ -528,12 +529,10 @@ public class InventoryService {
         int updated = jdbc.update("""
                 UPDATE dimension_tech.inventario_devoluciones
                    SET estado = 'resuelta', resolucion = 'reparacion',
-                       evaluado_por = ?, evaluado_en = ?,
-                       observaciones_evaluacion = ?, resuelto_por = ?,
-                       motivo_resolucion = ?, resuelto_en = ?
-                 WHERE id = ? AND estado IN ('cuarentena', 'evaluacion')
-                """, actor.userId(), Timestamp.from(now), command.reason().trim(),
-                actor.userId(), command.reason().trim(), Timestamp.from(now), returnId);
+                       resuelto_por = ?, motivo_resolucion = ?, resuelto_en = ?,
+                       movimiento_resolucion_id = ?
+                 WHERE id = ? AND estado = 'evaluacion'
+                """, actor.userId(), command.reason().trim(), Timestamp.from(now), inboundId, returnId);
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "La devolución cambió durante la liberación; volvé a consultar");
         audit(actor.userId(), "INVENTARIO_CUARENTENA_LIBERADO", returnId);
