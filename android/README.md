@@ -66,7 +66,7 @@ La selección de productos, clientes, proveedores y sucursales todavía requiere
 - La cola de Taller consulta `/api/v1/branches/{branchId}/workshop/orders`, que exige `intervenciones.ver` en la sucursal seleccionada.
 - Las intervenciones, asignaciones, inicio, pausa y finalización se ejecutan mediante los endpoints del backend; Android no calcula transiciones ni tiempos.
 - Los períodos y técnicos asignados se leen dentro de la intervención devuelta por `/api/v1/orders/{orderId}/interventions`; son registros persistidos por el servidor.
-- Los permisos efectivos se vuelven a consultar por sucursal con `/api/v1/auth/me/permissions?branchId=...`. La selección del puesto no otorga permisos.
+- Los permisos efectivos se consultan con `/api/v1/auth/me/permissions`. Para empleados, el backend deriva la única sucursal de su asignación laboral y rechaza cualquier `branchId` distinto si se envía. Android no presenta selector de sucursal ni de puesto. La selección local no otorga permisos.
 - Calidad utiliza los controles y resultados del backend, que valida obligatoriedad, cierre y resultado general.
 - Taller consulta las reservas de repuestos vinculadas a la orden y puede consumir o liberar el remanente mediante Inventario. Cada operación conserva las claves de idempotencia y validaciones de stock del backend.
 - El catálogo de Inventario se obtiene por sucursal; la app no mantiene saldos locales ni replica reglas de reserva, consumo o liberación.
