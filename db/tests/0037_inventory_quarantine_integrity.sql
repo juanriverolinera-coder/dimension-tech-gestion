@@ -64,6 +64,15 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'dimension_tech.inventario_devoluciones'::regclass
+       AND conname = 'ck_inventario_devoluciones_resolucion'
+       AND pg_get_constraintdef(oid) LIKE '%baja%'
+  ) THEN
+    RAISE EXCEPTION 'La resolución de baja debe estar permitida para inventario en cuarentena';
+  END IF;
+
+  IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
      WHERE table_schema = 'dimension_tech'
        AND table_name = 'inventario_devoluciones'
