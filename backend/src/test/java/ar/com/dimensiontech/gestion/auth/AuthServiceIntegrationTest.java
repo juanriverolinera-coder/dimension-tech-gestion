@@ -1266,6 +1266,26 @@ class AuthServiceIntegrationTest {
                 """, UUID.randomUUID(), created.userId(), employeeRole, secondBranch, adminUser));
         assertThrows(ResponseStatusException.class, () -> auth.authenticate(reauthenticated.accessToken()));
 
+        // Administration can repair an account whose active position-role link is missing.
+        UUID repairRole = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, nombre, activo) VALUES (?, 'INVENTARIO', 'Inventario', true)", repairRole);
+        UUID repairPosition = createPositionForRole(repairRole, "Inventario");
+        jdbc.update("""
+                UPDATE dimension_tech.usuario_roles SET revocado_en = now()
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, created.userId());
+        AuthService.EmployeePositionChange repaired = auth.changeEmployeePosition(
+                adminSession, created.userId(), repairPosition, "Reparación de asignación de permisos");
+        assertTrue(repaired.changed());
+        assertEquals(repairPosition, jdbc.queryForObject("""
+                SELECT puesto_id FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                """, UUID.class, employee));
+        assertEquals(repairRole, jdbc.queryForObject("""
+                SELECT rol_id FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, UUID.class, created.userId()));
+
         AuthService.ResetCredential reset = auth.resetEmployeeCredential(adminSession, created.userId());
         assertNotNull(reset.temporaryCredential());
         assertThrows(ResponseStatusException.class, () -> auth.authenticate(provisional.accessToken()));
