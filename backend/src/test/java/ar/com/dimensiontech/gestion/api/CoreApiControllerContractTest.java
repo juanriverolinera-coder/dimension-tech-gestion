@@ -325,6 +325,16 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void supplierReturnableReceiptLinesAreAvailableThroughTheSupplierApi() throws Exception {
+        UUID supplierId = UUID.fromString("51000000-0000-4000-8000-000000000001");
+        when(suppliers.returnableReceiptLines(eq(actor), eq(supplierId))).thenReturn(List.of());
+        mvc.perform(get("/api/v1/suppliers/" + supplierId + "/returnable-receipt-lines")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk());
+        verify(suppliers).returnableReceiptLines(eq(actor), eq(supplierId));
+    }
+
+    @Test
     void supplierReturnCreationMapsRejectedReceiptLines() throws Exception {
         UUID supplierId = UUID.fromString("51000000-0000-4000-8000-000000000001");
         UUID receiptId = UUID.fromString("51000000-0000-4000-8000-000000000002");
