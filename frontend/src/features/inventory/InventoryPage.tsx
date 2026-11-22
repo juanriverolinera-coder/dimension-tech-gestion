@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, evaluateQuarantine, releaseQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, evaluateQuarantine, releaseQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -23,6 +23,9 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [quarantineEvaluationNotes, setQuarantineEvaluationNotes] = useState("");
   const [quarantineReason, setQuarantineReason] = useState("");
   const [quarantineWriteOffReason, setQuarantineWriteOffReason] = useState("");
+  const [supplierReceiptDetailId, setSupplierReceiptDetailId] = useState("");
+  const [supplierQuarantineQuantity, setSupplierQuarantineQuantity] = useState("1");
+  const [supplierQuarantineReason, setSupplierQuarantineReason] = useState("");
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
@@ -30,6 +33,8 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
   const quarantine = useQuery({ queryKey: ["inventory-quarantine", activeBranch], queryFn: () => listQuarantine(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
+  const supplierOrigins = useQuery({ queryKey: ["inventory-supplier-receipt-origins", activeBranch], queryFn: () => supplierReceiptOrigins(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("*") });
+  const selectedSupplierOrigin = supplierOrigins.data?.find((item) => item.receiptDetailId === supplierReceiptDetailId);
   const product = catalog.data?.products.find((p) => p.id === activeProduct);
   const warehouse = catalog.data?.warehouses.find((w) => w.id === activeWarehouse);
 
@@ -56,6 +61,44 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
       <div className="stock-card"><small>Reservado</small><strong>{stock.data.reserved} {product?.unit}</strong></div>
       <div className="stock-card"><small>Bloqueado</small><strong>{stock.data.blocked} {product?.unit}</strong></div>
       <div className="stock-card"><small>Disponible</small><strong>{stock.data.available} {product?.unit}</strong></div>
+    </div>}
+    {permissions.includes("*") && <div className="data-panel">
+      <div className="data-panel-heading"><strong>Enviar stock aceptado a cuarentena de proveedor</strong><span>{supplierOrigins.data?.length ?? "—"} orígenes disponibles</span></div>
+      <p className="muted">Para productos que fueron aceptados al recibirlos y después presentaron una falla. Seleccioná el renglón de compra que corresponde al producto y confirmá el depósito físico de origen. El servidor valida la recepción, la sucursal y el stock disponible.</p>
+      {supplierOrigins.isError && <p className="form-error">No se pudieron consultar los orígenes de compra.</p>}
+      {supplierOrigins.data?.length === 0 && <p className="empty-state">No hay renglones aceptados con cantidades todavía disponibles para una devolución.</p>}
+      <div className="form-grid">
+        <div><label htmlFor="supplier-quarantine-origin">Origen de compra aceptado</label>
+          <select id="supplier-quarantine-origin" value={supplierReceiptDetailId} onChange={(e) => setSupplierReceiptDetailId(e.target.value)}>
+            <option value="">Seleccionar recepción / producto</option>
+            {supplierOrigins.data?.map((item) => <option key={item.receiptDetailId} value={item.receiptDetailId}>{item.receiptNumber} · {item.supplierCode} · {item.sku} · {item.productName} · disponible para devolución: {item.remainingQuantity}</option>)}
+          </select>
+        </div>
+        <div><label htmlFor="supplier-quarantine-warehouse">Depósito físico de origen</label>
+          <select id="supplier-quarantine-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>
+            <option value="">Seleccionar depósito</option>
+            {catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}
+          </select>
+        </div>
+        <div><label htmlFor="supplier-quarantine-quantity">Cantidad</label>
+          <input id="supplier-quarantine-quantity" type="number" min="0.0001" step="0.0001" value={supplierQuarantineQuantity} onChange={(e) => setSupplierQuarantineQuantity(e.target.value)}/>
+        </div>
+        <div><label htmlFor="supplier-quarantine-reason">Falla / motivo detectado</label>
+          <input id="supplier-quarantine-reason" value={supplierQuarantineReason} onChange={(e) => setSupplierQuarantineReason(e.target.value)} placeholder="Ej.: dejó de funcionar durante el uso"/>
+        </div>
+      </div>
+      <button type="button" disabled={!selectedSupplierOrigin || !activeWarehouse || !supplierQuarantineReason.trim()
+        || !Number.isFinite(Number(supplierQuarantineQuantity)) || Number(supplierQuarantineQuantity) <= 0
+        || Number(supplierQuarantineQuantity) > (selectedSupplierOrigin?.remainingQuantity ?? 0)}
+        onClick={() => void run(async () => {
+          await quarantineSupplierStock(selectedSupplierOrigin!.productId, activeWarehouse,
+            selectedSupplierOrigin!.receiptDetailId, Number(supplierQuarantineQuantity), supplierQuarantineReason.trim());
+          setSupplierQuarantineReason("");
+          setSupplierQuarantineQuantity("1");
+          await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
+          await client.invalidateQueries({ queryKey: ["inventory-supplier-receipt-origins", activeBranch] });
+          await client.invalidateQueries({ queryKey: ["stock"] });
+        }, "Stock retirado del depósito vendible y bloqueado en cuarentena con su recepción de origen.")}>Retirar del stock y enviar a cuarentena</button>
     </div>}
     {permissions.includes("inventario.ver") && <div className="data-panel">
       <div className="data-panel-heading"><strong>Productos en cuarentena</strong><span>{quarantine.data?.length ?? "—"} pendientes</span></div>
