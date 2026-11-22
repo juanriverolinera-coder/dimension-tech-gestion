@@ -153,6 +153,15 @@ public class SupplierController {
         return suppliers.validateSupplierCreditNote(auth.authenticate(bearer(authorization)), creditNoteId);
     }
 
+    @PostMapping("/credit-notes/{creditNoteId}/reverse")
+    public SupplierService.SupplierCreditNote reverseSupplierCreditNote(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID creditNoteId,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max=128) String idempotencyKey) {
+        return suppliers.reverseSupplierCreditNote(auth.authenticate(bearer(authorization)),
+                creditNoteId, idempotencyKey);
+    }
+
     @PostMapping("/{supplierId}/payments")
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierService.SupplierPayment requestPayment(@RequestHeader(value="Authorization", required=false) String authorization,
