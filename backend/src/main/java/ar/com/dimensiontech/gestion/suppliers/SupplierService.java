@@ -117,15 +117,26 @@ public class SupplierService {
             if (!order.supplierId().equals(supplierId) || !order.currency().equalsIgnoreCase(currency))
                 throw conflict("La orden de compra no corresponde al proveedor o moneda de la factura");
         }
+        UUID linkedPurchaseOrderId = c.purchaseOrderId();
         if (c.receiptId() != null) {
-            UUID orderSupplier = jdbc.query("""
-                SELECT oc.proveedor_id
+            ReceiptInvoiceScope receipt = jdbc.query("""
+                SELECT oc.id AS orden_compra_id, oc.proveedor_id, oc.moneda, r.estado
                   FROM dimension_tech.compras_recepciones r
                   JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
                  WHERE r.id = ?
-                """, (rs,n) -> rs.getObject(1, UUID.class), c.receiptId())
+                """, (rs,n) -> new ReceiptInvoiceScope(rs.getObject("orden_compra_id", UUID.class),
+                    rs.getObject("proveedor_id", UUID.class), rs.getString("moneda").trim(),
+                    rs.getString("estado")), c.receiptId())
                 .stream().findFirst().orElseThrow(() -> notFound("Recepción no encontrada"));
-            if (!orderSupplier.equals(supplierId)) throw conflict("La recepción pertenece a otro proveedor");
+            if (!receipt.supplierId().equals(supplierId))
+                throw conflict("La recepción pertenece a otro proveedor");
+            if (!"CONFIRMADA".equalsIgnoreCase(receipt.state()))
+                throw conflict("La factura solo puede vincularse a una recepción confirmada");
+            if (!receipt.currency().equalsIgnoreCase(currency))
+                throw conflict("La moneda de la recepción no coincide con la factura");
+            if (linkedPurchaseOrderId != null && !linkedPurchaseOrderId.equals(receipt.purchaseOrderId()))
+                throw conflict("La recepción no pertenece a la orden de compra indicada");
+            linkedPurchaseOrderId = receipt.purchaseOrderId();
         }
         UUID id = UUID.randomUUID();
         try {
@@ -136,7 +147,7 @@ public class SupplierService {
                      moneda, neto, impuestos, total, archivo_id, estado_validacion, creado_en,
                      idempotencia, payload_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now(), ?, ?)
-                """, id, supplierId, c.purchaseOrderId(), c.receiptId(), c.type().trim().toUpperCase(),
+                """, id, supplierId, linkedPurchaseOrderId, c.receiptId(), c.type().trim().toUpperCase(),
                 c.pointOfSale(), blankNull(c.number()), c.issueDate(), c.dueDate(), currency,
                 c.net(), c.tax(), c.total(), c.fileId(), idempotencyKey, requestHash);
         } catch (DuplicateKeyException ex) {
@@ -624,6 +635,7 @@ public class SupplierService {
                                   Instant confirmedAt, UUID operationId) {}
     public record Allocation(UUID id, UUID paymentId, UUID invoiceId, BigDecimal amount, String currency) {}
     private record PurchaseScope(UUID supplierId, String currency) {}
+    private record ReceiptInvoiceScope(UUID purchaseOrderId, UUID supplierId, String currency, String state) {}
     private record InvoiceScope(UUID supplierId, LocalDate issueDate, LocalDate dueDate, String currency,
                                 BigDecimal total, String validationState) {}
     private record PaymentScope(UUID supplierId, String state, BigDecimal amount, String currency,
