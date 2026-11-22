@@ -2,6 +2,12 @@
 -- La nota no mueve tesorería: genera un documento crédito y reduce la deuda documental.
 BEGIN;
 
+ALTER TABLE dimension_tech.proveedor_devoluciones
+    ADD CONSTRAINT uq_proveedor_devolucion_id_proveedor UNIQUE (id, proveedor_id);
+
+ALTER TABLE dimension_tech.proveedor_facturas
+    ADD CONSTRAINT uq_proveedor_factura_id_proveedor UNIQUE (id, proveedor_id);
+
 CREATE TABLE dimension_tech.proveedor_notas_credito (
     id UUID PRIMARY KEY,
     proveedor_id UUID NOT NULL REFERENCES dimension_tech.proveedores(id) ON DELETE RESTRICT,
