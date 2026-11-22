@@ -440,7 +440,7 @@ public class SalesReturnsService {
                      referencia, confirmado_por, confirmado_en, idempotencia)
                 VALUES (?, ?, ?, ?, ?, 'entrada', ?, ?, ?, ?, ?, ?, ?)
                 """, movementId, line.productId(), stockWarehouseId,
-                good ? "devolucion_cliente" : "devolucion_cuarentena", line.quantity(),
+                "devolucion_cliente", line.quantity(),
                 line.cost(), line.currency(), inventoryReturnId, returnId.toString(),
                 actor.userId(), Timestamp.from(now), "return-stock-" + returnDetailId);
         jdbc.update("UPDATE dimension_tech.inventario_devoluciones SET movimiento_stock_id = ? WHERE id = ?",
