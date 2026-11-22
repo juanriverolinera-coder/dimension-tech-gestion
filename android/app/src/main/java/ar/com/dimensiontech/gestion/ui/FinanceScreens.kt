@@ -269,7 +269,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             }
             FinanceArea.SUPPLIERS -> {
                 Text("Proveedores y cuentas por pagar", style = MaterialTheme.typography.titleMedium)
-                FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to (it.code + " · " + it.name) }) { supplierId = it }
+                FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to (it.code + " · " + it.name) }) {
+                    supplierId = it
+                    supplierReturnableLines = emptyList()
+                    supplierReturns = emptyList()
+                    supplierReturnLineId = ""
+                    supplierReturnId = ""
+                }
                 FinanceButton("Consultar cuenta corriente", busy, supplierId.isNotBlank()) {
                     report("Cuenta consultada.") { val rows = api.payableAccount(supplierId); message = "Facturas pendientes: ${rows.size}" }
                 }
