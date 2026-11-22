@@ -973,7 +973,8 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                         ))
                         quarantineRows = api.inventoryQuarantine(branchId)
                         supplierReceiptOrigins = api.supplierReceiptOrigins(branchId)
-                        if (productId.isNotBlank() && warehouseId.isNotBlank()) stock = api.stock(productId, warehouseId)
+                        productId = origin.productId
+                        stock = api.stock(origin.productId, warehouseId)
                         supplierQuarantineReason = ""
                         supplierQuarantineQuantity = "1"
                         message = "Stock retirado del depósito vendible y bloqueado en cuarentena."
