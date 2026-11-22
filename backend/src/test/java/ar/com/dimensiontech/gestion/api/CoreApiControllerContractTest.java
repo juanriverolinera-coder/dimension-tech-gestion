@@ -436,6 +436,43 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void saleCancellationRequiresAndMapsTheConditionOfEveryReturnedProduct() throws Exception {
+        UUID saleId = UUID.fromString("90000000-0000-4000-8000-000000000020");
+        UUID detailId = UUID.fromString("90000000-0000-4000-8000-000000000021");
+        mvc.perform(post("/api/v1/sales/" + saleId + "/cancel")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"refundType":"SALDO_FAVOR",
+                         "reason":"Anulación con producto defectuoso",
+                         "idempotencyKey":"api-cancel-001",
+                         "lines":[{"saleDetailId":"90000000-0000-4000-8000-000000000021",
+                                   "productCondition":"DEFECTUOSO"}]}
+                        """))
+                .andExpect(status().isOk());
+
+        verify(salesReturns).cancel(eq(actor), eq(saleId),
+                org.mockito.ArgumentMatchers.argThat(command -> command.lines().size() == 1
+                        && command.lines().get(0).saleDetailId().equals(detailId)
+                        && command.lines().get(0).productCondition().equals("DEFECTUOSO")));
+    }
+
+    @Test
+    void saleCancellationRejectsMissingProductConditionsAtTheApiBoundary() throws Exception {
+        mvc.perform(post("/api/v1/sales/90000000-0000-4000-8000-000000000020/cancel")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"refundType":"SALDO_FAVOR",
+                         "reason":"Anulación sin condición",
+                         "idempotencyKey":"api-cancel-missing-condition"}
+                        """))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(salesReturns);
+    }
+
+    @Test
     void saleRejectsMissingCustomerAtTheApiBoundary() throws Exception {
         mvc.perform(post("/api/v1/sales")
                 .header("Authorization", "Bearer api-test-token")
