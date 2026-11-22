@@ -11,7 +11,8 @@ type ReconciliationView = { id: string; state: string; difference: number; match
 type MovementCandidate = { id: string; reference: string | null; date: string; amount: number; direction: string; type: string };
 type Payable = { invoiceId: string; type: string; number: string; dueDate: string; currency: string; total: number; paid: number; balance: number };
 type ReturnableLine = { receiptId: string; receiptNumber: string; receivedAt: string; purchaseOrderId: string; branchId: string; receiptDetailId: string; sku: string; productName: string; rejectedQuantity: number; returnedQuantity: number; remainingQuantity: number };
-type SupplierReturn = { id: string; number: string; state: string; reason: string; dispatchNote: string | null; supplierReference: string | null; receiptId: string; lines: { id: string; receiptDetailId: string; quantity: number; sku: string; productName: string }[] };
+type SupplierQuarantineCandidate = { inventoryReturnId: string; receiptId: string; receiptNumber: string; branchId: string; productId: string; sku: string; productName: string; quantity: number; state: string; evaluationNotes: string | null };
+type SupplierReturn = { id: string; number: string; state: string; reason: string; dispatchNote: string | null; supplierReference: string | null; receiptId: string; lines: { id: string; receiptDetailId: string; inventoryReturnId: string | null; quantity: number; sku: string; productName: string }[] };
 const amount = (n: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(n);
 
 export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -21,10 +22,11 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const branchId = selectedBranchId || branches.data?.[0]?.id || "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) && permissions.includes("compras.aprobar") });
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: () => apiRequest<Supplier[]>("/suppliers") });
+  const [supplierId, setSupplierId] = useState("");
   const returnableLines = useQuery({ queryKey: ["supplier-returnable-lines", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<ReturnableLine[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/returnable-receipt-lines`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
   const supplierReturns = useQuery({ queryKey: ["supplier-returns", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierReturn[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/returns`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
+  const quarantineCandidates = useQuery({ queryKey: ["supplier-quarantine-candidates", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierQuarantineCandidate[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/quarantine-candidates`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
   const accounts = useQuery({ queryKey: ["treasury-accounts", branchId], queryFn: () => apiRequest<Account[]>(`/treasury/accounts?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) });
-  const [supplierId, setSupplierId] = useState("");
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -43,6 +45,8 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const [returnQuantity, setReturnQuantity] = useState("1");
   const [returnReason, setReturnReason] = useState("");
   const [supplierReturnId, setSupplierReturnId] = useState("");
+  const [quarantineReturnItemId, setQuarantineReturnItemId] = useState("");
+  const [quarantineReturnReason, setQuarantineReturnReason] = useState("");
   const [returnDispatchNote, setReturnDispatchNote] = useState("");
   const [returnSupplierReference, setReturnSupplierReference] = useState("");
   const [invoiceType, setInvoiceType] = useState("FACTURA");
@@ -83,6 +87,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const selectedReturnableLine = returnableLines.data?.find(line => line.receiptDetailId === returnLineId);
   const selectedSupplierReturn = supplierReturns.data?.find(item => item.id === supplierReturnId);
+  const selectedQuarantineCandidate = quarantineCandidates.data?.find(item => item.inventoryReturnId === quarantineReturnItemId);
 
   async function run<T>(action: () => Promise<T>, success: string): Promise<T | undefined> {
     setBusy(true); setError(""); setMessage("");
@@ -139,11 +144,29 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
       await supplierReturns.refetch();
     }
   }
+  async function createSupplierReturnFromQuarantine(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedQuarantineCandidate || !activeSupplier) return;
+    const result = await run(() => apiRequest<SupplierReturn>(`/suppliers/${activeSupplier}/returns/quarantine`, {
+      method: "POST", body: JSON.stringify({
+        receiptId: selectedQuarantineCandidate.receiptId,
+        reason: quarantineReturnReason.trim(),
+        idempotencyKey: crypto.randomUUID(),
+        inventoryReturnIds: [selectedQuarantineCandidate.inventoryReturnId]
+      })
+    }), "Devolución preparada. El stock sigue bloqueado en cuarentena hasta registrar el despacho.");
+    if (result) {
+      setSupplierReturnId(result.id);
+      setQuarantineReturnReason("");
+      await quarantineCandidates.refetch();
+      await supplierReturns.refetch();
+    }
+  }
   async function dispatchSupplierReturn(e: FormEvent) {
     e.preventDefault(); if (!supplierReturnId) return;
     const result = await run(() => apiRequest<SupplierReturn>(`/suppliers/returns/${supplierReturnId}/dispatch`, {
       method: "POST", body: JSON.stringify({ dispatchNote: returnDispatchNote.trim() })
-    }), "Despacho al proveedor registrado.");
+    }), "Despacho registrado. Las unidades que estaban en cuarentena fueron descontadas de ese depósito.");
     if (result) { setReturnDispatchNote(""); await supplierReturns.refetch(); }
   }
   async function confirmSupplierReturn(e: FormEvent) {
@@ -264,6 +287,18 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
       {permissions.includes("compras.crear") && <div className="data-panel"><h2>Alta de proveedor</h2><p className="muted">Vinculá un contacto o una organización previamente registrada.</p><form className="customer-form" onSubmit={createSupplier}><div className="form-grid"><div><label>ID de persona (opcional)</label><input value={supplierPersonId} onChange={e=>setSupplierPersonId(e.target.value)}/></div><div><label>ID de organización (opcional)</label><input value={supplierOrgId} onChange={e=>setSupplierOrgId(e.target.value)}/></div><div><label>Código</label><input required value={supplierCode} onChange={e=>setSupplierCode(e.target.value)}/></div></div><button disabled={busy || (!supplierPersonId && !supplierOrgId) || !supplierCode}>Registrar proveedor</button></form></div>}
       {permissions.includes("compras.ver") && <div className="data-panel"><h2>Devoluciones a proveedores</h2>
         <p className="muted">Solo se ofrecen unidades rechazadas en una recepción confirmada y todavía no devueltas. Estas unidades nunca ingresaron al stock vendible.</p>
+        {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={createSupplierReturnFromQuarantine}>
+          <h3>Preparar devolución de productos que fallaron después de ingresar al stock</h3>
+          <p className="muted">Solo aparecen unidades de proveedor ya evaluadas en cuarentena. Al preparar el documento no se modifica el stock; el descuento se realiza al registrar el despacho.</p>
+          <div className="form-grid">
+            <div><label>Unidad evaluada en cuarentena</label><select value={quarantineReturnItemId} onChange={e=>setQuarantineReturnItemId(e.target.value)}>
+              <option value="">Seleccionar unidad evaluada</option>
+              {quarantineCandidates.data?.map(item=><option key={item.inventoryReturnId} value={item.inventoryReturnId}>{item.receiptNumber} · {item.sku} · {item.productName} · {item.quantity} · {item.evaluationNotes ?? "Evaluada"}</option>)}
+            </select></div>
+            <div><label>Motivo de devolución al proveedor</label><input value={quarantineReturnReason} onChange={e=>setQuarantineReturnReason(e.target.value)} placeholder="Ej.: falla confirmada en garantía"/></div>
+          </div>
+          <button disabled={busy || !selectedQuarantineCandidate || !quarantineReturnReason.trim()}>Preparar devolución desde cuarentena</button>
+        </form>}
         {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={createSupplierReturn}>
           <h3>Preparar devolución</h3>
           <div className="form-grid">
