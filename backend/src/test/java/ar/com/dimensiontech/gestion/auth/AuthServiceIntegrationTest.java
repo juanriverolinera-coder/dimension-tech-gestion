@@ -1132,6 +1132,22 @@ class AuthServiceIntegrationTest {
         assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeePosition, null)));
 
+        // The labor assignment must exist before account provisioning; a failed account
+        // creation must not leave an active employee without branch and position.
+        auth.assignEmployeeAtHire(adminSession, employee, firstBranch, employeePosition,
+                java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")));
+        assertEquals(firstBranch, jdbc.queryForObject("""
+                SELECT sucursal_id FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                """, UUID.class, employee));
+        assertEquals(employeePosition, jdbc.queryForObject("""
+                SELECT puesto_id FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                """, UUID.class, employee));
+        assertThrows(ResponseStatusException.class, () -> auth.assignEmployeeAtHire(
+                adminSession, employee, secondBranch, employeePosition,
+                java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires"))));
+
         AuthService.CreatedUser created = auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeePosition, firstBranch));
         assertNotNull(created.temporaryCredential());
