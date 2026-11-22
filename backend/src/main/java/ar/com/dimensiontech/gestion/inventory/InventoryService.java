@@ -58,6 +58,7 @@ public class InventoryService {
                 SELECT id, codigo, nombre, tipo
                   FROM dimension_tech.depositos
                  WHERE sucursal_id = ? AND activo = true
+                   AND upper(tipo) <> 'CUARENTENA'
                  ORDER BY nombre, codigo
                 """, (rs, row) -> new WarehouseOption(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre"), rs.getString("tipo")), branchId);
@@ -458,7 +459,8 @@ public class InventoryService {
                 SELECT d.sucursal_id
                   FROM dimension_tech.depositos d
                   JOIN dimension_tech.productos p ON p.id = ?
-                 WHERE d.id = ? AND d.activo = true AND upper(p.estado) = 'ACTIVO' AND p.controla_stock = true
+                 WHERE d.id = ? AND d.activo = true AND upper(d.tipo) <> 'CUARENTENA'
+                   AND upper(p.estado) = 'ACTIVO' AND p.controla_stock = true
                 """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId);
         if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto o depósito inexistente/inactivo o sin control de stock");
         return branches.get(0);
