@@ -21,6 +21,7 @@ CREATE TABLE dimension_tech.proveedor_devoluciones (
     enviado_en TIMESTAMPTZ,
     confirmado_por UUID REFERENCES dimension_tech.usuarios(id) ON DELETE RESTRICT,
     confirmado_en TIMESTAMPTZ,
+    CONSTRAINT uq_proveedor_devolucion_id_recepcion UNIQUE (id, recepcion_id),
     CONSTRAINT ck_proveedor_devolucion_estado
         CHECK (estado IN ('PREPARADA', 'ENVIADA', 'CONFIRMADA', 'CANCELADA')),
     CONSTRAINT ck_proveedor_devolucion_motivo
@@ -51,6 +52,9 @@ CREATE TABLE dimension_tech.proveedor_devoluciones_detalles (
     CONSTRAINT fk_proveedor_devolucion_detalle_recepcion
         FOREIGN KEY (recepcion_detalle_id, recepcion_id)
         REFERENCES dimension_tech.compras_recepciones_detalles(id, recepcion_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_proveedor_devolucion_detalle_cabecera
+        FOREIGN KEY (proveedor_devolucion_id, recepcion_id)
+        REFERENCES dimension_tech.proveedor_devoluciones(id, recepcion_id) ON DELETE RESTRICT,
     CONSTRAINT uq_proveedor_devolucion_detalle
         UNIQUE (proveedor_devolucion_id, recepcion_detalle_id),
     CONSTRAINT ck_proveedor_devolucion_detalle_cantidad
