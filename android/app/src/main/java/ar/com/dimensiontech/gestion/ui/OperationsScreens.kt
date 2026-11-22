@@ -899,6 +899,10 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     var direction by remember { mutableStateOf("entrada") }
     var reservationId by remember { mutableStateOf("") }
     var quarantineRows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineItemDto>()) }
+    var supplierReceiptOrigins by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.SupplierReceiptOriginOptionDto>()) }
+    var supplierReceiptDetailId by remember { mutableStateOf("") }
+    var supplierQuarantineQuantity by remember { mutableStateOf("1") }
+    var supplierQuarantineReason by remember { mutableStateOf("") }
     var quarantineDestinationId by remember { mutableStateOf("") }
     var quarantineEvaluationNotes by remember { mutableStateOf("") }
     var quarantineReason by remember { mutableStateOf("") }
@@ -913,12 +917,14 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                 branchPermissions = authApi.permissions(branchId)
                 catalog = api.inventoryCatalog(branchId)
                 if (branchPermissions.contains("inventario.ver")) quarantineRows = api.inventoryQuarantine(branchId)
+                if (branchPermissions.contains("*")) supplierReceiptOrigins = api.supplierReceiptOrigins(branchId)
                 if (branchPermissions.contains("ordenes.ver")) orders = api.orders(branchId)
                 productId = catalog?.products?.firstOrNull()?.id.orEmpty()
                 warehouseId = catalog?.warehouses?.firstOrNull()?.id.orEmpty()
             } catch (e: Exception) { error = e.message ?: "No se pudo cargar el inventario." }
         }
     }
+    val selectedSupplierReceiptOrigin = supplierReceiptOrigins.firstOrNull { it.receiptDetailId == supplierReceiptDetailId }
     LaunchedEffect(orderId, branchPermissions) {
         if (orderId.isNotBlank() && branchPermissions.contains("intervenciones.ver")) {
             try { interventions = api.interventionsForOrder(orderId); interventionId = "" }
@@ -942,6 +948,39 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         stock?.let { current ->
             Text("Existencia física: ${current.physical}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
             Text("Reservado: ${current.reserved} · Bloqueado: ${current.blocked} · Disponible: ${current.available}", color = Color(0xFF52647B))
+        }
+        if (branchPermissions.contains("*")) {
+            Text("Enviar stock aceptado a cuarentena de proveedor", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            Text("Para productos aceptados al recibirlos que después presentaron una falla. Seleccioná el origen de compra y el depósito físico.", color = Color(0xFF718096))
+            DropdownField("Recepción / proveedor / producto",
+                supplierReceiptOrigins.map { it.receiptDetailId to "${it.receiptNumber} · ${it.supplierCode} · ${it.sku} · ${it.productName} · disponible ${it.remainingQuantity}" },
+                supplierReceiptDetailId) { supplierReceiptDetailId = it }
+            Field("Cantidad", supplierQuarantineQuantity) { supplierQuarantineQuantity = it }
+            Field("Falla / motivo detectado", supplierQuarantineReason) { supplierQuarantineReason = it }
+            val requestedSupplierQuarantineQuantity = supplierQuarantineQuantity.toDoubleOrNull()
+            Button(enabled = !busy && selectedSupplierReceiptOrigin != null && warehouseId.isNotBlank()
+                    && requestedSupplierQuarantineQuantity != null && requestedSupplierQuarantineQuantity > 0
+                    && requestedSupplierQuarantineQuantity <= (selectedSupplierReceiptOrigin?.remainingQuantity ?: 0.0)
+                    && supplierQuarantineReason.isNotBlank(), onClick = {
+                val origin = selectedSupplierReceiptOrigin ?: return@Button
+                val requested = requestedSupplierQuarantineQuantity ?: return@Button
+                busy = true; error = null; message = null
+                scope.launch {
+                    try {
+                        api.quarantineSupplierStock(ar.com.dimensiontech.gestion.data.remote.SupplierStockQuarantineRequestDto(
+                            origin.productId, warehouseId, origin.receiptDetailId, requested,
+                            supplierQuarantineReason.trim(), java.util.UUID.randomUUID().toString()
+                        ))
+                        quarantineRows = api.inventoryQuarantine(branchId)
+                        supplierReceiptOrigins = api.supplierReceiptOrigins(branchId)
+                        if (productId.isNotBlank() && warehouseId.isNotBlank()) stock = api.stock(productId, warehouseId)
+                        supplierQuarantineReason = ""
+                        supplierQuarantineQuantity = "1"
+                        message = "Stock retirado del depósito vendible y bloqueado en cuarentena."
+                    } catch (e: Exception) { error = e.message ?: "No se pudo enviar el stock a cuarentena." }
+                    finally { busy = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Retirar del stock y enviar a cuarentena") }
         }
         if (branchPermissions.contains("inventario.ver")) {
             Text("Productos en cuarentena", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
