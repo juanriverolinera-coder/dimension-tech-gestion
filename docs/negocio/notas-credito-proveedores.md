@@ -25,5 +25,7 @@
 - Cada nota de crédito se vincula a una devolución y se aplica a una única factura validada.
 - El importe se carga desde el comprobante real recibido; no se estima a partir del costo del inventario devuelto.
 - El archivo adjunto es opcional en el contrato, pero la interfaz actual todavía no ofrece carga de archivos.
-- La reversión administrativa de una nota ya validada y la distribución de una nota entre varias facturas quedan para una etapa posterior.
+- La reversión administrativa de una nota validada está disponible para Administración: crea un documento `debito_proveedor` vinculado al crédito original, conserva la nota y registra usuario, fecha y clave idempotente. El saldo vuelve a incorporar el importe de la nota reversada.
+- Antes de reversar se comprueba que pagos y otros créditos no superen el total de la factura; si existen aplicaciones posteriores incompatibles, la reversión se bloquea para evitar una deuda incoherente.
+- La distribución de una nota entre varias facturas queda para una etapa posterior.
 - La nota no se genera automáticamente al despachar ni al confirmar la devolución: debe existir el comprobante emitido por el proveedor.
