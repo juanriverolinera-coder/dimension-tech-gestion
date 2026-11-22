@@ -525,6 +525,7 @@ public class SupplierService {
                       JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
                      WHERE d.id = ? AND d.tipo_devolucion = 'proveedor'
                        AND upper(q.tipo) = 'CUARENTENA'
+                       AND od.producto_id = d.producto_id
                      FOR UPDATE OF d, rd
                     """, (rs, row) -> new SupplierQuarantineLine(
                     rs.getObject("id", UUID.class), rs.getObject("recepcion_compra_detalle_id", UUID.class),
@@ -578,6 +579,7 @@ public class SupplierService {
         }
         SupplierReturnScope scope = loadSupplierReturnScopeForUpdate(returnId);
         auth.requirePermission(actor, "compras.aprobar", scope.branchId());
+        auth.requireAdministrator(actor);
         if (!"PREPARADA".equals(scope.state())) throw conflict("Solo se puede despachar una devolución preparada");
         inventory.dispatchSupplierReturnStock(actor, returnId, supplierDispatchNote);
         Instant now = Instant.now();
@@ -598,6 +600,7 @@ public class SupplierService {
         }
         SupplierReturnScope scope = loadSupplierReturnScopeForUpdate(returnId);
         auth.requirePermission(actor, "compras.aprobar", scope.branchId());
+        auth.requireAdministrator(actor);
         if (!"ENVIADA".equals(scope.state())) throw conflict("Solo se puede confirmar una devolución ya enviada");
         Instant now = Instant.now();
         int updated = jdbc.update("""
