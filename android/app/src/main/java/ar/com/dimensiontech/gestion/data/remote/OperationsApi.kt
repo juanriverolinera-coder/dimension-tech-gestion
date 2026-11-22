@@ -119,6 +119,7 @@ data class InventoryQuarantineItemDto(
     val quantity: Double, val reason: String, val state: String, val createdAt: String,
     val quarantineWarehouseId: String, val evaluationNotes: String?
 )
+data class InventoryQuarantineEvaluationDto(val observations: String)
 data class InventoryQuarantineResolutionDto(val destinationWarehouseId: String, val reason: String)
 data class InventoryQuarantineReleaseResultDto(
     val returnId: String, val productId: String, val quarantineWarehouseId: String,
@@ -213,6 +214,9 @@ interface OperationsApi {
 
     @GET("api/v1/inventory/quarantine")
     suspend fun inventoryQuarantine(@Query("branchId") branchId: String): List<InventoryQuarantineItemDto>
+
+    @POST("api/v1/inventory/quarantine/{returnId}/evaluate")
+    suspend fun evaluateQuarantine(@Path("returnId") returnId: String, @Body request: InventoryQuarantineEvaluationDto): Map<String, Any>
 
     @POST("api/v1/inventory/quarantine/{returnId}/release")
     suspend fun releaseQuarantine(@Path("returnId") returnId: String, @Body request: InventoryQuarantineResolutionDto): InventoryQuarantineReleaseResultDto
