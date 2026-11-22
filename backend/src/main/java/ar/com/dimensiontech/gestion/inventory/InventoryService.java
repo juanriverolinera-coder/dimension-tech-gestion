@@ -349,7 +349,8 @@ public class InventoryService {
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
                   JOIN dimension_tech.productos p ON p.id = d.producto_id
-                 WHERE q.sucursal_id = ? AND d.estado IN ('cuarentena', 'evaluacion')
+                 WHERE q.sucursal_id = ? AND upper(q.tipo) = 'CUARENTENA'
+                   AND d.estado IN ('cuarentena', 'evaluacion')
                  ORDER BY d.creado_en, d.id
                 """, (rs, row) -> new QuarantineItem(
                 rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
@@ -373,7 +374,7 @@ public class InventoryService {
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
                  WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
-                   AND d.estado = 'cuarentena'
+                   AND upper(q.tipo) = 'CUARENTENA' AND d.estado = 'cuarentena'
                  FOR UPDATE OF d
                 """, (rs, row) -> rs.getObject("id", UUID.class), returnId);
         if (rows.isEmpty()) {
@@ -408,6 +409,7 @@ public class InventoryService {
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
                  WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
+                   AND upper(q.tipo) = 'CUARENTENA'
                  FOR UPDATE OF d
                 """, (rs, row) -> new QuarantineRow(
                 rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
