@@ -39,11 +39,26 @@ class InventoryServiceFullSchemaIntegrationTest {
 
         transaction.executeWithoutResult(status -> {
             Fixture f = seed(jdbc);
+            UUID interventionId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_intervenciones
+                        (id, orden_id, tipo_intervencion, descripcion, estado, prioridad,
+                         creado_por, creado_en)
+                    VALUES (?, ?, 'REPARACION', 'Cambio de módulo de carga', 'EN_CURSO',
+                            'NORMAL', ?, now())
+                    """, interventionId, f.orderId(), f.userId());
             AuthService.SessionUser actor = new AuthService.SessionUser(
                     UUID.randomUUID(), f.userId(), "inventory-ci@example.invalid", false);
+            assertTrue(inventory.branches(actor).stream().anyMatch(branch -> branch.id().equals(f.branchId())));
+            InventoryService.InventoryCatalog catalog = inventory.catalog(actor, f.branchId());
+            assertTrue(catalog.products().stream().anyMatch(product -> product.id().equals(f.productId())));
+            assertTrue(catalog.warehouses().stream().anyMatch(warehouse -> warehouse.id().equals(f.warehouseId())));
 
+            assertThrows(ResponseStatusException.class, () -> inventory.reserve(actor,
+                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
+                            new BigDecimal("1.0000"), null, "full-schema-reserve-without-intervention-" + f.tag())));
             InventoryService.ReserveCommand reserveCommand = new InventoryService.ReserveCommand(
-                    f.productId(), f.warehouseId(), f.orderId(), new BigDecimal("3.0000"),
+                    f.productId(), f.warehouseId(), f.orderId(), interventionId, new BigDecimal("3.0000"),
                     null, "full-schema-reserve-" + f.tag());
             InventoryService.Reservation reservation = inventory.reserve(actor, reserveCommand);
             InventoryService.Reservation replay = inventory.reserve(actor, reserveCommand);
@@ -53,6 +68,10 @@ class InventoryServiceFullSchemaIntegrationTest {
                     SELECT count(*) FROM dimension_tech.inventario_reservas
                      WHERE orden_id = ? AND lower(estado) = 'activa'
                     """, Integer.class, f.orderId()));
+            var listedReservations = inventory.reservationsForOrder(actor, f.orderId());
+            assertEquals(1, listedReservations.size());
+            assertEquals(reservation.id(), listedReservations.get(0).id());
+            assertEquals(new BigDecimal("3.0000"), listedReservations.get(0).remainingQuantity());
 
             InventoryService.Stock reserved = inventory.getStock(actor, f.productId(), f.warehouseId());
             assertEquals(new BigDecimal("5.0000"), reserved.physical());
@@ -73,6 +92,9 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals(new BigDecimal("4.0000"), afterPartial.physical());
             assertEquals(new BigDecimal("2.0000"), afterPartial.reserved());
             assertEquals(new BigDecimal("2.0000"), afterPartial.available());
+            var afterPartialReservations = inventory.reservationsForOrder(actor, f.orderId());
+            assertEquals(new BigDecimal("1.0000"), afterPartialReservations.get(0).consumedQuantity());
+            assertEquals(new BigDecimal("2.0000"), afterPartialReservations.get(0).remainingQuantity());
 
             String movementType = jdbc.queryForObject("""
                     SELECT tipo_movimiento FROM dimension_tech.inventario_movimientos
@@ -94,13 +116,18 @@ class InventoryServiceFullSchemaIntegrationTest {
                     SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
                     """, String.class, reservation.id());
             assertEquals("liberada", reservationState);
+            var releasedSummary = inventory.reservationsForOrder(actor, f.orderId()).stream()
+                    .filter(item -> item.id().equals(reservation.id())).findFirst().orElseThrow();
+            assertEquals(new BigDecimal("0.0000"), releasedSummary.remainingQuantity());
+            assertEquals(new BigDecimal("2.0000"), releasedSummary.releasedQuantity());
+            assertEquals(new BigDecimal("1.0000"), releasedSummary.consumedQuantity());
             assertEquals(0, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.inventario_reservas
                      WHERE orden_id = ? AND lower(estado) = 'activa'
                     """, Integer.class, f.orderId()));
 
             InventoryService.Reservation fullReservation = inventory.reserve(actor,
-                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
+                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(), interventionId,
                             new BigDecimal("1.0000"), null, "full-schema-reserve-full-" + f.tag()));
             InventoryService.Movement full = inventory.consumeReservation(
                     actor, fullReservation.id(), "full-schema-consume-full-" + f.tag());
@@ -123,6 +150,39 @@ class InventoryServiceFullSchemaIntegrationTest {
                      WHERE id = ?
                     """, String.class, adjustment.id());
             assertEquals("ajuste", adjustmentType);
+
+            InventoryService.ReserveCommand interventionReserveCommand =
+                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
+                            interventionId, new BigDecimal("2.0000"), null,
+                            "full-schema-intervention-reserve-" + f.tag());
+            InventoryService.Reservation interventionReservation =
+                    inventory.reserve(actor, interventionReserveCommand);
+            assertEquals(interventionId, interventionReservation.interventionId());
+            assertEquals(interventionId, jdbc.queryForObject("""
+                    SELECT intervencion_id FROM dimension_tech.inventario_reservas WHERE id = ?
+                    """, UUID.class, interventionReservation.id()));
+            var interventionReservations = inventory.reservationsForOrder(actor, f.orderId());
+            assertTrue(interventionReservations.stream().anyMatch(item ->
+                    item.id().equals(interventionReservation.id())
+                            && interventionId.equals(item.interventionId())));
+            InventoryService.Movement interventionConsumption = inventory.consumeReservation(
+                    actor, interventionReservation.id(), new BigDecimal("1.0000"),
+                    "full-schema-intervention-consume-" + f.tag());
+            assertEquals(interventionId, interventionConsumption.interventionId());
+            assertEquals(interventionId, jdbc.queryForObject("""
+                    SELECT intervencion_id FROM dimension_tech.inventario_movimientos WHERE id = ?
+                    """, UUID.class, interventionConsumption.id()));
+            inventory.releaseReservation(actor, interventionReservation.id(),
+                    "Se libera el repuesto no utilizado en esta intervención");
+            assertEquals("liberada", jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
+                    """, String.class, interventionReservation.id()));
+            jdbc.update("UPDATE dimension_tech.orden_intervenciones SET estado = 'COMPLETADA' WHERE id = ?", interventionId);
+            assertEquals(interventionReservation.id(), inventory.reserve(actor, interventionReserveCommand).id(),
+                    "An idempotent retry must return the original reservation after the intervention is completed");
+            assertThrows(ResponseStatusException.class, () -> inventory.reserve(actor,
+                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(), interventionId,
+                            new BigDecimal("1.0000"), null, "full-schema-new-reserve-after-completion-" + f.tag())));
 
             assertThrows(ResponseStatusException.class, () -> inventory.adjust(actor,
                     new InventoryService.AdjustmentCommand(f.productId(), f.warehouseId(),
@@ -279,8 +339,8 @@ class InventoryServiceFullSchemaIntegrationTest {
                 VALUES (?, ?, ?, 5, 0, 0, 5, now(), 1)
                 """, stock, product, warehouse);
 
-        return new Fixture(tag, user, order, product, warehouse);
+        return new Fixture(tag, user, branch, order, product, warehouse);
     }
 
-    private record Fixture(String tag, UUID userId, UUID orderId, UUID productId, UUID warehouseId) {}
+    private record Fixture(String tag, UUID userId, UUID branchId, UUID orderId, UUID productId, UUID warehouseId) {}
 }

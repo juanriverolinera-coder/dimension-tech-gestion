@@ -7,8 +7,8 @@ import { WorkshopPage } from "./features/workshop/WorkshopPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
 import { SalesCashPage } from "./features/sales/SalesCashPage";
 import { ProcurementTreasuryPage } from "./features/procurement/ProcurementTreasuryPage";
-import { AdministrationPage } from "./features/administration/AdministrationPage";
 import { useAuth } from "./auth/AuthContext";
+import { AdminPage } from "./features/admin/AdminPage";
 
 const modules = [
   { id: "clientes", title: "Clientes", detail: "Ficha e historial de atención", permission: "clientes.ver" },
@@ -20,6 +20,15 @@ const modules = [
   { id: "ventas", title: "Ventas", detail: "Ventas, cambios y devoluciones", permission: "ventas.ver" },
   { id: "caja", title: "Caja y cobros", detail: "Operaciones y cierres de caja", permission: "caja.ver" },
   { id: "tesoreria", title: "Tesorería", detail: "Cuentas, transferencias y conciliaciones", permission: "compras.ver" }
+];
+
+const workstations = [
+  { id: "reception", title: "Recepción", description: "Clientes, equipos, ingreso, fotografías, presupuestos y entregas.", modules: ["clientes", "equipos", "ordenes"] },
+  { id: "technical", title: "Taller técnico", description: "Órdenes asignadas, diagnóstico, reparación y control de calidad.", modules: ["taller", "ordenes"] },
+  { id: "inventory", title: "Inventario y compras", description: "Existencias, reservas, reposición, proveedores y recepción de compras.", modules: ["inventario", "compras"] },
+  { id: "cash", title: "Caja y ventas", description: "Punto de venta, cobros, pagos mixtos, devoluciones y cierres.", modules: ["ventas", "caja"] },
+  { id: "treasury", title: "Tesorería", description: "Cuentas, transferencias, pagos a proveedores y conciliaciones.", modules: ["tesoreria", "compras"] },
+  { id: "management", title: "Administración y supervisión", description: "Visión transversal, aprobaciones, control y seguimiento según permisos.", modules: ["clientes", "equipos", "ordenes", "taller", "inventario", "compras", "ventas", "caja", "tesoreria"] }
 ];
 
 function LoginScreen() {
@@ -65,10 +74,10 @@ function LoginScreen() {
           <label htmlFor="password">Contraseña</label>
           <input id="password" type="password" autoComplete="current-password" required maxLength={128}
             value={password} onChange={(event) => setPassword(event.target.value)} />
-          <label htmlFor="pairing-code">Código de vinculación del equipo (si es la primera vez)</label>
+          <label htmlFor="pairing-code">Código de vinculación del equipo (solo empleados)</label>
           <input id="pairing-code" type="text" autoComplete="one-time-code" maxLength={32}
-            value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} />
-          <p className="field-hint">Solicitá el código a Administración. Se utiliza una sola vez para habilitar esta computadora en su sucursal y puesto.</p>
+            value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())}
+            placeholder="Ingresá el código entregado por Administración" />
           {error && <p className="form-error" role="alert">{error}</p>}
           <button type="submit" disabled={busy}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
         </form>
@@ -131,31 +140,13 @@ function PasswordChangeScreen() {
 
 function Dashboard() {
   const { email, permissions, workContext, logout } = useAuth();
-  const [activeModule, setActiveModule] = useState<string | null>(
-    workContext?.isAdministrator ? "administracion" : null
-  );
-  const roleModules: Record<string, string[]> = {
-    RECEPCION: ["clientes", "equipos", "ordenes"],
-    TALLER_TECNICO: ["taller", "ordenes"],
-    TECNICO: ["taller", "ordenes"],
-    TALLER: ["taller", "ordenes"],
-    INVENTARIO_COMPRAS: ["inventario", "compras"],
-    INVENTARIO: ["inventario", "compras"],
-    COMPRAS: ["inventario", "compras"],
-    CAJA_VENTAS: ["ventas", "caja"],
-    CAJA: ["ventas", "caja"],
-    VENTAS: ["ventas", "caja"],
-    TESORERIA: ["tesoreria", "compras"]
-  };
-  const assignedIds = workContext?.isAdministrator
-    ? modules.map((module) => module.id)
-    : roleModules[workContext?.roleCode ?? ""] ?? [];
-  const workstationModules = modules.filter((module) =>
-    assignedIds.includes(module.id) && permissions.includes(module.permission)
-  );
-  const workstationTitle = workContext?.isAdministrator
-    ? "Administración central"
-    : workContext?.positionName ?? workContext?.workstationTitle ?? workContext?.roleName ?? "Puesto no asignado";
+  const [activeModule, setActiveModule] = useState<string | null>(null);
+  const visibleModules = modules.filter((module) => permissions.includes(module.permission));
+  const availableWorkstations = workstations.map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) })).filter((station) => station.availableModules.length > 0);
+  const currentWorkstation = workContext?.isAdministrator
+    ? { id: "management", title: "Administración y supervisión", description: "Control central de sucursales, empleados, dispositivos y puestos.", availableModules: visibleModules }
+    : availableWorkstations.find((station) => station.title === workContext?.workstationTitle);
+  const workstationModules = currentWorkstation?.availableModules ?? [];
 
   return (
     <div className="app-shell">
@@ -164,17 +155,16 @@ function Dashboard() {
           <span className="brand-mark">DT</span>
           <span><strong>Dimensión Tech</strong><small>GESTIÓN CENTRAL</small></span>
         </button>
-        <div className="nav-caption">PUESTO ASIGNADO</div>
-        <div className="sidebar-workstation">{workstationTitle}</div>
-        <nav aria-label="Módulos del puesto asignado">
+        <div className="nav-caption">PUESTO ACTIVO</div>
+        <div className="sidebar-workstation">{currentWorkstation?.title ?? "Sin puesto disponible"}</div>
+        <nav aria-label="Módulos del puesto activo">
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
-          {workContext?.isAdministrator && (
-            <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => setActiveModule("administracion")}>Administración central</button>
-          )}
+          {workContext?.isAdministrator && <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => setActiveModule("administracion")}>Administración central</button>}
           {workstationModules.map((module) => (
             <button key={module.id}
               className={activeModule === module.id ? "nav-link active" : "nav-link"}
-              onClick={() => setActiveModule(module.id)}>
+              onClick={() => setActiveModule(module.id)}
+              disabled={!["clientes", "equipos", "ordenes", "taller", "inventario", "ventas", "caja", "compras", "tesoreria"].includes(module.id)}>
               {module.title}
             </button>
           ))}
@@ -185,11 +175,11 @@ function Dashboard() {
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <div><span className="topbar-label">{workContext?.branchName ?? "DIMENSIÓN TECH"}</span><strong>{activeModule === "administracion" ? "Administración del negocio" : activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
+          <div><span className="topbar-label">{workContext?.branchName ?? "SUCURSAL NO ASIGNADA"}</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
         </header>
-        {activeModule === "administracion" && workContext?.isAdministrator ? (
-          <AdministrationPage onBack={() => setActiveModule(null)} />
+        {activeModule === "administracion" ? (
+          <AdminPage onBack={() => setActiveModule(null)} />
         ) : activeModule === "clientes" ? (
           <CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} />
         ) : activeModule === "equipos" ? (
@@ -207,21 +197,22 @@ function Dashboard() {
         ) : (
           <>
             <section className="welcome">
-              <p className="eyebrow">DIMENSIÓN TECH · {workContext?.branchName ?? "ADMINISTRACIÓN CENTRAL"}</p>
-              <h1>{workstationTitle}</h1>
-              <p className="muted">{workContext?.isAdministrator
-                ? "Supervisión consolidada del negocio. La administración central puede consultar indicadores de todas las sucursales; la operatoria de cada local permanece aislada."
-                : `Operás exclusivamente en ${workContext?.branchName ?? "la sucursal asignada"}. Tu puesto y tus permisos son definidos por Administración y no pueden cambiarse desde este equipo.`}</p>
+              <p className="eyebrow">DIMENSIÓN TECH · {workContext?.branchName ?? "CASEROS"}</p>
+              <h1>{currentWorkstation?.title ?? "Gestión del taller"}</h1>
+              <p className="muted">{currentWorkstation?.description ?? "La plataforma está conectada al backend central."} Los accesos visibles respetan los permisos de tu cuenta.</p>
+              <p className="field-hint">Puesto asignado: <strong>{workContext?.positionName ?? "Sin puesto informado"}</strong>. La sucursal y los permisos están fijados por Administración.</p>
             </section>
             <section className="module-section" id="modulos">
-              <div className="section-heading"><div><p className="eyebrow">HERRAMIENTAS ASIGNADAS</p><h2>Accesos de trabajo</h2><p className="muted">El servidor verifica sucursal, puesto y permisos en cada operación.</p></div></div>
+              <div className="section-heading"><div><p className="eyebrow">HERRAMIENTAS DEL PUESTO</p><h2>Accesos de trabajo</h2><p className="muted">Entrá a cada módulo. Las operaciones y autorizaciones continúan verificándose en el servidor.</p></div></div>
               {workstationModules.length === 0
-                ? <div className="empty-state">Tu cuenta todavía no tiene un puesto operativo habilitado. Contactá a Administración.</div>
+                ? <div className="empty-state">{!workContext?.isAdministrator && !currentWorkstation
+                    ? "El puesto asignado no coincide con un puesto operativo habilitado. Solicitá a Administración que revise la asignación; no se habilitaron módulos."
+                    : "Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos."}</div>
                 : <div className="module-grid">{workstationModules.map((module, index) => <button key={module.id} className="module-card module-card-action" onClick={() => setActiveModule(module.id)}>
                     <span className="module-number">MÓDULO {String(index + 1).padStart(2, "0")}</span><h3>{module.title}</h3><p>{module.detail}</p><span className="module-status">Abrir módulo →</span>
                   </button>)}</div>}
             </section>
-            <footer className="app-footer">El puesto y la sucursal se asignan exclusivamente desde Administración. No hay selector operativo de sucursal o puesto.</footer>
+            <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
           </>
         )}
       </main>

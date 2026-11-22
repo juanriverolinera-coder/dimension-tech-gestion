@@ -23,6 +23,26 @@ public class InventoryController {
         this.auth = auth;
     }
 
+    @GetMapping("/branches")
+    public java.util.List<InventoryService.BranchOption> branches(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return inventory.branches(auth.authenticate(bearer(authorization)));
+    }
+
+    @GetMapping("/catalog")
+    public InventoryService.InventoryCatalog catalog(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId) {
+        return inventory.catalog(auth.authenticate(bearer(authorization)), branchId);
+    }
+
+    @GetMapping("/orders/{orderId}/reservations")
+    public java.util.List<InventoryService.ReservationSummary> reservationsForOrder(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId) {
+        return inventory.reservationsForOrder(auth.authenticate(bearer(authorization)), orderId);
+    }
+
     @GetMapping("/stock")
     public InventoryService.Stock stock(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -37,7 +57,7 @@ public class InventoryController {
             @Valid @RequestBody ReserveRequest request) {
         return inventory.reserve(auth.authenticate(bearer(authorization)),
                 new InventoryService.ReserveCommand(request.productId(), request.warehouseId(),
-                        request.orderId(), request.quantity(), request.expiresAt(), request.idempotencyKey()));
+                        request.orderId(), request.interventionId(), request.quantity(), request.expiresAt(), request.idempotencyKey()));
     }
 
     @PostMapping("/reservations/{reservationId}/consume")
@@ -72,7 +92,7 @@ public class InventoryController {
     }
 
     public record ReserveRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
-                                 @NotNull UUID orderId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
+                                 @NotNull UUID orderId, @NotNull UUID interventionId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
                                  Instant expiresAt, @NotBlank @Size(max = 128) String idempotencyKey) {}
     public record IdempotencyRequest(@DecimalMin(value = "0.0001") BigDecimal quantity,
                                      @NotBlank @Size(max = 128) String idempotencyKey) {

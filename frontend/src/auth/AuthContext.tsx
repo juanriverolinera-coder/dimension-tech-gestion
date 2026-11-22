@@ -11,12 +11,12 @@ type LoginResult = {
 type WorkContext = {
   isAdministrator: boolean;
   branchId: string | null;
-  branchName: string | null;
-  positionId?: string | null;
-  positionName?: string | null;
+  branchName: string;
+  positionId: string | null;
+  positionName: string;
   roleCode: string | null;
-  roleName: string | null;
-  workstationTitle: string | null;
+  roleName: string;
+  workstationTitle: string;
 };
 
 type AuthState = {
@@ -43,35 +43,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const login = useCallback(async (email: string, password: string, pairingCode?: string) => {
-    const storageKey = "dimension-tech-device-fingerprint";
-    let deviceFingerprint = window.localStorage.getItem(storageKey);
+  const login = useCallback(async (email: string, password: string, pairingCode = "") => {
+    const fingerprintKey = "dimension-tech-web-device";
+    let deviceFingerprint = window.localStorage.getItem(fingerprintKey);
     if (!deviceFingerprint) {
-      const bytes = new Uint8Array(16);
-      window.crypto.getRandomValues(bytes);
-      deviceFingerprint = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
-      window.localStorage.setItem(storageKey, deviceFingerprint);
+      deviceFingerprint = window.crypto?.randomUUID?.()
+        ?? `web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      window.localStorage.setItem(fingerprintKey, deviceFingerprint);
     }
     const result = await apiRequest<LoginResult>("/auth/login", {
       method: "POST",
       body: JSON.stringify({
-        email,
-        password,
-        deviceFingerprint,
-        deviceName: window.navigator.userAgent.slice(0, 100),
-        devicePlatform: "WEB",
-        pairingCode: pairingCode?.trim() || null
+        email, password, deviceFingerprint, deviceName: "Navegador Web",
+        devicePlatform: "WEB", pairingCode: pairingCode.trim() || null
       })
     });
     if (!result.accessToken) throw new Error("El servidor no devolvió una sesión válida.");
     setAccessToken(result.accessToken);
     try {
-      const permissions = result.mustChangeCredential
-        ? []
-        : await apiRequest<string[]>("/auth/me/permissions");
-      const workContext = result.mustChangeCredential
-        ? null
-        : await apiRequest<WorkContext>("/auth/me/context");
+      const [permissions, workContext] = result.mustChangeCredential
+        ? [[], null] as [string[], null]
+        : await Promise.all([
+            apiRequest<string[]>("/auth/me/permissions"),
+            apiRequest<WorkContext>("/auth/me/context")
+          ]);
       setState({ email, mustChangeCredential: result.mustChangeCredential, permissions, workContext });
     } catch (error) {
       clearAccessToken();

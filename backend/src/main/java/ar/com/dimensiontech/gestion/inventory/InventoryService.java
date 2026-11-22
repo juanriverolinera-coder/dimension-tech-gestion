@@ -31,10 +31,85 @@ public class InventoryService {
         return loadStock(productId, warehouseId, false);
     }
 
+    @Transactional(readOnly = true)
+    public List<BranchOption> branches(SessionUser actor) {
+        AuthService.WorkContext context = auth.workContext(actor);
+        List<BranchOption> candidates = jdbc.query("""
+                SELECT id, codigo, nombre
+                  FROM dimension_tech.sucursales
+                 WHERE upper(estado) IN ('ACTIVO', 'ACTIVA')
+                 ORDER BY nombre, codigo
+                """, (rs, row) -> new BranchOption(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre")));
+        if (!context.isAdministrator()) {
+            candidates = candidates.stream().filter(branch -> branch.id().equals(context.branchId())).toList();
+        }
+        return candidates.stream().filter(branch -> {
+            List<String> permissions = auth.effectivePermissions(actor, branch.id());
+            return List.of("inventario.ver", "inventario.ajustar", "inventario.reservar",
+                    "inventario.consumir", "inventario.liberar").stream().anyMatch(permissions::contains);
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public InventoryCatalog catalog(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "inventario.ver", branchId);
+        List<WarehouseOption> warehouses = jdbc.query("""
+                SELECT id, codigo, nombre, tipo
+                  FROM dimension_tech.depositos
+                 WHERE sucursal_id = ? AND activo = true
+                 ORDER BY nombre, codigo
+                """, (rs, row) -> new WarehouseOption(rs.getObject("id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("tipo")), branchId);
+        List<ProductOption> products = jdbc.query("""
+                SELECT id, sku, nombre, tipo_producto, unidad_medida,
+                       precio_venta_actual, moneda_precio_venta, stock_minimo
+                  FROM dimension_tech.productos
+                 WHERE controla_stock = true AND upper(estado) = 'ACTIVO'
+                 ORDER BY nombre, sku
+                """, (rs, row) -> new ProductOption(rs.getObject("id", UUID.class),
+                rs.getString("sku"), rs.getString("nombre"), rs.getString("tipo_producto"),
+                rs.getString("unidad_medida"), rs.getBigDecimal("precio_venta_actual"),
+                rs.getString("moneda_precio_venta"), rs.getBigDecimal("stock_minimo")));
+        return new InventoryCatalog(branchId, warehouses, products);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReservationSummary> reservationsForOrder(SessionUser actor, UUID orderId) {
+        List<UUID> branches = jdbc.query("""
+                SELECT sucursal_id FROM dimension_tech.ordenes WHERE id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), orderId);
+        if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        auth.requirePermission(actor, "inventario.ver", branches.get(0));
+        return jdbc.query("""
+                SELECT r.id, r.producto_id, r.deposito_id, r.orden_id, r.intervencion_id, r.cantidad, r.estado,
+                       r.idempotencia,
+                       COALESCE(sum(m.cantidad) FILTER (
+                           WHERE m.tipo_movimiento IN ('consumo_reparacion', 'venta')), 0) AS consumida
+                  FROM dimension_tech.inventario_reservas r
+                  LEFT JOIN dimension_tech.inventario_movimientos m ON m.reserva_id = r.id
+                 WHERE r.orden_id = ?
+                 GROUP BY r.id
+                 ORDER BY r.reservada_en, r.id
+                """, (rs, row) -> {
+                    BigDecimal quantity = rs.getBigDecimal("cantidad");
+                    BigDecimal consumed = rs.getBigDecimal("consumida");
+                    String state = rs.getString("estado");
+                    BigDecimal unconsumed = quantity.subtract(consumed);
+                    BigDecimal pending = "activa".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO.setScale(4);
+                    BigDecimal released = "liberada".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO.setScale(4);
+                    return new ReservationSummary(rs.getObject("id", UUID.class),
+                            rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
+                            rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), quantity, consumed,
+                            pending, released, state, rs.getString("idempotencia"));
+                }, orderId);
+    }
+
     @Transactional
     public Reservation reserve(SessionUser actor, ReserveCommand command) {
         validateQuantity(command == null ? null : command.quantity());
         if (command.orderId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La reserva debe estar vinculada a una orden");
+        if (command.interventionId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La reserva de un repuesto de reparación debe estar vinculada a una intervención");
         String key = normalizeKey(command.idempotencyKey());
         UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
         auth.requirePermission(actor, "inventario.reservar", branchId);
@@ -45,12 +120,13 @@ public class InventoryService {
         if (!existing.isEmpty()) {
             Reservation prior = existing.get(0);
             if (!prior.productId().equals(command.productId()) || !prior.warehouseId().equals(command.warehouseId())
-                    || !prior.orderId().equals(command.orderId()) || prior.quantity().compareTo(command.quantity()) != 0) {
+                    || !prior.orderId().equals(command.orderId()) || !java.util.Objects.equals(prior.interventionId(), command.interventionId()) || prior.quantity().compareTo(command.quantity()) != 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "La clave de idempotencia ya fue usada con otros datos");
             }
             return prior;
         }
 
+        ensureInterventionOrder(command.interventionId(), command.orderId());
         Stock stock = loadStock(command.productId(), command.warehouseId(), true);
         if (stock.available().compareTo(command.quantity()) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock disponible insuficiente");
@@ -65,18 +141,18 @@ public class InventoryService {
         try {
             jdbc.update("""
                     INSERT INTO dimension_tech.inventario_reservas
-                        (id, producto_id, deposito_id, cantidad, orden_id, estado,
+                        (id, producto_id, deposito_id, cantidad, orden_id, intervencion_id, estado,
                          reservada_por, reservada_en, vence_en, idempotencia)
-                    VALUES (?, ?, ?, ?, ?, 'activa', ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, 'activa', ?, ?, ?, ?)
                     """, reservationId, command.productId(), command.warehouseId(), command.quantity(),
-                    command.orderId(), actor.userId(), Timestamp.from(now),
+                    command.orderId(), command.interventionId(), actor.userId(), Timestamp.from(now),
                     command.expiresAt() == null ? null : Timestamp.from(command.expiresAt()), key);
         } catch (DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva ya fue registrada con esa clave");
         }
         audit(actor.userId(), "STOCK_RESERVADO", reservationId);
         return new Reservation(reservationId, command.productId(), command.warehouseId(),
-                command.orderId(), command.quantity(), "activa", key);
+                command.orderId(), command.interventionId(), command.quantity(), "activa", key);
     }
 
     @Transactional
@@ -109,6 +185,7 @@ public class InventoryService {
                     || !reservation.productId().equals(prior.productId())
                     || !reservation.warehouseId().equals(prior.warehouseId())
                     || !reservation.orderId().equals(prior.orderId())
+                    || !java.util.Objects.equals(reservation.interventionId(), prior.interventionId())
                     || (quantity != null && prior.quantity().compareTo(quantity) != 0)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La clave de idempotencia ya fue usada con otros datos");
@@ -151,11 +228,11 @@ public class InventoryService {
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
                     (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
-                     costo_unitario_snapshot, moneda_costo, orden_id, referencia, reserva_id,
+                     costo_unitario_snapshot, moneda_costo, orden_id, intervencion_id, referencia, reserva_id,
                      confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'consumo_reparacion', ?, 'salida', ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, 'consumo_reparacion', ?, 'salida', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, movementId, reservation.productId(), reservation.warehouseId(), toConsume,
-                cost.amount(), cost.currency(), reservation.orderId(), reservationId.toString(),
+                cost.amount(), cost.currency(), reservation.orderId(), reservation.interventionId(), reservationId.toString(),
                 reservationId, actor.userId(), Timestamp.from(now), key);
 
         if (remaining.compareTo(toConsume) == 0) {
@@ -167,7 +244,7 @@ public class InventoryService {
         }
         audit(actor.userId(), "STOCK_CONSUMIDO", movementId);
         return new Movement(movementId, reservation.productId(), reservation.warehouseId(),
-                reservation.orderId(), toConsume, "salida", key);
+                reservation.orderId(), reservation.interventionId(), toConsume, "salida", key);
     }
 
     @Transactional
@@ -258,7 +335,7 @@ public class InventoryService {
                 actor.userId(), Timestamp.from(now), key);
         audit(actor.userId(), "STOCK_AJUSTADO", movementId);
         return new Movement(movementId, command.productId(), command.warehouseId(),
-                null, command.quantity(), command.direction(), key);
+                null, null, command.quantity(), command.direction(), key);
     }
 
     private UUID requireWarehouse(UUID productId, UUID warehouseId) {
@@ -278,12 +355,33 @@ public class InventoryService {
                 rs -> { rs.next(); return null; }, key);
     }
 
-    private void ensureOrderBranch(UUID orderId, UUID branchId) {
+    private void ensureInterventionOrder(UUID interventionId, UUID orderId) {
+        if (interventionId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La intervención es obligatoria para reservar repuestos de reparación");
         Integer count = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.ordenes
+                SELECT count(*) FROM dimension_tech.orden_intervenciones i
+                  JOIN dimension_tech.ordenes o ON o.id = i.orden_id
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE i.id = ? AND i.orden_id = ? AND i.estado NOT IN ('COMPLETADA', 'CANCELADA') AND eo.es_final = false
+                """, Integer.class, interventionId, orderId);
+        if (count == null || count == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La intervención no pertenece a la orden o ya está completada");
+        }
+    }
+
+    private void ensureOrderBranch(UUID orderId, UUID branchId) {
+        // Serialize reservation creation with delivery: changeStatus locks this same order row.
+        // If delivery wins, the intervention/final-state check below rejects the reservation;
+        // if reservation wins, delivery observes the active reservation and is blocked.
+        List<UUID> matchingOrders = jdbc.query("""
+                SELECT id FROM dimension_tech.ordenes
                  WHERE id = ? AND sucursal_id = ?
-                """, Integer.class, orderId, branchId);
-        if (count == null || count == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La orden no pertenece a la sucursal del depósito");
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject("id", UUID.class), orderId, branchId);
+        if (matchingOrders.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La orden no pertenece a la sucursal del depósito");
+        }
     }
 
     private void ensureStockRow(UUID productId, UUID warehouseId) {
@@ -337,33 +435,33 @@ public class InventoryService {
 
     private ReservationRow loadReservationForUpdate(UUID id) {
         List<ReservationRow> rows = jdbc.query("""
-                SELECT id, producto_id, deposito_id, cantidad, orden_id, estado
+                SELECT id, producto_id, deposito_id, cantidad, orden_id, intervencion_id, estado
                   FROM dimension_tech.inventario_reservas
                  WHERE id = ? FOR UPDATE
                 """, (rs, row) -> new ReservationRow(rs.getObject("id", UUID.class),
                 rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
-                rs.getBigDecimal("cantidad"), rs.getObject("orden_id", UUID.class), rs.getString("estado")), id);
+                rs.getBigDecimal("cantidad"), rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), rs.getString("estado")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada");
         return rows.get(0);
     }
 
     private List<Reservation> findReservationByKey(String key) {
         return jdbc.query("""
-                SELECT id, producto_id, deposito_id, orden_id, cantidad, estado, idempotencia
+                SELECT id, producto_id, deposito_id, orden_id, intervencion_id, cantidad, estado, idempotencia
                   FROM dimension_tech.inventario_reservas WHERE idempotencia = ?
                 """, (rs, row) -> new Reservation(rs.getObject("id", UUID.class),
                 rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
-                rs.getObject("orden_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), rs.getBigDecimal("cantidad"),
                 rs.getString("estado"), rs.getString("idempotencia")), key);
     }
 
     private List<Movement> findMovementByKey(String key) {
         return jdbc.query("""
-                SELECT id, producto_id, deposito_id, orden_id, cantidad, sentido, idempotencia
+                SELECT id, producto_id, deposito_id, orden_id, intervencion_id, cantidad, sentido, idempotencia
                   FROM dimension_tech.inventario_movimientos WHERE idempotencia = ?
                 """, (rs, row) -> new Movement(rs.getObject("id", UUID.class),
                 rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
-                rs.getObject("orden_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), rs.getBigDecimal("cantidad"),
                 rs.getString("sentido"), rs.getString("idempotencia")), key);
     }
 
@@ -395,15 +493,28 @@ public class InventoryService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
     private record ReservationRow(UUID id, UUID productId, UUID warehouseId, BigDecimal quantity,
-                                  UUID orderId, String state) {}
+                                  UUID orderId, UUID interventionId, String state) {}
     private record Cost(BigDecimal amount, String currency) {}
+    public record BranchOption(UUID id, String code, String name) {}
+    public record WarehouseOption(UUID id, String code, String name, String type) {}
+    public record ProductOption(UUID id, String sku, String name, String type, String unit,
+                                BigDecimal salePrice, String currency, BigDecimal minimumStock) {}
+    public record InventoryCatalog(UUID branchId, List<WarehouseOption> warehouses, List<ProductOption> products) {}
+    public record ReservationSummary(UUID id, UUID productId, UUID warehouseId, UUID orderId,
+                                      UUID interventionId, BigDecimal quantity, BigDecimal consumedQuantity,
+                                      BigDecimal remainingQuantity, BigDecimal releasedQuantity, String state, String idempotencyKey) {}
     public record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
                         BigDecimal available, long version) {}
-    public record ReserveCommand(UUID productId, UUID warehouseId, UUID orderId,
-                                 BigDecimal quantity, Instant expiresAt, String idempotencyKey) {}
-    public record Reservation(UUID id, UUID productId, UUID warehouseId, UUID orderId,
+    public record ReserveCommand(UUID productId, UUID warehouseId, UUID orderId, UUID interventionId,
+                                 BigDecimal quantity, Instant expiresAt, String idempotencyKey) {
+        public ReserveCommand(UUID productId, UUID warehouseId, UUID orderId, BigDecimal quantity,
+                              Instant expiresAt, String idempotencyKey) {
+            this(productId, warehouseId, orderId, null, quantity, expiresAt, idempotencyKey);
+        }
+    }
+    public record Reservation(UUID id, UUID productId, UUID warehouseId, UUID orderId, UUID interventionId,
                                BigDecimal quantity, String state, String idempotencyKey) {}
-    public record Movement(UUID id, UUID productId, UUID warehouseId, UUID orderId,
+    public record Movement(UUID id, UUID productId, UUID warehouseId, UUID orderId, UUID interventionId,
                            BigDecimal quantity, String direction, String idempotencyKey) {}
     public record AdjustmentCommand(UUID productId, UUID warehouseId, BigDecimal quantity,
                                     String direction, String reason, String idempotencyKey) {}

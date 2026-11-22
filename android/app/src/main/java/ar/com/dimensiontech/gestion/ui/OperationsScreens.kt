@@ -1,0 +1,1008 @@
+package ar.com.dimensiontech.gestion.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.google.gson.Gson
+import ar.com.dimensiontech.gestion.data.offline.OfflineStore
+import ar.com.dimensiontech.gestion.data.offline.OfflinePolicy
+import androidx.compose.ui.unit.dp
+import ar.com.dimensiontech.gestion.data.remote.AuthApi
+import ar.com.dimensiontech.gestion.data.remote.BudgetAuthorizationDto
+import ar.com.dimensiontech.gestion.data.remote.CompleteInterventionDto
+import ar.com.dimensiontech.gestion.data.remote.CreateBudgetDto
+import ar.com.dimensiontech.gestion.data.remote.CreateBudgetLineDto
+import ar.com.dimensiontech.gestion.data.remote.EmployeeAssignmentDto
+import ar.com.dimensiontech.gestion.data.remote.InventoryAdjustmentDto
+import ar.com.dimensiontech.gestion.data.remote.InventoryReleaseDto
+import ar.com.dimensiontech.gestion.data.remote.InventoryReservationDto
+import ar.com.dimensiontech.gestion.data.remote.PauseInterventionDto
+import ar.com.dimensiontech.gestion.data.remote.RecordQualityResultDto
+import ar.com.dimensiontech.gestion.data.remote.BranchDto
+import ar.com.dimensiontech.gestion.data.remote.CreateCustomerDto
+import ar.com.dimensiontech.gestion.data.remote.CreateEquipmentDto
+import ar.com.dimensiontech.gestion.data.remote.CreateOrderDto
+import ar.com.dimensiontech.gestion.data.remote.EquipmentDto
+import ar.com.dimensiontech.gestion.data.remote.OperationsApi
+import kotlinx.coroutines.launch
+import java.io.IOException
+
+@Composable
+fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val offlineStore = remember { OfflineStore.get(context) }
+    val offlineScope = remember { OfflineStore.scopeKey(context) }
+    var offlineData by remember { mutableStateOf(false) }
+    var rows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
+    var first by remember { mutableStateOf("") }
+    var last by remember { mutableStateOf("") }
+    var docType by remember { mutableStateOf("DNI") }
+    var docNumber by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var editingCustomerId by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            rows = api.customers()
+            offlineStore.putSnapshot(offlineScope, "customers", Gson().toJson(rows))
+            offlineData = false
+        } catch (e: IOException) {
+            val cached = offlineStore.getSnapshot(offlineScope, "customers")
+            if (cached != null) {
+                rows = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.CustomerDto>::class.java).toList()
+                offlineData = true
+            } else error = e.message ?: "No se pudieron cargar los clientes."
+        } catch (e: Exception) {
+            error = e.message ?: "No se pudieron cargar los clientes."
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Clientes", style = MaterialTheme.typography.headlineSmall)
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        Text(if (offlineData) "Consulta sin conexión · datos guardados de esta cuenta." else "Alta y consulta en el backend central.", color = Color(0xFF718096))
+        if (permissions.contains("clientes.crear") || editingCustomerId != null) {
+        Text(if (editingCustomerId == null) "Registrar cliente" else "Editar cliente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+        Field("Nombre", first) { first = it }
+        Field("Apellido", last) { last = it }
+        Field("Tipo de documento (DNI/CUIT/PASAPORTE)", docType) { docType = it }
+        Field("Número de documento", docNumber) { docNumber = it }
+        Field("Teléfono", phone) { phone = it }
+        Field("Correo", email) { email = it }
+        Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && first.isNotBlank() && last.isNotBlank() && docNumber.isNotBlank(), onClick = {
+            busy = true; error = null; message = null
+            scope.launch {
+                try {
+                    val request = CreateCustomerDto(first.trim(), last.trim(), docType.trim(), docNumber.trim(), "AR", email.ifBlank { null }, phone.ifBlank { null })
+                    val created = editingCustomerId?.let { api.updateCustomer(it, request) } ?: api.createCustomer(request)
+                    rows = if (editingCustomerId == null) listOf(created) + rows else rows.map { if (it.id == created.id) created else it }
+                    offlineStore.putSnapshot(offlineScope, "customers", Gson().toJson(rows))
+                    first = ""; last = ""; docNumber = ""; phone = ""; email = ""
+                    editingCustomerId = null
+                    message = "Cliente ${created.code} guardado."
+                } catch (e: Exception) { error = e.message ?: "No se pudo registrar el cliente." }
+                finally { busy = false }
+            }
+        }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingCustomerId == null) "Guardar cliente" else "Guardar cambios") }
+        }
+        Notice(message, error)
+        Text("Clientes registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
+        rows.forEach { item ->
+            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("${item.lastName}, ${item.firstName}", style = MaterialTheme.typography.titleSmall)
+                    Text("${item.code} · ${item.documentType} ${item.documentNumber}", color = Color(0xFF718096))
+                    Text(item.phone ?: "Sin teléfono", color = Color(0xFF718096))
+                    if (permissions.contains("clientes.editar")) OutlinedButton(onClick = { editingCustomerId = item.id; first = item.firstName; last = item.lastName; docType = item.documentType; docNumber = item.documentNumber; phone = item.phone.orEmpty(); email = item.email.orEmpty() }) { Text("Editar") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val offlineStore = remember { OfflineStore.get(context) }
+    val offlineScope = remember { OfflineStore.scopeKey(context) }
+    var offlineData by remember { mutableStateOf(false) }
+    var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.EquipmentCatalogDto?>(null) }
+    var rows by remember { mutableStateOf(emptyList<EquipmentDto>()) }
+    var typeId by remember { mutableStateOf("") }
+    var brandId by remember { mutableStateOf("") }
+    var modelId by remember { mutableStateOf("") }
+    var manufacturerModel by remember { mutableStateOf("") }
+    var serial by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf("") }
+    var capacity by remember { mutableStateOf("") }
+    var editingEquipmentId by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            catalog = api.equipmentCatalog()
+            offlineStore.putSnapshot(offlineScope, "equipment-catalog", Gson().toJson(catalog))
+        } catch (e: IOException) {
+            val cached = offlineStore.getSnapshot(offlineScope, "equipment-catalog")
+            if (cached != null) { catalog = Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.EquipmentCatalogDto::class.java); offlineData = true }
+            else error = e.message ?: "No se pudo cargar el catálogo de equipos."
+        } catch (e: Exception) {
+            error = e.message ?: "No se pudo cargar el catálogo de equipos."
+        }
+        try {
+            rows = api.equipment()
+            offlineStore.putSnapshot(offlineScope, "equipment", Gson().toJson(rows))
+        } catch (e: IOException) {
+            val cached = offlineStore.getSnapshot(offlineScope, "equipment")
+            if (cached != null) { rows = Gson().fromJson(cached, Array<EquipmentDto>::class.java).toList(); offlineData = true }
+            else if (error == null) error = e.message ?: "No se pudieron cargar los equipos."
+        } catch (e: Exception) {
+            if (error == null) error = e.message ?: "No se pudieron cargar los equipos."
+        }
+    }
+    val selectedModels = catalog?.models?.filter { it.brandId == brandId } ?: emptyList()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Equipos", style = MaterialTheme.typography.headlineSmall)
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        if (offlineData) Text("Consulta sin conexión · datos guardados de esta cuenta.", color = Color(0xFF718096))
+        if (permissions.contains("equipos.crear") || editingEquipmentId != null) {
+        Text(if (editingEquipmentId == null) "Registrar dispositivo" else "Editar dispositivo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+        catalog?.let { data ->
+            DropdownField("Tipo de equipo", data.types.map { it.id to it.name }, typeId) { typeId = it }
+            DropdownField("Marca", data.brands.map { it.id to it.name }, brandId) { brandId = it; modelId = "" }
+            DropdownField("Modelo", selectedModels.map { it.id to (it.name + (it.variant?.let { v -> " · $v" } ?: "")) }, modelId) { modelId = it }
+        }
+        Field("Modelo / variante libre", manufacturerModel) { manufacturerModel = it }
+        Field("IMEI / número de serie", serial) { serial = it }
+        Field("Color", color) { color = it }
+        Field("Capacidad", capacity) { capacity = it }
+        Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && typeId.isNotBlank() && brandId.isNotBlank(), onClick = {
+            busy = true; error = null; message = null
+            scope.launch {
+                try {
+                    val request = CreateEquipmentDto(typeId, brandId, modelId.ifBlank { null }, manufacturerModel.ifBlank { null }, color.ifBlank { null }, capacity.ifBlank { null }, serial.ifBlank { null }, null)
+                    val item = editingEquipmentId?.let { api.updateEquipment(it, request) } ?: api.createEquipment(request)
+                    rows = if (editingEquipmentId == null) listOf(item) + rows else rows.map { if (it.id == item.id) item else it }
+                    offlineStore.putSnapshot(offlineScope, "equipment", Gson().toJson(rows))
+                    editingEquipmentId = null
+                    manufacturerModel = ""; serial = ""; color = ""; capacity = ""
+                    message = "Equipo registrado correctamente."
+                } catch (e: Exception) { error = e.message ?: "No se pudo registrar el equipo." }
+                finally { busy = false }
+            }
+        }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingEquipmentId == null) "Guardar equipo" else "Guardar cambios") }
+        }
+        Notice(message, error)
+        Text("Equipos registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
+        rows.forEach { item ->
+            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("${item.brandName} ${item.modelName ?: item.manufacturerModel.orEmpty()}", style = MaterialTheme.typography.titleSmall)
+                    Text("${item.typeName} · ${item.serialNumber ?: "Sin serie"}", color = Color(0xFF718096))
+                    if (permissions.contains("equipos.editar")) OutlinedButton(onClick = { editingEquipmentId = item.id; typeId = item.typeId; brandId = item.brandId; modelId = item.modelId.orEmpty(); manufacturerModel = item.manufacturerModel.orEmpty(); serial = item.serialNumber.orEmpty(); color = item.color.orEmpty(); capacity = item.capacity.orEmpty() }) { Text("Editar") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val offlineStore = remember { OfflineStore.get(context) }
+    var offlineData by remember { mutableStateOf(false) }
+    var statuses by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderStatusDto>()) }
+    var customers by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
+    var equipment by remember { mutableStateOf(emptyList<EquipmentDto>()) }
+    var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
+    val branchId = assignedBranchId
+    var customerId by remember { mutableStateOf("") }
+    var equipmentId by remember { mutableStateOf("") }
+    var priority by remember { mutableStateOf("NORMAL") }
+    var fault by remember { mutableStateOf("") }
+    var history by remember { mutableStateOf("") }
+    var accessories by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var diagnosticConsent by remember { mutableStateOf(false) }
+    var dataConsent by remember { mutableStateOf(false) }
+    var lockDeclared by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val globalScope = OfflineStore.scopeKey(context)
+        try {
+            val catalog = api.orderCatalog()
+            statuses = catalog.statuses
+            offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(
+                ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto(emptyList(), catalog.statuses)
+            ))
+        } catch (e: IOException) {
+            val cached = offlineStore.getSnapshot(globalScope, "order-catalog")
+            if (cached != null) {
+                val catalog = Gson().fromJson(cached, ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto::class.java)
+                statuses = catalog.statuses; offlineData = true
+            } else error = e.message ?: "No se pudo cargar el catálogo de recepción."
+        } catch (e: Exception) {
+            error = e.message ?: "No se pudo cargar el catálogo de recepción."
+        }
+        if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver")) {
+            try { customers = api.customers(); offlineStore.putSnapshot(globalScope, "customers", Gson().toJson(customers)) }
+            catch (e: IOException) {
+                offlineStore.getSnapshot(globalScope, "customers")?.let {
+                    customers = Gson().fromJson(it, Array<ar.com.dimensiontech.gestion.data.remote.CustomerDto>::class.java).toList()
+                    offlineData = true
+                }
+            } catch (e: Exception) { if (error == null) error = e.message ?: "No se pudieron consultar los clientes." }
+        }
+        if (permissions.contains("ordenes.crear") && permissions.contains("equipos.ver")) {
+            try { equipment = api.equipment(); offlineStore.putSnapshot(globalScope, "equipment", Gson().toJson(equipment)) }
+            catch (e: IOException) {
+                offlineStore.getSnapshot(globalScope, "equipment")?.let {
+                    equipment = Gson().fromJson(it, Array<EquipmentDto>::class.java).toList()
+                    offlineData = true
+                }
+            } catch (e: Exception) { if (error == null) error = e.message ?: "No se pudieron consultar los equipos." }
+        }
+    }
+    LaunchedEffect(branchId) {
+        if (branchId.isNotBlank()) {
+            val branchScope = OfflineStore.scopeKey(context, branchId)
+            try {
+                orders = api.orders(branchId)
+                offlineStore.putSnapshot(branchScope, "orders", Gson().toJson(orders))
+            } catch (e: IOException) {
+                val cached = offlineStore.getSnapshot(branchScope, "orders")
+                if (cached != null) { orders = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.OrderDto>::class.java).toList(); offlineData = true }
+                else error = e.message ?: "No se pudieron consultar las órdenes."
+            } catch (e: Exception) {
+                error = e.message ?: "No se pudieron consultar las órdenes."
+            }
+            val draftJson = offlineStore.readDraft(branchScope, "order-intake")
+            if (draftJson != null) {
+                runCatching { Gson().fromJson(draftJson, OrderIntakeDraft::class.java) }.getOrNull()?.takeIf { it.branchId == branchId }?.let { draft ->
+                    customerId = draft.customerId; equipmentId = draft.equipmentId; priority = draft.priority
+                    fault = draft.fault; history = draft.history; accessories = draft.accessories
+                    notes = draft.notes; lockDeclared = draft.lockDeclared
+                    diagnosticConsent = false; dataConsent = false
+                    message = "Borrador local recuperado. Los consentimientos deben confirmarse nuevamente."
+                }
+            }
+        }
+    }
+    val receivedStatus = statuses.firstOrNull { it.code == "RECIBIDA" }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Recepción y órdenes", style = MaterialTheme.typography.headlineSmall)
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        if (offlineData) Text("Modo sin conexión · consultas de solo lectura guardadas localmente.", color = Color(0xFF718096), modifier = Modifier.padding(top = 6.dp))
+        if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver") && permissions.contains("equipos.ver")) {
+        Text("Registrar ingreso", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+        DropdownField("Cliente", customers.map { it.id to "${it.lastName}, ${it.firstName} · ${it.code}" }, customerId) { customerId = it }
+        DropdownField("Equipo", equipment.map { it.id to "${it.brandName} ${it.modelName ?: it.manufacturerModel.orEmpty()} · ${it.serialNumber ?: "Sin serie"}" }, equipmentId) { equipmentId = it }
+        DropdownField("Prioridad", listOf("NORMAL" to "Normal", "ALTA" to "Alta", "URGENTE" to "Urgente"), priority) { priority = it }
+        Field("Falla declarada *", fault) { fault = it }
+        Field("Antecedentes", history) { history = it }
+        Field("Accesorios entregados", accessories) { accessories = it }
+        Field("Observaciones generales", notes) { notes = it }
+        CheckField("Cliente declara patrón/código de bloqueo", lockDeclared) { lockDeclared = it }
+        CheckField("Autoriza diagnóstico *", diagnosticConsent) { diagnosticConsent = it }
+        CheckField("Acepta condiciones de tratamiento de datos *", dataConsent) { dataConsent = it }
+        OutlinedButton(
+            enabled = !busy && branchId.isNotBlank(),
+            onClick = {
+                scope.launch {
+                    val key = OfflineStore.scopeKey(context, branchId)
+                    val draft = OrderIntakeDraft(branchId, customerId, equipmentId, priority, fault, history, accessories, notes, lockDeclared)
+                    offlineStore.saveDraft(key, "order-intake", Gson().toJson(draft))
+                    message = "Borrador guardado en este dispositivo. No se envió al servidor."
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+        ) { Text("Guardar borrador local") }
+        Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && branchId.isNotBlank() && customerId.isNotBlank() && equipmentId.isNotBlank() && receivedStatus != null && fault.isNotBlank() && diagnosticConsent && dataConsent, onClick = {
+            busy = true; error = null; message = null
+            scope.launch {
+                try {
+                    val created = api.createOrder(CreateOrderDto(branchId, customerId, equipmentId, receivedStatus!!.id, priority, "MOSTRADOR", null, fault.trim(), history.ifBlank { null }, accessories.ifBlank { null }, lockDeclared, diagnosticConsent, dataConsent, "RECEPCION-1", notes.ifBlank { null }))
+                    orders = listOf(created) + orders
+                    offlineStore.putSnapshot(OfflineStore.scopeKey(context, branchId), "orders", Gson().toJson(orders))
+                    offlineStore.deleteDraft(OfflineStore.scopeKey(context, branchId), "order-intake")
+                    fault = ""; history = ""; accessories = ""; notes = ""; diagnosticConsent = false; dataConsent = false; lockDeclared = false
+                    message = "Recepción registrada: ${created.number}"
+                } catch (e: Exception) { error = e.message ?: "No se pudo registrar la recepción." }
+                finally { busy = false }
+            }
+        }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Registrando…" else "Confirmar recepción") }
+        }
+        Notice(message, error)
+        Text("Órdenes recientes (${orders.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
+        orders.forEach { item ->
+            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(item.number, style = MaterialTheme.typography.titleSmall)
+                    Text("${item.statusCode} · ${item.priority}", color = Color(0xFF718096))
+                    Text("Recibida: ${item.receivedAt}", color = Color(0xFF718096))
+                }
+            }
+        }
+    }
+}
+
+private data class OrderIntakeDraft(
+    val branchId: String,
+    val customerId: String,
+    val equipmentId: String,
+    val priority: String,
+    val fault: String,
+    val history: String,
+    val accessories: String,
+    val notes: String,
+    val lockDeclared: Boolean
+)
+
+@Composable
+private fun Field(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = false, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+}
+
+@Composable
+private fun DropdownField(label: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean = true, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val current = options.firstOrNull { it.first == selected }?.second ?: "Seleccionar"
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(label, color = Color(0xFF52647B), style = MaterialTheme.typography.labelMedium)
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), enabled = enabled && options.isNotEmpty()) {
+            Text(current, modifier = Modifier.fillMaxWidth())
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option -> DropdownMenuItem(text = { Text(option.second) }, onClick = { onSelect(option.first); expanded = false }) }
+        }
+    }
+}
+
+@Composable
+private fun CheckField(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+        Checkbox(checked = checked, onCheckedChange = onChecked)
+        Text(label, modifier = Modifier.padding(top = 12.dp), color = Color(0xFF52647B))
+    }
+}
+
+@Composable
+private fun Notice(message: String?, error: String?) {
+    if (message != null) Text(message, color = Color(0xFF168052), modifier = Modifier.padding(top = 10.dp))
+    if (error != null) Text(error, color = Color(0xFFB42318), modifier = Modifier.padding(top = 10.dp))
+}
+
+
+@Composable
+fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val offlineStore = remember { OfflineStore.get(context) }
+    var offlineData by remember { mutableStateOf(false) }
+    var reconnecting by remember { mutableStateOf(false) }
+    val selectedBranch = assignedBranchId
+    var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
+    var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto>()) }
+    var selectedOrder by remember { mutableStateOf("") }
+    var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
+    var reservations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryReservationSummaryDto>()) }
+    var partCatalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
+    var partProductId by remember { mutableStateOf("") }
+    var partWarehouseId by remember { mutableStateOf("") }
+    var partQuantity by remember { mutableStateOf("1") }
+    var partInterventionId by remember { mutableStateOf("") }
+    var partStock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
+    var reservationReleaseReason by remember { mutableStateOf("") }
+    var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
+    var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
+    var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
+    var budget by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.BudgetDto?>(null) }
+    var budgetConsulted by remember { mutableStateOf(false) }
+    var workType by remember { mutableStateOf("DIAGNOSTICO") }
+    var description by remember { mutableStateOf("") }
+    var assignedEmployees by remember { mutableStateOf(emptyMap<String, String>()) }
+    var tariffDetailId by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("1") }
+    var notes by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedBranch) {
+        if (selectedBranch.isNotBlank()) {
+            // Fail closed during branch changes; only a complete live reload re-enables writes.
+            offlineData = true
+            var allBranchDataLive = true
+            branchPermissions = emptyList()
+            orders = emptyList()
+            interventions = emptyList()
+            controls = emptyList()
+            reservations = emptyList()
+            employees = emptyList()
+            tariffs = emptyList()
+            budget = null
+            partCatalog = null
+            partProductId = ""
+            partWarehouseId = ""
+            partStock = null
+            val branchScope = OfflineStore.scopeKey(context, selectedBranch)
+            try {
+                branchPermissions = authApi.permissions(selectedBranch).also {
+                    offlineStore.putSnapshot(branchScope, "session-permissions", Gson().toJson(it))
+                }
+            } catch (e: IOException) {
+                allBranchDataLive = false
+                val cached = offlineStore.getSnapshot(branchScope, "session-permissions")
+                if (cached != null) {
+                    branchPermissions = Gson().fromJson(cached, Array<String>::class.java).toList()
+                    offlineData = true
+                } else error = e.message ?: "No se pudieron verificar los permisos de la sucursal."
+            } catch (e: Exception) {
+                allBranchDataLive = false
+                error = e.message ?: "No se pudieron verificar los permisos de la sucursal."
+            }
+            if (branchPermissions.contains("intervenciones.ver")) {
+                try {
+                    orders = api.workshopOrders(selectedBranch)
+                    offlineStore.putSnapshot(branchScope, "workshop-orders", Gson().toJson(orders))
+                } catch (e: IOException) {
+                    allBranchDataLive = false
+                    val cached = offlineStore.getSnapshot(branchScope, "workshop-orders")
+                    if (cached != null) {
+                        orders = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto>::class.java).toList()
+                        offlineData = true
+                    } else error = e.message ?: "No se pudo consultar la cola del taller."
+                } catch (e: Exception) {
+                    allBranchDataLive = false
+                    error = e.message ?: "No se pudo consultar la cola del taller."
+                }
+            }
+            if (branchPermissions.contains("intervenciones.asignar")) {
+                try { employees = api.employeesForBranch(selectedBranch) }
+                catch (e: Exception) { allBranchDataLive = false; error = e.message ?: "No se pudieron cargar los técnicos." }
+            }
+            if (branchPermissions.contains("presupuestos.crear")) {
+                try { tariffs = api.tariffsForBranch(selectedBranch) }
+                catch (e: Exception) { allBranchDataLive = false; error = e.message ?: "No se pudieron cargar las tarifas." }
+            }
+            if (branchPermissions.contains("inventario.ver")) {
+                try {
+                    partCatalog = api.inventoryCatalog(selectedBranch)
+                    partProductId = partCatalog?.products?.firstOrNull()?.id.orEmpty()
+                    partWarehouseId = partCatalog?.warehouses?.firstOrNull()?.id.orEmpty()
+                } catch (e: Exception) { allBranchDataLive = false; error = e.message ?: "No se pudo cargar el catálogo de repuestos." }
+            }
+            if (allBranchDataLive) offlineData = false
+        }
+    }
+    LaunchedEffect(partProductId, partWarehouseId) {
+        if (OfflinePolicy.canExecuteWrite(offlineData) && partProductId.isNotBlank() && partWarehouseId.isNotBlank() && branchPermissions.contains("inventario.ver")) {
+            try { partStock = api.stock(partProductId, partWarehouseId) }
+            catch (e: Exception) { error = e.message ?: "No se pudo consultar el stock del repuesto." }
+        }
+    }
+    LaunchedEffect(selectedOrder, selectedBranch, branchPermissions) {
+        if (selectedOrder.isNotBlank() && selectedBranch.isNotBlank()) {
+            // Order changes are read-only until every permissioned live query is refreshed.
+            offlineData = true
+            var allOrderDataLive = true
+            interventions = emptyList()
+            controls = emptyList()
+            reservations = emptyList()
+            budget = null
+            budgetConsulted = false
+            val branchScope = OfflineStore.scopeKey(context, selectedBranch)
+            if (branchPermissions.contains("intervenciones.ver")) {
+                val resource = "workshop-interventions:$selectedOrder"
+                try {
+                    interventions = api.interventionsForOrder(selectedOrder)
+                    offlineStore.putSnapshot(branchScope, resource, Gson().toJson(interventions))
+                } catch (e: IOException) {
+                    allOrderDataLive = false
+                    val cached = offlineStore.getSnapshot(branchScope, resource)
+                    if (cached != null) {
+                        interventions = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.InterventionDto>::class.java).toList()
+                    } else error = e.message ?: "No se pudieron consultar las intervenciones."
+                } catch (e: Exception) {
+                    allOrderDataLive = false
+                    error = e.message ?: "No se pudieron consultar las intervenciones."
+                }
+            }
+            if (branchPermissions.contains("calidad.ver")) {
+                val resource = "workshop-quality-controls:$selectedOrder"
+                try {
+                    controls = api.qualityControls(selectedOrder)
+                    offlineStore.putSnapshot(branchScope, resource, Gson().toJson(controls))
+                } catch (e: IOException) {
+                    allOrderDataLive = false
+                    val cached = offlineStore.getSnapshot(branchScope, resource)
+                    if (cached != null) {
+                        controls = Gson().fromJson(cached, Array<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>::class.java).toList()
+                    } else error = e.message ?: "No se pudieron consultar los controles de calidad."
+                } catch (e: Exception) {
+                    allOrderDataLive = false
+                    error = e.message ?: "No se pudieron consultar los controles de calidad."
+                }
+            }
+            if (allOrderDataLive && branchPermissions.contains("presupuestos.ver")) {
+                try {
+                    budget = api.currentBudget(selectedOrder)
+                    budgetConsulted = true
+                } catch (e: Exception) {
+                    budgetConsulted = false
+                    allOrderDataLive = false
+                    error = e.message ?: "No se pudo actualizar el presupuesto."
+                }
+            }
+            if (allOrderDataLive && branchPermissions.contains("inventario.ver")) {
+                try { reservations = api.reservationsForOrder(selectedOrder) }
+                catch (e: Exception) { allOrderDataLive = false; error = e.message ?: "No se pudieron actualizar las reservas." }
+            }
+            offlineData = !allOrderDataLive
+        }
+    }
+    val tariff = tariffs.firstOrNull { it.defaultTariff && it.currentVersion != null } ?: tariffs.firstOrNull { it.currentVersion != null }
+    val tariffDetails = tariff?.currentVersion?.details?.filter { it.active } ?: emptyList()
+    fun refresh() {
+        scope.launch {
+            try {
+                val branchScope = OfflineStore.scopeKey(context, selectedBranch)
+                if (branchPermissions.contains("intervenciones.ver")) {
+                    interventions = api.interventionsForOrder(selectedOrder)
+                    offlineStore.putSnapshot(branchScope, "workshop-interventions:$selectedOrder", Gson().toJson(interventions))
+                    orders = api.workshopOrders(selectedBranch)
+                    offlineStore.putSnapshot(branchScope, "workshop-orders", Gson().toJson(orders))
+                }
+                if (branchPermissions.contains("calidad.ver")) {
+                    controls = api.qualityControls(selectedOrder)
+                    offlineStore.putSnapshot(branchScope, "workshop-quality-controls:$selectedOrder", Gson().toJson(controls))
+                }
+                if (branchPermissions.contains("presupuestos.ver")) {
+                    budget = api.currentBudget(selectedOrder)
+                    budgetConsulted = true
+                }
+                if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
+            } catch (e: Exception) {
+                // A partial refresh must never leave write controls enabled against stale state.
+                offlineData = true
+                budgetConsulted = false
+                error = e.message ?: "No se pudieron actualizar los datos del taller."
+            }
+        }
+    }
+
+    fun retryOnline() {
+        if (selectedBranch.isBlank() || reconnecting) return
+        reconnecting = true
+        error = null
+        scope.launch {
+            try {
+                val branchScope = OfflineStore.scopeKey(context, selectedBranch)
+                branchPermissions = authApi.permissions(selectedBranch).also {
+                    offlineStore.putSnapshot(branchScope, "session-permissions", Gson().toJson(it))
+                }
+                orders = if (branchPermissions.contains("intervenciones.ver")) {
+                    api.workshopOrders(selectedBranch).also {
+                        offlineStore.putSnapshot(branchScope, "workshop-orders", Gson().toJson(it))
+                    }
+                } else emptyList()
+
+                if (branchPermissions.contains("intervenciones.asignar")) employees = api.employeesForBranch(selectedBranch) else employees = emptyList()
+                if (branchPermissions.contains("presupuestos.crear")) tariffs = api.tariffsForBranch(selectedBranch) else tariffs = emptyList()
+                if (branchPermissions.contains("inventario.ver")) {
+                    partCatalog = api.inventoryCatalog(selectedBranch)
+                    partProductId = partCatalog?.products?.firstOrNull()?.id.orEmpty()
+                    partWarehouseId = partCatalog?.warehouses?.firstOrNull()?.id.orEmpty()
+                } else {
+                    partCatalog = null
+                    partStock = null
+                    reservations = emptyList()
+                }
+
+                if (selectedOrder.isNotBlank()) {
+                    if (branchPermissions.contains("intervenciones.ver")) {
+                        interventions = api.interventionsForOrder(selectedOrder)
+                        offlineStore.putSnapshot(branchScope, "workshop-interventions:$selectedOrder", Gson().toJson(interventions))
+                    } else interventions = emptyList()
+                    if (branchPermissions.contains("calidad.ver")) {
+                        controls = api.qualityControls(selectedOrder)
+                        offlineStore.putSnapshot(branchScope, "workshop-quality-controls:$selectedOrder", Gson().toJson(controls))
+                    } else controls = emptyList()
+                    budget = if (branchPermissions.contains("presupuestos.ver")) api.currentBudget(selectedOrder) else null
+                    budgetConsulted = branchPermissions.contains("presupuestos.ver")
+                    reservations = if (branchPermissions.contains("inventario.ver")) api.reservationsForOrder(selectedOrder) else emptyList()
+                } else {
+                    interventions = emptyList()
+                    controls = emptyList()
+                    budget = null
+                    reservations = emptyList()
+                }
+                if (branchPermissions.contains("inventario.ver") && partProductId.isNotBlank() && partWarehouseId.isNotBlank()) {
+                    partStock = api.stock(partProductId, partWarehouseId)
+                } else partStock = null
+
+                // Only after every permitted live query succeeds can write controls become available.
+                offlineData = false
+                message = "Conexión restablecida. Datos actualizados desde el servidor."
+            } catch (e: Exception) {
+                // Fail closed: cached data remains read-only and no local command is replayed.
+                offlineData = true
+                error = e.message ?: "No se pudo recuperar la conexión con el servidor."
+            } finally {
+                reconnecting = false
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Seguimiento del taller", style = MaterialTheme.typography.headlineSmall)
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        WorkshopOfflineStatus(
+            offlineData = offlineData,
+            reconnecting = reconnecting,
+            onRetry = { retryOnline() }
+        )
+        DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder, enabled = !reconnecting) { selectedOrder = it; partInterventionId = "" }
+        if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
+        if (selectedOrder.isNotBlank()) {
+            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.crear")) {
+                Text("Nueva intervención", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                DropdownField("Tipo", listOf("DIAGNOSTICO" to "Diagnóstico", "REPARACION" to "Reparación", "MICROELECTRONICA" to "Microelectrónica", "PRUEBAS" to "Pruebas"), workType) { workType = it }
+                Field("Descripción del trabajo", description) { description = it }
+                Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && description.isNotBlank(), onClick = {
+                    busy = true; error = null
+                    scope.launch {
+                        try {
+                            api.createIntervention(selectedOrder, ar.com.dimensiontech.gestion.data.remote.CreateInterventionDto(workType, description.trim(), "NORMAL", null, null))
+                            description = ""; message = "Intervención creada."; refresh()
+                        } catch (e: Exception) { error = e.message ?: "No se pudo crear la intervención." }
+                        finally { busy = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Crear intervención") }
+            }
+            Text("Intervenciones", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            interventions.forEach { item ->
+                Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("${item.type} · ${item.state}", style = MaterialTheme.typography.titleSmall)
+                        Text(item.description, color = Color(0xFF718096))
+                        item.participants.filter { it.unassignedAt == null }.forEach { participant ->
+                            Text("Asignado: ${participant.firstName} ${participant.lastName} · ${participant.function}", color = Color(0xFF52647B), style = MaterialTheme.typography.bodySmall)
+                        }
+                        item.workPeriods.forEachIndexed { index, period ->
+                            Text(
+                                "Período ${index + 1}: ${period.firstName} ${period.lastName} · ${period.startedAt} → ${period.finishedAt ?: "en curso"}" +
+                                    (period.reason?.let { " · $it" } ?: ""),
+                                color = Color(0xFF52647B),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.asignar")) {
+                            DropdownField("Técnico", employees.filterNot { employee -> item.participants.any { it.employeeId == employee.id && it.unassignedAt == null } }.map { it.id to "${it.lastName}, ${it.firstName} · ${it.employeeNumber}" }, assignedEmployees[item.id].orEmpty()) { selected -> assignedEmployees = assignedEmployees + (item.id to selected) }
+                            OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && !assignedEmployees[item.id].isNullOrBlank(), onClick = {
+                                scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado."; refresh() } catch (e: Exception) { error = e.message } }
+                            }) { Text("Asignar técnico") }
+                        }
+                        if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.trabajar")) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && (item.state == "PENDIENTE" || item.state == "PAUSADA"), onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar / reanudar") }
+                                OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && item.state == "EN_CURSO", onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
+                                OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && (item.state == "EN_CURSO" || item.state == "PAUSADA"), onClick = { scope.launch { try { api.completeIntervention(item.id, CompleteInterventionDto(notes)); message = "Intervención completada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Completar") }
+                            }
+                        }
+                    }
+                }
+            }
+            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("presupuestos.crear")) {
+                Text("Presupuesto de mano de obra", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                Text(tariff?.let { "${it.name} · ${it.currentVersion?.currency}" } ?: "No hay tarifa vigente.", color = Color(0xFF718096))
+                DropdownField("Trabajo tarifado", tariffDetails.map { it.id to "${it.workCode} · ${it.description} · ${it.amount}" }, tariffDetailId) { tariffDetailId = it }
+                Field("Cantidad", quantity) { quantity = it }
+                Button(enabled = OfflinePolicy.canExecuteWrite(offlineData) && tariff != null && tariffDetailId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                    scope.launch {
+                        try {
+                            api.createBudget(selectedOrder, CreateBudgetDto(tariff!!.id, listOf(CreateBudgetLineDto("MANO_OBRA", null, tariffDetailId, quantity.toDouble())), null, "Presupuesto generado desde el taller"))
+                            message = "Versión de presupuesto creada."; refresh()
+                        } catch (e: Exception) { error = e.message ?: "No se pudo crear el presupuesto." }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Crear presupuesto") }
+            }
+            if (branchPermissions.contains("presupuestos.ver")) {
+                Text("Presupuesto vigente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                budget?.let { current ->
+                    Text("${current.number} · ${current.status} · ${current.total} ${current.currency}")
+                    if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("presupuestos.autorizar") && current.status != "AUTORIZADO" && current.status != "RECHAZADO") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(true)); message = "Presupuesto autorizado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Autorizar") }
+                            OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.authorizeBudget(current.id, current.versionId, BudgetAuthorizationDto(false)); message = "Presupuesto rechazado."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Rechazar") }
+                        }
+                    }
+                } ?: Text(
+                    when {
+                        offlineData || !budgetConsulted -> "Presupuesto no consultado sin conexión."
+                        else -> "Todavía no hay presupuesto."
+                    },
+                    color = Color(0xFF718096)
+                )
+            }
+            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("inventario.ver")) {
+                Text("Repuestos de la reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+                partCatalog?.let { data ->
+                    DropdownField("Intervención", interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, partInterventionId) { partInterventionId = it }
+                    DropdownField("Repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, partProductId) { partProductId = it }
+                    DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, partWarehouseId) { partWarehouseId = it }
+                    Field("Cantidad a reservar", partQuantity) { partQuantity = it }
+                    partStock?.let { Text("Disponible: ${it.available}", color = Color(0xFF52647B)) }
+                    if (branchPermissions.contains("inventario.reservar")) {
+                        Button(
+                            enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && partProductId.isNotBlank() && partWarehouseId.isNotBlank() && partInterventionId.isNotBlank() && (partQuantity.toDoubleOrNull() ?: 0.0) > 0,
+                            onClick = {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        api.reserveStock(
+                                            ar.com.dimensiontech.gestion.data.remote.InventoryReservationDto(
+                                                partProductId, partWarehouseId, selectedOrder, partQuantity.toDouble(),
+                                                null, java.util.UUID.randomUUID().toString(), partInterventionId
+                                            )
+                                        )
+                                        message = "Repuesto reservado para la intervención seleccionada."
+                                        reservations = api.reservationsForOrder(selectedOrder)
+                                        partStock = api.stock(partProductId, partWarehouseId)
+                                    } catch (e: Exception) { error = e.message ?: "No se pudo reservar el repuesto." }
+                                    finally { busy = false }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Reservar repuesto") }
+                    }
+                }
+                Text("Reservas registradas", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                if (reservations.isEmpty()) Text("No hay reservas de repuestos registradas.", color = Color(0xFF718096))
+                reservations.forEach { reservation ->
+                    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Reserva ${reservation.id.take(8)} · ${reservation.state}", style = MaterialTheme.typography.titleSmall)
+                            Text("Intervención: ${interventions.firstOrNull { it.id == reservation.interventionId }?.description ?: "Reserva general de la orden"}", color = Color(0xFF52647B))
+                            Text("Cantidad: ${reservation.quantity} · Consumida: ${reservation.consumedQuantity} · Pendiente: ${reservation.remainingQuantity}", color = Color(0xFF52647B))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0 && branchPermissions.contains("inventario.consumir")) {
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            try {
+                                                api.consumeReservation(reservation.id, ar.com.dimensiontech.gestion.data.remote.InventoryConsumeDto(null, java.util.UUID.randomUUID().toString()))
+                                                message = "Consumo de repuesto registrado."
+                                                reservations = api.reservationsForOrder(selectedOrder)
+                                                if (partProductId.isNotBlank() && partWarehouseId.isNotBlank()) partStock = api.stock(partProductId, partWarehouseId)
+                                            } catch (e: Exception) { error = e.message ?: "No se pudo consumir la reserva." }
+                                            finally { busy = false }
+                                        }
+                                    }) { Text("Consumir remanente") }
+                                }
+                                if (reservation.state.equals("activa", true) && branchPermissions.contains("inventario.liberar")) {
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && reservationReleaseReason.isNotBlank(), onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            try {
+                                                api.releaseReservation(reservation.id, ar.com.dimensiontech.gestion.data.remote.InventoryReleaseDto(reservationReleaseReason.trim()))
+                                                message = "Reserva liberada."
+                                                reservationReleaseReason = ""
+                                                reservations = api.reservationsForOrder(selectedOrder)
+                                                if (partProductId.isNotBlank() && partWarehouseId.isNotBlank()) partStock = api.stock(partProductId, partWarehouseId)
+                                            } catch (e: Exception) { error = e.message ?: "No se pudo liberar la reserva." }
+                                            finally { busy = false }
+                                        }
+                                    }) { Text("Liberar") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (branchPermissions.contains("inventario.liberar") && reservations.any { it.state.equals("activa", true) }) {
+                Field("Motivo para liberar el repuesto", reservationReleaseReason) { reservationReleaseReason = it }
+            }
+            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.crear")) {
+                Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && controls.none { it.finishedAt == null }, onClick = {
+                    scope.launch { try { api.createQualityControl(selectedOrder, mapOf("interventionId" to null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Iniciar control pre-entrega") }
+            }
+            controls.forEach { control ->
+                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("${control.type} · ${control.result}", style = MaterialTheme.typography.titleSmall)
+                        control.results.forEach { test ->
+                            Text("${test.name} · ${test.result}${if (test.mandatory) " *" else ""}")
+                            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.registrar") && control.finishedAt == null) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
+                                }
+                            }
+                        }
+                        if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
+                            Button(
+                                enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && control.results.none { it.mandatory && it.result == "PENDIENTE" },
+                                onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } } }
+                            ) { Text("Finalizar control") }
+                        }
+                    }
+                }
+            }
+        }
+        Notice(message, error)
+    }
+}
+
+@Composable
+fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val branchId = assignedBranchId
+    var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
+    var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
+    var productId by remember { mutableStateOf("") }
+    var warehouseId by remember { mutableStateOf("") }
+    var stock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
+    var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
+    var orderId by remember { mutableStateOf("") }
+    var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
+    var interventionId by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("1") }
+    var reason by remember { mutableStateOf("") }
+    var direction by remember { mutableStateOf("entrada") }
+    var reservationId by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(branchId) {
+        if (branchId.isNotBlank()) {
+            try {
+                branchPermissions = emptyList()
+                branchPermissions = authApi.permissions(branchId)
+                catalog = api.inventoryCatalog(branchId)
+                if (branchPermissions.contains("ordenes.ver")) orders = api.orders(branchId)
+                productId = catalog?.products?.firstOrNull()?.id.orEmpty()
+                warehouseId = catalog?.warehouses?.firstOrNull()?.id.orEmpty()
+            } catch (e: Exception) { error = e.message ?: "No se pudo cargar el inventario." }
+        }
+    }
+    LaunchedEffect(orderId, branchPermissions) {
+        if (orderId.isNotBlank() && branchPermissions.contains("intervenciones.ver")) {
+            try { interventions = api.interventionsForOrder(orderId); interventionId = "" }
+            catch (e: Exception) { error = e.message ?: "No se pudieron cargar las intervenciones de la orden." }
+        } else { interventions = emptyList(); interventionId = "" }
+    }
+    LaunchedEffect(productId, warehouseId) {
+        if (productId.isNotBlank() && warehouseId.isNotBlank()) {
+            try { stock = api.stock(productId, warehouseId) } catch (e: Exception) { error = e.message ?: "No se pudo consultar el stock." }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Inventario", style = MaterialTheme.typography.headlineSmall)
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        catalog?.let { data ->
+            DropdownField("Producto / repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, productId) { productId = it }
+            DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, warehouseId) { warehouseId = it }
+        }
+        stock?.let { current ->
+            Text("Existencia física: ${current.physical}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            Text("Reservado: ${current.reserved} · Bloqueado: ${current.blocked} · Disponible: ${current.available}", color = Color(0xFF52647B))
+        }
+        if (branchPermissions.contains("inventario.ajustar")) {
+            Text("Ajuste de stock", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            DropdownField("Movimiento", listOf("entrada" to "Entrada", "salida" to "Salida"), direction) { direction = it }
+            Field("Cantidad", quantity) { quantity = it }
+            Field("Motivo obligatorio", reason) { reason = it }
+            Button(enabled = !busy && productId.isNotBlank() && warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0 && reason.isNotBlank(), onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        api.adjustStock(InventoryAdjustmentDto(productId, warehouseId, quantity.toDouble(), direction, reason.trim(), java.util.UUID.randomUUID().toString()))
+                        message = "Movimiento de stock registrado."
+                        stock = api.stock(productId, warehouseId)
+                    } catch (e: Exception) { error = e.message ?: "No se pudo ajustar el stock." }
+                    finally { busy = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Confirmar ajuste") }
+        }
+        if (branchPermissions.contains("inventario.reservar") && branchPermissions.contains("ordenes.ver")) {
+            Text("Reserva para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it; interventionId = "" }
+            if (!branchPermissions.contains("intervenciones.ver")) Text("Necesitás permiso para consultar intervenciones y asignar el repuesto a una tarea concreta.", color = Color(0xFF718096))
+            DropdownField("Intervención", interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, interventionId) { interventionId = it }
+            Field("Cantidad a reservar", quantity) { quantity = it }
+            Button(enabled = !busy && orderId.isNotBlank() && interventionId.isNotBlank() && productId.isNotBlank() && warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val result = api.reserveStock(InventoryReservationDto(productId, warehouseId, orderId, quantity.toDouble(), null, java.util.UUID.randomUUID().toString(), interventionId))
+                        reservationId = result.id; message = "Reserva creada para la intervención seleccionada."
+                        stock = api.stock(productId, warehouseId)
+                    } catch (e: Exception) { error = e.message ?: "No se pudo reservar el stock." }
+                    finally { busy = false }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Reservar stock") }
+        }
+        if (reservationId.isNotBlank()) {
+            Text("Reserva: $reservationId", color = Color(0xFF52647B), modifier = Modifier.padding(top = 12.dp))
+            if (branchPermissions.contains("inventario.consumir")) {
+                OutlinedButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            api.consumeReservation(reservationId, ar.com.dimensiontech.gestion.data.remote.InventoryConsumeDto(null, java.util.UUID.randomUUID().toString()))
+                            message = "Consumo de la reserva registrado."
+                            reservationId = ""
+                            stock = api.stock(productId, warehouseId)
+                        } catch (e: Exception) { error = e.message ?: "No se pudo consumir la reserva." }
+                        finally { busy = false }
+                    }
+                }) { Text("Consumir reserva completa") }
+            }
+            if (branchPermissions.contains("inventario.liberar")) {
+                OutlinedButton(enabled = !busy && reason.isNotBlank(), onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            api.releaseReservation(reservationId, InventoryReleaseDto(reason.trim()))
+                            message = "Reserva liberada."
+                            reservationId = ""
+                            stock = api.stock(productId, warehouseId)
+                        } catch (e: Exception) { error = e.message ?: "No se pudo liberar la reserva." }
+                        finally { busy = false }
+                    }
+                }) { Text("Liberar reserva") }
+            }
+        }
+        Notice(message, error)
+    }
+}

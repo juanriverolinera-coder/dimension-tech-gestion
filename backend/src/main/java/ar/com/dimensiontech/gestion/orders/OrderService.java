@@ -30,6 +30,7 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public OrderCatalog catalog(SessionUser actor) {
+        AuthService.WorkContext context = auth.workContext(actor);
         List<BranchCatalog> candidates = jdbc.query("""
                 SELECT id, codigo, nombre, zona_horaria
                   FROM dimension_tech.sucursales
@@ -37,6 +38,9 @@ public class OrderService {
                  ORDER BY nombre, codigo
                 """, (rs, row) -> new BranchCatalog(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre"), rs.getString("zona_horaria")));
+        if (!context.isAdministrator()) {
+            candidates = candidates.stream().filter(branch -> branch.id().equals(context.branchId())).toList();
+        }
         List<BranchCatalog> visibleBranches = candidates.stream().filter(branch -> {
             List<String> permissions = auth.effectivePermissions(actor, branch.id());
             return List.of("ordenes.ver", "ordenes.crear", "intervenciones.ver",

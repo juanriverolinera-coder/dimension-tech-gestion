@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, ordersForInventory, releaseReservation, reserveStock } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder } from "./inventoryApi";
+import { listInterventions } from "../workshop/workshopApi";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
   const client = useQueryClient();
@@ -12,12 +13,15 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
   const [orderId, setOrderId] = useState("");
+  const [interventionId, setInterventionId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [reason, setReason] = useState("");
   const [reservationId, setReservationId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
+  const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
+  const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
@@ -26,7 +30,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
 
   async function run(action: () => Promise<unknown>, success: string) {
     setError(""); setMessage("");
-    try { await action(); setMessage(success); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); }
+    try { await action(); setMessage(success); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); await client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }); }
     catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo completar la operación."); }
   }
 
@@ -35,7 +39,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
     {branches.isPending && <p className="empty-state">Cargando sucursales autorizadas…</p>}
     {branches.isError && <p className="form-error">No se pudieron consultar las sucursales de inventario.</p>}
     {branches.data && <div className="data-panel"><div className="form-grid">
-      <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div>
+      <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); setOrderId(""); setInterventionId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div>
       <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div>
       <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
     </div></div>}
@@ -59,12 +63,15 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
       </div>
     </div>}
     {permissions.includes("inventario.reservar") && catalog.data && <div className="customer-create" style={{ marginTop: 16 }}>
-      <strong>Reservar repuesto para una orden</strong>
-      {!permissions.includes("ordenes.ver") ? <p className="muted">Tu usuario no tiene permiso para consultar órdenes; solicitá ese permiso para reservar por orden.</p> :
-      <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(async () => { const reservation = await reserveStock(activeProduct, activeWarehouse, orderId, Number(quantity)); setReservationId(reservation.id); }, "Reserva creada y vinculada a la orden."); }}>
-        <div className="form-grid"><div><label htmlFor="inventory-order">Orden de reparación</label><select id="inventory-order" value={orderId} onChange={(e) => setOrderId(e.target.value)}><option value="">Seleccionar orden</option>{orders.data?.map((o) => <option key={o.id} value={o.id}>{o.number} · {o.statusCode}</option>)}</select></div><div><label htmlFor="inventory-reserve-qty">Cantidad</label><input id="inventory-reserve-qty" type="number" min="0.0001" step="0.0001" value={quantity} onChange={(e) => setQuantity(e.target.value)}/></div></div>
-        <button disabled={!orderId || !activeProduct || !activeWarehouse || Number(quantity) <= 0}>Reservar stock</button>
+      <strong>Reservar repuesto para una intervención</strong>
+      {!permissions.includes("ordenes.ver") ? <p className="muted">Tu usuario no tiene permiso para consultar órdenes; solicitá ese permiso para reservar por orden.</p> : !permissions.includes("intervenciones.ver") ? <p className="muted">Tu usuario necesita el permiso de consulta de intervenciones para asignar el repuesto a una tarea concreta.</p> :
+      <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(async () => { const reservation = await reserveStock(activeProduct, activeWarehouse, orderId, Number(quantity), interventionId); setReservationId(reservation.id); }, "Reserva creada y vinculada a la intervención seleccionada."); }}>
+        <div className="form-grid"><div><label htmlFor="inventory-order">Orden de reparación</label><select id="inventory-order" value={orderId} onChange={(e) => { setOrderId(e.target.value); setInterventionId(""); }}><option value="">Seleccionar orden</option>{orders.data?.map((o) => <option key={o.id} value={o.id}>{o.number} · {o.statusCode}</option>)}</select></div><div><label htmlFor="inventory-intervention">Intervención</label><select id="inventory-intervention" value={interventionId} onChange={(e) => setInterventionId(e.target.value)}><option value="">Seleccionar intervención</option>{interventions.data?.filter((item) => item.state !== "COMPLETADA").map((item) => <option key={item.id} value={item.id}>{item.type} · {item.description}</option>)}</select></div><div><label htmlFor="inventory-reserve-qty">Cantidad</label><input id="inventory-reserve-qty" type="number" min="0.0001" step="0.0001" value={quantity} onChange={(e) => setQuantity(e.target.value)}/></div></div>
+        <button disabled={!orderId || !interventionId || !activeProduct || !activeWarehouse || Number(quantity) <= 0}>Reservar stock</button>
       </form>}
+    </div>}
+    {orderId && reservations.data && <div className="data-panel"><div className="data-panel-heading"><strong>Repuestos asociados a intervenciones</strong><span>{reservations.data.length}</span></div>
+      {reservations.data.length === 0 ? <p className="empty-state">Todavía no hay repuestos reservados para esta orden.</p> : reservations.data.map((item) => <div className="operation-row" key={item.id}><div><strong>{catalog.data?.products.find((p) => p.id === item.productId)?.name ?? item.productId}</strong><p className="muted">Intervención: {interventions.data?.find((x) => x.id === item.interventionId)?.description ?? "Intervención no disponible"} · Estado: {item.state}</p><p className="muted">Reservado: {item.quantity} · Consumido: {item.consumedQuantity} · Pendiente de consumo: {item.remainingQuantity} · Liberado: {item.releasedQuantity}</p></div></div>)}
     </div>}
     {reservationId && <div className="data-panel"><strong>Reserva registrada</strong><p className="muted">{reservationId}</p><button className="button-secondary" onClick={() => void run(() => releaseReservation(reservationId, "Liberación solicitada desde inventario"), "Reserva liberada.")} disabled={!permissions.includes("inventario.liberar")}>Liberar reserva</button></div>}
     {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}

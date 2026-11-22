@@ -1,0 +1,226 @@
+package ar.com.dimensiontech.gestion.data.remote
+
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.PATCH
+import retrofit2.http.PUT
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+data class CustomerDto(
+    val id: String, val code: String, val firstName: String, val lastName: String,
+    val documentType: String, val documentNumber: String, val email: String?,
+    val phone: String?, val status: String
+)
+data class CreateCustomerDto(
+    val firstName: String, val lastName: String, val documentType: String,
+    val documentNumber: String, val documentCountry: String = "AR",
+    val email: String?, val phone: String?
+)
+data class EquipmentTypeDto(val id: String, val code: String, val name: String, val requiresImei: Boolean)
+data class BrandDto(val id: String, val name: String)
+data class ModelDto(val id: String, val brandId: String, val name: String, val manufacturerCode: String?, val variant: String?)
+data class EquipmentCatalogDto(val types: List<EquipmentTypeDto>, val brands: List<BrandDto>, val models: List<ModelDto>)
+data class EquipmentDto(
+    val id: String, val typeId: String, val typeName: String, val brandId: String,
+    val brandName: String, val modelId: String?, val modelName: String?,
+    val manufacturerModel: String?, val color: String?, val capacity: String?,
+    val serialNumber: String?, val notes: String?
+)
+data class CreateEquipmentDto(
+    val typeId: String, val brandId: String, val modelId: String?,
+    val manufacturerModel: String?, val color: String?, val capacity: String?,
+    val serialNumber: String?, val notes: String?
+)
+data class BranchDto(val id: String, val code: String, val name: String, val timeZone: String)
+data class OrderStatusDto(val id: String, val code: String, val name: String, val finalState: Boolean)
+data class OrderCatalogDto(val branches: List<BranchDto>, val statuses: List<OrderStatusDto>)
+data class OrderDto(
+    val id: String, val number: String, val year: Int, val sequence: Long,
+    val branchId: String, val customerId: String, val equipmentId: String,
+    val statusId: String, val statusCode: String, val priority: String,
+    val intakeChannel: String, val receivedAt: String, val promisedAt: String?, val notes: String?
+)
+data class WorkshopOrderDto(
+    val id: String, val number: String, val statusCode: String, val priority: String,
+    val receivedAt: String, val promisedAt: String?
+)
+data class CreateOrderDto(
+    val branchId: String, val customerId: String, val equipmentId: String,
+    val initialStatusId: String, val priority: String, val intakeChannel: String,
+    val promisedAt: String?, val declaredFault: String, val declaredHistory: String?,
+    val accessories: String?, val lockPatternDeclared: Boolean,
+    val diagnosticConsent: Boolean, val dataConsent: Boolean,
+    val conditionsVersion: String, val generalNotes: String?
+)
+data class CreateInterventionDto(
+    val type: String, val description: String, val priority: String,
+    val estimatedStart: String?, val estimatedEnd: String?
+)
+data class InterventionParticipantDto(
+    val employeeId: String, val employeeNumber: String, val firstName: String, val lastName: String,
+    val function: String, val assignedAt: String, val unassignedAt: String?
+)
+data class WorkPeriodDto(
+    val employeeId: String, val firstName: String, val lastName: String,
+    val startedAt: String, val finishedAt: String?, val type: String, val reason: String?
+)
+data class InterventionDto(
+    val id: String, val orderId: String, val type: String, val description: String,
+    val state: String, val priority: String, val startedAt: String?, val completedAt: String?,
+    val participants: List<InterventionParticipantDto> = emptyList(),
+    val workPeriods: List<WorkPeriodDto> = emptyList()
+)
+data class QualityControlDto(
+    val id: String, val orderId: String, val interventionId: String?, val type: String,
+    val result: String, val reviewerEmployeeId: String, val exceptionApprovedBy: String?,
+    val exceptionReason: String?, val startedAt: String, val finishedAt: String?,
+    val results: List<QualityResultDto>
+)
+data class QualityResultDto(
+    val id: String, val catalogTestId: String, val code: String, val name: String,
+    val result: String, val mandatory: Boolean, val notes: String?,
+    val testedBy: String?, val testedAt: String?
+)
+data class MovementDto(val id: String, val productId: String, val warehouseId: String, val orderId: String?, val interventionId: String?, val quantity: Double, val direction: String, val idempotencyKey: String)
+data class InventoryReservationSummaryDto(
+    val id: String, val productId: String, val warehouseId: String, val orderId: String,
+    val interventionId: String?, val quantity: Double, val consumedQuantity: Double, val remainingQuantity: Double, val releasedQuantity: Double,
+    val state: String, val idempotencyKey: String
+)
+data class InventoryConsumeDto(val quantity: Double? = null, val idempotencyKey: String)
+data class RecordQualityResultDto(val result: String, val notes: String?)
+
+
+data class EmployeeOptionDto(val id: String, val employeeNumber: String, val firstName: String, val lastName: String)
+data class TariffDetailDto(val id: String, val workCode: String, val description: String, val equipmentTypeId: String?, val brandId: String?, val modelId: String?, val amount: Double, val active: Boolean)
+data class TariffVersionDto(val id: String, val currency: String, val formulaType: String, val details: List<TariffDetailDto>)
+data class TariffDto(val id: String, val code: String, val name: String, val description: String?, val defaultTariff: Boolean, val active: Boolean, val currentVersion: TariffVersionDto?)
+data class BudgetLineDto(val type: String, val description: String, val quantity: Double, val cost: Double?, val price: Double, val subtotal: Double)
+data class BudgetDto(val id: String, val versionId: String, val number: String, val status: String, val version: Int, val currency: String, val partsSubtotal: Double, val laborSubtotal: Double, val discount: Double, val taxes: Double, val total: Double, val validUntil: String?, val conditions: String?, val lines: List<BudgetLineDto>)
+data class CreateBudgetLineDto(val type: String, val productId: String?, val tariffDetailId: String?, val quantity: Double)
+data class CreateBudgetDto(val tariffId: String, val lines: List<CreateBudgetLineDto>, val validUntil: String?, val conditions: String?)
+data class BudgetAuthorizationDto(val approved: Boolean, val channel: String = "MOSTRADOR")
+data class PauseInterventionDto(val reason: String)
+data class CompleteInterventionDto(val notes: String)
+data class EmployeeAssignmentDto(val employeeId: String, val function: String = "TECNICO")
+data class InventoryBranchDto(val id: String, val code: String, val name: String)
+data class ProductOptionDto(val id: String, val sku: String, val name: String, val type: String, val unit: String, val salePrice: Double?, val currency: String?, val minimumStock: Double)
+data class WarehouseOptionDto(val id: String, val code: String, val name: String, val type: String)
+data class InventoryCatalogDto(val branchId: String, val warehouses: List<WarehouseOptionDto>, val products: List<ProductOptionDto>)
+data class StockDto(val physical: Double, val reserved: Double, val blocked: Double, val available: Double, val version: Long)
+data class InventoryAdjustmentDto(val productId: String, val warehouseId: String, val quantity: Double, val direction: String, val reason: String, val idempotencyKey: String)
+data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String?)
+data class InventoryReservationResultDto(val id: String, val productId: String, val warehouseId: String, val orderId: String, val interventionId: String?, val quantity: Double, val state: String, val idempotencyKey: String)
+data class InventoryReleaseDto(val reason: String)
+
+interface OperationsApi {
+    @GET("api/v1/customers")
+    suspend fun customers(@Query("limit") limit: Int = 100, @Query("search") search: String? = null): List<CustomerDto>
+
+    @POST("api/v1/customers")
+    suspend fun createCustomer(@Body request: CreateCustomerDto): CustomerDto
+
+    @PUT("api/v1/customers/{customerId}")
+    suspend fun updateCustomer(@Path("customerId") customerId: String, @Body request: CreateCustomerDto): CustomerDto
+
+    @GET("api/v1/equipment/catalog")
+    suspend fun equipmentCatalog(): EquipmentCatalogDto
+
+    @GET("api/v1/equipment")
+    suspend fun equipment(@Query("limit") limit: Int = 100, @Query("search") search: String? = null): List<EquipmentDto>
+
+    @POST("api/v1/equipment")
+    suspend fun createEquipment(@Body request: CreateEquipmentDto): EquipmentDto
+
+    @PUT("api/v1/equipment/{equipmentId}")
+    suspend fun updateEquipment(@Path("equipmentId") equipmentId: String, @Body request: CreateEquipmentDto): EquipmentDto
+
+    @GET("api/v1/orders/catalog")
+    suspend fun orderCatalog(): OrderCatalogDto
+
+    @GET("api/v1/orders")
+    suspend fun orders(@Query("branchId") branchId: String, @Query("limit") limit: Int = 100, @Query("status") status: String? = null): List<OrderDto>
+
+    @GET("api/v1/branches/{branchId}/workshop/orders")
+    suspend fun workshopOrders(@Path("branchId") branchId: String): List<WorkshopOrderDto>
+
+    @POST("api/v1/orders")
+    suspend fun createOrder(@Body request: CreateOrderDto): OrderDto
+
+
+    @GET("api/v1/interventions/{interventionId}")
+    suspend fun intervention(@Path("interventionId") interventionId: String): InterventionDto
+
+
+    @POST("api/v1/orders/{orderId}/quality-controls")
+    suspend fun createQualityControl(@Path("orderId") orderId: String, @Body request: Map<String, String?>): QualityControlDto
+
+
+    @GET("api/v1/branches/{branchId}/interventions/catalog")
+    suspend fun employeesForBranch(@Path("branchId") branchId: String): List<EmployeeOptionDto>
+
+    @GET("api/v1/orders/{orderId}/interventions")
+    suspend fun interventionsForOrder(@Path("orderId") orderId: String): List<InterventionDto>
+
+    @POST("api/v1/orders/{orderId}/interventions")
+    suspend fun createIntervention(@Path("orderId") orderId: String, @Body request: CreateInterventionDto): InterventionDto
+
+    @POST("api/v1/interventions/{interventionId}/participants")
+    suspend fun assignEmployee(@Path("interventionId") interventionId: String, @Body request: EmployeeAssignmentDto)
+
+    @POST("api/v1/interventions/{interventionId}/start")
+    suspend fun startIntervention(@Path("interventionId") interventionId: String): InterventionDto
+
+    @POST("api/v1/interventions/{interventionId}/pause")
+    suspend fun pauseIntervention(@Path("interventionId") interventionId: String, @Body request: PauseInterventionDto): InterventionDto
+
+    @POST("api/v1/interventions/{interventionId}/complete")
+    suspend fun completeIntervention(@Path("interventionId") interventionId: String, @Body request: CompleteInterventionDto): InterventionDto
+
+    @GET("api/v1/orders/{orderId}/quality-controls")
+    suspend fun qualityControls(@Path("orderId") orderId: String): List<QualityControlDto>
+
+    @GET("api/v1/branches/{branchId}/tariffs")
+    suspend fun tariffsForBranch(@Path("branchId") branchId: String): List<TariffDto>
+
+    @GET("api/v1/orders/{orderId}/budget")
+    suspend fun currentBudget(@Path("orderId") orderId: String): BudgetDto
+
+    @POST("api/v1/orders/{orderId}/budgets/versions/current")
+    suspend fun createBudget(@Path("orderId") orderId: String, @Body request: CreateBudgetDto): BudgetDto
+
+    @POST("api/v1/budgets/{budgetId}/versions/{versionId}/authorization")
+    suspend fun authorizeBudget(@Path("budgetId") budgetId: String, @Path("versionId") versionId: String, @Body request: BudgetAuthorizationDto)
+
+    @GET("api/v1/inventory/branches")
+    suspend fun inventoryBranches(): List<InventoryBranchDto>
+
+    @GET("api/v1/inventory/catalog")
+    suspend fun inventoryCatalog(@Query("branchId") branchId: String): InventoryCatalogDto
+
+    @GET("api/v1/inventory/stock")
+    suspend fun stock(@Query("productId") productId: String, @Query("warehouseId") warehouseId: String): StockDto
+
+    @POST("api/v1/inventory/adjustments")
+    suspend fun adjustStock(@Body request: InventoryAdjustmentDto): MovementDto
+
+    @GET("api/v1/inventory/orders/{orderId}/reservations")
+    suspend fun reservationsForOrder(@Path("orderId") orderId: String): List<InventoryReservationSummaryDto>
+
+    @POST("api/v1/inventory/reservations")
+    suspend fun reserveStock(@Body request: InventoryReservationDto): InventoryReservationResultDto
+
+    @POST("api/v1/inventory/reservations/{reservationId}/consume")
+    suspend fun consumeReservation(@Path("reservationId") reservationId: String, @Body request: InventoryConsumeDto): MovementDto
+
+    @POST("api/v1/inventory/reservations/{reservationId}/release")
+    suspend fun releaseReservation(@Path("reservationId") reservationId: String, @Body request: InventoryReleaseDto)
+
+    @PATCH("api/v1/quality-controls/{controlId}/tests/{resultId}")
+    suspend fun recordQualityResult(@Path("controlId") controlId: String, @Path("resultId") resultId: String, @Body request: RecordQualityResultDto): QualityResultDto
+
+    @POST("api/v1/quality-controls/{controlId}/finalize")
+    suspend fun finalizeQualityControl(@Path("controlId") controlId: String): QualityControlDto
+}

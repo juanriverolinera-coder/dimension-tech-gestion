@@ -1,0 +1,402 @@
+package ar.com.dimensiontech.gestion.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import ar.com.dimensiontech.gestion.data.remote.*
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+private enum class FinanceArea { SALES, CASH, PURCHASES, SUPPLIERS, TREASURY }
+
+@Composable
+fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit, initialArea: String = "SALES") {
+    var area by remember { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun report(success: String, action: suspend () -> Unit) {
+        scope.launch {
+            busy = true; error = null; message = null
+            try { action(); message = success } catch (e: Exception) { error = e.message ?: "No se pudo completar la operación." }
+            finally { busy = false }
+        }
+    }
+    var customerId by remember { mutableStateOf("") }
+    var sessionId by remember { mutableStateOf("") }
+    var warehouseId by remember { mutableStateOf("") }
+    var productId by remember { mutableStateOf("") }
+    var paymentMethodId by remember { mutableStateOf("") }
+    var additionalPaymentMethodId by remember { mutableStateOf("") }
+    var saleQuantity by remember { mutableStateOf("1") }
+    var saleAmount by remember { mutableStateOf("") }
+    var additionalPaymentAmount by remember { mutableStateOf("") }
+    var additionalPayments by remember { mutableStateOf<List<PaymentAllocationInputDto>>(emptyList()) }
+    var saleId by remember { mutableStateOf("") }
+    var saleDetailId by remember { mutableStateOf("") }
+    var returnReason by remember { mutableStateOf("") }
+    var replacementProductId by remember { mutableStateOf("") }
+    var replacementQuantity by remember { mutableStateOf("1") }
+    var differenceMethodId by remember { mutableStateOf("") }
+    var differenceAmount by remember { mutableStateOf("0") }
+    var paymentCountsText by remember { mutableStateOf("") }
+    var boxId by remember { mutableStateOf("") }
+    var posId by remember { mutableStateOf("") }
+    var initialFund by remember { mutableStateOf("0") }
+    var cashAmount by remember { mutableStateOf("") }
+    var cashDirection by remember { mutableStateOf("entrada") }
+    var cashReason by remember { mutableStateOf("") }
+    var countedCash by remember { mutableStateOf("") }
+    var countDifferenceReason by remember { mutableStateOf("") }
+    val branchId = assignedBranchId
+    var cashCatalog by remember { mutableStateOf<CashCatalogDto?>(null) }
+    var supplierId by remember { mutableStateOf("") }
+    var purchaseId by remember { mutableStateOf("") }
+    var purchaseLineId by remember { mutableStateOf("") }
+    var purchaseQuantity by remember { mutableStateOf("1") }
+    var purchaseCost by remember { mutableStateOf("") }
+    var receiptAccepted by remember { mutableStateOf("1") }
+    var receiptRejected by remember { mutableStateOf("0") }
+    var invoiceNumber by remember { mutableStateOf("") }
+    var invoiceNet by remember { mutableStateOf("") }
+    var invoiceTax by remember { mutableStateOf("0") }
+    var invoiceTotal by remember { mutableStateOf("") }
+    var paymentAmount by remember { mutableStateOf("") }
+    var paymentId by remember { mutableStateOf("") }
+    var treasuryAccountId by remember { mutableStateOf("") }
+    var externalReference by remember { mutableStateOf("") }
+    var destinationAccountId by remember { mutableStateOf("") }
+    var transferAmount by remember { mutableStateOf("") }
+    var reconId by remember { mutableStateOf("") }
+    var reconciliationDetailId by remember { mutableStateOf("") }
+    var treasuryMovementId by remember { mutableStateOf("") }
+    var treasuryMovementOptions by remember { mutableStateOf<List<TreasuryMovementCandidateDto>>(emptyList()) }
+    var customerOptions by remember { mutableStateOf<List<CustomerDto>>(emptyList()) }
+    var inventoryCatalog by remember { mutableStateOf<InventoryCatalogDto?>(null) }
+    var supplierOptions by remember { mutableStateOf<List<SupplierDto>>(emptyList()) }
+    var treasuryAccounts by remember { mutableStateOf<List<TreasuryAccountDto>>(emptyList()) }
+    var paymentMethodOptions by remember { mutableStateOf<List<PaymentMethodOptionDto>>(emptyList()) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column { Text("Operaciones comerciales", style = MaterialTheme.typography.headlineSmall); Text("Ventas · Caja · Compras · Proveedores · Tesorería", color = Color(0xFF718096)) }
+            OutlinedButton(onClick = onBack) { Text("Volver") }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            FinanceArea.values().filter { it != FinanceArea.TREASURY || "*" in permissions }.forEach { item ->
+                OutlinedButton(onClick = { area = item }, modifier = Modifier.weight(1f)) {
+                    Text(when(item) { FinanceArea.SALES -> "Ventas"; FinanceArea.CASH -> "Caja"; FinanceArea.PURCHASES -> "Compras"; FinanceArea.SUPPLIERS -> "Proveedores"; FinanceArea.TREASURY -> "Tesorería" })
+                }
+            }
+        }
+        Text("Sucursal asignada: $branchId", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+        FinanceButton("Cargar proveedores", busy, true) { report("Proveedores cargados.") { if ("compras.ver" in permissions || "*" in permissions) supplierOptions = api.suppliers() } }
+        when (area) {
+            FinanceArea.SALES -> {
+                Text("Registrar venta y cobro", style = MaterialTheme.typography.titleMedium)
+                FinanceButton("Cargar medios y sesiones disponibles", busy, branchId.isNotBlank()) {
+                    report("Catálogos de venta cargados.") {
+                        warehouseId = ""
+                        productId = ""
+                        sessionId = ""
+                        paymentMethodId = ""
+                        additionalPaymentMethodId = ""
+                        additionalPayments = emptyList()
+                        customerOptions = operationsApi.customers(100)
+                        inventoryCatalog = operationsApi.inventoryCatalog(branchId)
+                        cashCatalog = api.cashCatalog(branchId)
+                        paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull()?.id.orEmpty()
+                        sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
+                    }
+                }
+                cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
+                FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to (it.boxCode + " · " + it.posCode + " · " + it.currency) }) { sessionId = it }
+                FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) { customerId = it }
+                FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
+                FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
+                FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
+                FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.map { it.id to it.name }) { paymentMethodId = it }
+                FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
+                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.map { it.id to it.name }) { additionalPaymentMethodId = it }
+                FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
+                FinanceButton("Agregar otro medio de pago", busy, additionalPaymentMethodId.isNotBlank() && additionalPaymentMethodId != paymentMethodId && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) {
+                    additionalPayments = additionalPayments + PaymentAllocationInputDto(additionalPaymentMethodId, additionalPaymentAmount.toDouble())
+                    additionalPaymentAmount = ""
+                    additionalPaymentMethodId = ""
+                }
+                additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
+                FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
+                    val key = UUID.randomUUID().toString()
+                    report("Venta registrada.") {
+                        val payments = listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble())) + additionalPayments
+                        val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId, payments.singleOrNull()?.paymentMethodId, key,
+                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments))
+                        saleId = sale.id
+                        sale.lines.firstOrNull()?.let { saleDetailId = it.id }
+                        message = "Venta ${sale.number} · total ${sale.total} ${sale.currency}"
+                    }
+                }
+                FinanceField("ID venta para devolución/cambio", saleId) { saleId = it }
+                FinanceField("ID detalle vendido", saleDetailId) { saleDetailId = it }
+                FinanceField("Motivo", returnReason) { returnReason = it }
+                FinanceButton("Registrar devolución a saldo a favor", busy, saleId.isNotBlank() && saleDetailId.isNotBlank() && returnReason.isNotBlank()) {
+                    report("Devolución registrada.") {
+                        api.refund(saleId, RefundRequestDto("SALDO_FAVOR", returnReason, UUID.randomUUID().toString(), null,
+                            listOf(RefundLineInputDto(saleDetailId, saleQuantity.toDouble()))))
+                    }
+                }
+                Text("Cambio de producto", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                FinanceSelect("Producto de reemplazo", replacementProductId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { replacementProductId = it }
+                FinanceField("Cantidad de reemplazo", replacementQuantity) { replacementQuantity = it }
+                FinanceSelect("Medio para diferencia", differenceMethodId, paymentMethodOptions.map { it.id to it.name }) { differenceMethodId = it }
+                FinanceField("Diferencia a cobrar (0 si no hay)", differenceAmount) { differenceAmount = it }
+                FinanceButton("Registrar cambio", busy, saleId.isNotBlank() && saleDetailId.isNotBlank() && replacementProductId.isNotBlank() && returnReason.isNotBlank() && (differenceAmount.toDoubleOrNull() ?: 0.0) >= 0 && ((differenceAmount.toDoubleOrNull() ?: 0.0) == 0.0 || differenceMethodId.isNotBlank())) {
+                    report("Cambio registrado.") {
+                        val due = differenceAmount.toDouble()
+                        api.exchange(saleId, ExchangeRequestDto(sessionId, warehouseId, returnReason, UUID.randomUUID().toString(),
+                            listOf(RefundLineInputDto(saleDetailId, saleQuantity.toDouble())),
+                            listOf(SaleLineInputDto(replacementProductId, replacementQuantity.toDouble())),
+                            if (due > 0) listOf(PaymentAllocationInputDto(differenceMethodId, due)) else emptyList()))
+                    }
+                }
+            }
+            FinanceArea.CASH -> {
+                Text("Apertura de caja", style = MaterialTheme.typography.titleMedium)
+                FinanceButton("Cargar cajas y puestos POS", busy, branchId.isNotBlank()) {
+                    report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); boxId = cashCatalog?.boxes?.firstOrNull()?.id.orEmpty(); posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == boxId }?.id.orEmpty(); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty() }
+                }
+                cashCatalog?.let { Text("Cajas: " + it.boxes.joinToString { b -> b.name + " (" + b.id + ")" } + "\\nPuestos: " + it.positions.joinToString { p -> p.name + " (" + p.id + ")" }, color = Color(0xFF718096)) }
+                FinanceSelect("Caja", boxId, cashCatalog?.boxes.orEmpty().map { it.id to (it.code + " · " + it.name) }) { boxId = it; posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == it }?.id.orEmpty() }
+                FinanceSelect("Puesto POS", posId, cashCatalog?.positions.orEmpty().filter { it.boxId == boxId }.map { it.id to (it.code + " · " + it.name) }) { posId = it }
+                FinanceField("Fondo inicial", initialFund) { initialFund = it }
+                FinanceButton("Abrir sesión", busy, boxId.isNotBlank() && posId.isNotBlank()) {
+                    report("Sesión de caja abierta.") {
+                        val result = api.openCashSession(OpenCashSessionDto(boxId, posId, initialFund.toDouble()))
+                        sessionId = result.id
+                        message = "Sesión ${result.id} · ${result.state}"
+                    }
+                }
+                Text("Movimientos y cierre", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                FinanceField("ID sesión", sessionId) { sessionId = it }
+                FinanceField("Importe", cashAmount) { cashAmount = it }
+                FinanceField("Sentido (entrada/salida)", cashDirection) { cashDirection = it }
+                FinanceField("Motivo", cashReason) { cashReason = it }
+                FinanceButton("Registrar movimiento", busy, sessionId.isNotBlank() && cashAmount.toDoubleOrNull() != null && cashReason.isNotBlank()) {
+                    report("Movimiento registrado.") { api.cashMovement(sessionId, CashMovementRequestDto(cashAmount.toDouble(), cashDirection, cashReason, UUID.randomUUID().toString())) }
+                }
+                FinanceField("Efectivo contado para cierre", countedCash) { countedCash = it }
+                FinanceField("Motivo de diferencia (si corresponde)", countDifferenceReason) { countDifferenceReason = it }
+                FinanceField("Recuento por medios: UUID=importe,UUID=importe", paymentCountsText) { paymentCountsText = it }
+                FinanceButton("Cerrar sesión", busy, sessionId.isNotBlank() && (countedCash.toDoubleOrNull() != null || paymentCountsText.isNotBlank())) {
+                    report("Cierre de caja realizado.") {
+                        val counts = paymentCountsText.takeIf { it.isNotBlank() }?.split(",")?.map { entry ->
+                            val parts = entry.trim().split("=")
+                            require(parts.size == 2 && parts[1].toDoubleOrNull() != null) { "Formato de recuento inválido. Usá UUID=importe." }
+                            PaymentCountDto(parts[0].trim(), parts[1].toDouble())
+                        }
+                        api.closeCashSession(sessionId, CloseCashSessionDto(if (counts == null) countedCash.toDouble() else null, countDifferenceReason.ifBlank { null }, counts))
+                    }
+                }
+            }
+            FinanceArea.PURCHASES -> {
+                Text("Orden de compra", style = MaterialTheme.typography.titleMedium)
+                FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to "${it.code} · ${it.name}" }) { supplierId = it }
+                FinanceButton("Cargar productos y depósitos", busy, branchId.isNotBlank()) {
+                    report("Catálogo de inventario cargado.") {
+                        warehouseId = ""
+                        productId = ""
+                        inventoryCatalog = operationsApi.inventoryCatalog(branchId)
+                    }
+                }
+                FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
+                FinanceField("Cantidad", purchaseQuantity) { purchaseQuantity = it }
+                FinanceField("Costo unitario", purchaseCost) { purchaseCost = it }
+                FinanceButton("Crear orden", busy, supplierId.isNotBlank() && branchId.isNotBlank() && productId.isNotBlank() && purchaseCost.toDoubleOrNull() != null) {
+                    report("Orden de compra creada.") {
+                        val result = api.createPurchase(CreatePurchaseRequestDto(supplierId, branchId, "ARS", 0.0, null, null,
+                            listOf(PurchaseLineInputDto(productId, purchaseQuantity.toDouble(), purchaseCost.toDouble()))))
+                        purchaseId = result.id; purchaseLineId = result.lines.firstOrNull()?.id.orEmpty()
+                        message = "Orden ${result.number} · ${result.state}"
+                    }
+                }
+                FinanceField("ID orden", purchaseId) { purchaseId = it }
+                FinanceButton("Aprobar orden", busy, purchaseId.isNotBlank()) {
+                    report("Orden aprobada.") { api.approvePurchase(purchaseId) }
+                }
+                FinanceSelect("Depósito de recepción", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
+                FinanceField("ID línea de compra", purchaseLineId) { purchaseLineId = it }
+                FinanceField("Unidades aceptadas", receiptAccepted) { receiptAccepted = it }
+                FinanceField("Unidades rechazadas", receiptRejected) { receiptRejected = it }
+                FinanceButton("Registrar recepción", busy, purchaseId.isNotBlank() && warehouseId.isNotBlank() && purchaseLineId.isNotBlank()) {
+                    report("Recepción registrada; unidades aceptadas actualizan el inventario.") {
+                        api.receivePurchase(purchaseId, ReceivePurchaseRequestDto(warehouseId, null, null, UUID.randomUUID().toString(),
+                            listOf(PurchaseReceiptLineDto(purchaseLineId, receiptAccepted.toDouble()+receiptRejected.toDouble(), receiptAccepted.toDouble(), receiptRejected.toDouble(), null))))
+                    }
+                }
+            }
+            FinanceArea.SUPPLIERS -> {
+                Text("Proveedores y cuentas por pagar", style = MaterialTheme.typography.titleMedium)
+                FinanceSelect("Proveedor", supplierId, supplierOptions.map { it.id to (it.code + " · " + it.name) }) { supplierId = it }
+                FinanceButton("Consultar cuenta corriente", busy, supplierId.isNotBlank()) {
+                    report("Cuenta consultada.") { val rows = api.payableAccount(supplierId); message = "Facturas pendientes: ${rows.size}" }
+                }
+                FinanceField("Número de factura", invoiceNumber) { invoiceNumber = it }
+                FinanceField("Neto", invoiceNet) { invoiceNet = it }
+                FinanceField("Impuestos", invoiceTax) { invoiceTax = it }
+                FinanceField("Total", invoiceTotal) { invoiceTotal = it }
+                FinanceButton("Registrar factura", busy, supplierId.isNotBlank() && invoiceTotal.toDoubleOrNull() != null) {
+                    report("Factura registrada.") {
+                        api.createSupplierInvoice(supplierId, UUID.randomUUID().toString(),
+                            SupplierInvoiceRequestDto(null, null, "FACTURA", null, invoiceNumber.ifBlank { null },
+                                java.time.LocalDate.now().toString(), null, "ARS", invoiceNet.toDouble(), invoiceTax.toDouble(), invoiceTotal.toDouble(), null))
+                    }
+                }
+                FinanceField("Importe a pagar", paymentAmount) { paymentAmount = it }
+                FinanceButton("Solicitar pago", busy, supplierId.isNotBlank() && paymentAmount.toDoubleOrNull() != null) {
+                    report("Solicitud de pago creada.") {
+                        api.requestSupplierPayment(supplierId, UUID.randomUUID().toString(),
+                            SupplierPaymentRequestDto(paymentAmount.toDouble(), "ARS", java.time.LocalDate.now().toString(), null))
+                    }
+                }
+                FinanceField("ID de pago", paymentId) { paymentId = it }
+                FinanceButton("Aprobar pago", busy, paymentId.isNotBlank()) { report("Pago aprobado.") { api.approveSupplierPayment(paymentId) } }
+                FinanceSelect("Cuenta tesorería", treasuryAccountId, treasuryAccounts.map { it.id to "${it.code} · ${it.name} · ${it.currency}" }) { treasuryAccountId = it }
+                FinanceField("Referencia bancaria", externalReference) { externalReference = it }
+                FinanceButton("Confirmar pago", busy, paymentId.isNotBlank() && treasuryAccountId.isNotBlank() && externalReference.isNotBlank()) {
+                    report("Pago confirmado en tesorería.") { api.confirmSupplierPayment(paymentId, ConfirmSupplierPaymentDto(treasuryAccountId, externalReference, UUID.randomUUID().toString())) }
+                }
+            }
+            FinanceArea.TREASURY -> {
+                Text("Transferencias y conciliaciones (solo administradores)", style = MaterialTheme.typography.titleMedium)
+                FinanceSelect("Cuenta origen", treasuryAccountId, treasuryAccounts.map { it.id to (it.code + " · " + it.name) }) { treasuryAccountId = it }
+                FinanceSelect("Cuenta destino", destinationAccountId, treasuryAccounts.filter { it.id != treasuryAccountId }.map { it.id to (it.code + " · " + it.name) }) { destinationAccountId = it }
+                FinanceField("Importe", transferAmount) { transferAmount = it }
+                FinanceButton("Consultar cuentas", busy, branchId.isNotBlank()) {
+                    report("Cuentas cargadas.") {
+                        treasuryAccountId = ""
+                        destinationAccountId = ""
+                        treasuryAccounts = api.treasuryAccounts(branchId)
+                        message = "Cuentas disponibles: ${treasuryAccounts.size}"
+                    }
+                }
+                FinanceButton("Transferir entre cuentas", busy, treasuryAccountId.isNotBlank() && destinationAccountId.isNotBlank() && transferAmount.toDoubleOrNull() != null) {
+                    report("Transferencia registrada.") { api.bankTransfer(BankTransferRequestDto(treasuryAccountId, destinationAccountId, transferAmount.toDouble(), "ARS", null, UUID.randomUUID().toString())) }
+                }
+                FinanceField("ID conciliación", reconId) { reconId = it }
+                FinanceButton("Consultar conciliación", busy, reconId.isNotBlank()) {
+                    report("Conciliación consultada.") {
+                        val result = api.reconciliation(reconId)
+                        reconciliationDetailId = result.lines.firstOrNull { it.movementId == null }?.id.orEmpty()
+                        treasuryMovementOptions = if (reconciliationDetailId.isNotBlank()) api.reconciliationCandidates(reconId, reconciliationDetailId) else emptyList()
+                        treasuryMovementId = ""
+                        message = "Estado: " + result.state + " · pendientes: " + result.unmatchedCount
+                    }
+                }
+                Text(if (reconciliationDetailId.isBlank()) "No quedan renglones pendientes." else "Renglón pendiente: $reconciliationDetailId", color = Color(0xFF718096))
+                FinanceSelect(
+                    "Movimiento interno compatible",
+                    treasuryMovementId,
+                    treasuryMovementOptions.map { it.id to "${it.date} · ${it.direction} · ${it.amount} · ${it.reference ?: it.type}" }
+                ) { treasuryMovementId = it }
+                if (treasuryMovementOptions.isEmpty() && reconciliationDetailId.isNotBlank()) {
+                    Text("No hay movimientos internos con coincidencia exacta para este renglón.", color = Color(0xFF718096))
+                }
+                FinanceButton("Emparejar renglón", busy, reconId.isNotBlank() && reconciliationDetailId.isNotBlank() && treasuryMovementId.isNotBlank()) {
+                    report("Renglón emparejado.") {
+                        val updated = api.matchReconciliationLine(reconId, reconciliationDetailId, MatchMovementDto(treasuryMovementId))
+                        reconciliationDetailId = updated.lines.firstOrNull { it.movementId == null }?.id.orEmpty()
+                        treasuryMovementOptions = if (reconciliationDetailId.isNotBlank()) api.reconciliationCandidates(reconId, reconciliationDetailId) else emptyList()
+                        treasuryMovementId = ""
+                        message = "Pendientes: " + updated.unmatchedCount
+                    }
+                }
+                FinanceButton("Cerrar conciliación", busy, reconId.isNotBlank()) {
+                    report("Validando conciliación antes del cierre.") {
+                        val current = api.reconciliation(reconId)
+                        require(current.unmatchedCount == 0) { "Hay " + current.unmatchedCount + " renglones sin conciliar. Resolvelos antes del cierre." }
+                        api.closeReconciliation(reconId)
+                    }
+                }
+            }
+        }
+        if (error != null) Text(error!!, color = Color(0xFFB42318), modifier = Modifier.padding(top = 12.dp))
+        if (message != null) Text(message!!, color = Color(0xFF168052), modifier = Modifier.padding(top = 12.dp))
+        if (busy) Text("Procesando operación…", color = Color(0xFF718096), modifier = Modifier.padding(top = 8.dp))
+        Text("Las operaciones financieras se validan en el servidor. No se simulan confirmaciones de proveedores externos.", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 22.dp))
+    }
+}
+
+@Composable
+private fun FinanceSelect(label: String, selected: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+    var expanded by remember(label) { mutableStateOf(false) }
+    var query by remember(label) { mutableStateOf("") }
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second.orEmpty()
+    val filtered = options.filter { (_, name) -> name.contains(query, ignoreCase = true) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(
+                value = if (expanded) query else selectedLabel,
+                onValueChange = { query = it; expanded = true },
+                label = { Text(label + if (options.isEmpty()) " · sin opciones disponibles" else "") },
+                placeholder = { Text("Buscar en el catálogo…") },
+                singleLine = true,
+                enabled = options.isNotEmpty(),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                onClick = { query = ""; expanded = !expanded },
+                enabled = options.isNotEmpty(),
+                modifier = Modifier.padding(top = 4.dp)
+            ) { Text(if (expanded) "Cerrar" else "Ver") }
+        }
+        Box(Modifier.fillMaxWidth()) {
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false; query = "" }) {
+                filtered.take(40).forEach { (id, name) ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = {
+                        onSelect(id)
+                        query = ""
+                        expanded = false
+                    })
+                }
+                if (filtered.isEmpty()) {
+                    DropdownMenuItem(text = { Text("Sin coincidencias") }, onClick = { expanded = false; query = "" }, enabled = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinanceField(label: String, value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(value, onValueChange, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+}
+
+@Composable
+private fun FinanceButton(label: String, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text(label) }
+}

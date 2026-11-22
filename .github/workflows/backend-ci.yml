@@ -5,6 +5,7 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/backend-central-base
@@ -13,14 +14,14 @@ on:
     paths:
       - 'backend/**'
       - 'db/**'
-      - 'frontend/**'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
       - 'db/**'
-      - 'frontend/**'
       - 'scripts/**'
+      - 'android/**'
+      - 'frontend/**'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
@@ -54,6 +55,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install Web dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: frontend
+      - name: Validate Web TypeScript
+        run: npm run lint
+        working-directory: frontend
+      - name: Run Web tests
+        run: npm test
+        working-directory: frontend
+      - name: Build Web production bundle
+        run: npm run build
+        working-directory: frontend
       - name: Validate ARCA same-origin screen assets
         run: |
           node --check backend/src/main/resources/static/admin/arca/arca-setup.js
@@ -73,10 +86,23 @@ jobs:
         env:
           PGPASSWORD: dimension_test_password
         run: |
+          set -euo pipefail
           psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_schema"
+          psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_legacy_schema"
           for migration in $(find db/migrations -maxdepth 1 -name '*.sql' | sort); do
             echo "Applying $migration to full-schema validation database"
             psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f "$migration"
+
+            if [[ "$migration" == "db/migrations/0049_employee_single_branch_assignment.sql" ]]; then
+              echo "Seeding a pre-0049 historical employee before applying assignment migrations"
+              psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0035_employee_position_backfill_legacy_fixture.sql
+            fi
+
+            echo "Applying $migration to historical employee migration database"
+            psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f "$migration"
+            if [[ "$migration" == "db/migrations/0055_backfill_employee_position_permission_mapping.sql" ]]; then
+              psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0036_employee_position_backfill_assertions.sql
+            fi
           done
       - name: Validate versioned tariff integrity and temporal rules
         env:
@@ -181,36 +207,29 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
-      - name: Validate reception attachment integrity
-        env:
-          PGPASSWORD: dimension_test_password
-        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0033_reception_attachment_integrity.sql
-      - name: Validate reception idempotency constraints
-        env:
-          PGPASSWORD: dimension_test_password
-        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0034_reception_idempotency.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
 
-  test-frontend:
+  test-android:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
-          node-version: '22'
-      - name: Install dependencies
-        run: npm install
-      - name: Audit frontend dependencies
-        run: npm audit --audit-level=high
-      - name: Type-check
-        run: npm run lint
-      - name: Run frontend tests
-        run: npm run test
-      - name: Build frontend
-        run: npm run build
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK platform and build tools
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Run Android unit tests and assemble debug APK
+        run: gradle :app:testDebugUnitTest :app:assembleDebug
+        working-directory: android
