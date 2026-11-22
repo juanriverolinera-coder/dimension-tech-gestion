@@ -43,6 +43,13 @@ public class InventoryController {
         return inventory.reservationsForOrder(auth.authenticate(bearer(authorization)), orderId);
     }
 
+    @GetMapping("/supplier-receipt-origins")
+    public java.util.List<InventoryService.SupplierReceiptOriginOption> supplierReceiptOrigins(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId) {
+        return inventory.supplierReceiptOrigins(auth.authenticate(bearer(authorization)), branchId);
+    }
+
     @PostMapping("/quarantine/supplier-stock")
     public InventoryService.QuarantineItem quarantineSupplierStock(
             @RequestHeader(value = "Authorization", required = false) String authorization,
