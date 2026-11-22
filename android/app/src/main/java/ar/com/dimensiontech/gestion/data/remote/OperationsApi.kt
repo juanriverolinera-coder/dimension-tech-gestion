@@ -114,6 +114,17 @@ data class InventoryAdjustmentDto(val productId: String, val warehouseId: String
 data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String?)
 data class InventoryReservationResultDto(val id: String, val productId: String, val warehouseId: String, val orderId: String, val interventionId: String?, val quantity: Double, val state: String, val idempotencyKey: String)
 data class InventoryReleaseDto(val reason: String)
+data class InventoryQuarantineItemDto(
+    val id: String, val productId: String, val sku: String, val productName: String,
+    val quantity: Double, val reason: String, val state: String, val createdAt: String,
+    val quarantineWarehouseId: String, val evaluationNotes: String?
+)
+data class InventoryQuarantineResolutionDto(val destinationWarehouseId: String, val reason: String)
+data class InventoryQuarantineReleaseResultDto(
+    val returnId: String, val productId: String, val quarantineWarehouseId: String,
+    val destinationWarehouseId: String, val quantity: Double, val resolution: String,
+    val resolvedAt: String
+)
 
 interface OperationsApi {
     @GET("api/v1/customers")
@@ -199,6 +210,12 @@ interface OperationsApi {
 
     @GET("api/v1/inventory/catalog")
     suspend fun inventoryCatalog(@Query("branchId") branchId: String): InventoryCatalogDto
+
+    @GET("api/v1/inventory/quarantine")
+    suspend fun inventoryQuarantine(@Query("branchId") branchId: String): List<InventoryQuarantineItemDto>
+
+    @POST("api/v1/inventory/quarantine/{returnId}/release")
+    suspend fun releaseQuarantine(@Path("returnId") returnId: String, @Body request: InventoryQuarantineResolutionDto): InventoryQuarantineReleaseResultDto
 
     @GET("api/v1/inventory/stock")
     suspend fun stock(@Query("productId") productId: String, @Query("warehouseId") warehouseId: String): StockDto
