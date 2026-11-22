@@ -14,6 +14,24 @@ type CashCatalog = {
   paymentMethods: { id: string; code: string; name: string; provider: string | null; requiresConfirmation: boolean; affectsPhysicalCash: boolean }[];
   openSessions: { id: string; boxId: string; posId: string; boxCode: string; posCode: string; currency: string }[];
 };
+
+type PaymentCountInput = { paymentMethodId: string; amount: number };
+function parsePaymentCounts(raw: string): PaymentCountInput[] | null {
+  if (!raw.trim()) return null;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); }
+  catch { throw new Error("El recuento por medios de pago no contiene JSON válido."); }
+  if (!Array.isArray(parsed) || !parsed.every((item) => {
+    if (typeof item !== "object" || item === null) return false;
+    const row = item as Record<string, unknown>;
+    return typeof row.paymentMethodId === "string" && row.paymentMethodId.trim().length > 0
+      && typeof row.amount === "number" && Number.isFinite(row.amount) && row.amount >= 0;
+  })) {
+    throw new Error("El recuento debe ser una lista de medios de pago con UUID e importes numéricos no negativos.");
+  }
+  return parsed as PaymentCountInput[];
+}
+
 const money = (value: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(value);
 
 export function SalesCashPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -136,8 +154,13 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   async function closeCash(event: FormEvent) {
     event.preventDefault();
     if (!session) return;
+    let paymentCounts: PaymentCountInput[] | null;
+    try { paymentCounts = parsePaymentCounts(paymentCountsJson); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Revisá el recuento por medios de pago."); return; }
     const result = await run(() => apiRequest<CashSession>(`/cash/sessions/${session.id}/close`, { method: "POST", body: JSON.stringify({
-      countedCash: Number(countedCash), differenceReason: differenceReason || null
+      countedCash: paymentCounts?.length ? null : Number(countedCash),
+      differenceReason: differenceReason || null,
+      paymentCounts: paymentCounts?.length ? paymentCounts : null
     }) }), "Cierre de caja realizado.");
     if (result) setSession(result);
   }
