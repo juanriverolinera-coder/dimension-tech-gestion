@@ -577,6 +577,40 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void supplierStockQuarantineRequiresProductWarehouseReceiptAndReason() throws Exception {
+        UUID productId = UUID.fromString("90000000-0000-4000-8000-000000000041");
+        UUID warehouseId = UUID.fromString("90000000-0000-4000-8000-000000000042");
+        UUID receiptDetailId = UUID.fromString("90000000-0000-4000-8000-000000000043");
+        mvc.perform(post("/api/v1/inventory/quarantine/supplier-stock")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"productId":"90000000-0000-4000-8000-000000000041",
+                         "warehouseId":"90000000-0000-4000-8000-000000000042",
+                         "receiptDetailId":"90000000-0000-4000-8000-000000000043",
+                         "quantity":1.0000,"reason":"Falla detectada luego de la recepción",
+                         "idempotencyKey":"supplier-quarantine-contract-1"}
+                        """))
+                .andExpect(status().isOk());
+        verify(inventory).quarantineSupplierStock(eq(actor), any());
+    }
+
+    @Test
+    void supplierStockQuarantineRejectsMissingReceiptOrigin() throws Exception {
+        mvc.perform(post("/api/v1/inventory/quarantine/supplier-stock")
+                .header("Authorization", "Bearer api-test-token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"productId":"90000000-0000-4000-8000-000000000041",
+                         "warehouseId":"90000000-0000-4000-8000-000000000042",
+                         "quantity":1.0000,"reason":"Falla detectada luego de la recepción",
+                         "idempotencyKey":"supplier-quarantine-contract-2"}
+                        """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(inventory);
+    }
+
+    @Test
     void inventoryQuarantineListIsScopedToTheRequestedBranch() throws Exception {
         UUID branchId = UUID.fromString("90000000-0000-4000-8000-000000000030");
         when(inventory.quarantine(eq(actor), eq(branchId))).thenReturn(java.util.List.of());
