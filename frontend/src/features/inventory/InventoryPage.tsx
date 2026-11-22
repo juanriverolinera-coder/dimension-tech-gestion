@@ -66,6 +66,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
           <p className="muted">Motivo: {item.reason}</p>
           <p className="muted">Recibido: {new Date(item.createdAt).toLocaleString("es-AR")}</p>
           {item.evaluationNotes && <p className="muted">Evaluación: {item.evaluationNotes}</p>}
+          {permissions.includes("*") ? <>
           <div className="form-grid">
             <div><label htmlFor={`quarantine-destination-${item.id}`}>Depósito vendible de destino</label>
               <select id={`quarantine-destination-${item.id}`} value={quarantineDestinationId} onChange={(e) => setQuarantineDestinationId(e.target.value)}>
@@ -84,6 +85,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
             await client.invalidateQueries({ queryKey: ["stock"] });
             await client.invalidateQueries({ queryKey: ["inventory-catalog", activeBranch] });
           }, "Producto liberado y transferido al depósito vendible.")}>Autorizar liberación</button>
+          </> : <p className="muted">La liberación está reservada a Administración.</p>}
         </div>
       </div>)}
       <p className="muted">Los productos en cuarentena permanecen bloqueados y no se ofrecen para venta ni para reservas. La liberación requiere autorización administrativa.</p>
