@@ -612,6 +612,46 @@ public class SupplierService {
     }
 
     @Transactional(readOnly = true)
+    public List<SupplierQuarantineCandidate> supplierQuarantineCandidates(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        AuthService.WorkContext context = auth.workContext(actor);
+        List<SupplierQuarantineCandidate> candidates = jdbc.query("""
+                SELECT d.id, rd.recepcion_id, r.numero_recepcion, oc.sucursal_id,
+                       d.producto_id, p.sku, p.nombre, d.cantidad, d.estado,
+                       d.observaciones_evaluacion
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                  JOIN dimension_tech.compras_recepciones_detalles rd
+                    ON rd.id = d.recepcion_compra_detalle_id
+                  JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.productos p ON p.id = d.producto_id
+                 WHERE oc.proveedor_id = ? AND d.tipo_devolucion = 'proveedor'
+                   AND upper(q.tipo) = 'CUARENTENA' AND d.estado = 'evaluacion'
+                   AND NOT EXISTS (
+                       SELECT 1
+                         FROM dimension_tech.proveedor_devoluciones_detalles dd
+                         JOIN dimension_tech.proveedor_devoluciones pr
+                           ON pr.id = dd.proveedor_devolucion_id
+                        WHERE dd.inventario_devolucion_id = d.id AND pr.estado <> 'CANCELADA'
+                   )
+                 ORDER BY r.recibida_en, p.nombre, d.id
+                """, (rs, row) -> new SupplierQuarantineCandidate(
+                rs.getObject("id", UUID.class), rs.getObject("recepcion_id", UUID.class),
+                rs.getString("numero_recepcion"), rs.getObject("sucursal_id", UUID.class),
+                rs.getObject("producto_id", UUID.class), rs.getString("sku"), rs.getString("nombre"),
+                rs.getBigDecimal("cantidad"), rs.getString("estado"),
+                rs.getString("observaciones_evaluacion")), supplierId);
+        return candidates.stream()
+                .filter(item -> context.isAdministrator() || item.branchId().equals(context.branchId()))
+                .filter(item -> {
+                    List<String> effective = auth.effectivePermissions(actor, item.branchId());
+                    return effective.contains("*") || effective.contains("compras.ver");
+                }).toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<SupplierReturn> supplierReturns(SessionUser actor, UUID supplierId) {
         auth.requirePermission(actor, "compras.ver", null);
         ensureSupplier(supplierId);
@@ -994,6 +1034,9 @@ public class SupplierService {
                                      BigDecimal quantity, String reason, String sku, String productName) {}
     public record CreateQuarantineSupplierReturn(UUID receiptId, String reason, String idempotencyKey,
                                                   List<UUID> inventoryReturnIds) {}
+    public record SupplierQuarantineCandidate(UUID inventoryReturnId, UUID receiptId,
+            String receiptNumber, UUID branchId, UUID productId, String sku, String productName,
+            BigDecimal quantity, String state, String evaluationNotes) {}
     private record SupplierQuarantineLine(UUID id, UUID receiptDetailId, BigDecimal quantity,
                                           String state, UUID receiptId, UUID supplierId, UUID branchId) {}
     public record SupplierReturn(UUID id, UUID supplierId, UUID purchaseOrderId, UUID receiptId,
