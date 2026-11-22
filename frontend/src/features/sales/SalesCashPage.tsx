@@ -39,7 +39,8 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   const canViewCash = permissions.includes("caja.ver");
   const [section, setSection] = useState<"sales" | "cash">(canViewSales ? "sales" : "cash");
   const branchQuery = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
-  const branchId = branchQuery.data?.[0]?.id ?? "";
+  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const branchId = selectedBranchId || branchQuery.data?.[0]?.id || "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) && canViewSales });
   const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => listCustomers(""), enabled: canViewSales });
   const cashCatalog = useQuery({ queryKey: ["cash-catalog", branchId], queryFn: () => apiRequest<CashCatalog>(`/cash/catalog?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) && permissions.includes("caja.ver") });
@@ -166,7 +167,9 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
   }
 
   return <section className="workspace-page">
-    <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · MOSTRADOR</p><h1>Ventas y caja</h1><p className="muted">Ventas, cobros, devoluciones, cambios, movimientos y cierres con validación central.</p></div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
+    <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · MOSTRADOR</p><h1>Ventas y caja</h1><p className="muted">Ventas, cobros, devoluciones, cambios, movimientos y cierres con validación central.</p>
+      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setWarehouseId(""); setProductId(""); setCashSessionId(""); setPaymentMethodId(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCountsJson(""); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
+    </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     <div className="module-tabs">{canViewSales && <button className={section === "sales" ? "tab active" : "tab"} onClick={() => setSection("sales")}>Ventas, cobros y cambios</button>}{canViewCash && <button className={section === "cash" ? "tab active" : "tab"} onClick={() => setSection("cash")}>Caja y cierres</button>}</div>
     {section === "sales" && <>
       {permissions.includes("ventas.crear") && <div className="data-panel"><h2>Nueva venta</h2><p className="muted">La venta se confirma en una única operación transaccional. Cada intento usa una clave de idempotencia nueva.</p>
