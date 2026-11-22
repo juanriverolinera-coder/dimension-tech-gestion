@@ -325,6 +325,94 @@ public class SupplierService {
         return supplierCreditNoteInternal(creditNoteId);
     }
 
+    @Transactional
+    public SupplierCreditNote reverseSupplierCreditNote(SessionUser actor, UUID creditNoteId, String idempotencyKey) {
+        auth.requirePermission(actor, "compras.aprobar", null);
+        auth.requireAdministrator(actor);
+        if (blank(idempotencyKey) || idempotencyKey.trim().length() > 128)
+            throw bad("Clave de idempotencia obligatoria");
+        String key = idempotencyKey.trim();
+        lockKey(key);
+        UUID supplierReturnId = jdbc.query("""
+                SELECT proveedor_devolucion_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        jdbc.queryForObject("SELECT id FROM dimension_tech.proveedor_devoluciones WHERE id = ? FOR UPDATE",
+                UUID.class, supplierReturnId);
+        UUID invoiceId = jdbc.query("""
+                SELECT proveedor_factura_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        InvoiceScope invoice = loadInvoiceForUpdate(invoiceId);
+        SupplierCreditNoteScope note = jdbc.query("""
+                SELECT n.proveedor_id, n.proveedor_devolucion_id, n.proveedor_factura_id,
+                       n.fecha_emision, n.moneda, n.importe_total, n.estado,
+                       f.total, f.estado_validacion
+                  FROM dimension_tech.proveedor_notas_credito n
+                  JOIN dimension_tech.proveedor_facturas f ON f.id = n.proveedor_factura_id
+                 WHERE n.id = ? FOR UPDATE OF n
+                """, (rs,n) -> new SupplierCreditNoteScope(rs.getObject("proveedor_id", UUID.class),
+                rs.getObject("proveedor_devolucion_id", UUID.class),
+                rs.getObject("proveedor_factura_id", UUID.class), rs.getDate("fecha_emision").toLocalDate(),
+                rs.getString("moneda").trim(), rs.getBigDecimal("importe_total"), rs.getString("estado"),
+                rs.getBigDecimal("total"), rs.getString("estado_validacion")), creditNoteId)
+                .stream().findFirst().orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        List<CreditNoteReversal> replay = jdbc.query("""
+                SELECT id, reversa_idempotencia FROM dimension_tech.proveedor_notas_credito
+                 WHERE id = ? AND estado = 'REVERSADA'
+                """, (rs,n) -> new CreditNoteReversal(rs.getObject(1, UUID.class), rs.getString(2)), creditNoteId);
+        if (!replay.isEmpty()) {
+            if (!key.equals(replay.get(0).idempotencyKey()))
+                throw conflict("La nota ya fue reversada con otra operación");
+            return supplierCreditNoteInternal(creditNoteId);
+        }
+        if (!"VALIDADA".equals(note.state()))
+            throw conflict("Solo se puede reversar una nota de crédito validada");
+        List<CreditNoteReversal> keyReplay = jdbc.query("""
+                SELECT id, reversa_idempotencia FROM dimension_tech.proveedor_notas_credito
+                 WHERE reversa_idempotencia = ?
+                """, (rs,n) -> new CreditNoteReversal(rs.getObject(1, UUID.class), rs.getString(2)), key);
+        if (!keyReplay.isEmpty())
+            throw conflict("La clave idempotente ya fue utilizada para otra nota de crédito");
+        BigDecimal paid = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                         ELSE -original.importe_aplicado END), 0)
+                  FROM dimension_tech.proveedor_pagos_aplicaciones a
+                  LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones original
+                    ON original.id = a.reversa_de_id
+                 WHERE a.proveedor_factura_id = ?
+                """, BigDecimal.class, invoiceId);
+        BigDecimal otherCredits = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(importe_total), 0)
+                  FROM dimension_tech.proveedor_notas_credito
+                 WHERE proveedor_factura_id = ? AND estado = 'VALIDADA' AND id <> ?
+                """, BigDecimal.class, invoiceId, creditNoteId);
+        if (paid.add(otherCredits).compareTo(invoice.total()) > 0)
+            throw conflict("No se puede reversar: existen pagos o créditos posteriores que exceden el saldo recuperable");
+        UUID originalCreditDocumentId = jdbc.query("""
+                SELECT documento_cc_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> conflict("La nota no tiene documento contable original"));
+        UUID reversalDocumentId = UUID.randomUUID();
+        String reversalNumber = "RNC-" + creditNoteId.toString().replace("-", "").substring(0, 28);
+        jdbc.update("""
+                INSERT INTO dimension_tech.documentos_cuenta_corriente
+                    (id, tipo, proveedor_id, numero_documento, creado_por,
+                     documento_relacionado_id, fecha_emision, importe_original,
+                     moneda, estado, creado_en)
+                VALUES (?, 'debito_proveedor', ?, ?, ?, ?, CURRENT_DATE, ?, ?, 'PENDIENTE', now())
+                """, reversalDocumentId, note.supplierId(), reversalNumber, actor.userId(),
+                originalCreditDocumentId, note.amount(), note.currency());
+        jdbc.update("""
+                UPDATE dimension_tech.proveedor_notas_credito
+                   SET estado = 'REVERSADA', reversa_documento_cc_id = ?,
+                       reversada_por = ?, reversada_en = now(), reversa_idempotencia = ?
+                 WHERE id = ? AND estado = 'VALIDADA'
+                """, reversalDocumentId, actor.userId(), key, creditNoteId);
+        audit(actor, "NOTA_CREDITO_PROVEEDOR_REVERSADA", "proveedor_notas_credito", creditNoteId);
+        return supplierCreditNoteInternal(creditNoteId);
+    }
+
     @Transactional(readOnly = true)
     public List<SupplierCreditNote> supplierCreditNotes(SessionUser actor, UUID supplierId) {
         auth.requirePermission(actor, "compras.ver", null);
@@ -1092,7 +1180,7 @@ public class SupplierService {
         return jdbc.query("""
                 SELECT id, proveedor_id, proveedor_devolucion_id, proveedor_factura_id,
                        tipo_comprobante, punto_venta, numero_comprobante, fecha_emision,
-                       moneda, importe_total, estado, documento_cc_id, payload_hash
+                       moneda, importe_total, estado, documento_cc_id, reversa_documento_cc_id, payload_hash
                   FROM dimension_tech.proveedor_notas_credito WHERE id = ?
                 """, (rs,n) -> new SupplierCreditNote(rs.getObject("id", UUID.class),
                 rs.getObject("proveedor_id", UUID.class), rs.getObject("proveedor_devolucion_id", UUID.class),
@@ -1100,7 +1188,8 @@ public class SupplierService {
                 optionalInt(rs, "punto_venta"), rs.getString("numero_comprobante"),
                 rs.getDate("fecha_emision").toLocalDate(), rs.getString("moneda").trim(),
                 rs.getBigDecimal("importe_total"), rs.getString("estado"),
-                rs.getObject("documento_cc_id", UUID.class), rs.getString("payload_hash")), id)
+                rs.getObject("documento_cc_id", UUID.class), rs.getObject("reversa_documento_cc_id", UUID.class),
+                rs.getString("payload_hash")), id)
                 .stream().findFirst().orElseThrow(() -> notFound("Nota de crédito no encontrada"));
     }
 
@@ -1221,11 +1310,12 @@ public class SupplierService {
             String number, String currency, BigDecimal amount, UUID fileId, String idempotencyKey) {}
     public record SupplierCreditNote(UUID id, UUID supplierId, UUID supplierReturnId, UUID invoiceId,
             String type, Integer pointOfSale, String number, LocalDate issueDate, String currency,
-            BigDecimal amount, String state, UUID accountDocumentId, String payloadHash) {}
+            BigDecimal amount, String state, UUID accountDocumentId, UUID reversalDocumentId, String payloadHash) {}
     private record SupplierReturnCreditScope(UUID supplierId, String state, UUID branchId) {}
     private record SupplierCreditNoteScope(UUID supplierId, UUID supplierReturnId, UUID invoiceId,
             LocalDate issueDate, String currency, BigDecimal amount, String state,
             BigDecimal invoiceTotal, String invoiceValidationState) {}
+    private record CreditNoteReversal(UUID id, String idempotencyKey) {}
     public record CreatePayment(BigDecimal amount, String currency, LocalDate scheduledDate, String notes, String idempotencyKey) {}
     public record ConfirmPayment(UUID treasuryAccountId, String externalReference, String idempotencyKey) {}
     public record ReturnableReceiptLine(UUID receiptId, String receiptNumber, Instant receivedAt,
