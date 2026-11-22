@@ -57,10 +57,11 @@ public class AdministrationController {
         return jdbc.query("""
                 SELECT b.id, b.codigo, b.nombre, b.direccion_linea, b.localidad,
                        b.provincia, b.estado,
-                       count(DISTINCT a.usuario_id) FILTER (WHERE a.revocado_en IS NULL) AS empleados,
+                       count(DISTINCT la.empleado_id) AS empleados,
                        count(DISTINCT d.id) FILTER (WHERE d.revocado_en IS NULL) AS dispositivos
                   FROM dimension_tech.sucursales b
-                  LEFT JOIN dimension_tech.usuario_sucursal_asignaciones a ON a.sucursal_id = b.id
+                  LEFT JOIN dimension_tech.asignaciones_laborales la
+                    ON la.sucursal_id = b.id AND la.vigente_hasta IS NULL
                   LEFT JOIN dimension_tech.dispositivos_terminales d ON d.sucursal_id = b.id
                  GROUP BY b.id
                  ORDER BY b.nombre
