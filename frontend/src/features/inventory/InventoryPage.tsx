@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, releaseQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -19,6 +19,8 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [reservationId, setReservationId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [quarantineDestinationId, setQuarantineDestinationId] = useState("");
+  const [quarantineReason, setQuarantineReason] = useState("");
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
@@ -64,6 +66,24 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
           <p className="muted">Motivo: {item.reason}</p>
           <p className="muted">Recibido: {new Date(item.createdAt).toLocaleString("es-AR")}</p>
           {item.evaluationNotes && <p className="muted">Evaluación: {item.evaluationNotes}</p>}
+          <div className="form-grid">
+            <div><label htmlFor={`quarantine-destination-${item.id}`}>Depósito vendible de destino</label>
+              <select id={`quarantine-destination-${item.id}`} value={quarantineDestinationId} onChange={(e) => setQuarantineDestinationId(e.target.value)}>
+                <option value="">Seleccionar depósito</option>
+                {catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}
+              </select>
+            </div>
+            <div><label htmlFor={`quarantine-reason-${item.id}`}>Evaluación y motivo de liberación</label>
+              <input id={`quarantine-reason-${item.id}`} value={quarantineReason} onChange={(e) => setQuarantineReason(e.target.value)} placeholder="Ej.: reparación comprobada y control de funcionamiento"/>
+            </div>
+          </div>
+          <button type="button" disabled={!quarantineDestinationId || !quarantineReason.trim()} onClick={() => void run(async () => {
+            await releaseQuarantine(item.id, quarantineDestinationId, quarantineReason.trim());
+            setQuarantineReason("");
+            await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
+            await client.invalidateQueries({ queryKey: ["stock"] });
+            await client.invalidateQueries({ queryKey: ["inventory-catalog", activeBranch] });
+          }, "Producto liberado y transferido al depósito vendible.")}>Autorizar liberación</button>
         </div>
       </div>)}
       <p className="muted">Los productos en cuarentena permanecen bloqueados y no se ofrecen para venta ni para reservas. La liberación requiere autorización administrativa.</p>
