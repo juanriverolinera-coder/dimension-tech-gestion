@@ -189,7 +189,7 @@ public class SupplierController {
         @NotEmpty List<@Valid SupplierReturnLineRequest> lines) {}
     public record CreateQuarantineSupplierReturnRequest(@NotNull UUID receiptId,
             @NotBlank @Size(max=1000) String reason, @NotBlank @Size(max=128) String idempotencyKey,
-            @NotEmpty List<@NotNull UUID> inventoryReturnIds) {}
+            @NotEmpty @Size(max=100) List<@NotNull UUID> inventoryReturnIds) {}
     public record SupplierReturnDispatchRequest(@NotBlank @Size(max=100) String dispatchNote) {}
     public record SupplierReturnConfirmRequest(@NotBlank @Size(max=100) String supplierReference) {}
     public record CreatePaymentRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
