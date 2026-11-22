@@ -126,7 +126,8 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           firstName: employeeForm.firstName, lastName: employeeForm.lastName,
           documentNumber: employeeForm.documentNumber, employeeCode: employeeForm.employeeCode,
           email: employeeForm.email, phone: employeeForm.phone,
-          hireDate: employeeForm.hireDate || null
+          hireDate: employeeForm.hireDate || null,
+          branchId: employeeForm.branchId, positionId: employeeForm.positionId
         })
       });
     } catch (reason) {
@@ -276,7 +277,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
         </tbody></table></div></div>
       </>}
       {tab === "employees" && <>
-        <div className="data-panel"><h2>Alta de empleado y acceso</h2><p className="field-hint">El sistema crea el legajo y provisiona una cuenta con una única sucursal y un único puesto laboral. La clave temporal se muestra una sola vez.</p>
+        <div className="data-panel"><h2>Alta de empleado y acceso</h2><p className="field-hint">El legajo se crea junto con su única sucursal y puesto laboral. Después se provisiona la cuenta; la clave temporal se muestra una sola vez.</p>
           <form className="customer-form" onSubmit={createEmployee}><div className="form-grid">
             <label>Nombre<input required value={employeeForm.firstName} onChange={(e) => setEmployeeForm({ ...employeeForm, firstName: e.target.value })} /></label>
             <label>Apellido<input required value={employeeForm.lastName} onChange={(e) => setEmployeeForm({ ...employeeForm, lastName: e.target.value })} /></label>
