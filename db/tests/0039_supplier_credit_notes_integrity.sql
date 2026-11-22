@@ -34,6 +34,20 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Falta unicidad del comprobante por proveedor';
     END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'uq_proveedor_devolucion_id_proveedor'
+           AND conrelid = 'dimension_tech.proveedor_devoluciones'::regclass
+    ) THEN
+        RAISE EXCEPTION 'Falta clave compuesta de devolución/proveedor';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'uq_proveedor_factura_id_proveedor'
+           AND conrelid = 'dimension_tech.proveedor_facturas'::regclass
+    ) THEN
+        RAISE EXCEPTION 'Falta clave compuesta de factura/proveedor';
+    END IF;
 END $$;
 
 ROLLBACK;
