@@ -375,7 +375,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 val selectedSupplierReturn = supplierReturns.firstOrNull { it.id == supplierReturnId }
                 if (selectedSupplierReturn != null) {
                     Text("${selectedSupplierReturn.number} · ${selectedSupplierReturn.state}", style = MaterialTheme.typography.bodyMedium)
-                    if (selectedSupplierReturn.state == "PREPARADA" && ("compras.aprobar" in permissions || "*" in permissions)) {
+                    if (selectedSupplierReturn.state == "PREPARADA" && "*" in permissions) {
                         FinanceField("Remito de salida / transporte", supplierReturnDispatchNote) { supplierReturnDispatchNote = it }
                         FinanceButton("Registrar despacho", busy, supplierReturnDispatchNote.isNotBlank()) {
                             report("Despacho registrado. Las unidades de cuarentena fueron descontadas al salir hacia el proveedor.") {
@@ -385,7 +385,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                             }
                         }
                     }
-                    if (selectedSupplierReturn.state == "ENVIADA" && ("compras.aprobar" in permissions || "*" in permissions)) {
+                    if (selectedSupplierReturn.state == "ENVIADA" && "*" in permissions) {
                         FinanceField("Constancia de recepción del proveedor", supplierReturnReference) { supplierReturnReference = it }
                         FinanceButton("Confirmar recepción del proveedor", busy, supplierReturnReference.isNotBlank()) {
                             report("Devolución confirmada por el proveedor.") {
