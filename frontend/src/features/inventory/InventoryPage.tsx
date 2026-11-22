@@ -147,7 +147,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
               await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
               await client.invalidateQueries({ queryKey: ["stock"] });
             }, "Baja definitiva registrada y stock descontado.")}>Autorizar baja definitiva</button>
-          </>
+          </>}
           </> : <p className="muted">La liberación está reservada a Administración.</p>}
         </div>
       </div>)}
