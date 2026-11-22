@@ -352,9 +352,11 @@ public class InventoryService {
         lockIdempotencyKey("supplier-quarantine-" + key);
         List<SupplierQuarantineReplay> replay = jdbc.query("""
                 SELECT d.id, d.producto_id, d.cantidad, d.motivo,
-                       d.recepcion_compra_detalle_id, m.deposito_id
+                       d.recepcion_compra_detalle_id, outbound.deposito_id
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.inventario_movimientos m ON m.id = d.movimiento_stock_id
+                  JOIN dimension_tech.inventario_movimientos outbound
+                    ON outbound.id = m.movimiento_relacionado_id
                  WHERE m.idempotencia = ?
                 """, (rs, row) -> new SupplierQuarantineReplay(
                 rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
