@@ -421,7 +421,7 @@ public class SupplierService {
                 rs.getString("estado")), command.receiptId()).stream().findFirst()
                 .orElseThrow(() -> notFound("Recepción de compra no encontrada"));
         if (!supplierId.equals(scope.supplierId())) throw conflict("La recepción pertenece a otro proveedor");
-        if (!"CONFIRMADA".equalsIgnoreCase(scope.receiptState())) {
+        if (!"CONFIRMADA".equalsIgnoreCase(scope.state())) {
             throw conflict("Solo se pueden devolver unidades de una recepción confirmada");
         }
         auth.requirePermission(actor, "compras.recibir", scope.branchId());
