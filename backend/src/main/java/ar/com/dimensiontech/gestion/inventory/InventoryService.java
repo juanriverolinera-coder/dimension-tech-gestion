@@ -459,15 +459,13 @@ public class InventoryService {
                 INSERT INTO dimension_tech.inventario_movimientos
                     (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
                      referencia, movimiento_relacionado_id, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'transferencia_salida', ?, 'salida', ?, ?, ?, ?, ?)
-                """, outboundId, item.productId(), item.quarantineWarehouseId(), item.quantity(),
-                returnId.toString(), inboundId, actor.userId(), Timestamp.from(now), key + "-out");
-        jdbc.update("""
-                INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
-                     referencia, movimiento_relacionado_id, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'transferencia_entrada', ?, 'entrada', ?, ?, ?, ?, ?)
-                """, inboundId, item.productId(), command.destinationWarehouseId(), item.quantity(),
+                VALUES
+                    (?, ?, ?, 'transferencia_salida', ?, 'salida', ?, ?, ?, ?, ?),
+                    (?, ?, ?, 'transferencia_entrada', ?, 'entrada', ?, ?, ?, ?, ?)
+                """,
+                outboundId, item.productId(), item.quarantineWarehouseId(), item.quantity(),
+                returnId.toString(), inboundId, actor.userId(), Timestamp.from(now), key + "-out",
+                inboundId, item.productId(), command.destinationWarehouseId(), item.quantity(),
                 returnId.toString(), outboundId, actor.userId(), Timestamp.from(now), key + "-in");
         int updated = jdbc.update("""
                 UPDATE dimension_tech.inventario_devoluciones
