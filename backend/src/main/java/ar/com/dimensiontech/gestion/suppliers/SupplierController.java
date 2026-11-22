@@ -77,6 +77,13 @@ public class SupplierController {
         return suppliers.returnableReceiptLines(auth.authenticate(bearer(authorization)), supplierId);
     }
 
+    @GetMapping("/{supplierId}/quarantine-candidates")
+    public List<SupplierService.SupplierQuarantineCandidate> supplierQuarantineCandidates(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId) {
+        return suppliers.supplierQuarantineCandidates(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
     @GetMapping("/{supplierId}/returns")
     public List<SupplierService.SupplierReturn> supplierReturns(
             @RequestHeader(value="Authorization", required=false) String authorization,
