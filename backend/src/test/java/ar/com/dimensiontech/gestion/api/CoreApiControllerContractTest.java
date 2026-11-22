@@ -577,6 +577,17 @@ class CoreApiControllerContractTest {
     }
 
     @Test
+    void supplierReceiptOriginLookupIsScopedToTheRequestedBranch() throws Exception {
+        UUID branchId = UUID.fromString("90000000-0000-4000-8000-000000000044");
+        when(inventory.supplierReceiptOrigins(eq(actor), eq(branchId))).thenReturn(List.of());
+        mvc.perform(get("/api/v1/inventory/supplier-receipt-origins")
+                .header("Authorization", "Bearer api-test-token")
+                .param("branchId", branchId.toString()))
+                .andExpect(status().isOk());
+        verify(inventory).supplierReceiptOrigins(eq(actor), eq(branchId));
+    }
+
+    @Test
     void supplierStockQuarantineRequiresProductWarehouseReceiptAndReason() throws Exception {
         UUID productId = UUID.fromString("90000000-0000-4000-8000-000000000041");
         UUID warehouseId = UUID.fromString("90000000-0000-4000-8000-000000000042");
