@@ -336,6 +336,44 @@ public class SupplierService {
         return paymentInternal(paymentId);
     }
 
+    @Transactional(readOnly = true)
+    public List<ReturnableReceiptLine> returnableReceiptLines(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        List<ReturnableReceiptLine> candidates = jdbc.query("""
+                SELECT r.id AS receipt_id, r.numero_recepcion, r.recibida_en,
+                       oc.id AS purchase_order_id, oc.sucursal_id,
+                       rd.id AS receipt_detail_id, p.sku, p.nombre,
+                       rd.cantidad_rechazada,
+                       COALESCE((SELECT sum(dd.cantidad)
+                                   FROM dimension_tech.proveedor_devoluciones_detalles dd
+                                   JOIN dimension_tech.proveedor_devoluciones d
+                                     ON d.id = dd.proveedor_devolucion_id
+                                  WHERE dd.recepcion_detalle_id = rd.id
+                                    AND d.estado <> 'CANCELADA'), 0) AS returned_quantity
+                  FROM dimension_tech.compras_recepciones r
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.compras_recepciones_detalles rd ON rd.recepcion_id = r.id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                  JOIN dimension_tech.productos p ON p.id = od.producto_id
+                 WHERE oc.proveedor_id = ? AND upper(r.estado) = 'CONFIRMADA'
+                   AND rd.cantidad_rechazada > 0
+                 ORDER BY r.recibida_en DESC, r.numero_recepcion, p.nombre
+                """, (rs, row) -> {
+                    BigDecimal rejected = rs.getBigDecimal("cantidad_rechazada");
+                    BigDecimal returned = rs.getBigDecimal("returned_quantity");
+                    return new ReturnableReceiptLine(rs.getObject("receipt_id", UUID.class),
+                            rs.getString("numero_recepcion"), rs.getTimestamp("recibida_en").toInstant(),
+                            rs.getObject("purchase_order_id", UUID.class), rs.getObject("sucursal_id", UUID.class),
+                            rs.getObject("receipt_detail_id", UUID.class), rs.getString("sku"),
+                            rs.getString("nombre"), rejected, returned, rejected.subtract(returned));
+                }, supplierId);
+        return candidates.stream().filter(line ->
+                auth.effectivePermissions(actor, line.branchId()).contains("*")
+                        || auth.effectivePermissions(actor, line.branchId()).contains("compras.recibir"))
+                .filter(line -> line.remainingQuantity().signum() > 0).toList();
+    }
+
     @Transactional
     public SupplierReturn createSupplierReturn(SessionUser actor, UUID supplierId, CreateSupplierReturn command) {
         if (command == null || command.receiptId() == null || blank(command.reason())
@@ -824,6 +862,10 @@ public class SupplierService {
                                  BigDecimal paid, BigDecimal balance) {}
     public record CreatePayment(BigDecimal amount, String currency, LocalDate scheduledDate, String notes, String idempotencyKey) {}
     public record ConfirmPayment(UUID treasuryAccountId, String externalReference, String idempotencyKey) {}
+    public record ReturnableReceiptLine(UUID receiptId, String receiptNumber, Instant receivedAt,
+                                         UUID purchaseOrderId, UUID branchId, UUID receiptDetailId,
+                                         String sku, String productName, BigDecimal rejectedQuantity,
+                                         BigDecimal returnedQuantity, BigDecimal remainingQuantity) {}
     public record SupplierReturnLineInput(UUID receiptDetailId, BigDecimal quantity, String reason) {}
     public record CreateSupplierReturn(UUID receiptId, String reason, String idempotencyKey,
                                         List<SupplierReturnLineInput> lines) {}
