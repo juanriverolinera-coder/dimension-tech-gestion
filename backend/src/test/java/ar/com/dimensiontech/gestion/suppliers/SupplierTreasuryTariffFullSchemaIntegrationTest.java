@@ -182,6 +182,116 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     """, String.class, invoice.id());
             assertEquals("PENDIENTE", payableState);
 
+            // Minimal synthetic, supplier-confirmed return header: the credit-note
+            // lifecycle under test depends on a confirmed return, not on inventory movement.
+            UUID supplierReturnId = UUID.randomUUID();
+            UUID purchaseOrderId = UUID.randomUUID();
+            UUID receiptId = UUID.randomUUID();
+            UUID supplierDepositId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.depositos
+                        (id, sucursal_id, codigo, nombre, tipo, permite_venta, activo)
+                    VALUES (?, ?, ?, 'Depósito CI proveedor', 'general', false, true)
+                    """, supplierDepositId, f.branchId(), "RET-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ordenes_compra
+                        (id, numero_orden_compra, proveedor_id, sucursal_id, estado, moneda,
+                         subtotal, impuestos, envio, total, fecha_emision, aprobada_por, aprobada_en)
+                    VALUES (?, ?, ?, ?, 'APROBADA', 'ARS', 100.00, 0.00, 0.00, 100.00, now(), ?, now())
+                    """, purchaseOrderId, "OC-CI-" + f.tag(), supplier.id(), f.branchId(), f.userId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.compras_recepciones
+                        (id, orden_compra_id, numero_recepcion, deposito_id, recibido_por,
+                         estado, recibida_en, confirmada_en)
+                    VALUES (?, ?, ?, ?, ?, 'CONFIRMADA', now(), now())
+                    """, receiptId, purchaseOrderId, "REC-CI-" + f.tag(), supplierDepositId, f.userId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.proveedor_devoluciones
+                        (id, proveedor_id, orden_compra_id, recepcion_id, numero_devolucion,
+                         estado, motivo, remito_salida, idempotencia, payload_hash,
+                         creado_por, creado_en, enviado_por, enviado_en,
+                         confirmado_por, confirmado_en)
+                    VALUES (?, ?, ?, ?, ?, 'CONFIRMADA', 'Devolución sintética para prueba contable',
+                            ?, ?, ?, ?, now(), ?, now(), ?, now())
+                    """, supplierReturnId, supplier.id(), purchaseOrderId, receiptId,
+                    "DEV-CI-" + f.tag(), "REM-CI-" + f.tag(),
+                    "supplier-return-" + f.tag(), "a".repeat(64),
+                    f.userId(), f.userId(), f.userId());
+
+            Integer treasuryMovementsBeforeCredit = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                    """, Integer.class, bankA.id());
+            assertEquals(1, treasuryMovementsBeforeCredit);
+            SupplierService.CreateSupplierCreditNote creditNoteCommand =
+                    new SupplierService.CreateSupplierCreditNote(invoice.id(), LocalDate.now(),
+                            1, "00000025", "ARS", new BigDecimal("25.00"), null,
+                            "supplier-credit-note-" + f.tag());
+            SupplierService.SupplierCreditNote pendingCredit =
+                    suppliers.createSupplierCreditNote(actor, supplier.id(), supplierReturnId, creditNoteCommand);
+            assertEquals("PENDIENTE", pendingCredit.state());
+            SupplierService.PayableBalance beforeCreditValidation =
+                    suppliers.account(actor, supplier.id()).get(0);
+            assertAmount("0.00", beforeCreditValidation.credited());
+            assertAmount("100.00", beforeCreditValidation.balance());
+
+            SupplierService.SupplierCreditNote validatedCredit =
+                    suppliers.validateSupplierCreditNote(actor, pendingCredit.id());
+            assertEquals("VALIDADA", validatedCredit.state());
+            assertNotNull(validatedCredit.accountDocumentId());
+            SupplierService.PayableBalance afterCreditValidation =
+                    suppliers.account(actor, supplier.id()).get(0);
+            assertAmount("25.00", afterCreditValidation.credited());
+            assertAmount("75.00", afterCreditValidation.balance());
+            String debtStateAfterCredit = jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.documentos_cuenta_corriente
+                     WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+                    """, String.class, invoice.id());
+            assertEquals("PARCIAL", debtStateAfterCredit);
+            UUID creditDocumentRelatedId = jdbc.queryForObject("""
+                    SELECT documento_relacionado_id
+                      FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, UUID.class, validatedCredit.accountDocumentId());
+            assertEquals(jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.documentos_cuenta_corriente
+                     WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+                    """, UUID.class, invoice.id()), creditDocumentRelatedId);
+            assertAmount("25.00", jdbc.queryForObject("""
+                    SELECT importe_original FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, BigDecimal.class, validatedCredit.accountDocumentId()));
+
+            String creditReversalKey = "supplier-credit-reverse-" + f.tag();
+            SupplierService.SupplierCreditNote reversedCredit =
+                    suppliers.reverseSupplierCreditNote(actor, pendingCredit.id(), creditReversalKey);
+            assertEquals("REVERSADA", reversedCredit.state());
+            assertEquals(validatedCredit.accountDocumentId(), reversedCredit.accountDocumentId());
+            assertNotNull(reversedCredit.reversalDocumentId());
+            assertEquals(reversedCredit.id(), suppliers.reverseSupplierCreditNote(
+                    actor, pendingCredit.id(), creditReversalKey).id());
+            SupplierService.PayableBalance afterCreditReversal =
+                    suppliers.account(actor, supplier.id()).get(0);
+            assertAmount("0.00", afterCreditReversal.credited());
+            assertAmount("100.00", afterCreditReversal.balance());
+            String debtStateAfterCreditReversal = jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.documentos_cuenta_corriente
+                     WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+                    """, String.class, invoice.id());
+            assertEquals("PENDIENTE", debtStateAfterCreditReversal);
+            UUID debitDocumentRelatedId = jdbc.queryForObject("""
+                    SELECT documento_relacionado_id
+                      FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, UUID.class, reversedCredit.reversalDocumentId());
+            assertEquals(validatedCredit.accountDocumentId(), debitDocumentRelatedId);
+            assertAmount("25.00", jdbc.queryForObject("""
+                    SELECT importe_original FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, BigDecimal.class, reversedCredit.reversalDocumentId()));
+            Integer treasuryMovementsAfterCreditLifecycle = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                    """, Integer.class, bankA.id());
+            assertEquals(treasuryMovementsBeforeCredit, treasuryMovementsAfterCreditLifecycle);
+            assertAmount("400.00", bankBalance(jdbc, bankA.id()));
+
             TreasuryService.BankTransfer transferCommand = new TreasuryService.BankTransfer(
                     bankA.id(), bankB.id(), new BigDecimal("125.00"), "ARS",
                     "Traslado sintético", "bank-transfer-" + f.tag());
