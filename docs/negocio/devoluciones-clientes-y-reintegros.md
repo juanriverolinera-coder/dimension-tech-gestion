@@ -97,3 +97,21 @@ Por lo tanto, la capacidad existe parcialmente en backend, pero todavía no est�
 ### Refuerzo de cálculo
 
 Se hizo explícito el cálculo del saldo disponible como una función del backend y se agregaron pruebas unitarias para aplicación parcial, consumo total, reversión, exceso de aplicación y valores negativos. Estas pruebas quedaron agregadas al repositorio, pero no se ejecutaron por falta de una ejecución de CI disponible.
+
+
+## Implementación de consulta y aplicación de saldo a favor en ventas
+
+Se incorporó el endpoint autenticado `GET /api/v1/sales/customers/{customerId}/credits?cashSessionId={id}`. La consulta valida que la sesión exista y esté abierta, exige el permiso de creación de ventas para la sucursal de esa caja, valida que el cliente esté activo y devuelve únicamente créditos vigentes del mismo cliente y moneda de caja con saldo disponible positivo.
+
+La respuesta incluye documento, fecha, importe original, importe aplicado neto y disponible. El cálculo contempla aplicaciones y reversiones; si detecta importes inconsistentes que exceden el crédito original, falla en lugar de mostrar un saldo negativo.
+
+La pantalla Web de ventas ahora:
+- Consulta los créditos cuando hay cliente y sesión de caja seleccionados.
+- Permite elegir un documento de crédito e indicar cuánto aplicar, hasta su disponible y hasta el total de la venta.
+- Muestra el total estimado, crédito aplicado y saldo restante a cobrar.
+- Exige que los medios de pago sumen exactamente el saldo restante; si el crédito cubre toda la venta, no exige un medio de pago.
+- Limpia la selección del crédito al cambiar cliente, sesión o sucursal y vuelve a consultar después de confirmar una venta.
+
+La validación definitiva continúa en el backend: vuelve a bloquear el documento de crédito y recalcula su disponible dentro de la transacción de venta. El cálculo que muestra la Web es orientativo; no reemplaza esa validación.
+
+La implementación quedó guardada en la rama del PR. No se pudo verificar compilación ni pruebas automatizadas porque el commit no recibió ejecuciones de workflow.
