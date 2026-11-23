@@ -71,3 +71,29 @@ Por lo tanto:
 ## Decisión de implementación
 
 Mantener el comportamiento contable actual sin crear movimientos ficticios. Antes de habilitar reintegros automáticos con proveedores o de tratar una transferencia bancaria como ejecutada, implementar un ciclo explícito de preparación y confirmación con evidencia verificable. Hasta entonces, el operador solo debe confirmar en el sistema después de haber realizado el reintegro real por el medio correspondiente.
+
+
+## Auditoría de uso posterior del saldo a favor
+
+### Controles del backend verificados
+
+- La venta recibe un identificador concreto de documento de crédito y un importe a aplicar; no acepta un importe aislado sin documento.
+- Antes de consumirlo, el backend bloquea la fila del crédito con `FOR UPDATE`, comprueba que pertenezca al mismo cliente, que coincida la moneda y que el documento esté vigente.
+- El disponible se calcula como importe original menos aplicaciones netas (aplicaciones menos reversiones). La operación y la aplicación al documento de deuda se confirman dentro de la misma transacción de venta.
+- Si se consume el total, el crédito pasa a `consumido`; cuando una devolución posterior revierte una compensación, el servicio restaura el estado `vigente`.
+- La devolución de una venta que había utilizado crédito distingue esa parte de los cobros reales: revierte la compensación y no crea un egreso de tesorería.
+- Los cambios de producto reutilizan el mismo flujo de devolución y venta, dentro de una transacción. La diferencia positiva se cobra; la diferencia a favor queda como crédito.
+
+### Hallazgo de interfaz
+
+El backend admite aplicar un crédito en una venta ordinaria, pero la pantalla Web de ventas no ofrece todavía una consulta de saldos a favor ni controles para elegir el documento de crédito y el importe. La pantalla permite generar saldo a favor en una devolución y el circuito de cambios lo consume internamente, pero el empleado no puede seleccionar ese saldo en una venta nueva desde la interfaz actual.
+
+Por lo tanto, la capacidad existe parcialmente en backend, pero todavía no está completa como flujo operativo de mostrador. No se debe dar por disponible al usuario hasta implementar:
+1. Consulta de créditos vigentes por cliente y moneda, mostrando importe original, importe aplicado, importe disponible, documento de origen y estado.
+2. Selector de crédito en la venta, limitado al cliente y moneda de la operación.
+3. Cálculo automático del disponible y del saldo restante a cobrar, sin permitir que el usuario envíe un importe mayor al disponible.
+4. Actualización de la consulta después de confirmar venta, devolución o cambio.
+
+### Refuerzo de cálculo
+
+Se hizo explícito el cálculo del saldo disponible como una función del backend y se agregaron pruebas unitarias para aplicación parcial, consumo total, reversión, exceso de aplicación y valores negativos. Estas pruebas quedaron agregadas al repositorio, pero no se ejecutaron por falta de una ejecución de CI disponible.
