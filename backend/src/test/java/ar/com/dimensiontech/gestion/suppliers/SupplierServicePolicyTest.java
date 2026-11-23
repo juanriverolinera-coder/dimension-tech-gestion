@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.inventory.InventoryService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -13,7 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 class SupplierServicePolicyTest {
-    private final SupplierService service = new SupplierService(mock(JdbcTemplate.class), mock(AuthService.class));
+    private final SupplierService service = new SupplierService(mock(JdbcTemplate.class), mock(AuthService.class), mock(InventoryService.class));
     private final AuthService.SessionUser actor =
             new AuthService.SessionUser(UUID.randomUUID(), UUID.randomUUID(), "test@example.invalid", false);
 
