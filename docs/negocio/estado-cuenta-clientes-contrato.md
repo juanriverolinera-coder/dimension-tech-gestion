@@ -78,3 +78,30 @@ Cada elemento expone:
 ## Estado
 
 Este documento define el contrato y los criterios de aceptación. No significa que el endpoint o la pantalla estén implementados. La auditoría estática previa confirmó los controles transaccionales de aplicación de crédito, pero la consulta integral todavía requiere implementación y pruebas PostgreSQL reales.
+
+
+## Mapeo confirmado contra el esquema y servicios actuales
+
+La inspección del esquema inicial y de los servicios de ventas/devoluciones confirmó estas fuentes concretas:
+
+| Concepto | Fuente | Tratamiento |
+|---|---|---|
+| Deuda de venta | `documentos_cuenta_corriente` tipo `deuda_cliente`, unido a `ventas` por `venta_id` | Débito por `importe_original`; sucursal desde `ventas.sucursal_id`. |
+| Cobro de venta | `pagos_aplicaciones` + `operaciones_pago` tipo `COBRO_VENTA` | Crédito solo cuando la operación está `CONFIRMADA`; netear aplicaciones con `reversa_de_id`. |
+| Crédito de devolución | `documentos_cuenta_corriente` tipo `credito_cliente` | Crédito por `importe_original`; para créditos sin `venta_id`, resolver venta/sucursal a través de `documento_relacionado_id`. |
+| Crédito aplicado a una venta | `documentos_compensaciones` | Es una asignación entre dos documentos, no un cobro ni un movimiento de tesorería. No sumarlo otra vez al saldo global si ya se contabilizan el débito de la deuda y el crédito emitido. |
+| Reversión de compensación | `documentos_compensaciones_reversas` | Revierte la asignación y restituye disponibilidad del crédito; no es un ingreso/egreso de tesorería. |
+| Reintegro real registrado | `ventas_devoluciones_pagos` y operación `REINTEGRO_VENTA` | Identifica la porción de cobro original reintegrada. No duplicar el reintegro contando además el movimiento de tesorería. |
+| Devolución y su detalle | `ventas_devoluciones` / `ventas_devoluciones_detalles` | Determinan importe devuelto, fecha y tipo de reintegro; la sucursal se obtiene de la venta original. |
+
+### Invariantes que debe respetar la implementación
+
+- La tabla `documentos_cuenta_corriente` no contiene `sucursal_id`: la sucursal se deriva de la venta original. Un crédito de devolución sin `venta_id` solo se incluye si puede resolverse de forma inequívoca por su documento relacionado.
+- Las ventas crean el documento `deuda_cliente` con estado textual `pagado` incluso cuando una parte se cubre con saldo a favor y otra con cobros. Por eso el estado textual no sirve para reconstruir saldo ni cobros.
+- La aplicación de saldo a favor crea una fila en `documentos_compensaciones`; no crea un nuevo cobro. La consulta debe tratar la compensación como asignación y no duplicar el importe.
+- Una reversión de aplicación de pago es una fila nueva en `pagos_aplicaciones` que apunta a la original mediante `reversa_de_id`. La consulta debe presentar el efecto neto y mantener trazabilidad a ambas filas.
+- Para una devolución `MISMO_MEDIO`, el reintegro se desglosa por cobros originales y compensaciones consumidas. La compensación revertida restituye crédito; el importe efectivamente reintegrado de un cobro reduce el cobro neto. No se debe volver a emitir un documento `credito_cliente` por esa misma devolución.
+- Para una devolución `SALDO_FAVOR`, el backend crea un nuevo documento `credito_cliente` relacionado con el documento de deuda de la venta. Los orígenes consumidos en `ventas_devoluciones_origenes` impiden que se presenten como reintegros adicionales.
+- Los importes de `tesoreria_movimientos` y de movimientos de caja son evidencia operativa/financiera, no una segunda fuente de saldo de cuenta corriente.
+
+Esta matriz es la base de la consulta SQL y de sus pruebas. Si un crédito no tiene una cadena de origen verificable hasta una venta de la sucursal consultada, se excluye de forma segura; no se debe inferir la sucursal por el cliente, porque un cliente puede operar en más de una sucursal.
