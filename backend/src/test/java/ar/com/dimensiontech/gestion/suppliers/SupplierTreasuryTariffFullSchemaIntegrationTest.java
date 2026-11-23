@@ -220,7 +220,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
 
             Integer treasuryMovementsBeforeCredit = jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.tesoreria_movimientos
-                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                     WHERE cuenta_tesoreria_id = ?
                     """, Integer.class, bankA.id());
             assertEquals(1, treasuryMovementsBeforeCredit);
             SupplierService.CreateSupplierCreditNote creditNoteCommand =
@@ -287,7 +287,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     """, BigDecimal.class, reversedCredit.reversalDocumentId()));
             Integer treasuryMovementsAfterCreditLifecycle = jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.tesoreria_movimientos
-                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                     WHERE cuenta_tesoreria_id = ?
                     """, Integer.class, bankA.id());
             assertEquals(treasuryMovementsBeforeCredit, treasuryMovementsAfterCreditLifecycle);
             assertAmount("400.00", bankBalance(jdbc, bankA.id()));
