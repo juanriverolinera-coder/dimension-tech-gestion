@@ -1,0 +1,80 @@
+# Estado de cuenta de clientes — contrato funcional y técnico
+
+## Decisión de alcance
+
+La consulta inicial será de solo lectura y estará acotada a una sucursal y una moneda. No se ofrecerá una cuenta consolidada entre sucursales hasta definir permisos multi-sucursal y conversión de monedas.
+
+## Endpoint propuesto
+
+`GET /api/v1/customers/{customerId}/account-statement?branchId={uuid}&currency=ARS&from=2026-01-01&to=2026-12-31`
+
+- Autenticación Bearer.
+- Permiso `clientes.ver` en la sucursal solicitada.
+- Cliente activo o histórico existente; la baja lógica no debe borrar su historia financiera.
+- Fechas opcionales, inclusivas, validadas (`from <= to`).
+- Moneda obligatoria para evitar sumar ARS, USD u otras monedas.
+- Respuesta paginada/limitada, ordenada por fecha y desempate estable por ID.
+- Solo lectura: ninguna consulta debe modificar estados ni reservar créditos.
+
+## Modelo de respuesta
+
+### Resumen
+- clienteId, sucursalId, moneda y período;
+- total de documentos de deuda;
+- cobros netos aplicados;
+- créditos emitidos;
+- créditos netos aplicados;
+- devoluciones/reintegros;
+- saldo deudor y saldo a favor, presentados por separado.
+
+### Movimientos cronológicos
+Cada elemento expone:
+- id y fecha;
+- tipo de movimiento;
+- número de documento o referencia;
+- documento origen y documento relacionado;
+- importe débito/crédito;
+- importe aplicado y reversado;
+- saldo acumulado;
+- sucursal y moneda;
+- estado y referencia a la operación original, cuando corresponda.
+
+## Reglas de cálculo
+
+1. El universo de la consulta se limita a ventas de la sucursal elegida, cliente y moneda.
+2. La deuda nace del documento `deuda_cliente` asociado a la venta.
+3. Los cobros se obtienen de `pagos_aplicaciones` unidas a operaciones de pago confirmadas. Las filas con `reversa_de_id` deben netear la aplicación original; nunca se deben sumar como cobro adicional.
+4. Los créditos por devoluciones se obtienen de `credito_cliente`. Cuando `venta_id` no está informado, el origen puede reconstruirse por `documento_relacionado_id` hacia el documento de deuda de la venta y desde allí hacia su sucursal.
+5. Las compensaciones se calculan por documento crédito y deuda, neteando las filas de reversión de `documentos_compensaciones_reversas`.
+6. Las devoluciones con `MISMO_MEDIO` se presentan como reintegros de cobros originales y reversiones de compensaciones, sin duplicar el importe como un crédito nuevo.
+7. Las devoluciones con `SALDO_FAVOR` se presentan como nuevo documento de crédito. Sus orígenes consumidos no deben volver a contabilizarse como reintegro adicional.
+8. Un crédito disponible es el importe original menos compensaciones netas y consumos/reintegros netos. La pantalla de estado de cuenta es informativa; la aplicación definitiva siempre vuelve a bloquear y validar el crédito dentro de la transacción de venta.
+9. Tesorería y caja no son fuentes para recalcular deuda del cliente. Sus movimientos pueden mostrarse como referencia de cobro/reintegro, pero no sumarse además de las aplicaciones contables.
+10. No mezclar monedas ni clientes, no sumar pagos pendientes/rechazados y no usar únicamente el estado textual del documento para calcular importes.
+
+## Reglas de seguridad y consistencia
+
+- No aceptar `branchId` sin comprobar el permiso en servidor.
+- Verificar que el cliente exista y que cada documento incluido pertenezca a ese cliente.
+- Para créditos originados en devoluciones, resolver sucursal mediante la venta/documento original y no por datos enviados por el cliente HTTP.
+- No revelar documentos de otra sucursal aunque pertenezcan al mismo cliente.
+- Las fechas se interpretan en calendario local de negocio y se almacenan/ordenan usando timestamps de base de datos.
+- El endpoint no modifica documentos, aplicaciones, estados ni tesorería.
+- Orden estable: fecha del documento/movimiento, timestamp de creación y UUID.
+
+## Pruebas de integración requeridas
+
+1. Venta pagada íntegramente en efectivo: deuda y cobro se compensan; saldo cero.
+2. Venta con pago mixto y crédito parcial: se refleja cada origen una sola vez y el saldo final es cero.
+3. Crédito de devolución disponible: aparece como crédito con vínculo a la venta de origen.
+4. Aplicación parcial del crédito: el disponible disminuye exactamente por el importe aplicado.
+5. Devolución `MISMO_MEDIO` de una venta financiada parcialmente con crédito: la compensación se revierte y el crédito original se restituye por el importe exacto.
+6. Devolución `SALDO_FAVOR`: se emite un nuevo crédito y se consumen los orígenes reintegrables sin duplicarlos.
+7. Reversión de aplicación: se recupera saldo una sola vez y no se genera un cobro/ingreso de tesorería adicional.
+8. Dos ventas concurrentes intentan consumir el mismo crédito: el saldo nunca queda negativo.
+9. Consulta con sucursal o moneda distinta: no devuelve movimientos ajenos ni mezcla importes.
+10. Operaciones de pago pendientes/rechazadas: no se cuentan como cobros confirmados.
+
+## Estado
+
+Este documento define el contrato y los criterios de aceptación. No significa que el endpoint o la pantalla estén implementados. La auditoría estática previa confirmó los controles transaccionales de aplicación de crédito, pero la consulta integral todavía requiere implementación y pruebas PostgreSQL reales.
