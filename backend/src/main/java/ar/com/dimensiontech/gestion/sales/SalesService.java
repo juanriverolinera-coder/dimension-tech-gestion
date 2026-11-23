@@ -367,17 +367,35 @@ public class SalesService {
                 || !"vigente".equalsIgnoreCase(credit.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El saldo a favor no corresponde al cliente, moneda o estado de la operación");
         }
-        BigDecimal applied = jdbc.queryForObject("""
+        CreditUsage usage = jdbc.queryForObject("""
                 SELECT
                     COALESCE((SELECT SUM(importe) FROM dimension_tech.documentos_compensaciones
-                               WHERE documento_credito_id = ?), 0)
-                    - COALESCE((SELECT SUM(r.importe)
+                               WHERE documento_credito_id = ?), 0) AS aplicado,
+                    COALESCE((SELECT SUM(r.importe)
                                   FROM dimension_tech.documentos_compensaciones_reversas r
                                   JOIN dimension_tech.documentos_compensaciones c ON c.id = r.compensacion_id
-                                 WHERE c.documento_credito_id = ?), 0)
-                """, BigDecimal.class, documentId, documentId);
+                                 WHERE c.documento_credito_id = ?), 0) AS reversado
+                """, (rs, row) -> new CreditUsage(rs.getBigDecimal("aplicado"),
+                rs.getBigDecimal("reversado")), documentId, documentId);
+        BigDecimal available = calculateAvailableCredit(credit.amount(),
+                usage.applied(), usage.reversed());
+        BigDecimal applied = credit.amount().subtract(available).setScale(2, RoundingMode.HALF_UP);
         return new CreditDocument(credit.id(), credit.customerId(), credit.amount(),
-                credit.currency(), credit.state(), applied == null ? BigDecimal.ZERO : applied);
+                credit.currency(), credit.state(), applied);
+    }
+
+    static BigDecimal calculateAvailableCredit(BigDecimal original, BigDecimal applied,
+                                                  BigDecimal reversed) {
+        if (original == null || applied == null || reversed == null
+                || original.signum() < 0 || applied.signum() < 0 || reversed.signum() < 0) {
+            throw new IllegalArgumentException("Los importes del saldo a favor no pueden ser negativos o nulos");
+        }
+        BigDecimal netApplied = applied.subtract(reversed).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal available = original.subtract(netApplied).setScale(2, RoundingMode.HALF_UP);
+        if (netApplied.signum() < 0 || available.signum() < 0) {
+            throw new IllegalStateException("Las aplicaciones y reversiones exceden el saldo a favor original");
+        }
+        return available;
     }
 
     private UUID loadConfiguredPaymentAccount(UUID paymentMethodId, UUID branchId, String currency) {
@@ -488,6 +506,7 @@ public class SalesService {
     }
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
+    private record CreditUsage(BigDecimal applied, BigDecimal reversed) {}
     private record CreditDocument(UUID id, UUID customerId, BigDecimal amount, String currency,
                                   String state, BigDecimal applied) {
         private CreditDocument(UUID id, UUID customerId, BigDecimal amount, String currency, String state) {
