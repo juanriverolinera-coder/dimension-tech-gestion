@@ -110,6 +110,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
     event.preventDefault();
     const creditValue = creditDocumentId ? Number(creditAmount) : 0;
     if (creditDocumentId && (!selectedCredit || !Number.isFinite(creditValue) || creditValue <= 0
+      || Math.round(creditValue * 100) / 100 !== creditValue
       || creditValue > selectedCredit.availableAmount || creditValue > estimatedSaleTotal)) {
       setError("El importe del saldo a favor debe ser positivo y no superar el disponible ni el total de la venta."); return;
     }
