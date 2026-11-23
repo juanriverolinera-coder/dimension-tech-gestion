@@ -105,3 +105,39 @@ La inspección del esquema inicial y de los servicios de ventas/devoluciones con
 - Los importes de `tesoreria_movimientos` y de movimientos de caja son evidencia operativa/financiera, no una segunda fuente de saldo de cuenta corriente.
 
 Esta matriz es la base de la consulta SQL y de sus pruebas. Si un crédito no tiene una cadena de origen verificable hasta una venta de la sucursal consultada, se excluye de forma segura; no se debe inferir la sucursal por el cliente, porque un cliente puede operar en más de una sucursal.
+
+## Criterio contable para el saldo global — precisión de implementación
+
+El saldo global se calcula sobre documentos y cobros netos, no sumando todas las tablas financieras:
+
+- **Neto deudor** = deuda de ventas de la sucursal y moneda consultadas.
+- **Neto cobrado** = aplicaciones de cobros confirmados, menos sus reversiones y menos los reintegros efectivamente registrados contra esos cobros originales.
+- **Crédito emitido** = documentos `credito_cliente` válidamente vinculados a ventas de esa sucursal y moneda.
+- **Posición neta** = deuda − neto cobrado − crédito emitido. Un resultado positivo es saldo deudor; uno negativo es saldo a favor. La respuesta expone ambos importes como valores no negativos y nunca mezcla monedas.
+
+Las compensaciones entre un crédito y una deuda **no vuelven a modificar la posición global**: el crédito ya está incluido como documento a favor y la deuda ya está incluida como débito. La compensación solo determina cuánto de ese crédito sigue disponible y debe aparecer como evento informativo con impacto monetario global cero. Su reversión tiene el mismo tratamiento: restaura disponibilidad, pero no crea otro crédito ni otro cobro.
+
+### Ejemplos de control aritmético
+
+| Caso | Deuda | Cobro neto | Crédito emitido | Resultado |
+|---|---:|---:|---:|---:|
+| Venta cobrada completa | 100 | 100 | 0 | 0 |
+| Venta de 100, cobro 60 y crédito aplicado 40 | 100 | 60 | 40 | 0 |
+| Devolución de 50 por `MISMO_MEDIO` sobre una venta cobrada 100 | 100 | 50 | 0 | 50 deudor |
+| Devolución de 50 por `SALDO_FAVOR` sobre una venta cobrada 100 | 100 | 100 | 50 | 50 a favor |
+
+En el último caso, el cobro original no se borra ni se registra como un segundo egreso contable: se conserva como cobro histórico y el nuevo documento de crédito representa el importe que el cliente tiene a favor.
+
+### Criterio para la cronología
+
+La cronología debe permitir auditar cada origen, pero distinguir entre:
+
+- **Movimiento con impacto en saldo:** deuda, cobro neto, reintegro aplicado al cobro y emisión de crédito.
+- **Evento de aplicación:** compensación o reversión de compensación, con impacto global cero y vínculo a ambos documentos.
+- **Referencia operativa:** número de venta, devolución u operación de pago. Los movimientos de caja/tesorería no se vuelven a sumar como movimientos de cuenta corriente.
+
+Los importes del resumen deben calcularse sobre el conjunto completo del período solicitado; la paginación limita únicamente el detalle mostrado. El saldo acumulado del detalle se obtiene con un orden estable y debe incluir el saldo anterior al inicio del período para que el primer movimiento no arranque artificialmente en cero.
+
+### Verificación pendiente antes de codificar
+
+La inspección confirmó el modelo de origen de los cobros y reintegros, pero todavía debe verificarse en el código el contrato exacto de las filas de reversión de `pagos_aplicaciones` (operación asociada, signo y fecha efectiva). No se debe asumir que toda fila con `reversa_de_id` representa un cobro confirmado ni inventar su fecha. La implementación SQL y sus fixtures PostgreSQL deben fijar ese comportamiento antes de habilitar el endpoint.
