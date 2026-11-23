@@ -110,6 +110,7 @@ public class SalesService {
         BigDecimal creditApplied = command.creditAmount() == null
                 ? BigDecimal.ZERO.setScale(2) : command.creditAmount().setScale(2, RoundingMode.HALF_UP);
         if (creditApplied.signum() < 0 || creditApplied.compareTo(total) > 0
+                || (command.creditAmount() != null && command.creditAmount().scale() > 2)
                 || (creditApplied.signum() > 0 && command.creditDocumentId() == null)
                 || (creditApplied.signum() == 0 && command.creditDocumentId() != null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Aplicación de saldo a favor inválida");
