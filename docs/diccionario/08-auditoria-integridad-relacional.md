@@ -178,3 +178,11 @@ La migración 0022 exige que una reserva nueva se inserte únicamente como `acti
 
 La Etapa 2 Backend central no se declara cerrada hasta que la integridad PostgreSQL esté aceptada e integrada con aprobación explícita y sus pruebas estén aprobadas. Las integraciones ARCA y Mercado Pago Point permanecen sujetas a homologación externa y no se consideran productivas.
 
+### Preservación del disparador manual de Backend CI — 2026-11-23
+
+- La rama de PR #31 también conserva `workflow_dispatch` en `.github/workflows/backend-ci.yml`, alineado con el cambio integrado en `main` por PR #36. Esto evita que la versión de workflow incluida en la PR quite el disparador manual al integrarse.
+- Commit de configuración: `53201c0ec8fb2ec8731c5fa38514e6b5715cc9b0`.
+- Sobre ese head se registraron PostgreSQL CI [45174957996](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/45174957996) y Backend CI [45174958005](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/45174958005), ambos `failure`. Los jobs no registran pasos y las descargas de logs responden 404 `BlobNotFound`; no hay evidencia de que haya comenzado PostgreSQL o Maven.
+- El cambio de workflow no altera DDL ni lógica de negocio. La última prueba SQL sigue siendo el commit `0ea217f002bde92641424db37b9eecf005d8e240`; sus ejecuciones también fallaron antes de ejecutar pasos (45174459476 y 45174459426).
+- La rama de PR #31 queda 20 commits adelante y 1 detrás de `main`, con merge-base `314a29f0d0a09bdfd81aefd29765614994731009`. No se actualizó el historial mediante rebase ni se fusionó.
+
