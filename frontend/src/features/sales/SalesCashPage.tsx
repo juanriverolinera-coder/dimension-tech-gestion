@@ -238,7 +238,7 @@ export function SalesCashPage({ permissions, onBack }: { permissions: string[]; 
           </div>
           <p className="field-hint">Total estimado: {money(estimatedSaleTotal, activeSessionCurrency || "ARS")} · Saldo a favor: {money(appliedCreditAmount, activeSessionCurrency || "ARS")} · A cobrar: {money(expectedPaymentDue, activeSessionCurrency || "ARS")}</p>
           <button disabled={busy || !cashSessionId || !activeCustomer || !activeWarehouse || !activeProduct || Number(quantity) <= 0
-            || (creditDocumentId !== "" && (!selectedCredit || appliedCreditAmount <= 0 || appliedCreditAmount > selectedCredit.availableAmount || appliedCreditAmount > estimatedSaleTotal))
+            || (creditDocumentId !== "" && (!selectedCredit || appliedCreditAmount <= 0 || Math.round(appliedCreditAmount * 100) / 100 !== appliedCreditAmount || appliedCreditAmount > selectedCredit.availableAmount || appliedCreditAmount > estimatedSaleTotal))
             || (expectedPaymentDue > 0 && (!activeMethod || Number(paymentAmount) <= 0 || Math.round((Number(paymentAmount) + additionalPayments.reduce((sum, p) => sum + p.amount, 0)) * 100) / 100 !== expectedPaymentDue))}>Confirmar venta y cobro</button>
         </form>
       </div>}
