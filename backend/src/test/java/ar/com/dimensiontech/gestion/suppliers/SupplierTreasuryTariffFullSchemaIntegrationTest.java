@@ -156,9 +156,23 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             SupplierService.PayableBalance afterFirstReversal = suppliers.account(actor, supplier.id()).get(0);
             assertAmount("40.00", afterFirstReversal.paid());
             assertAmount("60.00", afterFirstReversal.balance());
+            // Reversing an allocation restores the payable balance; it must not
+            // create a treasury refund or alter the already-confirmed bank debit.
+            assertAmount("400.00", bankBalance(jdbc, bankA.id()));
+            Integer movementsAfterFirstReversal = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                    """, Integer.class, bankA.id());
+            assertEquals(1, movementsAfterFirstReversal);
 
             suppliers.reverseAllocation(actor, second.id(), "supplier-reverse-40-" + f.tag());
             SupplierService.PayableBalance restored = suppliers.account(actor, supplier.id()).get(0);
+            assertAmount("400.00", bankBalance(jdbc, bankA.id()));
+            Integer movementsAfterAllReversals = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                    """, Integer.class, bankA.id());
+            assertEquals(1, movementsAfterAllReversals);
             assertAmount("0.00", restored.paid());
             assertAmount("100.00", restored.balance());
             String payableState = jdbc.queryForObject("""
