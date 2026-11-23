@@ -156,3 +156,25 @@ No se define la transición automática a `vencida`; la política de expiración
 ## Hallazgo H-11 — Estado inicial de las reservas
 
 La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 verifica explícitamente el rechazo de los tres estados iniciales no activos. La política de vencimiento y su transición automática siguen pendientes.
+
+## Actualización de pruebas de existencias no negativas — 2026-11-23
+
+- Estado de referencias verificado: `main` apunta a `dd555105c73275b7b278d821054e5e3813e29891`; el último commit solo habilita `workflow_dispatch` en Backend CI y no cambia el esquema.
+- PR #2 continúa cerrada y fusionada en `research/integraciones-arca-mercadopago`; no se reabre.
+- La rama histórica `audit/integridad-relacional` permanece en `b99cfe6dcc8229023c2f6821140d6674a8bdd73f`; comparación actual con `main`: 28 commits adelante, 734 detrás, merge-base `1d8b98bf7859f324afa4c1871b0a8929ba40c80d`. PR #9 sigue abierta/en borrador y no se rebasó.
+- La continuación consolidada está en PR #31 (`audit/budget-version-immutability`). El commit de código más reciente es `0ea217f002bde92641424db37b9eecf005d8e240`; agrega dos casos a `db/tests/0013_inventory_reservation_lifecycle.sql` para rechazar `cantidad_reservada < 0` y `cantidad_bloqueada < 0` aun cuando la disponibilidad se mantiene aritméticamente igual a físico menos reservado menos bloqueado. Se conservan fixtures sintéticos y `BEGIN/ROLLBACK`.
+- La cobertura previa ya comprobaba cantidad física negativa (prueba 0005), disponibilidad negativa/inconsistente, reserva, consumo parcial y total, liberación, idempotencia por índice único, FK tipadas de devoluciones y ledger append-only. La nueva ampliación individualiza las dos columnas que no estaban probadas por separado.
+- PostgreSQL CI [45174459476](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/45174459476) y Backend CI [45174459426](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/45174459426) terminaron `failure`. Los jobs no exponen pasos; la consulta de pasos devuelve una lista vacía y la descarga de logs responde 404 `BlobNotFound`. Se solicitó re-ejecución de ambos jobs; los intentos terminaron con el mismo resultado sin pasos ni logs. Esto no prueba que el SQL haya fallado, pero tampoco constituye CI aprobada.
+- Las ejecuciones SUCCESS anteriores [44740618607](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44740618607) y [44740618593](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44740618593) corresponden a un head anterior y no cubren los dos casos nuevos. No se reutilizan como evidencia para `0ea217f`.
+- PR #31 sigue abierta/en borrador. No se fusionó ninguna PR, no se desplegó y no se modificó producción.
+
+## Pendientes para el cierre de integridad
+
+1. Obtener una ejecución real de PostgreSQL 16 y Backend CI sobre el head `0ea217f`, con pasos y resultados visibles.
+2. Completar pruebas concurrentes del servicio para reservas, consumos parciales, liberaciones y ventas sobre el mismo producto/depósito; la prueba SQL actual valida constraints y triggers, no reemplaza la concurrencia de aplicación.
+3. Probar reconciliación del saldo proyectado contra el ledger y recuperación ante fallos transaccionales.
+4. Completar la revisión de concurrencia/idempotencia de pagos y conciliación.
+5. Confirmar políticas pendientes del diccionario sin inferir reglas comerciales: vencimiento de reservas, productos sin control de stock, excepciones de stock negativo, sesiones simultáneas de caja, secuencias fiscales/documentales por sucursal y año, y reversas/devoluciones financieras.
+
+La Etapa 2 Backend central no se declara cerrada hasta que la integridad PostgreSQL esté aceptada e integrada con aprobación explícita y sus pruebas estén aprobadas. Las integraciones ARCA y Mercado Pago Point permanecen sujetas a homologación externa y no se consideran productivas.
+
