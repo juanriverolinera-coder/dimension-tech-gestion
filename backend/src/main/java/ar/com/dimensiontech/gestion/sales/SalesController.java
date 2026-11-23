@@ -83,6 +83,14 @@ public class SalesController {
                                 line.saleDetailId(), line.productCondition())).toList()));
     }
 
+    @GetMapping("/customers/{customerId}/credits")
+    public List<SalesService.CustomerCredit> availableCustomerCredits(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID customerId, @RequestParam UUID cashSessionId) {
+        return sales.availableCustomerCredits(auth.authenticate(bearer(authorization)),
+                customerId, cashSessionId);
+    }
+
     @GetMapping("/{saleId}")
     public SalesService.Sale get(
             @RequestHeader(value = "Authorization", required = false) String authorization,
