@@ -256,6 +256,9 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     SELECT id FROM dimension_tech.documentos_cuenta_corriente
                      WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
                     """, UUID.class, invoice.id()), creditDocumentRelatedId);
+            assertEquals("credito_proveedor", jdbc.queryForObject("""
+                    SELECT tipo FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, String.class, validatedCredit.accountDocumentId()));
             assertAmount("25.00", jdbc.queryForObject("""
                     SELECT importe_original FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
                     """, BigDecimal.class, validatedCredit.accountDocumentId()));
@@ -282,6 +285,9 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                       FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
                     """, UUID.class, reversedCredit.reversalDocumentId());
             assertEquals(validatedCredit.accountDocumentId(), debitDocumentRelatedId);
+            assertEquals("debito_proveedor", jdbc.queryForObject("""
+                    SELECT tipo FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, String.class, reversedCredit.reversalDocumentId()));
             assertAmount("25.00", jdbc.queryForObject("""
                     SELECT importe_original FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
                     """, BigDecimal.class, reversedCredit.reversalDocumentId()));
