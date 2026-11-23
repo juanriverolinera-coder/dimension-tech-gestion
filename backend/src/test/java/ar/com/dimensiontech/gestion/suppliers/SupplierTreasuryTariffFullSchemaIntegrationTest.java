@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.suppliers;
 import static org.junit.jupiter.api.Assertions.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.inventory.InventoryService;
 import ar.com.dimensiontech.gestion.cash.CashService;
 import ar.com.dimensiontech.gestion.budgets.TariffService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
@@ -42,7 +43,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
-        SupplierService suppliers = new SupplierService(jdbc, auth);
+        SupplierService suppliers = new SupplierService(jdbc, auth, new InventoryService(jdbc, auth));
         TreasuryService treasury = new TreasuryService(jdbc, auth);
         BankReconciliationService bankReconciliation = new BankReconciliationService(jdbc, auth);
         CashService cash = new CashService(jdbc, auth);
