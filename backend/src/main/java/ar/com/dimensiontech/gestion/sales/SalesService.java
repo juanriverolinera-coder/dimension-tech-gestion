@@ -251,6 +251,61 @@ public class SalesService {
     }
 
     @Transactional(readOnly = true)
+    public List<CustomerCredit> availableCustomerCredits(SessionUser actor, UUID customerId,
+                                                           UUID cashSessionId) {
+        if (customerId == null || cashSessionId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cliente y sesión de caja son obligatorios para consultar saldos a favor");
+        }
+        CashScope cash = loadCashSessionScope(cashSessionId);
+        auth.requirePermission(actor, "ventas.crear", cash.branchId());
+        if (!"ABIERTA".equalsIgnoreCase(cash.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La consulta de saldo a favor requiere una sesión de caja abierta");
+        }
+        Integer customer = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.clientes
+                 WHERE id = ? AND upper(estado) = 'ACTIVO'
+                """, Integer.class, customerId);
+        if (customer == null || customer == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente inexistente o inactivo");
+        }
+        return jdbc.query("""
+                SELECT d.id, d.numero_documento, d.fecha_emision, d.importe_original, d.moneda,
+                       COALESCE(ap.aplicado, 0) AS aplicado,
+                       COALESCE(rv.reversado, 0) AS reversado
+                  FROM dimension_tech.documentos_cuenta_corriente d
+                  LEFT JOIN LATERAL (
+                      SELECT SUM(c.importe) AS aplicado
+                        FROM dimension_tech.documentos_compensaciones c
+                       WHERE c.documento_credito_id = d.id
+                  ) ap ON true
+                  LEFT JOIN LATERAL (
+                      SELECT SUM(r.importe) AS reversado
+                        FROM dimension_tech.documentos_compensaciones_reversas r
+                        JOIN dimension_tech.documentos_compensaciones c ON c.id = r.compensacion_id
+                       WHERE c.documento_credito_id = d.id
+                  ) rv ON true
+                 WHERE d.tipo = 'credito_cliente'
+                   AND d.cliente_id = ?
+                   AND upper(d.moneda) = upper(?)
+                   AND lower(d.estado) = 'vigente'
+                   AND d.importe_original - COALESCE(ap.aplicado, 0)
+                       + COALESCE(rv.reversado, 0) > 0
+                 ORDER BY d.fecha_emision, d.creado_en, d.id
+                """, (rs, row) -> {
+                    BigDecimal original = rs.getBigDecimal("importe_original");
+                    BigDecimal applied = rs.getBigDecimal("aplicado");
+                    BigDecimal reversed = rs.getBigDecimal("reversado");
+                    BigDecimal available = calculateAvailableCredit(original, applied, reversed);
+                    return new CustomerCredit(rs.getObject("id", UUID.class),
+                            rs.getString("numero_documento"), rs.getObject("fecha_emision", LocalDate.class),
+                            original, applied.subtract(reversed).setScale(2, RoundingMode.HALF_UP),
+                            available, rs.getString("moneda").trim());
+                }, customerId, cash.currency());
+    }
+
+    @Transactional(readOnly = true)
     public Sale get(SessionUser actor, UUID saleId) {
         SaleScope scope = loadSale(saleId);
         auth.requirePermission(actor, "ventas.ver", scope.branchId());
@@ -306,6 +361,20 @@ public class SalesService {
                 rs.getString("moneda_precio_venta") == null ? null : rs.getString("moneda_precio_venta").trim(),
                 rs.getBoolean("controla_stock")), productId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto inexistente o inactivo");
+        return rows.get(0);
+    }
+
+    private CashScope loadCashSessionScope(UUID sessionId) {
+        List<CashScope> rows = jdbc.query("""
+                SELECT s.caja_id, s.estado, s.moneda, c.sucursal_id
+                  FROM dimension_tech.caja_sesiones s
+                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
+                 WHERE s.id = ?
+                """, (rs, row) -> new CashScope(rs.getObject("caja_id", UUID.class),
+                rs.getString("estado"), rs.getString("moneda").trim(),
+                rs.getObject("sucursal_id", UUID.class)), sessionId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "Sesión de caja no encontrada");
         return rows.get(0);
     }
 
@@ -507,6 +576,9 @@ public class SalesService {
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
     private record CreditUsage(BigDecimal applied, BigDecimal reversed) {}
+    public record CustomerCredit(UUID id, String documentNumber, LocalDate issueDate,
+                                 BigDecimal originalAmount, BigDecimal netApplied,
+                                 BigDecimal availableAmount, String currency) {}
     private record CreditDocument(UUID id, UUID customerId, BigDecimal amount, String currency,
                                   String state, BigDecimal applied) {
         private CreditDocument(UUID id, UUID customerId, BigDecimal amount, String currency, String state) {
