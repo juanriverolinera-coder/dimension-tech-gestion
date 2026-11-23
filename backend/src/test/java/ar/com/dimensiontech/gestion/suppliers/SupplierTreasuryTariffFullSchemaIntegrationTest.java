@@ -136,6 +136,34 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             assertEquals("BANK-REF-" + f.tag(), storedMovementReference);
             assertAmount("400.00", bankBalance(jdbc, bankA.id()));
 
+            // A confirmed supplier payment is a real bank-ledger movement and
+            // must be available to match against a statement line. The statement
+            // reference is intentionally different to exercise manual matching.
+            LocalDate bankStatementDate = LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"));
+            BankReconciliationService.Reconciliation reconciliation = bankReconciliation.create(actor,
+                    new BankReconciliationService.CreateCommand(bankA.id(), bankStatementDate,
+                            bankStatementDate, "ARS", new BigDecimal("500.00"), new BigDecimal("400.00"),
+                            "EXTRACTO-CI-" + f.tag(), "bank-reconciliation-" + f.tag(),
+                            "Conciliación sintética de pago a proveedor",
+                            List.of(new BankReconciliationService.StatementLine(
+                                    "STATEMENT-REF-" + f.tag(), bankStatementDate,
+                                    "Pago a proveedor", new BigDecimal("100.00"), "egreso"))));
+            assertEquals("BORRADOR", reconciliation.state());
+            assertEquals(0, reconciliation.matchedCount());
+            BankReconciliationService.MovementCandidate candidate =
+                    bankReconciliation.candidates(actor, reconciliation.id(),
+                            reconciliation.lines().get(0).id()).stream()
+                            .filter(m -> "pago_proveedor".equals(m.type()))
+                            .findFirst().orElseThrow();
+            assertEquals("BANK-REF-" + f.tag(), candidate.reference());
+            bankReconciliation.matchLine(actor, reconciliation.id(),
+                    reconciliation.lines().get(0).id(), candidate.id());
+            BankReconciliationService.Reconciliation closedReconciliation =
+                    bankReconciliation.close(actor, reconciliation.id());
+            assertEquals("CONCILIADA", closedReconciliation.state());
+            assertEquals(1, closedReconciliation.matchedCount());
+            assertEquals(0, closedReconciliation.unmatchedCount());
+
             SupplierService.Allocation first = suppliers.applyPayment(actor, payment.id(), invoice.id(),
                     new SupplierService.ApplyPayment(new BigDecimal("60.00"), "supplier-apply-60-" + f.tag()));
             assertEquals(first.id(), suppliers.applyPayment(actor, payment.id(), invoice.id(),
