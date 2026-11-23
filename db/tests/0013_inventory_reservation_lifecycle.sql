@@ -30,6 +30,8 @@ DECLARE
   v_overreserve_rejected BOOLEAN := FALSE;
   v_overconsume_rejected BOOLEAN := FALSE;
   v_negative_stock_rejected BOOLEAN := FALSE;
+  v_negative_reserved_rejected BOOLEAN := FALSE;
+  v_negative_blocked_rejected BOOLEAN := FALSE;
   v_release_consumption_rejected BOOLEAN := FALSE;
   v_wrong_sense_rejected BOOLEAN := FALSE;
   v_bad_reservation_state_rejected BOOLEAN := FALSE;
@@ -503,6 +505,34 @@ BEGIN
 
   IF NOT v_negative_stock_rejected THEN
     RAISE EXCEPTION 'Se permitió una disponibilidad negativa';
+  END IF;
+
+  -- Cada componente reservado/bloqueado debe ser no negativo por separado.
+  -- La disponibilidad se mantiene aritméticamente consistente para aislar el CHECK.
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_reservada = -1,
+           cantidad_disponible = cantidad_fisica + 1
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_negative_reserved_rejected := TRUE;
+  END;
+
+  IF NOT v_negative_reserved_rejected THEN
+    RAISE EXCEPTION 'Se permitió una cantidad reservada negativa con disponibilidad aritméticamente consistente';
+  END IF;
+
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_bloqueada = -1,
+           cantidad_disponible = cantidad_fisica + 1
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_negative_blocked_rejected := TRUE;
+  END;
+
+  IF NOT v_negative_blocked_rejected THEN
+    RAISE EXCEPTION 'Se permitió una cantidad bloqueada negativa con disponibilidad aritméticamente consistente';
   END IF;
 
   -- 5) Tipo/sentido/origen deben ser coherentes.
