@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -1144,7 +1145,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                             scannedLocation = created
                             locationCode = ""
                             locationName = ""
-                            message = "Ubicación registrada. El QR ya está generado y puede imprimirse desde su etiqueta."
+                            message = "Ubicación registrada y QR generado; ya aparece en el listado para rotulado."
                         } catch (e: Exception) {
                             error = e.message ?: "No se pudo registrar la ubicación. Verificá que el repuesto no tenga otra ubicación activa en ese depósito."
                         } finally { busy = false }
