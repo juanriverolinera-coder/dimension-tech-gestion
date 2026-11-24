@@ -1033,9 +1033,10 @@ public class InventoryService {
         } else {
             jdbc.update("""
                     UPDATE dimension_tech.solicitudes_compra
-                       SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL
+                       SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL,
+                           motivo = COALESCE(motivo, '') || ' · Reserva liberada: ' || ?
                      WHERE id = ?
-                    """, requestId);
+                    """, reason, requestId);
             jdbc.update("""
                     UPDATE dimension_tech.solicitudes_compra_detalles
                        SET cantidad_solicitada = ?, cantidad_aprobada = NULL,

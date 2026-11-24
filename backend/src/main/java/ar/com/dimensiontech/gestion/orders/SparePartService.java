@@ -310,21 +310,34 @@ public class SparePartService {
                  WHERE id = ?
                 """, reservedTotal, shortage, nextState, requirementId);
         if (current.purchaseRequestId() != null) {
-            Integer linkedPurchaseOrders = jdbc.queryForObject("""
-                    SELECT count(*) FROM dimension_tech.ordenes_compra
-                     WHERE solicitud_compra_id = ?
-                    """, Integer.class, current.purchaseRequestId());
-            if (linkedPurchaseOrders == null || linkedPurchaseOrders == 0) {
-                if (shortage.signum() == 0) {
-                    jdbc.update("UPDATE dimension_tech.solicitudes_compra SET estado = 'CUBIERTA' WHERE id = ?",
-                            current.purchaseRequestId());
-                } else {
-                    jdbc.update("""
-                            UPDATE dimension_tech.solicitudes_compra_detalles
-                               SET cantidad_solicitada = ?, cantidad_aprobada =
-                                   CASE WHEN cantidad_aprobada IS NULL THEN NULL ELSE LEAST(cantidad_aprobada, ?) END
-                             WHERE solicitud_compra_id = ? AND producto_id = ?
-                            """, shortage, shortage, current.purchaseRequestId(), current.productId());
+            if ("RECHAZADA".equalsIgnoreCase(current.purchaseRequestState()) && shortage.signum() > 0) {
+                jdbc.update("""
+                        UPDATE dimension_tech.solicitudes_compra
+                           SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL
+                         WHERE id = ?
+                        """, current.purchaseRequestId());
+                jdbc.update("""
+                        UPDATE dimension_tech.solicitudes_compra_detalles
+                           SET cantidad_solicitada = ?, cantidad_aprobada = NULL
+                         WHERE solicitud_compra_id = ? AND producto_id = ?
+                        """, shortage, current.purchaseRequestId(), current.productId());
+            } else {
+                Integer linkedPurchaseOrders = jdbc.queryForObject("""
+                        SELECT count(*) FROM dimension_tech.ordenes_compra
+                         WHERE solicitud_compra_id = ?
+                        """, Integer.class, current.purchaseRequestId());
+                if (linkedPurchaseOrders == null || linkedPurchaseOrders == 0) {
+                    if (shortage.signum() == 0) {
+                        jdbc.update("UPDATE dimension_tech.solicitudes_compra SET estado = 'CUBIERTA' WHERE id = ?",
+                                current.purchaseRequestId());
+                    } else {
+                        jdbc.update("""
+                                UPDATE dimension_tech.solicitudes_compra_detalles
+                                   SET cantidad_solicitada = ?, cantidad_aprobada =
+                                       CASE WHEN cantidad_aprobada IS NULL THEN NULL ELSE LEAST(cantidad_aprobada, ?) END
+                                 WHERE solicitud_compra_id = ? AND producto_id = ?
+                                """, shortage, shortage, current.purchaseRequestId(), current.productId());
+                    }
                 }
             }
         }
