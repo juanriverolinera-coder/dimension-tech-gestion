@@ -16,10 +16,12 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/inventory")
 public class InventoryController {
     private final InventoryService inventory;
+    private final InventoryLocationService locations;
     private final AuthService auth;
 
-    public InventoryController(InventoryService inventory, AuthService auth) {
+    public InventoryController(InventoryService inventory, InventoryLocationService locations, AuthService auth) {
         this.inventory = inventory;
+        this.locations = locations;
         this.auth = auth;
     }
 
@@ -90,6 +92,38 @@ public class InventoryController {
                 new InventoryService.QuarantineReleaseCommand(request.destinationWarehouseId(), request.reason()));
     }
 
+    @GetMapping("/locations")
+    public java.util.List<InventoryLocationService.LocationView> locations(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId) {
+        return locations.list(auth.authenticate(bearer(authorization)), branchId);
+    }
+
+    @PostMapping("/locations")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventoryLocationService.LocationView createLocation(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody CreateLocationRequest request) {
+        return locations.create(auth.authenticate(bearer(authorization)),
+                new InventoryLocationService.CreateLocation(request.warehouseId(), request.productId(),
+                        request.code(), request.name()));
+    }
+
+    @PutMapping("/locations/{locationId}/product")
+    public InventoryLocationService.LocationView assignLocationProduct(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID locationId, @Valid @RequestBody AssignLocationProductRequest request) {
+        return locations.assignProduct(auth.authenticate(bearer(authorization)), locationId,
+                new InventoryLocationService.AssignProduct(request.productId(), request.reason()));
+    }
+
+    @PostMapping("/locations/resolve-qr")
+    public InventoryLocationService.LocationView resolveLocationQr(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody ResolveLocationQrRequest request) {
+        return locations.resolveQr(auth.authenticate(bearer(authorization)), request.qrPayload());
+    }
+
     @GetMapping("/stock")
     public InventoryService.Stock stock(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -138,6 +172,11 @@ public class InventoryController {
         return authorization.substring(7).trim();
     }
 
+    public record CreateLocationRequest(@NotNull UUID warehouseId, @NotNull UUID productId,
+            @NotBlank @Size(max = 40) String code, @NotBlank @Size(max = 100) String name) {}
+    public record AssignLocationProductRequest(@NotNull UUID productId,
+            @NotBlank @Size(max = 500) String reason) {}
+    public record ResolveLocationQrRequest(@NotBlank @Size(max = 100) String qrPayload) {}
     public record ReserveRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
                                  @NotNull UUID orderId, @NotNull UUID interventionId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
                                  Instant expiresAt, @NotBlank @Size(max = 128) String idempotencyKey) {}
