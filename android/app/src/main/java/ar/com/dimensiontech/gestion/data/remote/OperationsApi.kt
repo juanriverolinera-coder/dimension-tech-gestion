@@ -90,6 +90,7 @@ data class InventoryReservationSummaryDto(
     val state: String, val idempotencyKey: String
 )
 data class InventoryConsumeDto(val quantity: Double? = null, val idempotencyKey: String)
+data class CreateQualityControlDto(val interventionId: String?)
 data class RecordQualityResultDto(val result: String, val notes: String?)
 
 
@@ -111,7 +112,7 @@ data class WarehouseOptionDto(val id: String, val code: String, val name: String
 data class InventoryCatalogDto(val branchId: String, val warehouses: List<WarehouseOptionDto>, val products: List<ProductOptionDto>)
 data class StockDto(val physical: Double, val reserved: Double, val blocked: Double, val available: Double, val version: Long)
 data class InventoryAdjustmentDto(val productId: String, val warehouseId: String, val quantity: Double, val direction: String, val reason: String, val idempotencyKey: String)
-data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String?)
+data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String)
 data class InventoryReservationResultDto(val id: String, val productId: String, val warehouseId: String, val orderId: String, val interventionId: String?, val quantity: Double, val state: String, val idempotencyKey: String)
 data class InventoryReleaseDto(val reason: String)
 data class InventoryQuarantineItemDto(
@@ -183,7 +184,7 @@ interface OperationsApi {
 
 
     @POST("api/v1/orders/{orderId}/quality-controls")
-    suspend fun createQualityControl(@Path("orderId") orderId: String, @Body request: Map<String, String?>): QualityControlDto
+    suspend fun createQualityControl(@Path("orderId") orderId: String, @Body request: CreateQualityControlDto): QualityControlDto
 
 
     @GET("api/v1/branches/{branchId}/interventions/catalog")
