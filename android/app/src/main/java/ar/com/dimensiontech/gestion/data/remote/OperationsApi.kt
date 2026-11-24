@@ -112,6 +112,22 @@ data class WarehouseOptionDto(val id: String, val code: String, val name: String
 data class InventoryCatalogDto(val branchId: String, val warehouses: List<WarehouseOptionDto>, val products: List<ProductOptionDto>)
 data class StockDto(val physical: Double, val reserved: Double, val blocked: Double, val available: Double, val version: Long)
 data class InventoryAdjustmentDto(val productId: String, val warehouseId: String, val quantity: Double, val direction: String, val reason: String, val idempotencyKey: String)
+data class SparePartProductOptionDto(val id: String, val sku: String, val name: String)
+data class SparePartWarehouseOptionDto(val id: String, val code: String, val name: String)
+data class SparePartCatalogDto(val products: List<SparePartProductOptionDto>, val warehouses: List<SparePartWarehouseOptionDto>)
+data class CreateSparePartDto(
+    val productId: String, val warehouseId: String, val interventionId: String?,
+    val quantity: Double, val origin: String, val idempotencyKey: String
+)
+data class SparePartRequirementDto(
+    val id: String, val orderId: String, val productId: String, val sku: String,
+    val productName: String, val warehouseId: String, val warehouseName: String,
+    val interventionId: String?, val requiredQuantity: Double, val availableSnapshot: Double,
+    val reservedQuantity: Double, val shortageQuantity: Double, val origin: String,
+    val state: String, val purchaseRequestId: String?, val purchaseRequestState: String?,
+    val approvedQuantity: Double, val createdBy: String, val createdAt: String
+)
+data class SparePartPurchaseDecisionDto(val approved: Boolean, val reason: String? = null)
 data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String)
 data class InventoryReservationResultDto(val id: String, val productId: String, val warehouseId: String, val orderId: String, val interventionId: String?, val quantity: Double, val state: String, val idempotencyKey: String)
 data class InventoryReleaseDto(val reason: String)
@@ -192,6 +208,18 @@ interface OperationsApi {
 
     @GET("api/v1/orders/{orderId}/interventions")
     suspend fun interventionsForOrder(@Path("orderId") orderId: String): List<InterventionDto>
+
+    @GET("api/v1/orders/{orderId}/spare-parts/catalog")
+    suspend fun sparePartCatalog(@Path("orderId") orderId: String): SparePartCatalogDto
+
+    @GET("api/v1/orders/{orderId}/spare-parts")
+    suspend fun sparePartsForOrder(@Path("orderId") orderId: String): List<SparePartRequirementDto>
+
+    @POST("api/v1/orders/{orderId}/spare-parts")
+    suspend fun createSparePartRequirement(@Path("orderId") orderId: String, @Body request: CreateSparePartDto): SparePartRequirementDto
+
+    @POST("api/v1/spare-parts/{requirementId}/purchase-decision")
+    suspend fun decideSparePartPurchase(@Path("requirementId") requirementId: String, @Body request: SparePartPurchaseDecisionDto): SparePartRequirementDto
 
     @POST("api/v1/orders/{orderId}/interventions")
     suspend fun createIntervention(@Path("orderId") orderId: String, @Body request: CreateInterventionDto): InterventionDto
