@@ -74,6 +74,15 @@ public class InventoryLocationService {
         if (current.productId().equals(command.productId())) {
             return findByToken(actor, current.qrToken());
         }
+        Integer existingStock = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ?
+                   AND (cantidad_fisica <> 0 OR cantidad_reservada <> 0 OR cantidad_bloqueada <> 0)
+                """, Integer.class, current.productId(), current.warehouseId());
+        if (existingStock != null && existingStock > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede reasignar el compartimiento mientras el repuesto anterior tenga existencias, reservas o bloqueos en el depósito");
+        }
         try {
             jdbc.update("""
                     UPDATE dimension_tech.inventario_ubicaciones
@@ -109,7 +118,7 @@ public class InventoryLocationService {
     }
 
     private LocationView findByToken(SessionUser actor, UUID token) {
-        List<LocationView> rows = jdbc.query(locationSelect() + " WHERE l.qr_token = ?",
+        List<LocationView> rows = jdbc.query(locationSelect() + " WHERE l.qr_token = ? AND l.estado = 'ACTIVA'",
                 this::mapLocation, token);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La ubicación QR no existe o fue dada de baja");
