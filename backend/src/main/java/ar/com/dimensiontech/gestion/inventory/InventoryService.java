@@ -1013,47 +1013,18 @@ public class InventoryService {
                     "La liberación supera la cantidad reservada para el requerimiento");
         }
         BigDecimal reserved = need.reserved().subtract(released);
-        BigDecimal shortage = need.shortage().add(released);
-        String nextState = "COMPRA_PENDIENTE";
+        BigDecimal cancelled = need.cancelled().add(released);
+        String nextState = need.shortage().signum() > 0
+                ? need.state()
+                : (reserved.signum() > 0 || need.consumed().signum() > 0 ? "CUBIERTO" : "CANCELADO");
         jdbc.update("""
                 UPDATE dimension_tech.orden_repuestos
-                   SET cantidad_reservada = ?, cantidad_faltante = ?, estado = ?, actualizado_en = now()
+                   SET cantidad_reservada = ?, cantidad_cancelada = ?, estado = ?, actualizado_en = now()
                  WHERE id = ?
-                """, reserved, shortage, nextState, need.id());
+                """, reserved, cancelled, nextState, need.id());
 
-        UUID requestId = need.purchaseRequestId();
-        if (requestId == null) {
-            requestId = UUID.randomUUID();
-            String number = "SC-" + requestId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
-            jdbc.update("""
-                    INSERT INTO dimension_tech.solicitudes_compra
-                        (id, numero_solicitud, sucursal_id, solicitante_id, estado,
-                         prioridad, motivo, fecha_necesidad, orden_repuesto_id, creado_en)
-                    VALUES (?, ?, ?, ?, 'PENDIENTE', 'NORMAL', ?, CURRENT_DATE, ?, now())
-                    """, requestId, number, need.branchId(), actorId,
-                    "Stock liberado para orden " + need.orderNumber() + ". Motivo: " + reason, need.id());
-            jdbc.update("""
-                    INSERT INTO dimension_tech.solicitudes_compra_detalles
-                        (id, solicitud_compra_id, producto_id, cantidad_solicitada, cantidad_aprobada, observaciones)
-                    VALUES (?, ?, ?, ?, NULL, ?)
-                    """, UUID.randomUUID(), requestId, need.productId(), shortage,
-                    "Faltante actualizado por liberación de reserva");
-            jdbc.update("UPDATE dimension_tech.orden_repuestos SET solicitud_compra_id = ?, estado = 'COMPRA_PENDIENTE' WHERE id = ?",
-                    requestId, need.id());
-        } else {
-            jdbc.update("""
-                    UPDATE dimension_tech.solicitudes_compra
-                       SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL,
-                           motivo = COALESCE(motivo, '') || ' · Reserva liberada: ' || ?
-                     WHERE id = ?
-                    """, reason, requestId);
-            jdbc.update("""
-                    UPDATE dimension_tech.solicitudes_compra_detalles
-                       SET cantidad_solicitada = ?, cantidad_aprobada = NULL,
-                           observaciones = COALESCE(observaciones, '') || ' · Actualizada por liberación de reserva'
-                     WHERE solicitud_compra_id = ? AND producto_id = ?
-                    """, shortage, requestId, need.productId());
-        }
+        // La liberación administrativa reduce la necesidad: no crea ni incrementa
+        // faltantes y nunca genera una solicitud de compra ficticia.
         recordSparePartNeedHistory(need, actorId, "RESERVA_LIBERADA", nextState, released, reason);
     }
 
@@ -1061,7 +1032,7 @@ public class InventoryService {
         List<SparePartNeedRow> rows = jdbc.query("""
                 SELECT r.id, r.orden_id, o.numero_orden, r.sucursal_id, r.producto_id,
                        r.cantidad_reservada, r.cantidad_consumida, r.cantidad_faltante,
-                       r.estado, r.solicitud_compra_id
+                       r.cantidad_cancelada, r.estado, r.solicitud_compra_id
                   FROM dimension_tech.orden_repuestos r
                   JOIN dimension_tech.ordenes o ON o.id = r.orden_id
                  WHERE r.id = ? FOR UPDATE OF r
@@ -1069,7 +1040,7 @@ public class InventoryService {
                 rs.getObject("orden_id", UUID.class), rs.getString("numero_orden"),
                 rs.getObject("sucursal_id", UUID.class), rs.getObject("producto_id", UUID.class),
                 rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_consumida"),
-                rs.getBigDecimal("cantidad_faltante"), rs.getString("estado"),
+                rs.getBigDecimal("cantidad_faltante"), rs.getBigDecimal("cantidad_cancelada"), rs.getString("estado"),
                 rs.getObject("solicitud_compra_id", UUID.class)), needId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                 "Requerimiento de repuesto asociado a la reserva no encontrado");
@@ -1088,7 +1059,7 @@ public class InventoryService {
 
     private record SparePartNeedRow(UUID id, UUID orderId, String orderNumber, UUID branchId,
             UUID productId, BigDecimal reserved, BigDecimal consumed, BigDecimal shortage,
-            String state, UUID purchaseRequestId) {}
+            BigDecimal cancelled, String state, UUID purchaseRequestId) {}
 
     private void audit(UUID actor, String action, UUID entityId) {
         jdbc.update("""
