@@ -105,7 +105,7 @@ public class PurchaseService {
                   JOIN dimension_tech.solicitudes_compra_detalles scd ON scd.solicitud_compra_id = sc.id
                   JOIN dimension_tech.orden_repuestos r ON r.id = sc.orden_repuesto_id
                  WHERE sc.id = ? AND sc.orden_repuesto_id IS NOT NULL
-                 FOR UPDATE OF sc
+                 FOR UPDATE OF r
                 """, (rs, n) -> new RequestPurchaseScope(rs.getObject("sucursal_id", UUID.class),
                 rs.getString("estado"), rs.getObject("producto_id", UUID.class),
                 rs.getBigDecimal("cantidad_aprobada"), rs.getBigDecimal("cantidad_faltante"),
@@ -121,7 +121,11 @@ public class PurchaseService {
                     "La orden vinculada debe contener el producto de la solicitud aprobada");
         }
         BigDecimal alreadyOrdered = jdbc.queryForObject("""
-                SELECT COALESCE(sum(d.cantidad_pedida - d.cantidad_cancelada), 0)
+                SELECT COALESCE(sum(d.cantidad_pedida - d.cantidad_cancelada - COALESCE((
+                        SELECT sum(rd.cantidad_rechazada)
+                          FROM dimension_tech.compras_recepciones_detalles rd
+                         WHERE rd.orden_compra_detalle_id = d.id
+                    ), 0)), 0)
                   FROM dimension_tech.ordenes_compra oc
                   JOIN dimension_tech.ordenes_compra_detalles d ON d.orden_compra_id = oc.id
                  WHERE oc.solicitud_compra_id = ? AND d.producto_id = ?
@@ -130,7 +134,7 @@ public class PurchaseService {
         BigDecimal remaining = authorizedRemaining.subtract(alreadyOrdered == null ? BigDecimal.ZERO : alreadyOrdered);
         BigDecimal stockAvailable = jdbc.query("""
                 SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
-                 WHERE producto_id = ? AND deposito_id = ?
+                 WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
                 """, (rs, n) -> rs.getBigDecimal(1), request.productId(), request.warehouseId())
                 .stream().findFirst().orElse(BigDecimal.ZERO);
         if (stockAvailable.signum() > 0) {

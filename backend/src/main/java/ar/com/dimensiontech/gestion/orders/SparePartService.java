@@ -170,7 +170,9 @@ public class SparePartService {
             SparePartRequirement item = prior.get(0);
             if (!item.orderId().equals(orderId) || !item.productId().equals(command.productId())
                     || item.requiredQuantity().compareTo(command.quantity()) != 0
-                    || !item.warehouseId().equals(command.warehouseId())) {
+                    || !item.warehouseId().equals(command.warehouseId())
+                    || !item.origin().equals(origin)
+                    || !java.util.Objects.equals(item.interventionId(), command.interventionId())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La clave de idempotencia ya fue utilizada con otros datos");
             }
