@@ -51,6 +51,7 @@ import ar.com.dimensiontech.gestion.data.remote.BranchDto
 import ar.com.dimensiontech.gestion.data.remote.CreateCustomerDto
 import ar.com.dimensiontech.gestion.data.remote.CreateEquipmentDto
 import ar.com.dimensiontech.gestion.data.remote.CreateOrderDto
+import ar.com.dimensiontech.gestion.data.remote.CreateQualityControlDto
 import ar.com.dimensiontech.gestion.data.remote.EquipmentDto
 import ar.com.dimensiontech.gestion.data.remote.OperationsApi
 import kotlinx.coroutines.launch
@@ -851,7 +852,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.crear")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && controls.none { it.finishedAt == null }, onClick = {
-                    scope.launch { try { api.createQualityControl(selectedOrder, mapOf("interventionId" to null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
+                    scope.launch { try { api.createQualityControl(selectedOrder, CreateQualityControlDto(interventionId = null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Iniciar control pre-entrega") }
             }
             controls.forEach { control ->
