@@ -8,7 +8,7 @@ type Catalog = { products: ProductOption[]; warehouses: WarehouseOption[] };
 type Requirement = {
   id: string; orderId: string; productId: string; sku: string; productName: string;
   warehouseId: string; warehouseName: string; interventionId: string | null;
-  requiredQuantity: number; availableSnapshot: number; reservedQuantity: number; consumedQuantity: number;
+  requiredQuantity: number; availableSnapshot: number; reservedQuantity: number; consumedQuantity: number; cancelledQuantity: number;
   shortageQuantity: number; origin: string; state: string; purchaseRequestId: string | null;
   purchaseRequestState: string | null; purchaseRejectionReason: string | null; approvedQuantity: number; purchaseOrders: string | null;
   orderedQuantity: number; receivedQuantity: number; acceptedQuantity: number; createdAt: string;
@@ -71,7 +71,7 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
       <div className="form-grid">
         <p><strong>Requerido:</strong> {item.requiredQuantity}</p>
         <p><strong>Reservado:</strong> {item.reservedQuantity}</p>
-        <p><strong>Consumido:</strong> {item.consumedQuantity}</p>
+        <p><strong>Consumido:</strong> {item.consumedQuantity}</p>\n        <p><strong>Cancelado:</strong> {item.cancelledQuantity}</p>
         <p><strong>Faltante:</strong> {item.shortageQuantity}</p>
         <p><strong>Origen:</strong> {item.origin}</p>
         <p><strong>Depósito:</strong> {item.warehouseName}</p>
