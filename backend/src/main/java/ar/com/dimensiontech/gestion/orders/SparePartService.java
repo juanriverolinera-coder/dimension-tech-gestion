@@ -452,7 +452,7 @@ public class SparePartService {
     }
     private void requireOrderView(SessionUser actor, UUID branchId) {
         List<String> permissions = auth.effectivePermissions(actor, branchId);
-        if (!permissions.contains("ordenes.ver") && !permissions.contains("intervenciones.ver")) {
+        if (!permissions.contains("ordenes.ver") && !permissions.contains("intervenciones.ver") && !permissions.contains("ordenes.crear")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para consultar los repuestos de esta orden");
         }
     }

@@ -235,6 +235,13 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     var customers by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
     var equipment by remember { mutableStateOf(emptyList<EquipmentDto>()) }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
+    var selectedOrderForParts by remember { mutableStateOf("") }
+    var intakeSparePartCatalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.SparePartCatalogDto?>(null) }
+    var intakeSpareParts by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.SparePartRequirementDto>()) }
+    var intakeSpareProductId by remember { mutableStateOf("") }
+    var intakeSpareWarehouseId by remember { mutableStateOf("") }
+    var intakeSpareQuantity by remember { mutableStateOf("1") }
+    var intakeSparePartKey by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     val branchId = assignedBranchId
     var customerId by remember { mutableStateOf("") }
     var equipmentId by remember { mutableStateOf("") }
@@ -290,6 +297,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             val branchScope = OfflineStore.scopeKey(context, branchId)
             try {
                 orders = api.orders(branchId)
+                if (selectedOrderForParts.isBlank()) selectedOrderForParts = orders.firstOrNull()?.id.orEmpty()
                 offlineStore.putSnapshot(branchScope, "orders", Gson().toJson(orders))
             } catch (e: IOException) {
                 val cached = offlineStore.getSnapshot(branchScope, "orders")
@@ -308,6 +316,21 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                     message = "Borrador local recuperado. Los consentimientos deben confirmarse nuevamente."
                 }
             }
+        }
+    }
+    LaunchedEffect(selectedOrderForParts) {
+        if (selectedOrderForParts.isNotBlank() && (permissions.contains("ordenes.ver") || permissions.contains("ordenes.crear"))) {
+            try {
+                intakeSparePartCatalog = api.sparePartCatalog(selectedOrderForParts)
+                intakeSpareParts = api.sparePartsForOrder(selectedOrderForParts)
+                if (intakeSpareProductId.isBlank()) intakeSpareProductId = intakeSparePartCatalog?.products?.firstOrNull()?.id.orEmpty()
+                if (intakeSpareWarehouseId.isBlank()) intakeSpareWarehouseId = intakeSparePartCatalog?.warehouses?.firstOrNull()?.id.orEmpty()
+            } catch (e: Exception) {
+                error = e.message ?: "No se pudieron consultar los repuestos de la orden."
+            }
+        } else {
+            intakeSparePartCatalog = null
+            intakeSpareParts = emptyList()
         }
     }
     val receivedStatus = statuses.firstOrNull { it.code == "RECIBIDA" }
@@ -347,6 +370,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                 try {
                     val created = api.createOrder(CreateOrderDto(branchId, customerId, equipmentId, receivedStatus!!.id, priority, "MOSTRADOR", null, fault.trim(), history.ifBlank { null }, accessories.ifBlank { null }, lockDeclared, diagnosticConsent, dataConsent, "RECEPCION-1", notes.ifBlank { null }))
                     orders = listOf(created) + orders
+                    selectedOrderForParts = created.id
                     offlineStore.putSnapshot(OfflineStore.scopeKey(context, branchId), "orders", Gson().toJson(orders))
                     offlineStore.deleteDraft(OfflineStore.scopeKey(context, branchId), "order-intake")
                     fault = ""; history = ""; accessories = ""; notes = ""; diagnosticConsent = false; dataConsent = false; lockDeclared = false
@@ -357,6 +381,42 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Registrando…" else "Confirmar recepción") }
         }
         Notice(message, error)
+        if (orders.isNotEmpty() && (permissions.contains("ordenes.ver") || permissions.contains("ordenes.crear"))) {
+            Text("Repuestos requeridos por orden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
+            DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrderForParts) { selectedOrderForParts = it }
+            intakeSpareParts.forEach { item ->
+                Text("${item.productName} · requerido ${item.requiredQuantity} · reservado ${item.reservedQuantity} · faltante ${item.shortageQuantity} · ${item.state}", color = Color(0xFF52647B), modifier = Modifier.padding(top = 6.dp))
+                item.purchaseRequestState?.let { Text("Solicitud de compra: $it", color = Color(0xFF52647B)) }
+                item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
+            }
+            if (permissions.contains("ordenes.crear") && permissions.contains("inventario.reservar")) {
+                intakeSparePartCatalog?.let { data ->
+                    DropdownField("Repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, intakeSpareProductId) { intakeSpareProductId = it }
+                    DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, intakeSpareWarehouseId) { intakeSpareWarehouseId = it }
+                    Field("Cantidad requerida", intakeSpareQuantity) { intakeSpareQuantity = it }
+                    Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && selectedOrderForParts.isNotBlank() &&
+                        intakeSpareProductId.isNotBlank() && intakeSpareWarehouseId.isNotBlank() &&
+                        (intakeSpareQuantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                api.createSparePartRequirement(
+                                    selectedOrderForParts,
+                                    ar.com.dimensiontech.gestion.data.remote.CreateSparePartDto(
+                                        intakeSpareProductId, intakeSpareWarehouseId, null,
+                                        intakeSpareQuantity.toDouble(), "RECEPCION", intakeSparePartKey
+                                    )
+                                )
+                                intakeSparePartKey = java.util.UUID.randomUUID().toString()
+                                intakeSpareParts = api.sparePartsForOrder(selectedOrderForParts)
+                                message = "Repuesto registrado en la orden; se reservó lo disponible y se solicitó solo el faltante."
+                            } catch (e: Exception) { error = e.message ?: "No se pudo registrar el repuesto." }
+                            finally { busy = false }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Registrar repuesto requerido") }
+                }
+            }
+        }
         Text("Órdenes recientes (${orders.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         orders.forEach { item ->
             Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
