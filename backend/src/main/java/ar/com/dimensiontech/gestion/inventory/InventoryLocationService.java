@@ -1,0 +1,201 @@
+package ar.com.dimensiontech.gestion.inventory;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class InventoryLocationService {
+    private static final String QR_PREFIX = "DTLOC:";
+    private final JdbcTemplate jdbc;
+    private final AuthService auth;
+
+    public InventoryLocationService(JdbcTemplate jdbc, AuthService auth) {
+        this.jdbc = jdbc;
+        this.auth = auth;
+    }
+
+    @Transactional(readOnly = true)
+    public List<LocationView> list(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "inventario.ver", branchId);
+        return jdbc.query(locationSelect() + """
+                 WHERE d.sucursal_id = ?
+                 ORDER BY d.codigo, l.codigo
+                """, this::mapLocation, branchId);
+    }
+
+    @Transactional
+    public LocationView create(SessionUser actor, CreateLocation command) {
+        validate(command);
+        UUID branchId = warehouseBranch(command.warehouseId(), command.productId());
+        auth.requirePermission(actor, "inventario.ajustar", branchId);
+        UUID id = UUID.randomUUID();
+        UUID token = UUID.randomUUID();
+        try {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_ubicaciones
+                        (id, deposito_id, codigo, nombre, producto_id, qr_token, estado,
+                         creada_por, creada_en, actualizada_en)
+                    VALUES (?, ?, ?, ?, ?, ?, 'ACTIVA', ?, now(), now())
+                    """, id, command.warehouseId(), command.code().trim(),
+                    command.name().trim(), command.productId(), token, actor.userId());
+        } catch (DuplicateKeyException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Ya existe esa ubicación o el repuesto ya tiene una ubicación activa en este depósito");
+        }
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones_historial
+                    (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
+                VALUES (?, NULL, ?, ?, 'Asignación inicial de ubicación', now())
+                """, id, command.productId(), actor.userId());
+        return findByToken(actor, token);
+    }
+
+    @Transactional
+    public LocationView assignProduct(SessionUser actor, UUID locationId, AssignProduct command) {
+        if (command == null || command.productId() == null || blank(command.reason())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El repuesto y el motivo del cambio son obligatorios");
+        }
+        LocationRow current = loadLocationForUpdate(locationId);
+        UUID branchId = warehouseBranch(current.warehouseId(), command.productId());
+        auth.requirePermission(actor, "inventario.ajustar", branchId);
+        if (!current.branchId().equals(branchId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El nuevo repuesto no pertenece al ámbito de la sucursal de la ubicación");
+        }
+        if (current.productId().equals(command.productId())) {
+            return findByToken(actor, current.qrToken());
+        }
+        try {
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_ubicaciones
+                       SET producto_id = ?, actualizada_en = now()
+                     WHERE id = ?
+                    """, command.productId(), locationId);
+        } catch (DuplicateKeyException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Ese repuesto ya tiene una ubicación activa en el depósito");
+        }
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones_historial
+                    (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
+                VALUES (?, ?, ?, ?, ?, now())
+                """, locationId, current.productId(), command.productId(),
+                actor.userId(), command.reason().trim());
+        return findByToken(actor, current.qrToken());
+    }
+
+    @Transactional(readOnly = true)
+    public LocationView resolveQr(SessionUser actor, String qrPayload) {
+        if (blank(qrPayload) || !qrPayload.trim().startsWith(QR_PREFIX)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El QR no corresponde a una ubicación de inventario Dimensión Tech");
+        }
+        String rawToken = qrPayload.trim().substring(QR_PREFIX.length());
+        final UUID token;
+        try {
+            token = UUID.fromString(rawToken);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El identificador del QR no es válido");
+        }
+        return findByToken(actor, token);
+    }
+
+    private LocationView findByToken(SessionUser actor, UUID token) {
+        List<LocationView> rows = jdbc.query(locationSelect() + " WHERE l.qr_token = ?",
+                this::mapLocation, token);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La ubicación QR no existe o fue dada de baja");
+        }
+        LocationView location = rows.get(0);
+        auth.requirePermission(actor, "inventario.ver", location.branchId());
+        return location;
+    }
+
+    private String locationSelect() {
+        return """
+                SELECT l.id, l.qr_token, l.codigo AS location_code, l.nombre AS location_name,
+                       l.estado, l.producto_id, p.sku, p.nombre AS product_name,
+                       d.id AS warehouse_id, d.codigo AS warehouse_code, d.nombre AS warehouse_name,
+                       b.id AS branch_id, b.codigo AS branch_code, b.nombre AS branch_name,
+                       COALESCE(s.cantidad_fisica, 0) AS physical,
+                       COALESCE(s.cantidad_reservada, 0) AS reserved,
+                       COALESCE(s.cantidad_bloqueada, 0) AS blocked,
+                       COALESCE(s.cantidad_disponible, 0) AS available
+                  FROM dimension_tech.inventario_ubicaciones l
+                  JOIN dimension_tech.depositos d ON d.id = l.deposito_id
+                  JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
+                  JOIN dimension_tech.productos p ON p.id = l.producto_id
+                  LEFT JOIN dimension_tech.inventario_existencias s
+                    ON s.producto_id = l.producto_id AND s.deposito_id = l.deposito_id
+                """;
+    }
+
+    private LocationView mapLocation(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        UUID token = rs.getObject("qr_token", UUID.class);
+        return new LocationView(rs.getObject("id", UUID.class), QR_PREFIX + token,
+                rs.getString("location_code"), rs.getString("location_name"), rs.getString("estado"),
+                rs.getObject("branch_id", UUID.class), rs.getString("branch_code"), rs.getString("branch_name"),
+                rs.getObject("warehouse_id", UUID.class), rs.getString("warehouse_code"),
+                rs.getString("warehouse_name"), rs.getObject("producto_id", UUID.class),
+                rs.getString("sku"), rs.getString("product_name"), rs.getBigDecimal("physical"),
+                rs.getBigDecimal("reserved"), rs.getBigDecimal("blocked"), rs.getBigDecimal("available"));
+    }
+
+    private LocationRow loadLocationForUpdate(UUID id) {
+        List<LocationRow> rows = jdbc.query("""
+                SELECT l.id, l.deposito_id, l.producto_id, l.qr_token, d.sucursal_id
+                  FROM dimension_tech.inventario_ubicaciones l
+                  JOIN dimension_tech.depositos d ON d.id = l.deposito_id
+                 WHERE l.id = ? AND l.estado = 'ACTIVA'
+                 FOR UPDATE OF l
+                """, (rs, n) -> new LocationRow(rs.getObject("id", UUID.class),
+                rs.getObject("deposito_id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getObject("qr_token", UUID.class), rs.getObject("sucursal_id", UUID.class)), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ubicación inexistente o inactiva");
+        return rows.get(0);
+    }
+
+    private UUID warehouseBranch(UUID warehouseId, UUID productId) {
+        List<UUID> rows = jdbc.query("""
+                SELECT d.sucursal_id
+                  FROM dimension_tech.depositos d
+                  JOIN dimension_tech.productos p ON p.id = ?
+                 WHERE d.id = ? AND d.activo = true AND upper(d.tipo) <> 'CUARENTENA'
+                   AND upper(p.estado) = 'ACTIVO' AND p.controla_stock = true
+                """, (rs, n) -> rs.getObject(1, UUID.class), productId, warehouseId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "El producto o depósito no existe, está inactivo o no controla stock");
+        return rows.get(0);
+    }
+
+    private void validate(CreateLocation command) {
+        if (command == null || command.warehouseId() == null || command.productId() == null
+                || blank(command.code()) || blank(command.name())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Depósito, repuesto, código y nombre de ubicación son obligatorios");
+        }
+        if (command.code().trim().length() > 40 || command.name().trim().length() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El código o nombre de ubicación supera el largo permitido");
+        }
+    }
+
+    private boolean blank(String value) { return value == null || value.isBlank(); }
+
+    private record LocationRow(UUID id, UUID warehouseId, UUID productId, UUID qrToken, UUID branchId) {}
+
+    public record CreateLocation(UUID warehouseId, UUID productId, String code, String name) {}
+    public record AssignProduct(UUID productId, String reason) {}
+    public record LocationView(UUID id, String qrPayload, String locationCode, String locationName,
+            String state, UUID branchId, String branchCode, String branchName, UUID warehouseId,
+            String warehouseCode, String warehouseName, UUID productId, String sku, String productName,
+            java.math.BigDecimal physical, java.math.BigDecimal reserved, java.math.BigDecimal blocked,
+            java.math.BigDecimal available) {}
+}
