@@ -12,6 +12,7 @@ CREATE TABLE dimension_tech.orden_repuestos (
     cantidad_requerida NUMERIC(18,4) NOT NULL,
     cantidad_disponible_snapshot NUMERIC(18,4) NOT NULL,
     cantidad_reservada NUMERIC(18,4) NOT NULL DEFAULT 0,
+    cantidad_consumida NUMERIC(18,4) NOT NULL DEFAULT 0,
     cantidad_faltante NUMERIC(18,4) NOT NULL,
     origen VARCHAR(16) NOT NULL,
     estado VARCHAR(24) NOT NULL,
@@ -22,8 +23,8 @@ CREATE TABLE dimension_tech.orden_repuestos (
     actualizado_en TIMESTAMPTZ NOT NULL,
     CONSTRAINT ck_orden_repuestos_cantidades CHECK (
         cantidad_requerida > 0 AND cantidad_disponible_snapshot >= 0
-        AND cantidad_reservada >= 0 AND cantidad_faltante >= 0
-        AND cantidad_reservada + cantidad_faltante = cantidad_requerida
+        AND cantidad_reservada >= 0 AND cantidad_consumida >= 0 AND cantidad_faltante >= 0
+        AND cantidad_reservada + cantidad_consumida + cantidad_faltante = cantidad_requerida
     ),
     CONSTRAINT ck_orden_repuestos_origen CHECK (origen IN ('RECEPCION', 'TALLER')),
     CONSTRAINT ck_orden_repuestos_estado CHECK (

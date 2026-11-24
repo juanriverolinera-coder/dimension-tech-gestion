@@ -123,7 +123,7 @@ data class SparePartRequirementDto(
     val id: String, val orderId: String, val productId: String, val sku: String,
     val productName: String, val warehouseId: String, val warehouseName: String,
     val interventionId: String?, val requiredQuantity: Double, val availableSnapshot: Double,
-    val reservedQuantity: Double, val shortageQuantity: Double, val origin: String,
+    val reservedQuantity: Double, val consumedQuantity: Double, val shortageQuantity: Double, val origin: String,
     val state: String, val purchaseRequestId: String?, val purchaseRequestState: String?,
     val purchaseRejectionReason: String?, val approvedQuantity: Double, val purchaseOrders: String?,
     val orderedQuantity: Double, val receivedQuantity: Double, val acceptedQuantity: Double,

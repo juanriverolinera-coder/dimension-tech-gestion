@@ -849,7 +849,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                     Column(Modifier.padding(12.dp)) {
                         Text("${item.productName} · ${item.sku}", style = MaterialTheme.typography.titleSmall)
-                        Text("Requerido: ${item.requiredQuantity} · Reservado: ${item.reservedQuantity} · Faltante: ${item.shortageQuantity}")
+                        Text("Requerido: ${item.requiredQuantity} · Reservado: ${item.reservedQuantity} · Consumido: ${item.consumedQuantity} · Faltante: ${item.shortageQuantity}")
                         Text("Origen: ${item.origin} · Estado: ${item.state}", color = Color(0xFF52647B))
                         item.purchaseRequestState?.let { Text("Solicitud de compra: $it · Aprobado: ${item.approvedQuantity}", color = Color(0xFF52647B)) }
                         item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
