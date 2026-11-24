@@ -10,7 +10,7 @@ type Requirement = {
   warehouseId: string; warehouseName: string; interventionId: string | null;
   requiredQuantity: number; availableSnapshot: number; reservedQuantity: number;
   shortageQuantity: number; origin: string; state: string; purchaseRequestId: string | null;
-  purchaseRequestState: string | null; approvedQuantity: number; createdAt: string;
+  purchaseRequestState: string | null; purchaseRejectionReason: string | null; approvedQuantity: number; createdAt: string;
 };
 
 function newKey() {
@@ -75,6 +75,7 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
         <p><strong>Stock disponible al registrar:</strong> {item.availableSnapshot}</p>
       </div>
       {item.purchaseRequestId && <p><strong>Solicitud de compra:</strong> {item.purchaseRequestState ?? "En seguimiento"} · Aprobado: {item.approvedQuantity}</p>}
+      {item.purchaseRejectionReason && <p className="form-error"><strong>Motivo del rechazo:</strong> {item.purchaseRejectionReason}</p>}
       {canReserve && item.shortageQuantity > 0 && <button type="button" className="button-secondary compact" onClick={() => reserve.mutate(item.id)} disabled={reserve.isPending}>Reservar stock disponible ahora</button>}
       {canApprove && item.purchaseRequestState === "PENDIENTE" && <div className="operation-actions">
         <button type="button" onClick={() => decide.mutate({ id: item.id, approved: true })} disabled={decide.isPending}>Aprobar compra</button>

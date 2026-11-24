@@ -30,7 +30,6 @@ CREATE TABLE dimension_tech.orden_repuestos (
         estado IN ('RESERVADO', 'COMPRA_PENDIENTE', 'COMPRA_APROBADA',
                    'COMPRA_RECHAZADA', 'PARCIAL', 'CUBIERTO', 'CANCELADO')
     ),
-    CONSTRAINT uq_orden_repuestos_orden_producto UNIQUE (orden_id, producto_id),
     CONSTRAINT uq_orden_repuestos_idempotency UNIQUE (idempotency_key),
     CONSTRAINT uq_orden_repuestos_id_orden UNIQUE (id, orden_id),
     CONSTRAINT fk_orden_repuestos_intervencion_orden
@@ -38,6 +37,13 @@ CREATE TABLE dimension_tech.orden_repuestos (
         REFERENCES dimension_tech.orden_intervenciones(id, orden_id)
         ON UPDATE RESTRICT ON DELETE RESTRICT
 );
+
+CREATE UNIQUE INDEX uq_orden_repuestos_orden_producto_activo
+    ON dimension_tech.orden_repuestos(orden_id, producto_id)
+    WHERE estado NOT IN ('CANCELADO', 'CUBIERTO');
+
+ALTER TABLE dimension_tech.solicitudes_compra
+    ADD COLUMN motivo_rechazo TEXT;
 
 ALTER TABLE dimension_tech.solicitudes_compra
     ADD COLUMN orden_repuesto_id UUID

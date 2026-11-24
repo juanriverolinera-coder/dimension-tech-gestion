@@ -571,7 +571,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     error = e.message ?: "No se pudieron consultar los controles de calidad."
                 }
             }
-            if (allOrderDataLive && branchPermissions.contains("ordenes.ver")) {
+            if (allOrderDataLive && (branchPermissions.contains("ordenes.ver") || branchPermissions.contains("intervenciones.ver"))) {
                 try { orderSpareParts = api.sparePartsForOrder(selectedOrder) }
                 catch (e: Exception) { allOrderDataLive = false; error = e.message ?: "No se pudieron consultar los repuestos requeridos." }
             }
@@ -613,7 +613,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     budgetConsulted = true
                 }
                 if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
-                if (branchPermissions.contains("ordenes.ver")) orderSpareParts = api.sparePartsForOrder(selectedOrder)
+                if (branchPermissions.contains("ordenes.ver") || branchPermissions.contains("intervenciones.ver")) orderSpareParts = api.sparePartsForOrder(selectedOrder)
             } catch (e: Exception) {
                 // A partial refresh must never leave write controls enabled against stale state.
                 offlineData = true
@@ -789,6 +789,21 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         Text("Requerido: ${item.requiredQuantity} · Reservado: ${item.reservedQuantity} · Faltante: ${item.shortageQuantity}")
                         Text("Origen: ${item.origin} · Estado: ${item.state}", color = Color(0xFF52647B))
                         item.purchaseRequestState?.let { Text("Solicitud de compra: $it · Aprobado: ${item.approvedQuantity}", color = Color(0xFF52647B)) }
+                        item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
+                        if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("inventario.reservar") && item.shortageQuantity > 0) {
+                            OutlinedButton(enabled = !busy, onClick = {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        api.reserveAvailableSparePart(item.id)
+                                        orderSpareParts = api.sparePartsForOrder(selectedOrder)
+                                        reservations = api.reservationsForOrder(selectedOrder)
+                                        message = "Stock disponible reservado para completar el repuesto."
+                                    } catch (e: Exception) { error = e.message ?: "No se pudo reservar el stock disponible." }
+                                    finally { busy = false }
+                                }
+                            }) { Text("Reservar stock disponible") }
+                        }
                     }
                 }
             }

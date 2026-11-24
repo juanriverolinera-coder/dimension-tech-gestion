@@ -125,7 +125,7 @@ data class SparePartRequirementDto(
     val interventionId: String?, val requiredQuantity: Double, val availableSnapshot: Double,
     val reservedQuantity: Double, val shortageQuantity: Double, val origin: String,
     val state: String, val purchaseRequestId: String?, val purchaseRequestState: String?,
-    val approvedQuantity: Double, val createdBy: String, val createdAt: String
+    val purchaseRejectionReason: String?, val approvedQuantity: Double, val createdBy: String, val createdAt: String
 )
 data class SparePartPurchaseDecisionDto(val approved: Boolean, val reason: String? = null)
 data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String)
@@ -217,6 +217,9 @@ interface OperationsApi {
 
     @POST("api/v1/orders/{orderId}/spare-parts")
     suspend fun createSparePartRequirement(@Path("orderId") orderId: String, @Body request: CreateSparePartDto): SparePartRequirementDto
+
+    @POST("api/v1/spare-parts/{requirementId}/reserve-available")
+    suspend fun reserveAvailableSparePart(@Path("requirementId") requirementId: String): SparePartRequirementDto
 
     @POST("api/v1/spare-parts/{requirementId}/purchase-decision")
     suspend fun decideSparePartPurchase(@Path("requirementId") requirementId: String, @Body request: SparePartPurchaseDecisionDto): SparePartRequirementDto
