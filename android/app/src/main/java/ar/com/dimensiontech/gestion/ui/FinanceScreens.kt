@@ -374,9 +374,11 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                                 && supplierReturnQuantity.toDouble() <= selectedSupplierReturnLine.remainingQuantity
                                 && supplierReturnReason.isNotBlank()) {
                         report("Devolución preparada. Las unidades rechazadas no se descuentan del stock vendible.") {
+                            val returnLine = selectedSupplierReturnLine
+                                ?: throw IllegalStateException("Seleccioná un renglón rechazado")
                             val created = api.createSupplierReturn(supplierId, CreateSupplierReturnDto(
-                                selectedSupplierReturnLine.receiptId, supplierReturnReason.trim(), UUID.randomUUID().toString(),
-                                listOf(SupplierReturnLineRequestDto(selectedSupplierReturnLine.receiptDetailId,
+                                returnLine.receiptId, supplierReturnReason.trim(), UUID.randomUUID().toString(),
+                                listOf(SupplierReturnLineRequestDto(returnLine.receiptDetailId,
                                     supplierReturnQuantity.toDouble(), supplierReturnReason.trim()))
                             ))
                             supplierReturnId = created.id
