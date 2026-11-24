@@ -393,7 +393,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             Text("Repuestos requeridos por orden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
             DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrderForParts) { selectedOrderForParts = it }
             intakeSpareParts.forEach { item ->
-                Text("${item.productName} · requerido ${item.requiredQuantity} · reservado ${item.reservedQuantity} · faltante ${item.shortageQuantity} · ${item.state}", color = Color(0xFF52647B), modifier = Modifier.padding(top = 6.dp))
+                Text("${item.productName} · requerido ${item.requiredQuantity} · reservado ${item.reservedQuantity} · consumido ${item.consumedQuantity} · cancelado ${item.cancelledQuantity} · faltante ${item.shortageQuantity} · ${item.state}", color = Color(0xFF52647B), modifier = Modifier.padding(top = 6.dp))
                 item.purchaseRequestState?.let { Text("Solicitud de compra: $it", color = Color(0xFF52647B)) }
                 item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
                         if (item.purchaseRequestId != null) {
