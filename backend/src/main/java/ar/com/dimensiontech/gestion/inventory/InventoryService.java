@@ -115,6 +115,7 @@ public class InventoryService {
         auth.requirePermission(actor, "inventario.reservar", branchId);
         ensureOrderBranch(command.orderId(), branchId);
         lockIdempotencyKey(key);
+        lockInventoryPosition(command.productId(), command.warehouseId());
 
         List<Reservation> existing = findReservationByKey(key);
         if (!existing.isEmpty()) {
@@ -821,6 +822,12 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La unidad ya está incluida en una devolución al proveedor y no puede liberarse ni darse de baja por otra vía");
         }
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        String key = "inventory-position:" + warehouseId + ":" + productId;
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
     }
 
     private UUID findActiveLocationId(UUID productId, UUID warehouseId) {
