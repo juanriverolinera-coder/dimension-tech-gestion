@@ -663,7 +663,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     budget = if (branchPermissions.contains("presupuestos.ver")) api.currentBudget(selectedOrder) else null
                     budgetConsulted = branchPermissions.contains("presupuestos.ver")
                     reservations = if (branchPermissions.contains("inventario.ver")) api.reservationsForOrder(selectedOrder) else emptyList()
-                    orderSpareParts = if (branchPermissions.contains("ordenes.ver")) api.sparePartsForOrder(selectedOrder) else emptyList()
+                    orderSpareParts = if (branchPermissions.contains("ordenes.ver") || branchPermissions.contains("intervenciones.ver")) api.sparePartsForOrder(selectedOrder) else emptyList()
                 } else {
                     interventions = emptyList()
                     controls = emptyList()

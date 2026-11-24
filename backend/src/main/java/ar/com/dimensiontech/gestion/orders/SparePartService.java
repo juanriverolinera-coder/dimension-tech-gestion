@@ -46,6 +46,28 @@ public class SparePartService {
     }
 
     @Transactional(readOnly = true)
+    public List<PurchaseRequestView> pendingPurchaseRequests(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "compras.aprobar", branchId);
+        return jdbc.query("""
+                SELECT sc.id AS request_id, sc.numero_solicitud, r.id AS requirement_id,
+                       o.numero_orden, p.sku, p.nombre AS product_name,
+                       scd.cantidad_solicitada, sc.motivo, r.origen, sc.creado_en
+                  FROM dimension_tech.solicitudes_compra sc
+                  JOIN dimension_tech.orden_repuestos r ON r.id = sc.orden_repuesto_id
+                  JOIN dimension_tech.ordenes o ON o.id = r.orden_id
+                  JOIN dimension_tech.solicitudes_compra_detalles scd ON scd.solicitud_compra_id = sc.id
+                  JOIN dimension_tech.productos p ON p.id = scd.producto_id
+                 WHERE sc.sucursal_id = ? AND sc.estado = 'PENDIENTE'
+                 ORDER BY sc.creado_en, sc.numero_solicitud
+                """, (rs, n) -> new PurchaseRequestView(
+                rs.getObject("request_id", UUID.class), rs.getString("numero_solicitud"),
+                rs.getObject("requirement_id", UUID.class), rs.getString("numero_orden"),
+                rs.getString("sku"), rs.getString("product_name"),
+                rs.getBigDecimal("cantidad_solicitada"), rs.getString("motivo"),
+                rs.getString("origen"), rs.getTimestamp("creado_en").toInstant()), branchId);
+    }
+
+    @Transactional(readOnly = true)
     public List<ApprovedPurchaseRequest> approvedPurchaseRequests(SessionUser actor, UUID branchId) {
         auth.requirePermission(actor, "compras.crear", branchId);
         return jdbc.query("""
@@ -439,6 +461,9 @@ public class SparePartService {
 
     private record OrderScope(UUID branchId, String number) {}
     public record ProductOption(UUID id, String sku, String name) {}
+    public record PurchaseRequestView(UUID requestId, String requestNumber, UUID requirementId,
+            String orderNumber, String sku, String productName, BigDecimal requestedQuantity,
+            String reason, String origin, Instant createdAt) {}
     public record ApprovedPurchaseRequest(UUID requestId, String requestNumber, UUID orderId,
             String orderNumber, UUID productId, String sku, String productName, BigDecimal remainingQuantity) {}
     public record WarehouseOption(UUID id, String code, String name) {}
