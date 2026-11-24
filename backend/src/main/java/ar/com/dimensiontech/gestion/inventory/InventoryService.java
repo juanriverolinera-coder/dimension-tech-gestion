@@ -235,6 +235,7 @@ public class InventoryService {
                 cost.amount(), cost.currency(), reservation.orderId(), reservation.interventionId(), reservationId.toString(),
                 reservationId, actor.userId(), Timestamp.from(now), key);
 
+        updateSparePartNeedAfterConsumption(reservationId, toConsume, actor.userId());
         if (remaining.compareTo(toConsume) == 0) {
             jdbc.update("""
                     UPDATE dimension_tech.inventario_reservas
@@ -278,6 +279,7 @@ public class InventoryService {
                    SET estado = 'liberada', liberada_en = now(), motivo_liberacion = ?
                  WHERE id = ?
                 """, reason.trim(), reservationId);
+        updateSparePartNeedAfterRelease(reservationId, remaining, actor.userId(), reason.trim());
         audit(actor.userId(), "STOCK_LIBERADO", reservationId);
     }
 
@@ -952,6 +954,118 @@ public class InventoryService {
                   FROM dimension_tech.productos WHERE id = ?
                 """, (rs, row) -> new Cost(rs.getBigDecimal(1), rs.getString(2)), productId);
     }
+
+    private void updateSparePartNeedAfterConsumption(UUID reservationId, BigDecimal quantity, UUID actorId) {
+        List<UUID> needIds = jdbc.query("""
+                SELECT orden_repuesto_id FROM dimension_tech.orden_repuestos_reservas
+                 WHERE reserva_inventario_id = ?
+                """, (rs, n) -> rs.getObject(1, UUID.class), reservationId);
+        if (needIds.isEmpty()) return;
+        SparePartNeedRow need = loadSparePartNeedForUpdate(needIds.get(0));
+        if (need.reserved().compareTo(quantity) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad consumida supera el saldo reservado del requerimiento de la orden");
+        }
+        BigDecimal reserved = need.reserved().subtract(quantity);
+        BigDecimal consumed = need.consumed().add(quantity);
+        String nextState = need.shortage().signum() == 0 ? "CUBIERTO" : need.state();
+        jdbc.update("""
+                UPDATE dimension_tech.orden_repuestos
+                   SET cantidad_reservada = ?, cantidad_consumida = ?, estado = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, reserved, consumed, nextState, need.id());
+        recordSparePartNeedHistory(need, actorId, "REPUESTO_CONSUMIDO", nextState, quantity,
+                "Consumo confirmado desde una reserva de inventario");
+    }
+
+    private void updateSparePartNeedAfterRelease(UUID reservationId, BigDecimal released,
+                                                  UUID actorId, String reason) {
+        List<UUID> needIds = jdbc.query("""
+                SELECT orden_repuesto_id FROM dimension_tech.orden_repuestos_reservas
+                 WHERE reserva_inventario_id = ?
+                """, (rs, n) -> rs.getObject(1, UUID.class), reservationId);
+        if (needIds.isEmpty()) return;
+        SparePartNeedRow need = loadSparePartNeedForUpdate(needIds.get(0));
+        if (need.reserved().compareTo(released) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La liberación supera la cantidad reservada para el requerimiento");
+        }
+        BigDecimal reserved = need.reserved().subtract(released);
+        BigDecimal shortage = need.shortage().add(released);
+        String nextState = need.purchaseRequestId() == null ? "PARCIAL" : "COMPRA_PENDIENTE";
+        jdbc.update("""
+                UPDATE dimension_tech.orden_repuestos
+                   SET cantidad_reservada = ?, cantidad_faltante = ?, estado = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, reserved, shortage, nextState, need.id());
+
+        UUID requestId = need.purchaseRequestId();
+        if (requestId == null) {
+            requestId = UUID.randomUUID();
+            String number = "SC-" + requestId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_compra
+                        (id, numero_solicitud, sucursal_id, solicitante_id, estado,
+                         prioridad, motivo, fecha_necesidad, orden_repuesto_id, creado_en)
+                    VALUES (?, ?, ?, ?, 'PENDIENTE', 'NORMAL', ?, CURRENT_DATE, ?, now())
+                    """, requestId, number, need.branchId(), actorId,
+                    "Stock liberado para orden " + need.orderNumber() + ". Motivo: " + reason, need.id());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_compra_detalles
+                        (id, solicitud_compra_id, producto_id, cantidad_solicitada, cantidad_aprobada, observaciones)
+                    VALUES (?, ?, ?, ?, NULL, ?)
+                    """, UUID.randomUUID(), requestId, need.productId(), shortage,
+                    "Faltante actualizado por liberación de reserva");
+            jdbc.update("UPDATE dimension_tech.orden_repuestos SET solicitud_compra_id = ? WHERE id = ?",
+                    requestId, need.id());
+        } else {
+            jdbc.update("""
+                    UPDATE dimension_tech.solicitudes_compra
+                       SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL
+                     WHERE id = ?
+                    """, requestId);
+            jdbc.update("""
+                    UPDATE dimension_tech.solicitudes_compra_detalles
+                       SET cantidad_solicitada = ?, cantidad_aprobada = NULL,
+                           observaciones = COALESCE(observaciones, '') || ' · Actualizada por liberación de reserva'
+                     WHERE solicitud_compra_id = ? AND producto_id = ?
+                    """, shortage, requestId, need.productId());
+        }
+        recordSparePartNeedHistory(need, actorId, "RESERVA_LIBERADA", nextState, released, reason);
+    }
+
+    private SparePartNeedRow loadSparePartNeedForUpdate(UUID needId) {
+        List<SparePartNeedRow> rows = jdbc.query("""
+                SELECT r.id, r.orden_id, o.numero_orden, r.sucursal_id, r.producto_id,
+                       r.cantidad_reservada, r.cantidad_consumida, r.cantidad_faltante,
+                       r.estado, r.solicitud_compra_id
+                  FROM dimension_tech.orden_repuestos r
+                  JOIN dimension_tech.ordenes o ON o.id = r.orden_id
+                 WHERE r.id = ? FOR UPDATE OF r
+                """, (rs, n) -> new SparePartNeedRow(rs.getObject("id", UUID.class),
+                rs.getObject("orden_id", UUID.class), rs.getString("numero_orden"),
+                rs.getObject("sucursal_id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_consumida"),
+                rs.getBigDecimal("cantidad_faltante"), rs.getString("estado"),
+                rs.getObject("solicitud_compra_id", UUID.class)), needId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "Requerimiento de repuesto asociado a la reserva no encontrado");
+        return rows.get(0);
+    }
+
+    private void recordSparePartNeedHistory(SparePartNeedRow need, UUID actorId, String action,
+                                            String nextState, BigDecimal quantity, String reason) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.orden_repuestos_historial
+                    (id, orden_repuesto_id, actor_usuario_id, accion, estado_anterior,
+                     estado_nuevo, cantidad, motivo, ocurrido_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, now())
+                """, UUID.randomUUID(), need.id(), actorId, action, need.state(), nextState, quantity, reason);
+    }
+
+    private record SparePartNeedRow(UUID id, UUID orderId, String orderNumber, UUID branchId,
+            UUID productId, BigDecimal reserved, BigDecimal consumed, BigDecimal shortage,
+            String state, UUID purchaseRequestId) {}
 
     private void audit(UUID actor, String action, UUID entityId) {
         jdbc.update("""
