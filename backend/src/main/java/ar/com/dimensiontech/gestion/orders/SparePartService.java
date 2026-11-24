@@ -140,10 +140,10 @@ public class SparePartService {
                          cantidad_requerida, cantidad_disponible_snapshot, cantidad_reservada,
                          cantidad_faltante, origen, estado, idempotency_key, creado_por,
                          creado_en, actualizado_en)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, requirementId, orderId, order.branchId(), command.productId(),
                     command.warehouseId(), command.interventionId(), command.quantity(),
-                    available, shortage, origin, initialState, command.idempotencyKey().trim(),
+                    available, reserveQuantity, shortage, origin, initialState, command.idempotencyKey().trim(),
                     actor.userId(), Timestamp.from(now), Timestamp.from(now));
         } catch (org.springframework.dao.DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
