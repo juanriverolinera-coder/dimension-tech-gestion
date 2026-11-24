@@ -137,14 +137,15 @@ public class InventoryService {
                 stock.blocked(), available, stock.version());
 
         UUID reservationId = UUID.randomUUID();
+        UUID locationId = findActiveLocationId(command.productId(), command.warehouseId());
         Instant now = Instant.now();
         try {
             jdbc.update("""
                     INSERT INTO dimension_tech.inventario_reservas
-                        (id, producto_id, deposito_id, cantidad, orden_id, intervencion_id, estado,
+                        (id, producto_id, deposito_id, ubicacion_id, cantidad, orden_id, intervencion_id, estado,
                          reservada_por, reservada_en, vence_en, idempotencia)
-                    VALUES (?, ?, ?, ?, ?, ?, 'activa', ?, ?, ?, ?)
-                    """, reservationId, command.productId(), command.warehouseId(), command.quantity(),
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'activa', ?, ?, ?, ?)
+                    """, reservationId, command.productId(), command.warehouseId(), locationId, command.quantity(),
                     command.orderId(), command.interventionId(), actor.userId(), Timestamp.from(now),
                     command.expiresAt() == null ? null : Timestamp.from(command.expiresAt()), key);
         } catch (DuplicateKeyException ex) {
@@ -228,11 +229,11 @@ public class InventoryService {
         Instant now = Instant.now();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, orden_id, intervencion_id, referencia, reserva_id,
                      confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'consumo_reparacion', ?, 'salida', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, movementId, reservation.productId(), reservation.warehouseId(), toConsume,
+                VALUES (?, ?, ?, ?, 'consumo_reparacion', ?, 'salida', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, reservation.productId(), reservation.warehouseId(), reservation.locationId(), toConsume,
                 cost.amount(), cost.currency(), reservation.orderId(), reservation.interventionId(), reservationId.toString(),
                 reservationId, actor.userId(), Timestamp.from(now), key);
 
@@ -822,6 +823,14 @@ public class InventoryService {
         }
     }
 
+    private UUID findActiveLocationId(UUID productId, UUID warehouseId) {
+        List<UUID> ids = jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_ubicaciones
+                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA'
+                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
     private UUID requireWarehouse(UUID productId, UUID warehouseId) {
         if (productId == null || warehouseId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto y depósito son obligatorios");
         List<UUID> branches = jdbc.query("""
@@ -920,12 +929,13 @@ public class InventoryService {
 
     private ReservationRow loadReservationForUpdate(UUID id) {
         List<ReservationRow> rows = jdbc.query("""
-                SELECT id, producto_id, deposito_id, cantidad, orden_id, intervencion_id, estado
+                SELECT id, producto_id, deposito_id, ubicacion_id, cantidad, orden_id, intervencion_id, estado
                   FROM dimension_tech.inventario_reservas
                  WHERE id = ? FOR UPDATE
                 """, (rs, row) -> new ReservationRow(rs.getObject("id", UUID.class),
                 rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
-                rs.getBigDecimal("cantidad"), rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), rs.getString("estado")), id);
+                rs.getObject("ubicacion_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), rs.getString("estado")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada");
         return rows.get(0);
     }
@@ -1128,7 +1138,7 @@ public class InventoryService {
     public record QuarantineReleaseResult(UUID returnId, UUID productId, UUID quarantineWarehouseId,
                                           UUID destinationWarehouseId, BigDecimal quantity,
                                           String resolution, Instant resolvedAt) {}
-    private record ReservationRow(UUID id, UUID productId, UUID warehouseId, BigDecimal quantity,
+    private record ReservationRow(UUID id, UUID productId, UUID warehouseId, UUID locationId, BigDecimal quantity,
                                   UUID orderId, UUID interventionId, String state) {}
     private record Cost(BigDecimal amount, String currency) {}
     public record BranchOption(UUID id, String code, String name) {}
