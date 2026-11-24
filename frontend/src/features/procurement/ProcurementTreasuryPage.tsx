@@ -105,7 +105,6 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
   const activeSupplier = supplierId || suppliers.data?.[0]?.id || "";
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
-  const selectedSparePartRequest = approvedSparePartRequests.data?.find(request => request.requestId === purchaseRequestId);
   const selectedReturnableLine = returnableLines.data?.find(line => line.receiptDetailId === returnLineId);
   const selectedSupplierReturn = supplierReturns.data?.find(item => item.id === supplierReturnId);
   const selectedQuarantineCandidate = quarantineCandidates.data?.find(item => item.inventoryReturnId === quarantineReturnItemId);

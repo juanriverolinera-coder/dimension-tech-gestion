@@ -388,6 +388,9 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                 Text("${item.productName} · requerido ${item.requiredQuantity} · reservado ${item.reservedQuantity} · faltante ${item.shortageQuantity} · ${item.state}", color = Color(0xFF52647B), modifier = Modifier.padding(top = 6.dp))
                 item.purchaseRequestState?.let { Text("Solicitud de compra: $it", color = Color(0xFF52647B)) }
                 item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
+                        if (item.purchaseRequestId != null) {
+                            Text("OC: ${item.purchaseOrders ?: "Todavía no generada"} · Comprado: ${item.orderedQuantity} · Recibido: ${item.receivedQuantity} · Aceptado: ${item.acceptedQuantity}", color = Color(0xFF52647B))
+                        }
             }
             if (permissions.contains("ordenes.crear") && permissions.contains("inventario.reservar")) {
                 intakeSparePartCatalog?.let { data ->

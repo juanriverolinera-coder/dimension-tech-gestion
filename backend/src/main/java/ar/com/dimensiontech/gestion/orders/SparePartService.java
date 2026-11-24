@@ -109,6 +109,23 @@ public class SparePartService {
                        r.cantidad_reservada, r.cantidad_faltante, r.origen, r.estado,
                        r.solicitud_compra_id, sc.estado AS solicitud_estado, sc.motivo_rechazo,
                        COALESCE(scd.cantidad_aprobada, 0) AS cantidad_aprobada,
+                       (SELECT string_agg(oc.numero_orden_compra || ' · ' || oc.estado, ', ' ORDER BY oc.fecha_emision)
+                          FROM dimension_tech.ordenes_compra oc
+                         WHERE oc.solicitud_compra_id = sc.id) AS ordenes_compra,
+                       (SELECT COALESCE(sum(od.cantidad_pedida - od.cantidad_cancelada), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_comprada,
+                       (SELECT COALESCE(sum(rd.cantidad_recibida), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                          JOIN dimension_tech.compras_recepciones_detalles rd ON rd.orden_compra_detalle_id = od.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_recibida,
+                       (SELECT COALESCE(sum(rd.cantidad_aceptada), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                          JOIN dimension_tech.compras_recepciones_detalles rd ON rd.orden_compra_detalle_id = od.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_aceptada,
                        r.creado_por, r.creado_en
                   FROM dimension_tech.orden_repuestos r
                   JOIN dimension_tech.productos p ON p.id = r.producto_id
@@ -127,8 +144,9 @@ public class SparePartService {
                 rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_faltante"),
                 rs.getString("origen"), rs.getString("estado"),
                 rs.getObject("solicitud_compra_id", UUID.class), rs.getString("solicitud_estado"), rs.getString("motivo_rechazo"),
-                rs.getBigDecimal("cantidad_aprobada"), rs.getObject("creado_por", UUID.class),
-                rs.getTimestamp("creado_en").toInstant()), orderId);
+                rs.getBigDecimal("cantidad_aprobada"), rs.getString("ordenes_compra"), rs.getBigDecimal("cantidad_comprada"),
+                rs.getBigDecimal("cantidad_recibida"), rs.getBigDecimal("cantidad_aceptada"),
+                rs.getObject("creado_por", UUID.class), rs.getTimestamp("creado_en").toInstant()), orderId);
     }
 
     @Transactional
@@ -360,6 +378,23 @@ public class SparePartService {
                        r.cantidad_reservada, r.cantidad_faltante, r.origen, r.estado,
                        r.solicitud_compra_id, sc.estado AS solicitud_estado, sc.motivo_rechazo,
                        COALESCE(scd.cantidad_aprobada, 0) AS cantidad_aprobada,
+                       (SELECT string_agg(oc.numero_orden_compra || ' · ' || oc.estado, ', ' ORDER BY oc.fecha_emision)
+                          FROM dimension_tech.ordenes_compra oc
+                         WHERE oc.solicitud_compra_id = sc.id) AS ordenes_compra,
+                       (SELECT COALESCE(sum(od.cantidad_pedida - od.cantidad_cancelada), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_comprada,
+                       (SELECT COALESCE(sum(rd.cantidad_recibida), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                          JOIN dimension_tech.compras_recepciones_detalles rd ON rd.orden_compra_detalle_id = od.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_recibida,
+                       (SELECT COALESCE(sum(rd.cantidad_aceptada), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                          JOIN dimension_tech.compras_recepciones_detalles rd ON rd.orden_compra_detalle_id = od.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_aceptada,
                        r.creado_por, r.creado_en
                   FROM dimension_tech.orden_repuestos r
                   JOIN dimension_tech.productos p ON p.id = r.producto_id
@@ -387,6 +422,23 @@ public class SparePartService {
                        r.cantidad_reservada, r.cantidad_faltante, r.origen, r.estado,
                        r.solicitud_compra_id, sc.estado AS solicitud_estado, sc.motivo_rechazo,
                        COALESCE(scd.cantidad_aprobada, 0) AS cantidad_aprobada,
+                       (SELECT string_agg(oc.numero_orden_compra || ' · ' || oc.estado, ', ' ORDER BY oc.fecha_emision)
+                          FROM dimension_tech.ordenes_compra oc
+                         WHERE oc.solicitud_compra_id = sc.id) AS ordenes_compra,
+                       (SELECT COALESCE(sum(od.cantidad_pedida - od.cantidad_cancelada), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_comprada,
+                       (SELECT COALESCE(sum(rd.cantidad_recibida), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                          JOIN dimension_tech.compras_recepciones_detalles rd ON rd.orden_compra_detalle_id = od.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_recibida,
+                       (SELECT COALESCE(sum(rd.cantidad_aceptada), 0)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles od ON od.orden_compra_id = oc.id
+                          JOIN dimension_tech.compras_recepciones_detalles rd ON rd.orden_compra_detalle_id = od.id
+                         WHERE oc.solicitud_compra_id = sc.id AND od.producto_id = r.producto_id) AS cantidad_aceptada,
                        r.creado_por, r.creado_en
                   FROM dimension_tech.orden_repuestos r
                   JOIN dimension_tech.productos p ON p.id = r.producto_id
@@ -407,8 +459,9 @@ public class SparePartService {
                 rs.getBigDecimal("cantidad_disponible_snapshot"), rs.getBigDecimal("cantidad_reservada"),
                 rs.getBigDecimal("cantidad_faltante"), rs.getString("origen"), rs.getString("estado"),
                 rs.getObject("solicitud_compra_id", UUID.class), rs.getString("solicitud_estado"), rs.getString("motivo_rechazo"),
-                rs.getBigDecimal("cantidad_aprobada"), rs.getObject("creado_por", UUID.class),
-                rs.getTimestamp("creado_en").toInstant());
+                rs.getBigDecimal("cantidad_aprobada"), rs.getString("ordenes_compra"), rs.getBigDecimal("cantidad_comprada"),
+                rs.getBigDecimal("cantidad_recibida"), rs.getBigDecimal("cantidad_aceptada"),
+                rs.getObject("creado_por", UUID.class), rs.getTimestamp("creado_en").toInstant());
     }
 
     private OrderScope orderScope(UUID orderId) {
@@ -475,5 +528,7 @@ public class SparePartService {
             String productName, UUID warehouseId, String warehouseName, UUID interventionId,
             BigDecimal requiredQuantity, BigDecimal availableSnapshot, BigDecimal reservedQuantity,
             BigDecimal shortageQuantity, String origin, String state, UUID purchaseRequestId,
-            String purchaseRequestState, String purchaseRejectionReason, BigDecimal approvedQuantity, UUID createdBy, Instant createdAt) {}
+            String purchaseRequestState, String purchaseRejectionReason, BigDecimal approvedQuantity,
+            String purchaseOrders, BigDecimal orderedQuantity, BigDecimal receivedQuantity,
+            BigDecimal acceptedQuantity, UUID createdBy, Instant createdAt) {}
 }

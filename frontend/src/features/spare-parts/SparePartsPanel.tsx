@@ -10,7 +10,8 @@ type Requirement = {
   warehouseId: string; warehouseName: string; interventionId: string | null;
   requiredQuantity: number; availableSnapshot: number; reservedQuantity: number;
   shortageQuantity: number; origin: string; state: string; purchaseRequestId: string | null;
-  purchaseRequestState: string | null; purchaseRejectionReason: string | null; approvedQuantity: number; createdAt: string;
+  purchaseRequestState: string | null; purchaseRejectionReason: string | null; approvedQuantity: number; purchaseOrders: string | null;
+  orderedQuantity: number; receivedQuantity: number; acceptedQuantity: number; createdAt: string;
 };
 
 function newKey() {
@@ -22,6 +23,7 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
 }) {
   const client = useQueryClient();
   const [productId, setProductId] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState(newKey);
   const [warehouseId, setWarehouseId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [error, setError] = useState("");
@@ -37,11 +39,11 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
   const create = useMutation({
     mutationFn: () => apiRequest<Requirement>("/orders/" + orderId + "/spare-parts", {
       method: "POST",
-      body: JSON.stringify({ productId, warehouseId, interventionId: null, quantity: Number(quantity), origin, idempotencyKey: newKey() })
+      body: JSON.stringify({ productId, warehouseId, interventionId: null, quantity: Number(quantity), origin, idempotencyKey })
     }),
     onSuccess: async () => {
       setError(""); setNotice("Requerimiento registrado en la orden. Se reservó el stock disponible y solo se solicitó el faltante.");
-      setProductId(""); setQuantity("1");
+      setProductId(""); setQuantity("1"); setIdempotencyKey(newKey());
       await client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] });
     },
     onError: (reason) => { setNotice(""); setError(reason instanceof ApiError ? reason.message : "No se pudo registrar el repuesto."); }
@@ -76,6 +78,7 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
       </div>
       {item.purchaseRequestId && <p><strong>Solicitud de compra:</strong> {item.purchaseRequestState ?? "En seguimiento"} · Aprobado: {item.approvedQuantity}</p>}
       {item.purchaseRejectionReason && <p className="form-error"><strong>Motivo del rechazo:</strong> {item.purchaseRejectionReason}</p>}
+      {item.purchaseRequestId && <p><strong>Órdenes de compra:</strong> {item.purchaseOrders ?? "Todavía no generada"} · Comprado: {item.orderedQuantity} · Recibido: {item.receivedQuantity} · Aceptado: {item.acceptedQuantity}</p>}
       {canReserve && item.shortageQuantity > 0 && <button type="button" className="button-secondary compact" onClick={() => reserve.mutate(item.id)} disabled={reserve.isPending}>Reservar stock disponible ahora</button>}
       {canApprove && item.purchaseRequestState === "PENDIENTE" && <div className="operation-actions">
         <button type="button" onClick={() => decide.mutate({ id: item.id, approved: true })} disabled={decide.isPending}>Aprobar compra</button>

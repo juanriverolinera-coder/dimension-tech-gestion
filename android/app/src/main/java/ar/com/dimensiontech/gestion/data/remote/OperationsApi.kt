@@ -125,7 +125,9 @@ data class SparePartRequirementDto(
     val interventionId: String?, val requiredQuantity: Double, val availableSnapshot: Double,
     val reservedQuantity: Double, val shortageQuantity: Double, val origin: String,
     val state: String, val purchaseRequestId: String?, val purchaseRequestState: String?,
-    val purchaseRejectionReason: String?, val approvedQuantity: Double, val createdBy: String, val createdAt: String
+    val purchaseRejectionReason: String?, val approvedQuantity: Double, val purchaseOrders: String?,
+    val orderedQuantity: Double, val receivedQuantity: Double, val acceptedQuantity: Double,
+    val createdBy: String, val createdAt: String
 )
 data class SparePartPurchaseDecisionDto(val approved: Boolean, val reason: String? = null)
 data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String)
