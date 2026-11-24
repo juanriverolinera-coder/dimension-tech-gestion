@@ -1,0 +1,95 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, apiRequest } from "../../api/client";
+
+type ProductOption = { id: string; sku: string; name: string };
+type WarehouseOption = { id: string; code: string; name: string };
+type Catalog = { products: ProductOption[]; warehouses: WarehouseOption[] };
+type Requirement = {
+  id: string; orderId: string; productId: string; sku: string; productName: string;
+  warehouseId: string; warehouseName: string; interventionId: string | null;
+  requiredQuantity: number; availableSnapshot: number; reservedQuantity: number;
+  shortageQuantity: number; origin: string; state: string; purchaseRequestId: string | null;
+  purchaseRequestState: string | null; approvedQuantity: number; createdAt: string;
+};
+
+function newKey() {
+  return globalThis.crypto?.randomUUID?.() ?? ("spare-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+}
+
+export function SparePartsPanel({ orderId, origin, canCreate, canApprove }: {
+  orderId: string; origin: "RECEPCION" | "TALLER"; canCreate: boolean; canApprove: boolean;
+}) {
+  const client = useQueryClient();
+  const [productId, setProductId] = useState("");
+  const [warehouseId, setWarehouseId] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const catalog = useQuery({
+    queryKey: ["spare-parts-catalog", orderId],
+    queryFn: () => apiRequest<Catalog>("/orders/" + orderId + "/spare-parts/catalog")
+  });
+  const requirements = useQuery({
+    queryKey: ["order-spare-parts", orderId],
+    queryFn: () => apiRequest<Requirement[]>("/orders/" + orderId + "/spare-parts")
+  });
+  const create = useMutation({
+    mutationFn: () => apiRequest<Requirement>("/orders/" + orderId + "/spare-parts", {
+      method: "POST",
+      body: JSON.stringify({ productId, warehouseId, interventionId: null, quantity: Number(quantity), origin, idempotencyKey: newKey() })
+    }),
+    onSuccess: async () => {
+      setError(""); setNotice("Requerimiento registrado en la orden. Se reservó el stock disponible y solo se solicitó el faltante.");
+      setProductId(""); setQuantity("1");
+      await client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] });
+    },
+    onError: (reason) => { setNotice(""); setError(reason instanceof ApiError ? reason.message : "No se pudo registrar el repuesto."); }
+  });
+  const decide = useMutation({
+    mutationFn: ({ id, approved, reason }: { id: string; approved: boolean; reason?: string }) =>
+      apiRequest<Requirement>("/spare-parts/" + id + "/purchase-decision", {
+        method: "POST", body: JSON.stringify({ approved, reason: reason ?? null })
+      }),
+    onSuccess: async () => { setError(""); setNotice("Decisión registrada."); await client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }); },
+    onError: (reason) => setError(reason instanceof ApiError ? reason.message : "No se pudo registrar la decisión.")
+  });
+  return <section className="data-panel" aria-label="Repuestos requeridos de la orden">
+    <div className="data-panel-heading"><strong>Repuestos requeridos</strong><span>{requirements.data?.length ?? 0} registrados</span></div>
+    <p className="muted">Este registro es compartido por recepción y taller. Si el repuesto ya fue anotado, consultá su estado en lugar de generar otro pedido.</p>
+    {requirements.isPending && <p className="empty-state">Consultando repuestos de la orden…</p>}
+    {requirements.isError && <p className="form-error">{requirements.error instanceof ApiError ? requirements.error.message : "No se pudieron consultar los repuestos."}</p>}
+    {requirements.data?.map((item) => <article className="quality-control" key={item.id}>
+      <div className="data-panel-heading"><strong>{item.productName} · {item.sku}</strong><span className="status-pill">{item.state}</span></div>
+      <div className="form-grid">
+        <p><strong>Requerido:</strong> {item.requiredQuantity}</p>
+        <p><strong>Reservado:</strong> {item.reservedQuantity}</p>
+        <p><strong>Faltante:</strong> {item.shortageQuantity}</p>
+        <p><strong>Origen:</strong> {item.origin}</p>
+        <p><strong>Depósito:</strong> {item.warehouseName}</p>
+        <p><strong>Stock disponible al registrar:</strong> {item.availableSnapshot}</p>
+      </div>
+      {item.purchaseRequestId && <p><strong>Solicitud de compra:</strong> {item.purchaseRequestState ?? "En seguimiento"} · Aprobado: {item.approvedQuantity}</p>}
+      {canApprove && item.purchaseRequestState === "PENDIENTE" && <div className="operation-actions">
+        <button type="button" onClick={() => decide.mutate({ id: item.id, approved: true })} disabled={decide.isPending}>Aprobar compra</button>
+        <button type="button" className="button-secondary" onClick={() => {
+          const reason = window.prompt("Motivo del rechazo");
+          if (reason?.trim()) decide.mutate({ id: item.id, approved: false, reason: reason.trim() });
+        }} disabled={decide.isPending}>Rechazar</button>
+      </div>}
+    </article>)}
+    {canCreate && <div className="customer-create" style={{ marginTop: 12 }}>
+      <strong>Registrar necesidad de repuesto</strong>
+      {catalog.isPending ? <p className="empty-state">Cargando productos y depósitos…</p> : catalog.isError ? <p className="form-error">No se pudo cargar el catálogo de repuestos.</p> : <form className="customer-form" onSubmit={(event) => { event.preventDefault(); setError(""); setNotice(""); create.mutate(); }}>
+        <div className="form-grid">
+          <div><label>Repuesto</label><select required value={productId} onChange={(event) => setProductId(event.target.value)}><option value="">Seleccionar producto</option>{catalog.data?.products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select></div>
+          <div><label>Depósito</label><select required value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} · {warehouse.code}</option>)}</select></div>
+          <div><label>Cantidad requerida</label><input type="number" min="0.0001" max="999999" step="0.0001" required value={quantity} onChange={(event) => setQuantity(event.target.value)} /></div>
+        </div>
+        <button disabled={create.isPending || !productId || !warehouseId || Number(quantity) <= 0}>{create.isPending ? "Registrando…" : "Registrar repuesto y reservar stock"}</button>
+      </form>}
+    </div>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {notice && <p className="success-note" role="status">{notice}</p>}
+  </section>;
+}

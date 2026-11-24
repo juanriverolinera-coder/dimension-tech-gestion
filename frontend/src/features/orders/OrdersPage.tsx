@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, type CreateOrderInput } from "./orderApi";
@@ -109,6 +110,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <h3>Documentación y evidencia adjunta</h3><ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {x.mimeType}</li>)}</ul>
         <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
       </div>}
+      {receipt && <div className="no-print"><SparePartsPanel orderId={selectedOrderId} origin="RECEPCION" canCreate={canCreate} canApprove={effectivePermissions.includes("compras.aprobar")} /></div>}
       {receipt && canCreate && <div className="reception-actions no-print">
         <div><h3>Elementos y accesorios recibidos</h3><form className="customer-form" onSubmit={(e) => { e.preventDefault(); addItem.mutate(); }}><div className="form-grid">
           <div><label htmlFor="received-type">Tipo</label><select id="received-type" value={item.type} onChange={e => setItem(v => ({...v,type:e.target.value}))}><option>ACCESORIO</option><option>SIM</option><option>MEMORIA</option><option>OTRO</option></select></div>
