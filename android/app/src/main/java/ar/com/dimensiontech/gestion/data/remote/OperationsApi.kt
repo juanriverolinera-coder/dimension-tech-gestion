@@ -111,6 +111,18 @@ data class ProductOptionDto(val id: String, val sku: String, val name: String, v
 data class WarehouseOptionDto(val id: String, val code: String, val name: String, val type: String)
 data class InventoryCatalogDto(val branchId: String, val warehouses: List<WarehouseOptionDto>, val products: List<ProductOptionDto>)
 data class StockDto(val physical: Double, val reserved: Double, val blocked: Double, val available: Double, val version: Long)
+data class InventoryLocationDto(
+    val id: String, val qrPayload: String, val locationCode: String, val locationName: String,
+    val state: String, val branchId: String, val branchCode: String, val branchName: String,
+    val warehouseId: String, val warehouseCode: String, val warehouseName: String,
+    val productId: String, val sku: String, val productName: String,
+    val physical: Double, val reserved: Double, val blocked: Double, val available: Double
+)
+data class CreateInventoryLocationDto(
+    val warehouseId: String, val productId: String, val code: String, val name: String
+)
+data class ResolveInventoryLocationQrDto(val qrPayload: String)
+data class AssignInventoryLocationProductDto(val productId: String, val reason: String)
 data class InventoryAdjustmentDto(val productId: String, val warehouseId: String, val quantity: Double, val direction: String, val reason: String, val idempotencyKey: String)
 data class SparePartProductOptionDto(val id: String, val sku: String, val name: String)
 data class SparePartWarehouseOptionDto(val id: String, val code: String, val name: String)
@@ -279,6 +291,21 @@ interface OperationsApi {
 
     @POST("api/v1/inventory/quarantine/{returnId}/release")
     suspend fun releaseQuarantine(@Path("returnId") returnId: String, @Body request: InventoryQuarantineResolutionDto): InventoryQuarantineReleaseResultDto
+
+    @GET("api/v1/inventory/locations")
+    suspend fun inventoryLocations(@Query("branchId") branchId: String): List<InventoryLocationDto>
+
+    @POST("api/v1/inventory/locations")
+    suspend fun createInventoryLocation(@Body request: CreateInventoryLocationDto): InventoryLocationDto
+
+    @POST("api/v1/inventory/locations/resolve-qr")
+    suspend fun resolveInventoryLocationQr(@Body request: ResolveInventoryLocationQrDto): InventoryLocationDto
+
+    @PUT("api/v1/inventory/locations/{locationId}/product")
+    suspend fun assignInventoryLocationProduct(
+        @Path("locationId") locationId: String,
+        @Body request: AssignInventoryLocationProductDto
+    ): InventoryLocationDto
 
     @GET("api/v1/inventory/stock")
     suspend fun stock(@Query("productId") productId: String, @Query("warehouseId") warehouseId: String): StockDto
