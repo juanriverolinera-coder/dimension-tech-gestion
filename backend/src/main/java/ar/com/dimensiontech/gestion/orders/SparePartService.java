@@ -114,7 +114,7 @@ public class SparePartService {
                 SELECT r.id, r.orden_id, r.producto_id, p.sku, p.nombre AS producto_nombre,
                        r.deposito_id, d.nombre AS deposito_nombre, r.intervencion_id,
                        r.cantidad_requerida, r.cantidad_disponible_snapshot,
-                       r.cantidad_reservada, r.cantidad_consumida, r.cantidad_faltante, r.origen, r.estado,
+                       r.cantidad_reservada, r.cantidad_consumida, r.cantidad_cancelada, r.cantidad_faltante, r.origen, r.estado,
                        r.solicitud_compra_id, sc.estado AS solicitud_estado, sc.motivo_rechazo,
                        COALESCE(scd.cantidad_aprobada, 0) AS cantidad_aprobada,
                        (SELECT string_agg(oc.numero_orden_compra || ' · ' || oc.estado, ', ' ORDER BY oc.fecha_emision)
@@ -480,7 +480,7 @@ public class SparePartService {
                 rs.getObject("deposito_id", UUID.class), rs.getString("deposito_nombre"),
                 rs.getObject("intervencion_id", UUID.class), rs.getBigDecimal("cantidad_requerida"),
                 rs.getBigDecimal("cantidad_disponible_snapshot"), rs.getBigDecimal("cantidad_reservada"),
-                rs.getBigDecimal("cantidad_faltante"), rs.getString("origen"), rs.getString("estado"),
+                rs.getBigDecimal("cantidad_cancelada"), rs.getBigDecimal("cantidad_faltante"), rs.getString("origen"), rs.getString("estado"),
                 rs.getObject("solicitud_compra_id", UUID.class), rs.getString("solicitud_estado"), rs.getString("motivo_rechazo"),
                 rs.getBigDecimal("cantidad_aprobada"), rs.getString("ordenes_compra"), rs.getBigDecimal("cantidad_comprada"),
                 rs.getBigDecimal("cantidad_recibida"), rs.getBigDecimal("cantidad_aceptada"),
@@ -550,7 +550,7 @@ public class SparePartService {
     public record SparePartRequirement(UUID id, UUID orderId, UUID productId, String sku,
             String productName, UUID warehouseId, String warehouseName, UUID interventionId,
             BigDecimal requiredQuantity, BigDecimal availableSnapshot, BigDecimal reservedQuantity,
-            BigDecimal consumedQuantity, BigDecimal shortageQuantity, String origin, String state, UUID purchaseRequestId,
+            BigDecimal consumedQuantity, BigDecimal cancelledQuantity, BigDecimal shortageQuantity, String origin, String state, UUID purchaseRequestId,
             String purchaseRequestState, String purchaseRejectionReason, BigDecimal approvedQuantity,
             String purchaseOrders, BigDecimal orderedQuantity, BigDecimal receivedQuantity,
             BigDecimal acceptedQuantity, UUID createdBy, Instant createdAt) {}
