@@ -74,7 +74,11 @@ public class SparePartService {
                 SELECT sc.id AS request_id, sc.numero_solicitud, r.orden_id, o.numero_orden,
                        p.id AS product_id, p.sku, p.nombre AS product_name,
                        LEAST(scd.cantidad_aprobada, r.cantidad_faltante) -
-                         COALESCE((SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada)
+                         COALESCE((SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada - COALESCE((
+                                        SELECT sum(rd.cantidad_rechazada)
+                                          FROM dimension_tech.compras_recepciones_detalles rd
+                                         WHERE rd.orden_compra_detalle_id = ocd.id
+                                    ), 0))
                                      FROM dimension_tech.ordenes_compra oc
                                      JOIN dimension_tech.ordenes_compra_detalles ocd ON ocd.orden_compra_id = oc.id
                                     WHERE oc.solicitud_compra_id = sc.id AND ocd.producto_id = p.id), 0)
@@ -86,7 +90,11 @@ public class SparePartService {
                   JOIN dimension_tech.productos p ON p.id = scd.producto_id
                  WHERE sc.sucursal_id = ? AND sc.estado = 'APROBADA'
                    AND LEAST(scd.cantidad_aprobada, r.cantidad_faltante) > COALESCE(
-                       (SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada)
+                       (SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada - COALESCE((
+                                        SELECT sum(rd.cantidad_rechazada)
+                                          FROM dimension_tech.compras_recepciones_detalles rd
+                                         WHERE rd.orden_compra_detalle_id = ocd.id
+                                    ), 0))
                           FROM dimension_tech.ordenes_compra oc
                           JOIN dimension_tech.ordenes_compra_detalles ocd ON ocd.orden_compra_id = oc.id
                          WHERE oc.solicitud_compra_id = sc.id AND ocd.producto_id = p.id), 0)
