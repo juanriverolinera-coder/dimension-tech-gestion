@@ -1115,7 +1115,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                 Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     color = Color(0xFFF1F5F9), shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("Ubicación identificada: ${location.branchName} · ${location.warehouseName}",
+                        Text("Ubicación identificada: ${location.branchCode} · ${location.branchName} · ${location.warehouseCode} · ${location.warehouseName}",
                             style = MaterialTheme.typography.titleSmall)
                         Text("${location.locationCode} · ${location.locationName}")
                         Text("${location.sku} · ${location.productName}", style = MaterialTheme.typography.titleMedium)
@@ -1170,7 +1170,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                             Text("${location.locationCode} · ${location.locationName}",
                                 style = MaterialTheme.typography.titleSmall)
                             Text("${location.sku} · ${location.productName}")
-                            Text("${location.warehouseName} · ${location.branchName}",
+                            Text("${location.branchCode} · ${location.branchName} · ${location.warehouseCode} · ${location.warehouseName}",
                                 color = Color(0xFF718096))
                             Text("Disponible: ${location.available}", color = Color(0xFF52647B))
                         }
