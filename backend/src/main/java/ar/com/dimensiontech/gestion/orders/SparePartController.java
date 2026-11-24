@@ -21,6 +21,13 @@ public class SparePartController {
         this.auth = auth;
     }
 
+    @GetMapping("/purchase-requests/approved-spare-parts")
+    public List<SparePartService.ApprovedPurchaseRequest> approvedPurchaseRequests(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId) {
+        return spareParts.approvedPurchaseRequests(auth.authenticate(bearer(authorization)), branchId);
+    }
+
     @GetMapping("/orders/{orderId}/spare-parts/catalog")
     public SparePartService.SparePartCatalog catalog(
             @RequestHeader(value = "Authorization", required = false) String authorization,

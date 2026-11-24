@@ -35,6 +35,9 @@ public class PurchaseService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Proveedor, sucursal, moneda y renglones son obligatorios");
         }
         auth.requirePermission(actor, "compras.crear", command.branchId());
+        if (command.purchaseRequestId() != null) {
+            validateSparePartPurchaseRequest(command);
+        }
         ensureCount("SELECT count(*) FROM dimension_tech.proveedores WHERE id = ? AND upper(estado) = 'ACTIVO'",
                 command.supplierId(), "Proveedor inexistente o inactivo");
         ensureCount("SELECT count(*) FROM dimension_tech.sucursales WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')",
@@ -74,11 +77,12 @@ public class PurchaseService {
         jdbc.update("""
                 INSERT INTO dimension_tech.ordenes_compra
                     (id, numero_orden_compra, proveedor_id, sucursal_id, estado, moneda,
-                     subtotal, impuestos, envio, total, fecha_emision, fecha_entrega_estimada, observaciones)
-                VALUES (?, ?, ?, ?, 'BORRADOR', ?, ?, ?, ?, ?, ?, ?, ?)
+                     subtotal, impuestos, envio, total, fecha_emision, fecha_entrega_estimada,
+                     observaciones, solicitud_compra_id)
+                VALUES (?, ?, ?, ?, 'BORRADOR', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, orderId, number, command.supplierId(), command.branchId(), currency,
                 subtotal, taxes, shipping, total, Timestamp.from(now), command.expectedDelivery(),
-                blankToNull(command.notes()));
+                blankToNull(command.notes()), command.purchaseRequestId());
         for (PurchaseLine line : lines) {
             jdbc.update("""
                     INSERT INTO dimension_tech.ordenes_compra_detalles
@@ -91,6 +95,39 @@ public class PurchaseService {
         }
         audit(actor.userId(), "ORDEN_COMPRA_CREADA", orderId);
         return getInternal(orderId);
+    }
+
+    private void validateSparePartPurchaseRequest(CreatePurchase command) {
+        List<RequestPurchaseScope> rows = jdbc.query("""
+                SELECT sc.sucursal_id, sc.estado, scd.producto_id, scd.cantidad_aprobada
+                  FROM dimension_tech.solicitudes_compra sc
+                  JOIN dimension_tech.solicitudes_compra_detalles scd ON scd.solicitud_compra_id = sc.id
+                 WHERE sc.id = ? AND sc.orden_repuesto_id IS NOT NULL
+                 FOR UPDATE OF sc
+                """, (rs, n) -> new RequestPurchaseScope(rs.getObject("sucursal_id", UUID.class),
+                rs.getString("estado"), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad_aprobada")), command.purchaseRequestId());
+        if (rows.size() != 1 || !"APROBADA".equalsIgnoreCase(rows.get(0).state())
+                || !rows.get(0).branchId().equals(command.branchId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La solicitud de repuesto no está aprobada o no pertenece a esta sucursal");
+        }
+        RequestPurchaseScope request = rows.get(0);
+        if (command.lines().size() != 1 || !command.lines().get(0).productId().equals(request.productId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La orden vinculada debe contener el producto de la solicitud aprobada");
+        }
+        BigDecimal alreadyOrdered = jdbc.queryForObject("""
+                SELECT COALESCE(sum(d.cantidad_pedida - d.cantidad_cancelada), 0)
+                  FROM dimension_tech.ordenes_compra oc
+                  JOIN dimension_tech.ordenes_compra_detalles d ON d.orden_compra_id = oc.id
+                 WHERE oc.solicitud_compra_id = ? AND d.producto_id = ?
+                """, BigDecimal.class, command.purchaseRequestId(), request.productId());
+        BigDecimal remaining = request.approvedQuantity().subtract(alreadyOrdered == null ? BigDecimal.ZERO : alreadyOrdered);
+        if (command.lines().get(0).quantity().compareTo(remaining) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad supera el saldo aprobado disponible para comprar");
+        }
     }
 
     @Transactional
@@ -380,6 +417,7 @@ public class PurchaseService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
     private record PurchaseScope(UUID supplierId, UUID branchId, String state, String currency) {}
+    private record RequestPurchaseScope(UUID branchId, String state, UUID productId, BigDecimal approvedQuantity) {}
     private record ProductForPurchase(String name, boolean controlsStock) {}
     private record ReceiptHeader(UUID id, String number, UUID purchaseOrderId, UUID warehouseId, String payloadHash) {}
     private record PurchaseLine(UUID productId, String description, BigDecimal quantity,
@@ -391,7 +429,13 @@ public class PurchaseService {
     public record PurchaseLineInput(UUID productId, BigDecimal quantity, BigDecimal unitCost) {}
     public record CreatePurchase(UUID supplierId, UUID branchId, String currency,
                                  BigDecimal shipping, java.time.LocalDate expectedDelivery,
-                                 String notes, List<PurchaseLineInput> lines) {}
+                                 String notes, List<PurchaseLineInput> lines, UUID purchaseRequestId) {
+        public CreatePurchase(UUID supplierId, UUID branchId, String currency,
+                              BigDecimal shipping, java.time.LocalDate expectedDelivery,
+                              String notes, List<PurchaseLineInput> lines) {
+            this(supplierId, branchId, currency, shipping, expectedDelivery, notes, lines, null);
+        }
+    }
     public record PurchaseLineView(UUID id, UUID productId, String description, BigDecimal ordered,
                                    BigDecimal cancelled, BigDecimal unitCost, BigDecimal subtotal) {}
     public record PurchaseOrder(UUID id, String number, UUID supplierId, UUID branchId,

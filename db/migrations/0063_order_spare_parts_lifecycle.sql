@@ -68,6 +68,16 @@ CREATE TABLE dimension_tech.orden_repuestos_historial (
     ocurrido_en TIMESTAMPTZ NOT NULL
 );
 
+
+ALTER TABLE dimension_tech.orden_repuestos
+    ADD CONSTRAINT fk_orden_repuestos_solicitud_compra
+    FOREIGN KEY (solicitud_compra_id)
+    REFERENCES dimension_tech.solicitudes_compra(id) ON DELETE RESTRICT;
+
+ALTER TABLE dimension_tech.ordenes_compra
+    ADD COLUMN solicitud_compra_id UUID
+    REFERENCES dimension_tech.solicitudes_compra(id) ON DELETE RESTRICT;
+
 CREATE INDEX ix_orden_repuestos_orden_estado
     ON dimension_tech.orden_repuestos(orden_id, estado);
 CREATE INDEX ix_orden_repuestos_sucursal_estado

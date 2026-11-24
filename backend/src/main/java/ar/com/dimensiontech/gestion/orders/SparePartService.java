@@ -29,7 +29,7 @@ public class SparePartService {
     @Transactional(readOnly = true)
     public SparePartCatalog catalog(SessionUser actor, UUID orderId) {
         OrderScope order = orderScope(orderId);
-        auth.requirePermission(actor, "ordenes.ver", order.branchId());
+        requireOrderView(actor, order.branchId());
         List<ProductOption> products = jdbc.query("""
                 SELECT id, sku, nombre FROM dimension_tech.productos
                  WHERE upper(estado) = 'ACTIVO' AND controla_stock = true
@@ -46,9 +46,40 @@ public class SparePartService {
     }
 
     @Transactional(readOnly = true)
+    public List<ApprovedPurchaseRequest> approvedPurchaseRequests(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "compras.crear", branchId);
+        return jdbc.query("""
+                SELECT sc.id AS request_id, sc.numero_solicitud, r.orden_id, o.numero_orden,
+                       p.id AS product_id, p.sku, p.nombre AS product_name,
+                       scd.cantidad_aprobada -
+                         COALESCE((SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada)
+                                     FROM dimension_tech.ordenes_compra oc
+                                     JOIN dimension_tech.ordenes_compra_detalles ocd ON ocd.orden_compra_id = oc.id
+                                    WHERE oc.solicitud_compra_id = sc.id AND ocd.producto_id = p.id), 0)
+                         AS remaining_quantity
+                  FROM dimension_tech.solicitudes_compra sc
+                  JOIN dimension_tech.orden_repuestos r ON r.id = sc.orden_repuesto_id
+                  JOIN dimension_tech.ordenes o ON o.id = r.orden_id
+                  JOIN dimension_tech.solicitudes_compra_detalles scd ON scd.solicitud_compra_id = sc.id
+                  JOIN dimension_tech.productos p ON p.id = scd.producto_id
+                 WHERE sc.sucursal_id = ? AND sc.estado = 'APROBADA'
+                   AND scd.cantidad_aprobada > COALESCE(
+                       (SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada)
+                          FROM dimension_tech.ordenes_compra oc
+                          JOIN dimension_tech.ordenes_compra_detalles ocd ON ocd.orden_compra_id = oc.id
+                         WHERE oc.solicitud_compra_id = sc.id AND ocd.producto_id = p.id), 0)
+                 ORDER BY sc.creado_en, p.nombre
+                """, (rs, n) -> new ApprovedPurchaseRequest(
+                rs.getObject("request_id", UUID.class), rs.getString("numero_solicitud"),
+                rs.getObject("orden_id", UUID.class), rs.getString("numero_orden"),
+                rs.getObject("product_id", UUID.class), rs.getString("sku"),
+                rs.getString("product_name"), rs.getBigDecimal("remaining_quantity")), branchId);
+    }
+
+    @Transactional(readOnly = true)
     public List<SparePartRequirement> list(SessionUser actor, UUID orderId) {
         OrderScope order = orderScope(orderId);
-        auth.requirePermission(actor, "ordenes.ver", order.branchId());
+        requireOrderView(actor, order.branchId());
         return jdbc.query("""
                 SELECT r.id, r.orden_id, r.producto_id, p.sku, p.nombre AS producto_nombre,
                        r.deposito_id, d.nombre AS deposito_nombre, r.intervencion_id,
@@ -338,10 +369,19 @@ public class SparePartService {
                 VALUES (?, ?, ?, 'INVENTARIO', 'orden_repuestos', ?, 'EXITO', ?, now())
                 """, UUID.randomUUID(), actor, action, requirementId, reason);
     }
+    private void requireOrderView(SessionUser actor, UUID branchId) {
+        List<String> permissions = auth.effectivePermissions(actor, branchId);
+        if (!permissions.contains("ordenes.ver") && !permissions.contains("intervenciones.ver")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para consultar los repuestos de esta orden");
+        }
+    }
+
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
     private record OrderScope(UUID branchId, String number) {}
     public record ProductOption(UUID id, String sku, String name) {}
+    public record ApprovedPurchaseRequest(UUID requestId, String requestNumber, UUID orderId,
+            String orderNumber, UUID productId, String sku, String productName, BigDecimal remainingQuantity) {}
     public record WarehouseOption(UUID id, String code, String name) {}
     public record SparePartCatalog(List<ProductOption> products, List<WarehouseOption> warehouses) {}
     public record CreateSparePart(UUID productId, UUID warehouseId, UUID interventionId,
