@@ -110,7 +110,6 @@ public class InventoryService {
     public Reservation reserve(SessionUser actor, ReserveCommand command) {
         validateQuantity(command == null ? null : command.quantity());
         if (command.orderId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La reserva debe estar vinculada a una orden");
-        if (command.interventionId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La reserva de un repuesto de reparación debe estar vinculada a una intervención");
         String key = normalizeKey(command.idempotencyKey());
         UUID branchId = requireWarehouse(command.productId(), command.warehouseId());
         auth.requirePermission(actor, "inventario.reservar", branchId);
@@ -127,7 +126,7 @@ public class InventoryService {
             return prior;
         }
 
-        ensureInterventionOrder(command.interventionId(), command.orderId());
+        if (command.interventionId() != null) ensureInterventionOrder(command.interventionId(), command.orderId());
         Stock stock = loadStock(command.productId(), command.warehouseId(), true);
         if (stock.available().compareTo(command.quantity()) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock disponible insuficiente");
