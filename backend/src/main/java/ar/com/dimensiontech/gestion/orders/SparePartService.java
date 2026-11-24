@@ -336,7 +336,7 @@ public class SparePartService {
                        r.deposito_id, d.nombre AS deposito_nombre, r.intervencion_id,
                        r.cantidad_requerida, r.cantidad_disponible_snapshot,
                        r.cantidad_reservada, r.cantidad_faltante, r.origen, r.estado,
-                       r.solicitud_compra_id, sc.estado AS solicitud_estado,
+                       r.solicitud_compra_id, sc.estado AS solicitud_estado, sc.motivo_rechazo,
                        COALESCE(scd.cantidad_aprobada, 0) AS cantidad_aprobada,
                        r.creado_por, r.creado_en
                   FROM dimension_tech.orden_repuestos r
@@ -363,7 +363,7 @@ public class SparePartService {
                        r.deposito_id, d.nombre AS deposito_nombre, r.intervencion_id,
                        r.cantidad_requerida, r.cantidad_disponible_snapshot,
                        r.cantidad_reservada, r.cantidad_faltante, r.origen, r.estado,
-                       r.solicitud_compra_id, sc.estado AS solicitud_estado,
+                       r.solicitud_compra_id, sc.estado AS solicitud_estado, sc.motivo_rechazo,
                        COALESCE(scd.cantidad_aprobada, 0) AS cantidad_aprobada,
                        r.creado_por, r.creado_en
                   FROM dimension_tech.orden_repuestos r
@@ -384,7 +384,7 @@ public class SparePartService {
                 rs.getObject("intervencion_id", UUID.class), rs.getBigDecimal("cantidad_requerida"),
                 rs.getBigDecimal("cantidad_disponible_snapshot"), rs.getBigDecimal("cantidad_reservada"),
                 rs.getBigDecimal("cantidad_faltante"), rs.getString("origen"), rs.getString("estado"),
-                rs.getObject("solicitud_compra_id", UUID.class), rs.getString("solicitud_estado"),
+                rs.getObject("solicitud_compra_id", UUID.class), rs.getString("solicitud_estado"), rs.getString("motivo_rechazo"),
                 rs.getBigDecimal("cantidad_aprobada"), rs.getObject("creado_por", UUID.class),
                 rs.getTimestamp("creado_en").toInstant());
     }
