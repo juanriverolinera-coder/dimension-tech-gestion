@@ -1004,7 +1004,7 @@ public class InventoryService {
         }
         BigDecimal reserved = need.reserved().subtract(released);
         BigDecimal shortage = need.shortage().add(released);
-        String nextState = need.purchaseRequestId() == null ? "PARCIAL" : "COMPRA_PENDIENTE";
+        String nextState = "COMPRA_PENDIENTE";
         jdbc.update("""
                 UPDATE dimension_tech.orden_repuestos
                    SET cantidad_reservada = ?, cantidad_faltante = ?, estado = ?, actualizado_en = now()
@@ -1028,7 +1028,7 @@ public class InventoryService {
                     VALUES (?, ?, ?, ?, NULL, ?)
                     """, UUID.randomUUID(), requestId, need.productId(), shortage,
                     "Faltante actualizado por liberación de reserva");
-            jdbc.update("UPDATE dimension_tech.orden_repuestos SET solicitud_compra_id = ? WHERE id = ?",
+            jdbc.update("UPDATE dimension_tech.orden_repuestos SET solicitud_compra_id = ?, estado = 'COMPRA_PENDIENTE' WHERE id = ?",
                     requestId, need.id());
         } else {
             jdbc.update("""
