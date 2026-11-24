@@ -1087,6 +1087,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
             OutlinedButton(enabled = !busy, onClick = {
                 val options = GmsBarcodeScannerOptions.Builder()
                     .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                    .enableAutoZoom()
                     .build()
                 GmsBarcodeScanning.getClient(context, options).startScan()
                     .addOnSuccessListener { barcode ->
