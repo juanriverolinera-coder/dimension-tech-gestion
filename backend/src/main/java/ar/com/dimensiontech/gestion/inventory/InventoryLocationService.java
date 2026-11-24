@@ -36,6 +36,7 @@ public class InventoryLocationService {
         validate(command);
         UUID branchId = warehouseBranch(command.warehouseId(), command.productId());
         auth.requirePermission(actor, "inventario.ajustar", branchId);
+        lockInventoryPosition(command.productId(), command.warehouseId());
         UUID id = UUID.randomUUID();
         UUID token = UUID.randomUUID();
         try {
@@ -64,16 +65,30 @@ public class InventoryLocationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El repuesto y el motivo del cambio son obligatorios");
         }
-        LocationRow current = loadLocationForUpdate(locationId);
-        UUID branchId = warehouseBranch(current.warehouseId(), command.productId());
+        LocationRow snapshot = loadLocation(locationId);
+        UUID branchId = warehouseBranch(snapshot.warehouseId(), command.productId());
         auth.requirePermission(actor, "inventario.ajustar", branchId);
-        if (!current.branchId().equals(branchId)) {
+        if (!snapshot.branchId().equals(branchId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El nuevo repuesto no pertenece al ámbito de la sucursal de la ubicación");
+        }
+        List<String> positionKeys = new java.util.ArrayList<>(List.of(
+                inventoryPositionKey(snapshot.productId(), snapshot.warehouseId()),
+                inventoryPositionKey(command.productId(), snapshot.warehouseId())));
+        positionKeys.stream().distinct().sorted().forEach(this::lockPositionKey);
+        LocationRow current = loadLocationForUpdate(locationId);
+        if (!current.productId().equals(snapshot.productId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La ubicación cambió mientras se intentaba reasignarla. Volvé a consultar e intentá nuevamente");
         }
         if (current.productId().equals(command.productId())) {
             return findByToken(actor, current.qrToken());
         }
+        jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ?
+                 FOR UPDATE
+                """, (rs, n) -> rs.getObject(1, UUID.class), current.productId(), current.warehouseId());
         Integer existingStock = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.inventario_existencias
                  WHERE producto_id = ? AND deposito_id = ?
@@ -156,6 +171,32 @@ public class InventoryLocationService {
                 rs.getString("warehouse_name"), rs.getObject("producto_id", UUID.class),
                 rs.getString("sku"), rs.getString("product_name"), rs.getBigDecimal("physical"),
                 rs.getBigDecimal("reserved"), rs.getBigDecimal("blocked"), rs.getBigDecimal("available"));
+    }
+
+    private LocationRow loadLocation(UUID id) {
+        List<LocationRow> rows = jdbc.query("""
+                SELECT l.id, l.deposito_id, l.producto_id, l.qr_token, d.sucursal_id
+                  FROM dimension_tech.inventario_ubicaciones l
+                  JOIN dimension_tech.depositos d ON d.id = l.deposito_id
+                 WHERE l.id = ? AND l.estado = 'ACTIVA'
+                """, (rs, n) -> new LocationRow(rs.getObject("id", UUID.class),
+                rs.getObject("deposito_id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getObject("qr_token", UUID.class), rs.getObject("sucursal_id", UUID.class)), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ubicación inexistente o inactiva");
+        return rows.get(0);
+    }
+
+    private String inventoryPositionKey(UUID productId, UUID warehouseId) {
+        return "inventory-position:" + warehouseId + ":" + productId;
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        lockPositionKey(inventoryPositionKey(productId, warehouseId));
+    }
+
+    private void lockPositionKey(String key) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
     }
 
     private LocationRow loadLocationForUpdate(UUID id) {
