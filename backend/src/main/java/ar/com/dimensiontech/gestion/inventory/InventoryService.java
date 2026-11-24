@@ -172,6 +172,7 @@ public class InventoryService {
         ReservationRow reservation = loadReservationForUpdate(reservationId);
         UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
         auth.requirePermission(actor, "inventario.consumir", branchId);
+        lockSparePartNeedForReservation(reservationId);
         lockIdempotencyKey(key);
 
         List<Movement> priorMovements = findMovementByKey(key);
@@ -254,6 +255,7 @@ public class InventoryService {
         UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
         auth.requirePermission(actor, "inventario.liberar", branchId);
         if ("liberada".equalsIgnoreCase(reservation.state())) return;
+        lockSparePartNeedForReservation(reservationId);
         if (!"activa".equalsIgnoreCase(reservation.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede liberar una reserva activa");
         }
@@ -953,6 +955,16 @@ public class InventoryService {
                 SELECT costo_referencia_actual, moneda_costo_referencia
                   FROM dimension_tech.productos WHERE id = ?
                 """, (rs, row) -> new Cost(rs.getBigDecimal(1), rs.getString(2)), productId);
+    }
+
+    private void lockSparePartNeedForReservation(UUID reservationId) {
+        jdbc.query("""
+                SELECT r.id
+                  FROM dimension_tech.orden_repuestos r
+                  JOIN dimension_tech.orden_repuestos_reservas rr ON rr.orden_repuesto_id = r.id
+                 WHERE rr.reserva_inventario_id = ?
+                 FOR UPDATE OF r
+                """, (rs, n) -> rs.getObject(1, UUID.class), reservationId);
     }
 
     private void updateSparePartNeedAfterConsumption(UUID reservationId, BigDecimal quantity, UUID actorId) {
