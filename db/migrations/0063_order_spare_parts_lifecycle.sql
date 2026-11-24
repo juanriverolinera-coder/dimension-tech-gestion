@@ -60,7 +60,8 @@ CREATE TABLE dimension_tech.orden_repuestos_reservas (
     reserva_inventario_id UUID NOT NULL REFERENCES dimension_tech.inventario_reservas(id) ON DELETE RESTRICT,
     cantidad NUMERIC(18,4) NOT NULL CHECK (cantidad > 0),
     creado_en TIMESTAMPTZ NOT NULL,
-    CONSTRAINT uq_orden_repuesto_reserva UNIQUE (orden_repuesto_id, reserva_inventario_id)
+    CONSTRAINT uq_orden_repuesto_reserva UNIQUE (orden_repuesto_id, reserva_inventario_id),
+    CONSTRAINT uq_reserva_inventario_un_requerimiento UNIQUE (reserva_inventario_id)
 );
 
 CREATE TABLE dimension_tech.orden_repuestos_historial (
