@@ -935,6 +935,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     var orderId by remember { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
     var interventionId by remember { mutableStateOf("") }
+    var sparePartRequestKey by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var quantity by remember { mutableStateOf("1") }
     var reason by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf("entrada") }
@@ -1105,23 +1106,31 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Confirmar ajuste") }
         }
-        if (branchPermissions.contains("inventario.reservar") && branchPermissions.contains("ordenes.ver")) {
-            Text("Reserva para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+        if (branchPermissions.contains("inventario.reservar") && branchPermissions.contains("ordenes.ver") &&
+            branchPermissions.contains("intervenciones.trabajar")) {
+            Text("Requerimiento de repuesto para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
+            Text("El repuesto quedará anotado en la orden. Se reservará lo disponible y se solicitará únicamente el faltante.", color = Color(0xFF718096))
             DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it; interventionId = "" }
-            if (!branchPermissions.contains("intervenciones.ver")) Text("Necesitás permiso para consultar intervenciones y asignar el repuesto a una tarea concreta.", color = Color(0xFF718096))
             DropdownField("Intervención", interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, interventionId) { interventionId = it }
-            Field("Cantidad a reservar", quantity) { quantity = it }
-            Button(enabled = !busy && orderId.isNotBlank() && interventionId.isNotBlank() && productId.isNotBlank() && warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
+            Field("Cantidad requerida", quantity) { quantity = it }
+            Button(enabled = !busy && orderId.isNotBlank() && interventionId.isNotBlank() && productId.isNotBlank() &&
+                warehouseId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
                 busy = true
                 scope.launch {
                     try {
-                        val result = api.reserveStock(InventoryReservationDto(productId, warehouseId, orderId, quantity.toDouble(), null, java.util.UUID.randomUUID().toString(), interventionId))
-                        reservationId = result.id; message = "Reserva creada para la intervención seleccionada."
+                        api.createSparePartRequirement(
+                            orderId,
+                            ar.com.dimensiontech.gestion.data.remote.CreateSparePartDto(
+                                productId, warehouseId, interventionId, quantity.toDouble(), "TALLER", sparePartRequestKey
+                            )
+                        )
+                        sparePartRequestKey = java.util.UUID.randomUUID().toString()
+                        message = "Requerimiento registrado en la orden; se reservó lo disponible y se solicitó solo el faltante."
                         stock = api.stock(productId, warehouseId)
-                    } catch (e: Exception) { error = e.message ?: "No se pudo reservar el stock." }
+                    } catch (e: Exception) { error = e.message ?: "No se pudo registrar el requerimiento." }
                     finally { busy = false }
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Reservar stock") }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Registrar requerimiento") }
         }
         if (reservationId.isNotBlank()) {
             Text("Reserva: $reservationId", color = Color(0xFF52647B), modifier = Modifier.padding(top = 12.dp))
