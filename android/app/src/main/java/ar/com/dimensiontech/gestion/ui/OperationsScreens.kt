@@ -1,5 +1,13 @@
 package ar.com.dimensiontech.gestion.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -986,14 +994,31 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
 }
 
 @Composable
+
+private fun inventoryLocationQrBitmap(payload: String): Bitmap {
+    val matrix = MultiFormatWriter().encode(payload, BarcodeFormat.QR_CODE, 420, 420)
+    val bitmap = Bitmap.createBitmap(420, 420, Bitmap.Config.ARGB_8888)
+    for (x in 0 until 420) {
+        for (y in 0 until 420) {
+            bitmap.setPixel(x, y, if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+        }
+    }
+    return bitmap
+}
+
 fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val branchId = assignedBranchId
     var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
     var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
     var productId by remember { mutableStateOf("") }
     var warehouseId by remember { mutableStateOf("") }
     var stock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
+    var inventoryLocations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryLocationDto>()) }
+    var scannedLocation by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryLocationDto?>(null) }
+    var locationCode by remember { mutableStateOf("") }
+    var locationName by remember { mutableStateOf("") }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
     var orderId by remember { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
@@ -1021,7 +1046,10 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                 branchPermissions = emptyList()
                 branchPermissions = authApi.permissions(branchId)
                 catalog = api.inventoryCatalog(branchId)
-                if (branchPermissions.contains("inventario.ver")) quarantineRows = api.inventoryQuarantine(branchId)
+                if (branchPermissions.contains("inventario.ver")) {
+                    quarantineRows = api.inventoryQuarantine(branchId)
+                    inventoryLocations = api.inventoryLocations(branchId)
+                }
                 if (branchPermissions.contains("*")) supplierReceiptOrigins = api.supplierReceiptOrigins(branchId)
                 if (branchPermissions.contains("ordenes.ver")) orders = api.orders(branchId)
                 productId = catalog?.products?.firstOrNull()?.id.orEmpty()
@@ -1049,6 +1077,106 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         catalog?.let { data ->
             DropdownField("Producto / repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, productId) { productId = it }
             DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, warehouseId) { warehouseId = it }
+        }
+
+        if (branchPermissions.contains("inventario.ver")) {
+            Text("Ubicaciones físicas y etiquetas QR", style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 20.dp))
+            Text("Cada compartimiento identifica una sola referencia. El QR identifica la ubicación; sucursal, depósito y repuesto se consultan en el servidor.",
+                color = Color(0xFF718096))
+            OutlinedButton(enabled = !busy, onClick = {
+                val options = GmsBarcodeScannerOptions.Builder()
+                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                    .build()
+                GmsBarcodeScanning.getClient(context, options).startScan()
+                    .addOnSuccessListener { barcode ->
+                        val payload = barcode.rawValue
+                        if (payload.isNullOrBlank()) {
+                            error = "El QR no contiene un identificador válido."
+                        } else {
+                            scope.launch {
+                                try {
+                                    scannedLocation = api.resolveInventoryLocationQr(
+                                        ar.com.dimensiontech.gestion.data.remote.ResolveInventoryLocationQrDto(payload)
+                                    )
+                                    message = "Ubicación identificada correctamente."
+                                    error = null
+                                } catch (e: Exception) {
+                                    error = e.message ?: "No se pudo resolver la ubicación escaneada."
+                                }
+                            }
+                        }
+                    }
+                    .addOnCanceledListener { message = "Lectura QR cancelada." }
+                    .addOnFailureListener { e -> error = e.message ?: "No se pudo abrir el lector QR." }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Escanear QR de ubicación") }
+
+            scannedLocation?.let { location ->
+                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    color = Color(0xFFF1F5F9), shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Ubicación identificada: ${location.branchName} · ${location.warehouseName}",
+                            style = MaterialTheme.typography.titleSmall)
+                        Text("${location.locationCode} · ${location.locationName}")
+                        Text("${location.sku} · ${location.productName}", style = MaterialTheme.typography.titleMedium)
+                        Text("Físico: ${location.physical} · Reservado: ${location.reserved} · Bloqueado: ${location.blocked} · Disponible: ${location.available}",
+                            color = Color(0xFF52647B))
+                    }
+                }
+            }
+
+            if (branchPermissions.contains("inventario.ajustar")) {
+                Text("Registrar compartimiento", style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 12.dp))
+                Field("Código de ubicación (ej. GAV-08-A)", locationCode) { locationCode = it }
+                Field("Descripción (ej. Gaveta 08 · División A)", locationName) { locationName = it }
+                Button(enabled = !busy && warehouseId.isNotBlank() && productId.isNotBlank()
+                    && locationCode.isNotBlank() && locationName.isNotBlank(), onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val created = api.createInventoryLocation(
+                                ar.com.dimensiontech.gestion.data.remote.CreateInventoryLocationDto(
+                                    warehouseId, productId, locationCode.trim(), locationName.trim()
+                                )
+                            )
+                            inventoryLocations = api.inventoryLocations(branchId)
+                            scannedLocation = created
+                            locationCode = ""
+                            locationName = ""
+                            message = "Ubicación registrada. El QR ya está generado y puede imprimirse desde su etiqueta."
+                        } catch (e: Exception) {
+                            error = e.message ?: "No se pudo registrar la ubicación. Verificá que el repuesto no tenga otra ubicación activa en ese depósito."
+                        } finally { busy = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Crear ubicación y generar QR") }
+            }
+
+            if (inventoryLocations.isEmpty()) {
+                Text("Todavía no hay ubicaciones QR registradas para esta sucursal.", color = Color(0xFF718096))
+            }
+            inventoryLocations.forEach { location ->
+                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Image(
+                            bitmap = remember(location.qrPayload) {
+                                inventoryLocationQrBitmap(location.qrPayload).asImageBitmap()
+                            },
+                            contentDescription = "QR de ${location.locationCode}",
+                            modifier = Modifier.width(112.dp).height(112.dp)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text("${location.locationCode} · ${location.locationName}",
+                                style = MaterialTheme.typography.titleSmall)
+                            Text("${location.sku} · ${location.productName}")
+                            Text("${location.warehouseName} · ${location.branchName}",
+                                color = Color(0xFF718096))
+                            Text("Disponible: ${location.available}", color = Color(0xFF52647B))
+                        }
+                    }
+                }
+            }
         }
         stock?.let { current ->
             Text("Existencia física: ${current.physical}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
