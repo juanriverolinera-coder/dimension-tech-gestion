@@ -170,7 +170,7 @@ public class SparePartService {
         requireOrderView(actor, order.branchId());
         String origin = command.origin().trim().toUpperCase(java.util.Locale.ROOT);
         if ("RECEPCION".equals(origin)) auth.requirePermission(actor, "ordenes.crear", order.branchId());
-        else if ("TALLER".equals(origin)) auth.requirePermission(actor, "intervenciones.trabajar", order.branchId());
+        else if ("TALLER".equals(origin)) auth.requirePermission(actor, "intervenciones.crear", order.branchId());
         else throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El origen debe ser RECEPCION o TALLER");
 
         List<SparePartRequirement> prior = findByIdempotency(command.idempotencyKey().trim());

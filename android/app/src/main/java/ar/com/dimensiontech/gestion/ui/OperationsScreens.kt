@@ -801,7 +801,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                 scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado."; refresh() } catch (e: Exception) { error = e.message } }
                             }) { Text("Asignar técnico") }
                         }
-                        if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.trabajar")) {
+                        if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.crear")) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && (item.state == "PENDIENTE" || item.state == "PAUSADA"), onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar / reanudar") }
                                 OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && item.state == "EN_CURSO", onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
@@ -871,7 +871,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 }
             }
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("inventario.ver") &&
-                branchPermissions.contains("inventario.reservar") && branchPermissions.contains("intervenciones.trabajar")) {
+                branchPermissions.contains("inventario.reservar") && branchPermissions.contains("intervenciones.crear")) {
                 Text("Registrar necesidad de repuesto", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
                 partCatalog?.let { data ->
                     DropdownField("Intervención (opcional)", listOf("" to "Sin intervención asignada") + interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, partInterventionId) { partInterventionId = it }
@@ -1170,7 +1170,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
             }, modifier = Modifier.fillMaxWidth()) { Text("Confirmar ajuste") }
         }
         if (branchPermissions.contains("inventario.reservar") && branchPermissions.contains("ordenes.ver") &&
-            branchPermissions.contains("intervenciones.trabajar")) {
+            branchPermissions.contains("intervenciones.crear")) {
             Text("Requerimiento de repuesto para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
             Text("El repuesto quedará anotado en la orden. Se reservará lo disponible y se solicitará únicamente el faltante.", color = Color(0xFF718096))
             DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it; interventionId = "" }

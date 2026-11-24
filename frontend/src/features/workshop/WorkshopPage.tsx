@@ -90,7 +90,7 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
     {activeBranch && orders.isPending && <p className="empty-state">Cargando cola del taller…</p>}
     {!activeOrder && !orders.isPending && <p className="empty-state">No hay órdenes pendientes de taller para esta sucursal.</p>}
     {activeOrder && <>
-      <SparePartsPanel orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.trabajar")} canApprove={hasPermission("compras.aprobar")} canReserve={hasPermission("inventario.reservar")} />
+      <SparePartsPanel orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.crear")} canApprove={hasPermission("compras.aprobar")} canReserve={hasPermission("inventario.reservar")} />
       {hasPermission("intervenciones.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
         <strong>Crear intervención</strong><form className="customer-form" onSubmit={(e) => { e.preventDefault(); createInterventionMutation.mutate(); }}>
           <div className="form-grid"><div><label htmlFor="intervention-type">Tipo</label><select id="intervention-type" value={interventionType} onChange={(e) => setInterventionType(e.target.value)}><option>DIAGNOSTICO</option><option>REPARACION</option><option>MICROELECTRONICA</option><option>PRUEBAS</option></select></div>
@@ -109,13 +109,13 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
           </div>
           <div className="operation-actions">
             {hasPermission("intervenciones.asignar") && item.state !== "COMPLETADA" && <><select aria-label="Técnico asignado" value={employeeByIntervention[item.id] ?? ""} onChange={(e) => setEmployeeByIntervention((v) => ({ ...v, [item.id]: e.target.value }))}><option value="">Seleccionar técnico</option>{employees.data?.map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {x.employeeNumber}</option>)}</select>{employees.isError && <small className="form-error">No se pudo cargar el catálogo de técnicos.</small>}<button className="button-secondary compact" onClick={() => void run(() => assignEmployee(item.id, employeeByIntervention[item.id]), "Técnico asignado.")} disabled={!employeeByIntervention[item.id] || busyAction || item.participants.some(person => person.employeeId === employeeByIntervention[item.id] && !person.unassignedAt)}>Asignar</button></>}
-            {hasPermission("intervenciones.trabajar") && item.state === "PENDIENTE" && <button className="button-secondary compact" onClick={() => void run(() => startIntervention(item.id), "Intervención iniciada.")} disabled={busyAction}>Iniciar</button>}
-            {hasPermission("intervenciones.trabajar") && item.state === "PAUSADA" && <button className="button-secondary compact" onClick={() => void run(() => startIntervention(item.id), "Intervención reanudada.")} disabled={busyAction}>Reanudar</button>}
-            {hasPermission("intervenciones.trabajar") && item.state === "EN_CURSO" && <button className="button-secondary compact" onClick={() => void run(() => pauseIntervention(item.id, "Pausa operativa"), "Intervención pausada.")} disabled={busyAction}>Pausar</button>}
-            {hasPermission("intervenciones.trabajar") && ["EN_CURSO", "PAUSADA"].includes(item.state) && <button className="button-secondary compact" onClick={() => void run(() => completeIntervention(item.id, notes), "Intervención completada.")} disabled={busyAction}>Completar</button>}
+            {hasPermission("intervenciones.crear") && item.state === "PENDIENTE" && <button className="button-secondary compact" onClick={() => void run(() => startIntervention(item.id), "Intervención iniciada.")} disabled={busyAction}>Iniciar</button>}
+            {hasPermission("intervenciones.crear") && item.state === "PAUSADA" && <button className="button-secondary compact" onClick={() => void run(() => startIntervention(item.id), "Intervención reanudada.")} disabled={busyAction}>Reanudar</button>}
+            {hasPermission("intervenciones.crear") && item.state === "EN_CURSO" && <button className="button-secondary compact" onClick={() => void run(() => pauseIntervention(item.id, "Pausa operativa"), "Intervención pausada.")} disabled={busyAction}>Pausar</button>}
+            {hasPermission("intervenciones.crear") && ["EN_CURSO", "PAUSADA"].includes(item.state) && <button className="button-secondary compact" onClick={() => void run(() => completeIntervention(item.id, notes), "Intervención completada.")} disabled={busyAction}>Completar</button>}
           </div>
         </div>)}
-        {hasPermission("intervenciones.trabajar") && <div className="search-bar"><label htmlFor="work-notes">Nota de cierre / pausa</label><input id="work-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500}/></div>}
+        {hasPermission("intervenciones.crear") && <div className="search-bar"><label htmlFor="work-notes">Nota de cierre / pausa</label><input id="work-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500}/></div>}
       </div>
 
       {hasPermission("presupuestos.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
