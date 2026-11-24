@@ -2,6 +2,10 @@
 -- Una necesidad existe aunque el stock alcance; la solicitud de compra solo cubre el faltante.
 BEGIN;
 
+-- Permite que la FK compuesta garantice que la intervención pertenece a la misma orden.
+CREATE UNIQUE INDEX uq_orden_intervenciones_id_orden
+    ON dimension_tech.orden_intervenciones(id, orden_id);
+
 CREATE TABLE dimension_tech.orden_repuestos (
     id UUID PRIMARY KEY,
     orden_id UUID NOT NULL REFERENCES dimension_tech.ordenes(id) ON DELETE RESTRICT,
