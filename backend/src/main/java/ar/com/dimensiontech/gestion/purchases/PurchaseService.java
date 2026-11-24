@@ -122,7 +122,7 @@ public class PurchaseService {
         }
         BigDecimal alreadyOrdered = jdbc.queryForObject("""
                 SELECT COALESCE(sum(d.cantidad_pedida - d.cantidad_cancelada - COALESCE((
-                        SELECT sum(rd.cantidad_rechazada)
+                        SELECT sum(rd.cantidad_recibida)
                           FROM dimension_tech.compras_recepciones_detalles rd
                          WHERE rd.orden_compra_detalle_id = d.id
                     ), 0)), 0)

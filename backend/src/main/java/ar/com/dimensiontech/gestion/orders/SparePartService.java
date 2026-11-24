@@ -75,7 +75,7 @@ public class SparePartService {
                        p.id AS product_id, p.sku, p.nombre AS product_name,
                        LEAST(scd.cantidad_aprobada, r.cantidad_faltante) -
                          COALESCE((SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada - COALESCE((
-                                        SELECT sum(rd.cantidad_rechazada)
+                                        SELECT sum(rd.cantidad_recibida)
                                           FROM dimension_tech.compras_recepciones_detalles rd
                                          WHERE rd.orden_compra_detalle_id = ocd.id
                                     ), 0))
@@ -91,7 +91,7 @@ public class SparePartService {
                  WHERE sc.sucursal_id = ? AND sc.estado = 'APROBADA'
                    AND LEAST(scd.cantidad_aprobada, r.cantidad_faltante) > COALESCE(
                        (SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada - COALESCE((
-                                        SELECT sum(rd.cantidad_rechazada)
+                                        SELECT sum(rd.cantidad_recibida)
                                           FROM dimension_tech.compras_recepciones_detalles rd
                                          WHERE rd.orden_compra_detalle_id = ocd.id
                                     ), 0))
