@@ -45,7 +45,8 @@ CREATE TABLE dimension_tech.orden_repuestos (
 
 CREATE UNIQUE INDEX uq_orden_repuestos_orden_producto_activo
     ON dimension_tech.orden_repuestos(orden_id, producto_id)
-    WHERE estado NOT IN ('CANCELADO', 'CUBIERTO');
+    WHERE estado <> 'CANCELADO'
+      AND (cantidad_reservada > 0 OR cantidad_faltante > 0);
 
 ALTER TABLE dimension_tech.solicitudes_compra
     ADD COLUMN motivo_rechazo TEXT;
