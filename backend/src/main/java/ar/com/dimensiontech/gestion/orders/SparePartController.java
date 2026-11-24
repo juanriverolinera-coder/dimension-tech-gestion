@@ -52,6 +52,13 @@ public class SparePartController {
                         request.interventionId(), request.quantity(), request.origin(), request.idempotencyKey()));
     }
 
+    @PostMapping("/spare-parts/{requirementId}/reserve-available")
+    public SparePartService.SparePartRequirement reserveAvailable(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID requirementId) {
+        return spareParts.reserveAvailable(auth.authenticate(bearer(authorization)), requirementId);
+    }
+
     @PostMapping("/spare-parts/{requirementId}/purchase-decision")
     public SparePartService.SparePartRequirement decidePurchase(
             @RequestHeader(value = "Authorization", required = false) String authorization,

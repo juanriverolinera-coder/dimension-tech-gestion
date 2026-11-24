@@ -51,7 +51,7 @@ public class SparePartService {
         return jdbc.query("""
                 SELECT sc.id AS request_id, sc.numero_solicitud, r.orden_id, o.numero_orden,
                        p.id AS product_id, p.sku, p.nombre AS product_name,
-                       scd.cantidad_aprobada -
+                       LEAST(scd.cantidad_aprobada, r.cantidad_faltante) -
                          COALESCE((SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada)
                                      FROM dimension_tech.ordenes_compra oc
                                      JOIN dimension_tech.ordenes_compra_detalles ocd ON ocd.orden_compra_id = oc.id
@@ -63,7 +63,7 @@ public class SparePartService {
                   JOIN dimension_tech.solicitudes_compra_detalles scd ON scd.solicitud_compra_id = sc.id
                   JOIN dimension_tech.productos p ON p.id = scd.producto_id
                  WHERE sc.sucursal_id = ? AND sc.estado = 'APROBADA'
-                   AND scd.cantidad_aprobada > COALESCE(
+                   AND LEAST(scd.cantidad_aprobada, r.cantidad_faltante) > COALESCE(
                        (SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada)
                           FROM dimension_tech.ordenes_compra oc
                           JOIN dimension_tech.ordenes_compra_detalles ocd ON ocd.orden_compra_id = oc.id
@@ -119,7 +119,7 @@ public class SparePartService {
                     "Producto, depósito, cantidad positiva, origen y clave de idempotencia son obligatorios");
         }
         OrderScope order = orderScopeForUpdate(orderId);
-        auth.requirePermission(actor, "ordenes.ver", order.branchId());
+        requireOrderView(actor, order.branchId());
         String origin = command.origin().trim().toUpperCase(java.util.Locale.ROOT);
         if ("RECEPCION".equals(origin)) auth.requirePermission(actor, "ordenes.crear", order.branchId());
         else if ("TALLER".equals(origin)) auth.requirePermission(actor, "intervenciones.trabajar", order.branchId());
@@ -223,6 +223,65 @@ public class SparePartService {
                 command.quantity(), "Origen: " + origin);
         return list(actor, orderId).stream().filter(x -> x.id().equals(requirementId)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("No se pudo recuperar el requerimiento creado"));
+    }
+
+    @Transactional
+    public SparePartRequirement reserveAvailable(SessionUser actor, UUID requirementId) {
+        SparePartRequirement current = loadRequirementForUpdate(requirementId);
+        OrderScope order = orderScope(current.orderId());
+        auth.requirePermission(actor, "inventario.reservar", order.branchId());
+        if (current.shortageQuantity().signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El requerimiento ya está cubierto");
+        }
+        BigDecimal available = jdbc.query("""
+                SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
+                """, (rs, n) -> rs.getBigDecimal(1), current.productId(), current.warehouseId())
+                .stream().findFirst().orElse(BigDecimal.ZERO);
+        BigDecimal toReserve = available.min(current.shortageQuantity());
+        if (toReserve.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No hay stock disponible para reservar");
+        }
+        InventoryService.Reservation reservation = inventory.reserve(actor,
+                new InventoryService.ReserveCommand(current.productId(), current.warehouseId(),
+                        current.orderId(), current.interventionId(), toReserve, null,
+                        "need-refill-" + UUID.randomUUID()));
+        BigDecimal reservedTotal = current.reservedQuantity().add(toReserve);
+        BigDecimal shortage = current.shortageQuantity().subtract(toReserve);
+        String nextState = shortage.signum() == 0 ? "CUBIERTO" : "PARCIAL";
+        jdbc.update("""
+                INSERT INTO dimension_tech.orden_repuestos_reservas
+                    (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
+                VALUES (?, ?, ?, ?, now())
+                """, UUID.randomUUID(), requirementId, reservation.id(), toReserve);
+        jdbc.update("""
+                UPDATE dimension_tech.orden_repuestos
+                   SET cantidad_reservada = ?, cantidad_faltante = ?, estado = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, reservedTotal, shortage, nextState, requirementId);
+        if (current.purchaseRequestId() != null) {
+            Integer linkedPurchaseOrders = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.ordenes_compra
+                     WHERE solicitud_compra_id = ?
+                    """, Integer.class, current.purchaseRequestId());
+            if (linkedPurchaseOrders == null || linkedPurchaseOrders == 0) {
+                if (shortage.signum() == 0) {
+                    jdbc.update("UPDATE dimension_tech.solicitudes_compra SET estado = 'CUBIERTA' WHERE id = ?",
+                            current.purchaseRequestId());
+                } else {
+                    jdbc.update("""
+                            UPDATE dimension_tech.solicitudes_compra_detalles
+                               SET cantidad_solicitada = ?, cantidad_aprobada =
+                                   CASE WHEN cantidad_aprobada IS NULL THEN NULL ELSE LEAST(cantidad_aprobada, ?) END
+                             WHERE solicitud_compra_id = ? AND producto_id = ?
+                            """, shortage, shortage, current.purchaseRequestId(), current.productId());
+                }
+            }
+        }
+        audit(actor.userId(), requirementId, "STOCK_DISPONIBLE_RESERVADO", current.state(), nextState,
+                toReserve, "Reserva adicional de stock disponible");
+        return list(actor, current.orderId()).stream().filter(x -> x.id().equals(requirementId))
+                .findFirst().orElseThrow();
     }
 
     @Transactional

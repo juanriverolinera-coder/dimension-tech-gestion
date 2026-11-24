@@ -90,7 +90,7 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
     {activeBranch && orders.isPending && <p className="empty-state">Cargando cola del taller…</p>}
     {!activeOrder && !orders.isPending && <p className="empty-state">No hay órdenes pendientes de taller para esta sucursal.</p>}
     {activeOrder && <>
-      <SparePartsPanel orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.trabajar")} canApprove={hasPermission("compras.aprobar")} />
+      <SparePartsPanel orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.trabajar")} canApprove={hasPermission("compras.aprobar")} canReserve={hasPermission("inventario.reservar")} />
       {hasPermission("intervenciones.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
         <strong>Crear intervención</strong><form className="customer-form" onSubmit={(e) => { e.preventDefault(); createInterventionMutation.mutate(); }}>
           <div className="form-grid"><div><label htmlFor="intervention-type">Tipo</label><select id="intervention-type" value={interventionType} onChange={(e) => setInterventionType(e.target.value)}><option>DIAGNOSTICO</option><option>REPARACION</option><option>MICROELECTRONICA</option><option>PRUEBAS</option></select></div>

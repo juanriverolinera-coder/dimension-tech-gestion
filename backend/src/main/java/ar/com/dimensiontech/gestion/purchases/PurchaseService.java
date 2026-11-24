@@ -99,14 +99,17 @@ public class PurchaseService {
 
     private void validateSparePartPurchaseRequest(CreatePurchase command) {
         List<RequestPurchaseScope> rows = jdbc.query("""
-                SELECT sc.sucursal_id, sc.estado, scd.producto_id, scd.cantidad_aprobada
+                SELECT sc.sucursal_id, sc.estado, scd.producto_id, scd.cantidad_aprobada,
+                       r.cantidad_faltante, r.deposito_id
                   FROM dimension_tech.solicitudes_compra sc
                   JOIN dimension_tech.solicitudes_compra_detalles scd ON scd.solicitud_compra_id = sc.id
+                  JOIN dimension_tech.orden_repuestos r ON r.id = sc.orden_repuesto_id
                  WHERE sc.id = ? AND sc.orden_repuesto_id IS NOT NULL
                  FOR UPDATE OF sc
                 """, (rs, n) -> new RequestPurchaseScope(rs.getObject("sucursal_id", UUID.class),
                 rs.getString("estado"), rs.getObject("producto_id", UUID.class),
-                rs.getBigDecimal("cantidad_aprobada")), command.purchaseRequestId());
+                rs.getBigDecimal("cantidad_aprobada"), rs.getBigDecimal("cantidad_faltante"),
+                rs.getObject("deposito_id", UUID.class)), command.purchaseRequestId());
         if (rows.size() != 1 || !"APROBADA".equalsIgnoreCase(rows.get(0).state())
                 || !rows.get(0).branchId().equals(command.branchId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -123,7 +126,17 @@ public class PurchaseService {
                   JOIN dimension_tech.ordenes_compra_detalles d ON d.orden_compra_id = oc.id
                  WHERE oc.solicitud_compra_id = ? AND d.producto_id = ?
                 """, BigDecimal.class, command.purchaseRequestId(), request.productId());
-        BigDecimal remaining = request.approvedQuantity().subtract(alreadyOrdered == null ? BigDecimal.ZERO : alreadyOrdered);
+        BigDecimal authorizedRemaining = request.approvedQuantity().min(request.shortageQuantity());
+        BigDecimal remaining = authorizedRemaining.subtract(alreadyOrdered == null ? BigDecimal.ZERO : alreadyOrdered);
+        BigDecimal stockAvailable = jdbc.query("""
+                SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ?
+                """, (rs, n) -> rs.getBigDecimal(1), request.productId(), request.warehouseId())
+                .stream().findFirst().orElse(BigDecimal.ZERO);
+        if (stockAvailable.signum() > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Hay stock disponible para reservar. Reservalo en la orden antes de emitir la compra del faltante");
+        }
         if (command.lines().get(0).quantity().compareTo(remaining) > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La cantidad supera el saldo aprobado disponible para comprar");
@@ -417,7 +430,8 @@ public class PurchaseService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
     private record PurchaseScope(UUID supplierId, UUID branchId, String state, String currency) {}
-    private record RequestPurchaseScope(UUID branchId, String state, UUID productId, BigDecimal approvedQuantity) {}
+    private record RequestPurchaseScope(UUID branchId, String state, UUID productId,
+            BigDecimal approvedQuantity, BigDecimal shortageQuantity, UUID warehouseId) {}
     private record ProductForPurchase(String name, boolean controlsStock) {}
     private record ReceiptHeader(UUID id, String number, UUID purchaseOrderId, UUID warehouseId, String payloadHash) {}
     private record PurchaseLine(UUID productId, String description, BigDecimal quantity,

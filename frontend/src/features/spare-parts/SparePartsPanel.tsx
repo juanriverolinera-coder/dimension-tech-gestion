@@ -17,8 +17,8 @@ function newKey() {
   return globalThis.crypto?.randomUUID?.() ?? ("spare-" + Date.now() + "-" + Math.random().toString(36).slice(2));
 }
 
-export function SparePartsPanel({ orderId, origin, canCreate, canApprove }: {
-  orderId: string; origin: "RECEPCION" | "TALLER"; canCreate: boolean; canApprove: boolean;
+export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canReserve }: {
+  orderId: string; origin: "RECEPCION" | "TALLER"; canCreate: boolean; canApprove: boolean; canReserve: boolean;
 }) {
   const client = useQueryClient();
   const [productId, setProductId] = useState("");
@@ -54,6 +54,11 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove }: {
     onSuccess: async () => { setError(""); setNotice("Decisión registrada."); await client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }); },
     onError: (reason) => setError(reason instanceof ApiError ? reason.message : "No se pudo registrar la decisión.")
   });
+  const reserve = useMutation({
+    mutationFn: (id: string) => apiRequest<Requirement>("/spare-parts/" + id + "/reserve-available", { method: "POST" }),
+    onSuccess: async () => { setError(""); setNotice("Se reservó el stock disponible para completar el requerimiento."); await client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }); },
+    onError: (reason) => setError(reason instanceof ApiError ? reason.message : "No se pudo reservar el stock disponible.")
+  });
   return <section className="data-panel" aria-label="Repuestos requeridos de la orden">
     <div className="data-panel-heading"><strong>Repuestos requeridos</strong><span>{requirements.data?.length ?? 0} registrados</span></div>
     <p className="muted">Este registro es compartido por recepción y taller. Si el repuesto ya fue anotado, consultá su estado en lugar de generar otro pedido.</p>
@@ -70,6 +75,7 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove }: {
         <p><strong>Stock disponible al registrar:</strong> {item.availableSnapshot}</p>
       </div>
       {item.purchaseRequestId && <p><strong>Solicitud de compra:</strong> {item.purchaseRequestState ?? "En seguimiento"} · Aprobado: {item.approvedQuantity}</p>}
+      {canReserve && item.shortageQuantity > 0 && <button type="button" className="button-secondary compact" onClick={() => reserve.mutate(item.id)} disabled={reserve.isPending}>Reservar stock disponible ahora</button>}
       {canApprove && item.purchaseRequestState === "PENDIENTE" && <div className="operation-actions">
         <button type="button" onClick={() => decide.mutate({ id: item.id, approved: true })} disabled={decide.isPending}>Aprobar compra</button>
         <button type="button" className="button-secondary" onClick={() => {
