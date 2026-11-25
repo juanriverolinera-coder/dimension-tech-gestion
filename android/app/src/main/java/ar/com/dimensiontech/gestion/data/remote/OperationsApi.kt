@@ -113,7 +113,7 @@ data class InventoryCatalogDto(val branchId: String, val warehouses: List<Wareho
 data class StockDto(val physical: Double, val reserved: Double, val blocked: Double, val available: Double, val version: Long)
 data class InventoryLocationDto(
     val id: String, val qrPayload: String, val locationCode: String, val locationName: String,
-    val state: String, val branchId: String, val branchCode: String, val branchName: String,
+    val state: String, val zone: String, val branchId: String, val branchCode: String, val branchName: String,
     val warehouseId: String, val warehouseCode: String, val warehouseName: String,
     val productId: String, val sku: String, val productName: String,
     val physical: Double, val reserved: Double, val blocked: Double, val available: Double
