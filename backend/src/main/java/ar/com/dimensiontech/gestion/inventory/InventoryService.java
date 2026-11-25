@@ -1479,13 +1479,21 @@ public class InventoryService {
                        motivo_rechazo = NULL, motivo = ?
                  WHERE id = ?
                 """, "Reposición de repuesto defectuoso para orden " + need.orderNumber(), requestId);
-        jdbc.update("""
+        int updatedDetail = jdbc.update("""
                 UPDATE dimension_tech.solicitudes_compra_detalles
                    SET cantidad_solicitada = ?, cantidad_aprobada = NULL,
                        observaciones = ?
                  WHERE solicitud_compra_id = ? AND producto_id = ?
                 """, shortage, "Reposición por unidad defectuosa · Orden " + need.orderNumber(),
                 requestId, need.productId());
+        if (updatedDetail == 0) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_compra_detalles
+                        (id, solicitud_compra_id, producto_id, cantidad_solicitada, cantidad_aprobada, observaciones)
+                    VALUES (?, ?, ?, ?, NULL, ?)
+                    """, UUID.randomUUID(), requestId, need.productId(), shortage,
+                    "Reposición por unidad defectuosa · Orden " + need.orderNumber());
+        }
     }
 
     private void updateSparePartNeedAfterRelease(UUID reservationId, BigDecimal released,
