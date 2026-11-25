@@ -104,7 +104,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
       <div className="data-panel-heading"><strong>Productos en cuarentena</strong><span>{quarantine.data?.length ?? "—"} pendientes</span></div>
       {quarantine.isPending && <p className="empty-state">Consultando productos en cuarentena…</p>}
       {quarantine.isError && <p className="form-error">No se pudo consultar la cuarentena de esta sucursal.</p>}
-      {quarantine.data?.length === 0 && <p className="empty-state">No hay productos pendientes de evaluación.</p>}
+      {quarantine.data?.length === 0 && <p className="empty-state">No hay productos en cuarentena.</p>}
       {quarantine.data?.map((item) => <div className="operation-row" key={item.id}>
         <div><strong>{item.sku} · {item.productName}</strong>
           <p className="muted">Cantidad: {item.quantity} · Estado: {item.state}</p>
@@ -132,7 +132,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
             }, "Evaluación registrada. El producto continúa bloqueado hasta su resolución.")}>Registrar evaluación</button>
           </> : <>
             <div className="form-grid">
-              <div><label htmlFor={`quarantine-destination-${item.id}`}>Depósito vendible de destino</label>
+              <div><label htmlFor={`quarantine-destination-${item.id}`}>Depósito de la sucursal (único)</label>
                 <select id={`quarantine-destination-${item.id}`} value={quarantineDestinationId} onChange={(e) => setQuarantineDestinationId(e.target.value)}>
                   <option value="">Seleccionar depósito</option>
                   {catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}
@@ -148,7 +148,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
               await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
               await client.invalidateQueries({ queryKey: ["stock"] });
               await client.invalidateQueries({ queryKey: ["inventory-catalog", activeBranch] });
-            }, "Producto liberado y transferido al depósito vendible.")}>Autorizar liberación</button>
+            }, "Devolución resuelta dentro del mismo depósito y trasladada a almacenamiento.")}>Autorizar liberación</button>
             <label htmlFor={`quarantine-writeoff-${item.id}`}>Motivo de baja definitiva</label>
             <input id={`quarantine-writeoff-${item.id}`} value={quarantineWriteOffReason} onChange={(e) => setQuarantineWriteOffReason(e.target.value)} placeholder="Ej.: placa irrecuperable, sin posibilidad de reparación"/>
             <button type="button" className="button-secondary" disabled={!quarantineWriteOffReason.trim()} onClick={() => void run(async () => {
@@ -161,7 +161,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
           </> : <p className="muted">La liberación está reservada a Administración.</p>}
         </div>
       </div>)}
-      <p className="muted">Los productos en cuarentena permanecen bloqueados y no se ofrecen para venta ni para reservas. La liberación requiere autorización administrativa.</p>
+      <p className="muted">Los productos defectuosos en cuarentena permanecen bloqueados y nunca se ofrecen para venta ni reservas. La baja o devolución al proveedor requiere autorización administrativa.</p>
     </div>}
     {catalog.data && <div className="data-panel"><div className="data-panel-heading"><strong>{product?.name ?? "Producto"} · {warehouse?.name ?? "Depósito"}</strong><span>Stock mínimo: {product?.minimumStock ?? "—"}</span></div>
       <div className="operation-row">
