@@ -120,6 +120,14 @@ public class InventoryLocationService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "No se puede reasignar el compartimiento mientras el repuesto anterior tenga existencias, reservas o bloqueos en el depósito");
         }
+        Integer pendingCustodies = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_custodias
+                 WHERE ubicacion_origen_id = ? AND cantidad_pendiente > 0
+                """, Integer.class, locationId);
+        if (pendingCustodies != null && pendingCustodies > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede reasignar el compartimiento mientras haya unidades del repuesto bajo custodia del taller");
+        }
         try {
             jdbc.update("""
                     UPDATE dimension_tech.inventario_ubicaciones
