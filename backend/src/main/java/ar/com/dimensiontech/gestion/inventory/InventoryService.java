@@ -751,7 +751,7 @@ public class InventoryService {
                  WHERE d.tipo_devolucion = 'proveedor'
                    AND d.recepcion_compra_detalle_id = ?
                    AND (d.estado IN ('cuarentena', 'evaluacion', 'aprobada')
-                        OR d.resolucion IN ('rechazo', 'baja'))
+                        OR d.resolucion = 'rechazo')
                 """, BigDecimal.class, command.receiptDetailId());
         BigDecimal remaining = receipt.acceptedQuantity().subtract(committed == null ? BigDecimal.ZERO : committed);
         if (item.quantity().compareTo(remaining) > 0) {
