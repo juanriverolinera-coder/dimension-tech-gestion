@@ -94,7 +94,7 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
     {activeBranch && orders.isPending && <p className="empty-state">Cargando cola del taller…</p>}
     {!activeOrder && !orders.isPending && <p className="empty-state">No hay órdenes pendientes de taller para esta sucursal.</p>}
     {activeOrder && <>
-      <SparePartsPanel orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.crear")} canApprove={hasPermission("compras.aprobar")} canReserve={hasPermission("inventario.reservar")} />
+      <SparePartsPanel orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.crear")} canApprove={hasPermission("compras.aprobar")} canReserve={hasPermission("inventario.reservar")} interventions={interventions.data ?? []} />
       {hasPermission("inventario.ver") && <WorkshopCustodyPanel
         orderId={activeOrder}
         interventions={interventions.data ?? []}
