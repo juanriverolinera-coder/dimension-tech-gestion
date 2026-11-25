@@ -679,6 +679,99 @@ public class InventoryService {
     }
 
     @Transactional
+    public QuarantineItem linkWorkshopQuarantineToSupplierReceipt(SessionUser actor, UUID returnId,
+                                                                   LinkWorkshopQuarantineCommand command) {
+        auth.requireAdministrator(actor);
+        if (returnId == null || command == null || command.receiptDetailId() == null
+                || blank(command.reason()) || command.reason().trim().length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Unidad en cuarentena, renglón de recepción y motivo de vinculación son obligatorios");
+        }
+        lockIdempotencyKey("workshop-quarantine-link:" + returnId + ":" + command.receiptDetailId());
+        SupplierWorkshopQuarantineRow item = jdbc.query("""
+                SELECT d.id, d.producto_id, d.cantidad, d.estado, d.tipo_devolucion,
+                       d.deposito_cuarentena_id, d.ubicacion_cuarentena_id, q.sucursal_id
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                 WHERE d.id = ?
+                 FOR UPDATE OF d
+                """, (rs, n) -> new SupplierWorkshopQuarantineRow(
+                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad"), rs.getString("estado"), rs.getString("tipo_devolucion"),
+                rs.getObject("deposito_cuarentena_id", UUID.class),
+                rs.getObject("ubicacion_cuarentena_id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class)), returnId).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Unidad en cuarentena no encontrada"));
+        auth.requirePermission(actor, "inventario.ver", item.branchId());
+        if (!"taller".equalsIgnoreCase(item.returnType())
+                || !"cuarentena".equalsIgnoreCase(item.state()) || item.locationId() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Solo se puede vincular una unidad defectuosa de taller que siga en cuarentena");
+        }
+
+        SupplierReceiptOriginOption receipt = jdbc.query("""
+                SELECT rd.id AS receipt_detail_id, od.producto_id, p.sku, p.nombre,
+                       oc.proveedor_id, pr.codigo_proveedor, oc.sucursal_id,
+                       r.numero_recepcion, rd.cantidad_aceptada
+                  FROM dimension_tech.compras_recepciones_detalles rd
+                  JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                  JOIN dimension_tech.productos p ON p.id = od.producto_id
+                  JOIN dimension_tech.proveedores pr ON pr.id = oc.proveedor_id
+                 WHERE rd.id = ?
+                 FOR UPDATE OF rd, r, oc, od
+                """, (rs, n) -> new SupplierReceiptOriginOption(
+                rs.getObject("receipt_detail_id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getString("sku"), rs.getString("nombre"), rs.getObject("proveedor_id", UUID.class),
+                rs.getString("codigo_proveedor"), rs.getObject("sucursal_id", UUID.class),
+                rs.getString("numero_recepcion"), rs.getBigDecimal("cantidad_aceptada"),
+                BigDecimal.ZERO, BigDecimal.ZERO), command.receiptDetailId()).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Renglón de recepción de proveedor no encontrado"));
+        if (!receipt.productId().equals(item.productId()) || !receipt.branchId().equals(item.branchId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La recepción debe corresponder al mismo producto y sucursal de la unidad en cuarentena");
+        }
+        String receiptState = jdbc.queryForObject("""
+                SELECT upper(estado) FROM dimension_tech.compras_recepciones
+                 WHERE id = (SELECT recepcion_id FROM dimension_tech.compras_recepciones_detalles WHERE id = ?)
+                """, String.class, command.receiptDetailId());
+        if (!"CONFIRMADA".equals(receiptState)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Solo se puede vincular a una recepción de proveedor confirmada");
+        }
+        BigDecimal committed = jdbc.queryForObject("""
+                SELECT COALESCE(sum(d.cantidad), 0)
+                  FROM dimension_tech.inventario_devoluciones d
+                 WHERE d.tipo_devolucion = 'proveedor'
+                   AND d.recepcion_compra_detalle_id = ?
+                   AND (d.estado IN ('cuarentena', 'evaluacion', 'aprobada')
+                        OR d.resolucion IN ('rechazo', 'baja'))
+                """, BigDecimal.class, command.receiptDetailId());
+        BigDecimal remaining = receipt.acceptedQuantity().subtract(committed == null ? BigDecimal.ZERO : committed);
+        if (item.quantity().compareTo(remaining) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad de esta unidad supera el saldo todavía reclamable de la recepción seleccionada");
+        }
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_devoluciones
+                   SET tipo_devolucion = 'proveedor', recepcion_compra_detalle_id = ?,
+                       nota_vinculacion_proveedor = ?
+                 WHERE id = ? AND tipo_devolucion = 'taller' AND estado = 'cuarentena'
+                """, command.receiptDetailId(), command.reason().trim(), returnId);
+        if (updated != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La unidad cambió mientras se vinculaba con la recepción del proveedor");
+        }
+        audit(actor.userId(), "CUARENTENA_TALLER_VINCULADA_A_PROVEEDOR", returnId);
+        return quarantine(actor).stream().filter(row -> row.id().equals(returnId)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "La unidad vinculada no aparece en la cuarentena de la sucursal"));
+    }
+
+    @Transactional
     public QuarantineItem quarantineSupplierStock(SessionUser actor, SupplierQuarantineCommand command) {
         auth.requireAdministrator(actor);
         validateQuantity(command == null ? null : command.quantity());
@@ -1617,6 +1710,9 @@ public class InventoryService {
                                         String state, BigDecimal documentedQuantity) {}
     public record SupplierQuarantineCommand(UUID productId, UUID warehouseId, UUID receiptDetailId,
                                             BigDecimal quantity, String reason, String idempotencyKey) {}
+    public record LinkWorkshopQuarantineCommand(UUID receiptDetailId, String reason) {}
+    private record SupplierWorkshopQuarantineRow(UUID id, UUID productId, BigDecimal quantity,
+            String state, String returnType, UUID warehouseId, UUID locationId, UUID branchId) {}
     public record QuarantineItem(UUID id, String returnType, UUID productId, String sku, String productName,
                                  BigDecimal quantity, String reason, String state, Instant createdAt,
                                  UUID quarantineWarehouseId, String evaluationNotes) {}
