@@ -720,7 +720,8 @@ public class InventoryService {
 
         SupplierWorkshopQuarantineRow item = jdbc.query("""
                 SELECT d.id, d.producto_id, d.cantidad, d.estado, d.tipo_devolucion,
-                       d.deposito_cuarentena_id, d.ubicacion_cuarentena_id, q.sucursal_id
+                       d.recepcion_compra_detalle_id, d.deposito_cuarentena_id,
+                       d.ubicacion_cuarentena_id, q.sucursal_id
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
                  WHERE d.id = ?
@@ -728,6 +729,7 @@ public class InventoryService {
                 """, (rs, n) -> new SupplierWorkshopQuarantineRow(
                 rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
                 rs.getBigDecimal("cantidad"), rs.getString("estado"), rs.getString("tipo_devolucion"),
+                rs.getObject("recepcion_compra_detalle_id", UUID.class),
                 rs.getObject("deposito_cuarentena_id", UUID.class),
                 rs.getObject("ubicacion_cuarentena_id", UUID.class),
                 rs.getObject("sucursal_id", UUID.class)), returnId).stream().findFirst()
@@ -1729,7 +1731,8 @@ public class InventoryService {
                                             BigDecimal quantity, String reason, String idempotencyKey) {}
     public record LinkWorkshopQuarantineCommand(UUID receiptDetailId, String reason) {}
     private record SupplierWorkshopQuarantineRow(UUID id, UUID productId, BigDecimal quantity,
-            String state, String returnType, UUID warehouseId, UUID locationId, UUID branchId) {}
+            String state, String returnType, UUID receiptDetailId, UUID warehouseId,
+            UUID locationId, UUID branchId) {}
     public record QuarantineItem(UUID id, String returnType, UUID productId, String sku, String productName,
                                  BigDecimal quantity, String reason, String state, Instant createdAt,
                                  UUID quarantineWarehouseId, String evaluationNotes) {}
