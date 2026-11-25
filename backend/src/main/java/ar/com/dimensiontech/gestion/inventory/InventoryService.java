@@ -1460,7 +1460,7 @@ public class InventoryService {
         jdbc.update("""
                 UPDATE dimension_tech.solicitudes_compra
                    SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL,
-                       motivo = ?
+                       motivo_rechazo = NULL, motivo = ?
                  WHERE id = ?
                 """, "Reposición de repuesto defectuoso para orden " + need.orderNumber(), requestId);
         jdbc.update("""
