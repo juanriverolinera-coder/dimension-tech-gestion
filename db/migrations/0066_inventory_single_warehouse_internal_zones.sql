@@ -75,6 +75,10 @@ BEGIN
             RAISE EXCEPTION 'El depósito de cuarentena % contiene reservas activas para producto %; se requiere conciliación antes de migrar',
                 q.quarantine_depot_id, q.producto_id;
         END IF;
+        IF q.cantidad_bloqueada <> q.cantidad_fisica THEN
+            RAISE EXCEPTION 'El saldo de cuarentena del producto % en depósito % no está bloqueado en su totalidad; se requiere conciliación antes de migrar',
+                q.producto_id, q.quarantine_depot_id;
+        END IF;
 
         SELECT count(*), min(id)
           INTO main_count, main_depot
