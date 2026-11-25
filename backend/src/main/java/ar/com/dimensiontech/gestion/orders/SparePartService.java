@@ -202,6 +202,7 @@ public class SparePartService {
             ensureCount("""
                     SELECT count(*) FROM dimension_tech.orden_intervenciones
                      WHERE id = ? AND orden_id = ?
+                       AND upper(estado) NOT IN ('COMPLETADA', 'CANCELADA')
                     """, command.interventionId(), orderId,
                     "La intervención no pertenece a la orden seleccionada");
         }
