@@ -336,14 +336,16 @@ public class SalesService {
                  WHERE producto_id = ? AND deposito_id = ? AND version = ?
                 """, physical, available, line.product().id(), warehouseId, stock.version());
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió; volvé a intentar la venta");
+        UUID locationId = findActiveStorageLocation(line.product().id(), warehouseId);
+        if (locationId != null) updateLocationBalance(locationId, line.quantity());
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, venta_detalle_id, referencia,
                      confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, now(), ?)
-                """, movementId, line.product().id(), warehouseId, line.quantity(),
+                VALUES (?, ?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, now(), ?)
+                """, movementId, line.product().id(), warehouseId, locationId, line.quantity(),
                 line.product().cost(), line.product().currency(), detailId, saleId.toString(),
                 actor.userId(), "sale-stock-" + detailId);
         jdbc.update("UPDATE dimension_tech.ventas_detalles SET movimiento_stock_id = ? WHERE id = ?",
@@ -411,6 +413,42 @@ public class SalesService {
                 """, (rs, row) -> rs.getObject(1, UUID.class), userId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El vendedor debe ser un empleado vigente");
         return rows.get(0);
+    }
+
+    private UUID findActiveStorageLocation(UUID productId, UUID warehouseId) {
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_ubicaciones
+                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA'
+                   AND zona = 'ALMACENAMIENTO'
+                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private void updateLocationBalance(UUID locationId, BigDecimal quantity) {
+        List<Stock> rows = jdbc.query("""
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                       cantidad_disponible, version
+                  FROM dimension_tech.inventario_ubicacion_existencias
+                 WHERE ubicacion_id = ? FOR UPDATE
+                """, (rs, row) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
+                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
+                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")), locationId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El compartimiento de almacenamiento no tiene saldo inicial");
+        Stock stock = rows.get(0);
+        if (stock.physical().compareTo(quantity) < 0 || stock.available().compareTo(quantity) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El saldo del compartimiento no alcanza para completar la venta");
+        }
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_ubicacion_existencias
+                   SET cantidad_fisica = cantidad_fisica - ?,
+                       cantidad_disponible = cantidad_disponible - ?,
+                       actualizado_en = now(), version = version + 1
+                 WHERE ubicacion_id = ? AND version = ?
+                """, quantity, quantity, locationId, stock.version());
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El saldo del compartimiento cambió durante la venta");
     }
 
     private void ensureWarehouseBranch(UUID warehouseId, UUID branchId) {
