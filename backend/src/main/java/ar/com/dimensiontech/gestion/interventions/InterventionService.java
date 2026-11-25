@@ -229,6 +229,15 @@ public class InterventionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "No se puede completar la intervención: primero hay que retirar o liberar las reservas que siguen pendientes");
         }
+        Integer unresolvedSpareParts = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.orden_repuestos
+                 WHERE intervencion_id = ? AND estado <> 'CANCELADO'
+                   AND (cantidad_faltante > 0 OR cantidad_retirada_pendiente > 0)
+                """, Integer.class, interventionId);
+        if (unresolvedSpareParts != null && unresolvedSpareParts > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede completar la intervención: quedan repuestos faltantes o retirados pendientes de resolución");
+        }
         Instant now = Instant.now();
         int closedPeriods = jdbc.update("""
                 UPDATE dimension_tech.intervencion_periodos
