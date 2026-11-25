@@ -501,6 +501,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var selectedOrder by remember { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
     var reservations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryReservationSummaryDto>()) }
+    var custodies by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryCustodyDto>()) }
     var partCatalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
     var partProductId by remember { mutableStateOf("") }
     var partWarehouseId by remember { mutableStateOf("") }
@@ -510,6 +511,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var sparePartRequestKey by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var partStock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
     var reservationReleaseReason by remember { mutableStateOf("") }
+    var withdrawalQuantity by remember { mutableStateOf("1") }
+    var withdrawalReason by remember { mutableStateOf("") }
+    var custodyResolutionQuantity by remember { mutableStateOf("1") }
+    var custodyResolutionReason by remember { mutableStateOf("") }
     var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
     var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
     var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
@@ -535,6 +540,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             interventions = emptyList()
             controls = emptyList()
             reservations = emptyList()
+            custodies = emptyList()
             employees = emptyList()
             tariffs = emptyList()
             budget = null
@@ -657,8 +663,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 }
             }
             if (allOrderDataLive && branchPermissions.contains("inventario.ver")) {
-                try { reservations = api.reservationsForOrder(selectedOrder) }
-                catch (e: Exception) { allOrderDataLive = false; error = e.message ?: "No se pudieron actualizar las reservas." }
+                try {
+                    reservations = api.reservationsForOrder(selectedOrder)
+                    custodies = api.custodiesForOrder(selectedOrder)
+                } catch (e: Exception) { allOrderDataLive = false; error = e.message ?: "No se pudieron actualizar reservas y custodias." }
             }
             offlineData = !allOrderDataLive
         }
@@ -683,7 +691,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     budget = api.currentBudget(selectedOrder)
                     budgetConsulted = true
                 }
-                if (branchPermissions.contains("inventario.ver")) reservations = api.reservationsForOrder(selectedOrder)
+                if (branchPermissions.contains("inventario.ver")) {
+                    reservations = api.reservationsForOrder(selectedOrder)
+                    custodies = api.custodiesForOrder(selectedOrder)
+                }
                 if (branchPermissions.contains("ordenes.ver") || branchPermissions.contains("intervenciones.ver")) orderSpareParts = api.sparePartsForOrder(selectedOrder)
             } catch (e: Exception) {
                 // A partial refresh must never leave write controls enabled against stale state.
@@ -734,12 +745,14 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     budget = if (branchPermissions.contains("presupuestos.ver")) api.currentBudget(selectedOrder) else null
                     budgetConsulted = branchPermissions.contains("presupuestos.ver")
                     reservations = if (branchPermissions.contains("inventario.ver")) api.reservationsForOrder(selectedOrder) else emptyList()
+                    custodies = if (branchPermissions.contains("inventario.ver")) api.custodiesForOrder(selectedOrder) else emptyList()
                     orderSpareParts = if (branchPermissions.contains("ordenes.ver") || branchPermissions.contains("intervenciones.ver")) api.sparePartsForOrder(selectedOrder) else emptyList()
                 } else {
                     interventions = emptyList()
                     controls = emptyList()
                     budget = null
                     reservations = emptyList()
+                    custodies = emptyList()
                 }
                 if (branchPermissions.contains("inventario.ver") && partProductId.isNotBlank() && partWarehouseId.isNotBlank()) {
                     partStock = api.stock(partProductId, partWarehouseId)
