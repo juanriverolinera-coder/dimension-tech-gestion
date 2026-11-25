@@ -1126,6 +1126,8 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     var supplierQuarantineQuantity by remember { mutableStateOf("1") }
     var supplierQuarantineReason by remember { mutableStateOf("") }
     var quarantineWriteOffReason by remember { mutableStateOf("") }
+    var workshopLinkReceiptById by remember { mutableStateOf(emptyMap<String, String>()) }
+    var workshopLinkReasonById by remember { mutableStateOf(emptyMap<String, String>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -1323,12 +1325,55 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                         item.evaluationNotes?.let { Text("Nota histórica: $it", color = Color(0xFF52647B)) }
                         if (branchPermissions.contains("*")) {
                             Text(
-                                if (item.returnType == "proveedor")
-                                    "Unidad defectuosa de proveedor: queda bloqueada y solo puede darse de baja o despacharse mediante la devolución al proveedor."
-                                else
-                                    "Unidad devuelta en condición no apta: queda bloqueada y no vuelve al stock utilizable.",
+                                when (item.returnType) {
+                                    "proveedor" -> "Unidad defectuosa de proveedor: queda bloqueada y solo puede darse de baja o despacharse mediante la devolución al proveedor."
+                                    "taller" -> "Unidad defectuosa detectada durante una reparación: permanece bloqueada. Administración puede vincularla con la recepción de proveedor correspondiente o autorizar su baja definitiva."
+                                    else -> "Unidad devuelta en condición no apta: queda bloqueada y no vuelve al stock utilizable."
+                                },
                                 color = Color(0xFF9B2C2C)
                             )
+                            if (item.returnType == "taller") {
+                                val matchingOrigins = supplierReceiptOrigins.filter {
+                                    it.productId == item.productId && it.remainingQuantity >= item.quantity
+                                }
+                                DropdownField(
+                                    "Recepción de proveedor de origen",
+                                    listOf("" to "Seleccionar recepción del mismo producto") +
+                                        matchingOrigins.map { origin ->
+                                            origin.receiptDetailId to "${origin.receiptNumber} · ${origin.supplierCode} · saldo reclamable ${origin.remainingQuantity}"
+                                        },
+                                    workshopLinkReceiptById[item.id].orEmpty()
+                                ) { selected -> workshopLinkReceiptById = workshopLinkReceiptById + (item.id to selected) }
+                                Field(
+                                    "Confirmación de procedencia",
+                                    workshopLinkReasonById[item.id].orEmpty()
+                                ) { value -> workshopLinkReasonById = workshopLinkReasonById + (item.id to value) }
+                                OutlinedButton(
+                                    enabled = !busy && workshopLinkReceiptById[item.id].orEmpty().isNotBlank()
+                                        && workshopLinkReasonById[item.id].orEmpty().isNotBlank(),
+                                    onClick = {
+                                        busy = true; error = null; message = null
+                                        scope.launch {
+                                            try {
+                                                api.linkWorkshopQuarantineToSupplierReceipt(
+                                                    item.id,
+                                                    ar.com.dimensiontech.gestion.data.remote.InventoryWorkshopQuarantineLinkDto(
+                                                        workshopLinkReceiptById[item.id].orEmpty(),
+                                                        workshopLinkReasonById[item.id].orEmpty().trim()
+                                                    )
+                                                )
+                                                quarantineRows = api.inventoryQuarantine(branchId)
+                                                supplierReceiptOrigins = api.supplierReceiptOrigins(branchId)
+                                                workshopLinkReceiptById = workshopLinkReceiptById - item.id
+                                                workshopLinkReasonById = workshopLinkReasonById - item.id
+                                                message = "Unidad vinculada a la recepción. Ya puede continuar por el circuito de devolución al proveedor."
+                                            } catch (e: Exception) { error = e.message ?: "No se pudo vincular la unidad con la recepción." }
+                                            finally { busy = false }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Vincular con recepción") }
+                            }
                             Field("Motivo de baja definitiva", quarantineWriteOffReason) { quarantineWriteOffReason = it }
                             OutlinedButton(enabled = !busy && quarantineWriteOffReason.isNotBlank(), onClick = {
                                 busy = true; error = null; message = null
