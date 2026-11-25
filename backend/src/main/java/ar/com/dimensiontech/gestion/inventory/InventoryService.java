@@ -1072,6 +1072,140 @@ public class InventoryService {
                 "Consumo confirmado desde una reserva de inventario");
     }
 
+    private void updateSparePartNeedAfterWithdrawal(UUID reservationId, BigDecimal quantity,
+                                                       UUID actorId, UUID interventionId) {
+        SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
+        if (need.reserved().compareTo(quantity) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El retiro supera la cantidad reservada en el requerimiento");
+        }
+        BigDecimal reserved = need.reserved().subtract(quantity);
+        BigDecimal pending = need.withdrawnPending().add(quantity);
+        String nextState = need.shortage().signum() > 0 ? "COMPRA_PENDIENTE" : "CUBIERTO";
+        jdbc.update("""
+                UPDATE dimension_tech.orden_repuestos
+                   SET cantidad_reservada = ?, cantidad_retirada_pendiente = ?,
+                       intervencion_id = COALESCE(intervencion_id, ?),
+                       estado = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, reserved, pending, interventionId, nextState, need.id());
+        recordSparePartNeedHistory(need, actorId, "REPUESTO_RETIRADO_TALLER", nextState, quantity,
+                "Retiro físico vinculado a la intervención " + interventionId);
+    }
+
+    private void updateSparePartNeedAfterCustodyConsumption(UUID reservationId, BigDecimal quantity,
+                                                             UUID actorId) {
+        SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
+        if (need.withdrawnPending().compareTo(quantity) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El consumo supera la cantidad pendiente de custodia del requerimiento");
+        }
+        BigDecimal pending = need.withdrawnPending().subtract(quantity);
+        BigDecimal consumed = need.consumed().add(quantity);
+        String nextState = need.shortage().signum() > 0 ? "COMPRA_PENDIENTE"
+                : (need.reserved().add(pending).add(consumed).signum() > 0 ? "CUBIERTO" : "CANCELADO");
+        jdbc.update("""
+                UPDATE dimension_tech.orden_repuestos
+                   SET cantidad_retirada_pendiente = ?, cantidad_consumida = ?,
+                       estado = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, pending, consumed, nextState, need.id());
+        recordSparePartNeedHistory(need, actorId, "REPUESTO_CONSUMIDO_DESDE_CUSTODIA", nextState, quantity,
+                "Consumo confirmado desde custodia física");
+    }
+
+    private void updateSparePartNeedAfterCustodyReturn(UUID reservationId, BigDecimal quantity,
+                                                        UUID actorId, String reason) {
+        SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
+        if (need.withdrawnPending().compareTo(quantity) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La devolución supera la cantidad pendiente de custodia del requerimiento");
+        }
+        BigDecimal pending = need.withdrawnPending().subtract(quantity);
+        BigDecimal cancelled = need.cancelled().add(quantity);
+        String nextState = need.shortage().signum() > 0 ? "COMPRA_PENDIENTE"
+                : (need.reserved().add(pending).add(need.consumed()).signum() > 0 ? "CUBIERTO" : "CANCELADO");
+        jdbc.update("""
+                UPDATE dimension_tech.orden_repuestos
+                   SET cantidad_retirada_pendiente = ?, cantidad_cancelada = ?,
+                       estado = ?, actualizado_en = now()
+                 WHERE id = ?
+                """, pending, cancelled, nextState, need.id());
+        recordSparePartNeedHistory(need, actorId, "REPUESTO_DEVUELTO_AL_DEPOSITO", nextState, quantity, reason);
+    }
+
+    private void updateSparePartNeedAfterCustodyDefect(UUID reservationId, BigDecimal quantity,
+                                                        UUID actorId, String reason) {
+        SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
+        if (need.withdrawnPending().compareTo(quantity) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad defectuosa supera la custodia pendiente del requerimiento");
+        }
+        BigDecimal pending = need.withdrawnPending().subtract(quantity);
+        BigDecimal shortage = need.shortage().add(quantity);
+        jdbc.update("""
+                UPDATE dimension_tech.orden_repuestos
+                   SET cantidad_retirada_pendiente = ?, cantidad_faltante = ?,
+                       estado = 'COMPRA_PENDIENTE', actualizado_en = now()
+                 WHERE id = ?
+                """, pending, shortage, need.id());
+        ensurePurchaseRequestForNeed(need, shortage, actorId);
+        recordSparePartNeedHistory(need, actorId, "REPUESTO_DEFECTUOSO_FALTANTE",
+                "COMPRA_PENDIENTE", quantity, reason);
+    }
+
+    private SparePartNeedRow loadSparePartNeedForReservation(UUID reservationId) {
+        UUID needId = jdbc.query("""
+                SELECT orden_repuesto_id FROM dimension_tech.orden_repuestos_reservas
+                 WHERE reserva_inventario_id = ?
+                """, (rs, n) -> rs.getObject(1, UUID.class), reservationId)
+                .stream().findFirst().orElse(null);
+        if (needId == null) return null;
+        return loadSparePartNeedForUpdate(needId);
+    }
+
+    private void ensurePurchaseRequestForNeed(SparePartNeedRow need, BigDecimal shortage, UUID actorId) {
+        UUID requestId = need.purchaseRequestId();
+        Instant now = Instant.now();
+        if (requestId == null) {
+            requestId = UUID.randomUUID();
+            String number = "SC-" + requestId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_compra
+                        (id, numero_solicitud, sucursal_id, solicitante_id, estado,
+                         prioridad, motivo, fecha_necesidad, orden_repuesto_id, creado_en)
+                    VALUES (?, ?, ?, ?, 'PENDIENTE', 'NORMAL', ?, CURRENT_DATE, ?, ?)
+                    """, requestId, number, need.branchId(), actorId,
+                    "Reposición de repuesto defectuoso para orden " + need.orderNumber(),
+                    need.id(), Timestamp.from(now));
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_compra_detalles
+                        (id, solicitud_compra_id, producto_id, cantidad_solicitada, cantidad_aprobada, observaciones)
+                    VALUES (?, ?, ?, ?, NULL, ?)
+                    """, UUID.randomUUID(), requestId, need.productId(), shortage,
+                    "Reposición por unidad defectuosa · Orden " + need.orderNumber());
+            jdbc.update("""
+                    UPDATE dimension_tech.orden_repuestos
+                       SET solicitud_compra_id = ?
+                     WHERE id = ?
+                    """, requestId, need.id());
+            return;
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.solicitudes_compra
+                   SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL,
+                       motivo = ?
+                 WHERE id = ?
+                """, "Reposición de repuesto defectuoso para orden " + need.orderNumber(), requestId);
+        jdbc.update("""
+                UPDATE dimension_tech.solicitudes_compra_detalles
+                   SET cantidad_solicitada = ?, cantidad_aprobada = NULL,
+                       observaciones = ?
+                 WHERE solicitud_compra_id = ? AND producto_id = ?
+                """, shortage, "Reposición por unidad defectuosa · Orden " + need.orderNumber(),
+                requestId, need.productId());
+    }
+
     private void updateSparePartNeedAfterRelease(UUID reservationId, BigDecimal released,
                                                   UUID actorId, String reason) {
         List<UUID> needIds = jdbc.query("""
@@ -1103,7 +1237,8 @@ public class InventoryService {
     private SparePartNeedRow loadSparePartNeedForUpdate(UUID needId) {
         List<SparePartNeedRow> rows = jdbc.query("""
                 SELECT r.id, r.orden_id, o.numero_orden, r.sucursal_id, r.producto_id,
-                       r.cantidad_reservada, r.cantidad_consumida, r.cantidad_faltante,
+                       r.cantidad_reservada, r.cantidad_retirada_pendiente,
+                       r.cantidad_consumida, r.cantidad_faltante,
                        r.cantidad_cancelada, r.estado, r.solicitud_compra_id
                   FROM dimension_tech.orden_repuestos r
                   JOIN dimension_tech.ordenes o ON o.id = r.orden_id
@@ -1111,8 +1246,9 @@ public class InventoryService {
                 """, (rs, n) -> new SparePartNeedRow(rs.getObject("id", UUID.class),
                 rs.getObject("orden_id", UUID.class), rs.getString("numero_orden"),
                 rs.getObject("sucursal_id", UUID.class), rs.getObject("producto_id", UUID.class),
-                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_consumida"),
-                rs.getBigDecimal("cantidad_faltante"), rs.getBigDecimal("cantidad_cancelada"), rs.getString("estado"),
+                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_retirada_pendiente"),
+                rs.getBigDecimal("cantidad_consumida"), rs.getBigDecimal("cantidad_faltante"),
+                rs.getBigDecimal("cantidad_cancelada"), rs.getString("estado"),
                 rs.getObject("solicitud_compra_id", UUID.class)), needId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                 "Requerimiento de repuesto asociado a la reserva no encontrado");
@@ -1130,8 +1266,8 @@ public class InventoryService {
     }
 
     private record SparePartNeedRow(UUID id, UUID orderId, String orderNumber, UUID branchId,
-            UUID productId, BigDecimal reserved, BigDecimal consumed, BigDecimal shortage,
-            BigDecimal cancelled, String state, UUID purchaseRequestId) {}
+            UUID productId, BigDecimal reserved, BigDecimal withdrawnPending, BigDecimal consumed,
+            BigDecimal shortage, BigDecimal cancelled, String state, UUID purchaseRequestId) {}
 
     private void audit(UUID actor, String action, UUID entityId) {
         jdbc.update("""
