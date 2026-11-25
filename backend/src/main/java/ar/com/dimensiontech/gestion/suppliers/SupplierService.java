@@ -886,7 +886,7 @@ public class SupplierService {
         List<SupplierQuarantineCandidate> candidates = jdbc.query("""
                 SELECT d.id, rd.recepcion_id, r.numero_recepcion, oc.sucursal_id,
                        d.producto_id, p.sku, p.nombre, d.cantidad, d.estado,
-                       d.observaciones_evaluacion
+                       COALESCE(d.nota_vinculacion_proveedor, d.observaciones_evaluacion) AS observaciones_evaluacion
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
                   JOIN dimension_tech.compras_recepciones_detalles rd
