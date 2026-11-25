@@ -232,7 +232,7 @@ public class InterventionService {
         Integer unresolvedSpareParts = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.orden_repuestos
                  WHERE intervencion_id = ? AND estado <> 'CANCELADO'
-                   AND (cantidad_faltante > 0 OR cantidad_retirada_pendiente > 0)
+                   AND (cantidad_reservada > 0 OR cantidad_faltante > 0 OR cantidad_retirada_pendiente > 0)
                 """, Integer.class, interventionId);
         if (unresolvedSpareParts != null && unresolvedSpareParts > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
