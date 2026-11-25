@@ -8,7 +8,7 @@ export type Stock = { physical: number; reserved: number; blocked: number; avail
 export type Reservation = { id: string; productId: string; warehouseId: string; orderId: string; interventionId: string | null; quantity: number; state: string; idempotencyKey: string };
 export type ReservationSummary = { id: string; productId: string; warehouseId: string; orderId: string; interventionId: string | null; quantity: number; consumedQuantity: number; remainingQuantity: number; releasedQuantity: number; state: string; idempotencyKey: string };
 export type Movement = { id: string; productId: string; warehouseId: string; orderId: string | null; interventionId: string | null; quantity: number; direction: string; idempotencyKey: string };
-export type QuarantineItem = { id: string; productId: string; sku: string; productName: string; quantity: number; reason: string; state: string; createdAt: string; quarantineWarehouseId: string; evaluationNotes: string | null };
+export type QuarantineItem = { id: string; returnType: string; productId: string; sku: string; productName: string; quantity: number; reason: string; state: string; createdAt: string; quarantineWarehouseId: string; evaluationNotes: string | null };
 export type SupplierReceiptOrigin = { receiptDetailId: string; productId: string; sku: string; productName: string; supplierId: string; supplierCode: string; branchId: string; receiptNumber: string; acceptedQuantity: number; committedQuantity: number; remainingQuantity: number };
 export const listQuarantine = (branchId: string) => apiRequest<QuarantineItem[]>(`/inventory/quarantine?branchId=${encodeURIComponent(branchId)}`);
 export const supplierReceiptOrigins = (branchId: string) =>
