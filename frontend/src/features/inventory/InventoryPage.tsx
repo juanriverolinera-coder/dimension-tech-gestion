@@ -73,7 +73,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
       {locations.data?.map((item) => <article className="operation-row" key={item.id}>
         <div>
           <strong>{item.locationCode} · {item.locationName}</strong>
-          <p className="muted">{item.sku} · {item.productName} · {item.zone === "CUARENTENA" ? "Cuarentena" : "Almacenamiento"}</p>
+          <p className="muted">{item.sku} · {item.productName} · {item.zone === "CUARENTENA" ? "Cuarentena" : "Almacenamiento"} · {item.state}</p>
           <p className="muted">Físico: {item.physical} · Reservado: {item.reserved} · Bloqueado: {item.blocked} · Disponible: {item.available}</p>
           <p className="muted">Identificador QR: <code>{item.qrPayload}</code></p>
           <button type="button" className="button-secondary" onClick={() => {
