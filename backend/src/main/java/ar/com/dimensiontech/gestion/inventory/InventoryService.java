@@ -185,6 +185,320 @@ public class InventoryService {
     }
 
     @Transactional
+    public CustodySummary withdrawReservation(SessionUser actor, UUID reservationId,
+                                                WithdrawalCommand command) {
+        validateQuantity(command == null ? null : command.quantity());
+        if (reservationId == null || command == null || command.interventionId() == null
+                || blank(command.idempotencyKey()) || blank(command.reason())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Reserva, intervención, cantidad, motivo y clave de idempotencia son obligatorios");
+        }
+        String key = normalizeKey(command.idempotencyKey());
+        ReservationRow reservation = loadReservationForUpdate(reservationId);
+        UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
+        auth.requirePermission(actor, "inventario.consumir", branchId);
+        ensureOrderBranch(reservation.orderId(), branchId);
+        lockSparePartNeedForReservation(reservationId);
+        lockIdempotencyKey(key);
+
+        List<UUID> priorIds = jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_custodias WHERE idempotencia = ?
+                """, (rs, n) -> rs.getObject(1, UUID.class), key);
+        if (!priorIds.isEmpty()) {
+            CustodyRow prior = loadCustodyForUpdate(priorIds.get(0));
+            if (!prior.reservationId().equals(reservationId)
+                    || prior.quantityWithdrawn().compareTo(command.quantity()) != 0
+                    || !prior.interventionId().equals(command.interventionId())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La clave de idempotencia ya fue utilizada con otros datos");
+            }
+            return custodySummary(prior.id());
+        }
+
+        if (!"activa".equalsIgnoreCase(reservation.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede retirar una reserva activa");
+        }
+        ensureCount("""
+                SELECT count(*) FROM dimension_tech.orden_intervenciones
+                 WHERE id = ? AND orden_id = ?
+                """, command.interventionId(), reservation.orderId(),
+                "La intervención no pertenece a la orden de la reserva");
+        if (reservation.interventionId() != null
+                && !reservation.interventionId().equals(command.interventionId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La intervención no coincide con la asignación original de la reserva");
+        }
+
+        BigDecimal alreadyWithdrawn = withdrawnReservationQuantity(reservationId);
+        BigDecimal remainingReserved = reservation.quantity().subtract(alreadyWithdrawn);
+        if (command.quantity().compareTo(remainingReserved) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El retiro supera la cantidad todavía reservada y no retirada");
+        }
+        if (reservation.locationId() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La reserva no tiene compartimiento de almacenamiento asignado");
+        }
+        ensureCount("""
+                SELECT count(*) FROM dimension_tech.inventario_ubicaciones
+                 WHERE id = ? AND producto_id = ? AND deposito_id = ?
+                   AND estado = 'ACTIVA' AND zona = 'ALMACENAMIENTO'
+                """, reservation.locationId(), reservation.productId(), reservation.warehouseId(),
+                "El compartimiento de origen no está activo en almacenamiento");
+
+        lockInventoryPosition(reservation.productId(), reservation.warehouseId());
+        Stock stock = loadStock(reservation.productId(), reservation.warehouseId(), true);
+        if (stock.physical().compareTo(command.quantity()) < 0
+                || stock.reserved().compareTo(command.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El saldo físico reservado no alcanza para registrar el retiro");
+        }
+
+        Instant now = Instant.now();
+        UUID custodyId = UUID.randomUUID();
+        updateStock(reservation.productId(), reservation.warehouseId(),
+                stock.physical().subtract(command.quantity()),
+                stock.reserved().subtract(command.quantity()), stock.blocked(),
+                stock.available(), stock.version());
+        updateLocationBalance(reservation.locationId(), command.quantity().negate(),
+                command.quantity().negate(), BigDecimal.ZERO, BigDecimal.ZERO);
+
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_custodias
+                    (id, reserva_id, orden_id, intervencion_id, producto_id, deposito_id,
+                     ubicacion_origen_id, cantidad_retirada, cantidad_pendiente,
+                     cantidad_consumida, cantidad_devuelta, cantidad_cuarentena,
+                     estado, idempotencia, motivo_retiro, retirado_por, retirado_en, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'PENDIENTE', ?, ?, ?, ?, 0)
+                """, custodyId, reservationId, reservation.orderId(), command.interventionId(),
+                reservation.productId(), reservation.warehouseId(), reservation.locationId(),
+                command.quantity(), command.quantity(), key, command.reason().trim(),
+                actor.userId(), Timestamp.from(now));
+
+        UUID movementId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, ubicacion_id, custodia_id,
+                     tipo_movimiento, cantidad, sentido, orden_id, intervencion_id,
+                     motivo_ajuste, referencia, confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, ?, ?, 'retiro_taller', ?, 'salida', ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, reservation.productId(), reservation.warehouseId(),
+                reservation.locationId(), custodyId, command.quantity(), reservation.orderId(),
+                command.interventionId(), command.reason().trim(), custodyId.toString(),
+                actor.userId(), Timestamp.from(now), key);
+
+        if (reservation.interventionId() == null) {
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_reservas
+                       SET intervencion_id = ?
+                     WHERE id = ? AND intervencion_id IS NULL
+                    """, command.interventionId(), reservationId);
+        }
+        updateSparePartNeedAfterWithdrawal(reservationId, command.quantity(), actor.userId(),
+                command.interventionId());
+        audit(actor.userId(), "REPUESTO_RETIRADO_A_CUSTODIA", custodyId);
+        return custodySummary(custodyId);
+    }
+
+    @Transactional
+    public CustodySummary resolveCustody(SessionUser actor, UUID custodyId,
+                                          CustodyResolutionCommand command) {
+        validateQuantity(command == null ? null : command.quantity());
+        if (custodyId == null || command == null || blank(command.action())
+                || blank(command.reason()) || blank(command.idempotencyKey())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Custodia, acción, cantidad, motivo y clave de idempotencia son obligatorios");
+        }
+        String action = command.action().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!List.of("CONSUMIR", "DEVOLVER", "CUARENTENA").contains(action)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La acción debe ser CONSUMIR, DEVOLVER o CUARENTENA");
+        }
+        String key = normalizeKey(command.idempotencyKey());
+        UUID reservationId = jdbc.query("""
+                SELECT reserva_id FROM dimension_tech.inventario_custodias WHERE id = ?
+                """, (rs, n) -> rs.getObject(1, UUID.class), custodyId)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Custodia no encontrada"));
+        ReservationRow reservation = loadReservationForUpdate(reservationId);
+        UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
+        auth.requirePermission(actor, "inventario.consumir", branchId);
+        lockSparePartNeedForReservation(reservationId);
+        lockIdempotencyKey(key);
+
+        List<UUID> priorMovements = jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_movimientos WHERE idempotencia = ?
+                """, (rs, n) -> rs.getObject(1, UUID.class), key);
+        if (!priorMovements.isEmpty()) {
+            Integer same = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_movimientos
+                     WHERE idempotencia = ? AND custodia_id = ? AND tipo_movimiento = ?
+                       AND cantidad = ?
+                    """, Integer.class, key, custodyId, custodyMovementType(action), command.quantity());
+            if (same == null || same == 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La clave de idempotencia ya fue utilizada con otra resolución");
+            }
+            return custodySummary(custodyId);
+        }
+
+        lockInventoryPosition(reservation.productId(), reservation.warehouseId());
+        CustodyRow custody = loadCustodyForUpdate(custodyId);
+        if (!custody.reservationId().equals(reservationId)
+                || custody.pendingQuantity().compareTo(command.quantity()) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad supera el saldo pendiente de esta custodia");
+        }
+        Stock stock = loadStock(custody.productId(), custody.warehouseId(), true);
+        UUID movementLocationId;
+        String movementType = custodyMovementType(action);
+        String movementDirection;
+        Instant now = Instant.now();
+
+        if ("CONSUMIR".equals(action)) {
+            movementLocationId = custody.originLocationId();
+            movementDirection = "consumo";
+            updateSparePartNeedAfterCustodyConsumption(reservationId, command.quantity(), actor.userId());
+        } else if ("DEVOLVER".equals(action)) {
+            movementLocationId = custody.originLocationId();
+            ensureCount("""
+                    SELECT count(*) FROM dimension_tech.inventario_ubicaciones
+                     WHERE id = ? AND producto_id = ? AND deposito_id = ?
+                       AND estado = 'ACTIVA' AND zona = 'ALMACENAMIENTO'
+                    """, movementLocationId, custody.productId(), custody.warehouseId(),
+                    "El compartimiento original ya no está activo en almacenamiento");
+            updateStock(custody.productId(), custody.warehouseId(),
+                    stock.physical().add(command.quantity()), stock.reserved(), stock.blocked(),
+                    stock.available().add(command.quantity()), stock.version());
+            updateLocationBalance(movementLocationId, command.quantity(), BigDecimal.ZERO,
+                    BigDecimal.ZERO, command.quantity());
+            movementDirection = "entrada";
+            updateSparePartNeedAfterCustodyReturn(reservationId, command.quantity(),
+                    actor.userId(), command.reason().trim());
+        } else {
+            movementLocationId = ensureInventoryLocation(actor.userId(), custody.productId(),
+                    custody.warehouseId(), "CUARENTENA");
+            updateStock(custody.productId(), custody.warehouseId(),
+                    stock.physical().add(command.quantity()), stock.reserved(),
+                    stock.blocked().add(command.quantity()), stock.available(), stock.version());
+            updateLocationBalance(movementLocationId, command.quantity(), BigDecimal.ZERO,
+                    command.quantity(), BigDecimal.ZERO);
+            movementDirection = "entrada";
+            updateSparePartNeedAfterCustodyDefect(reservationId, command.quantity(),
+                    actor.userId(), command.reason().trim());
+        }
+
+        BigDecimal pending = custody.pendingQuantity().subtract(command.quantity());
+        BigDecimal consumed = custody.consumedQuantity();
+        BigDecimal returned = custody.returnedQuantity();
+        BigDecimal quarantined = custody.quarantineQuantity();
+        if ("CONSUMIR".equals(action)) consumed = consumed.add(command.quantity());
+        else if ("DEVOLVER".equals(action)) returned = returned.add(command.quantity());
+        else quarantined = quarantined.add(command.quantity());
+        String nextState = pending.signum() == 0 ? "RESUELTA" : "PENDIENTE";
+        jdbc.update("""
+                UPDATE dimension_tech.inventario_custodias
+                   SET cantidad_pendiente = ?, cantidad_consumida = ?, cantidad_devuelta = ?,
+                       cantidad_cuarentena = ?, estado = ?, resuelto_en = ?,
+                       version = version + 1
+                 WHERE id = ? AND version = ?
+                """, pending, consumed, returned, quarantined, nextState,
+                pending.signum() == 0 ? Timestamp.from(now) : null, custodyId, custody.version());
+
+        UUID movementId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, deposito_id, ubicacion_id, custodia_id,
+                     tipo_movimiento, cantidad, sentido, orden_id, intervencion_id,
+                     motivo_ajuste, referencia, confirmado_por, confirmado_en, idempotencia)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, custody.productId(), custody.warehouseId(), movementLocationId,
+                custodyId, movementType, command.quantity(), movementDirection,
+                custody.orderId(), custody.interventionId(), command.reason().trim(),
+                custodyId.toString(), actor.userId(), Timestamp.from(now), key);
+
+        updateReservationTerminalState(reservationId, actor.userId());
+        audit(actor.userId(), "CUSTODIA_REPUESTO_RESUELTA_" + action, custodyId);
+        return custodySummary(custodyId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CustodySummary> custodiesForOrder(SessionUser actor, UUID orderId) {
+        List<UUID> branches = jdbc.query("""
+                SELECT sucursal_id FROM dimension_tech.ordenes WHERE id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), orderId);
+        if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        auth.requirePermission(actor, "inventario.ver", branches.get(0));
+        return jdbc.query("""
+                SELECT c.id, c.reserva_id, c.orden_id, c.intervencion_id, c.producto_id,
+                       p.sku, p.nombre AS product_name, c.deposito_id, c.ubicacion_origen_id,
+                       c.cantidad_retirada, c.cantidad_pendiente, c.cantidad_consumida,
+                       c.cantidad_devuelta, c.cantidad_cuarentena, c.estado,
+                       c.retirado_por, c.retirado_en, c.motivo_retiro
+                  FROM dimension_tech.inventario_custodias c
+                  JOIN dimension_tech.productos p ON p.id = c.producto_id
+                 WHERE c.orden_id = ?
+                 ORDER BY c.retirado_en, c.id
+                """, (rs, n) -> mapCustodySummary(rs), orderId);
+    }
+
+    private CustodySummary custodySummary(UUID custodyId) {
+        return jdbc.query("""
+                SELECT c.id, c.reserva_id, c.orden_id, c.intervencion_id, c.producto_id,
+                       p.sku, p.nombre AS product_name, c.deposito_id, c.ubicacion_origen_id,
+                       c.cantidad_retirada, c.cantidad_pendiente, c.cantidad_consumida,
+                       c.cantidad_devuelta, c.cantidad_cuarentena, c.estado,
+                       c.retirado_por, c.retirado_en, c.motivo_retiro
+                  FROM dimension_tech.inventario_custodias c
+                  JOIN dimension_tech.productos p ON p.id = c.producto_id
+                 WHERE c.id = ?
+                """, (rs, n) -> mapCustodySummary(rs), custodyId)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Custodia no encontrada"));
+    }
+
+    private CustodySummary mapCustodySummary(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new CustodySummary(rs.getObject("id", UUID.class),
+                rs.getObject("reserva_id", UUID.class), rs.getObject("orden_id", UUID.class),
+                rs.getObject("intervencion_id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getString("sku"), rs.getString("product_name"),
+                rs.getObject("deposito_id", UUID.class), rs.getObject("ubicacion_origen_id", UUID.class),
+                rs.getBigDecimal("cantidad_retirada"), rs.getBigDecimal("cantidad_pendiente"),
+                rs.getBigDecimal("cantidad_consumida"), rs.getBigDecimal("cantidad_devuelta"),
+                rs.getBigDecimal("cantidad_cuarentena"), rs.getString("estado"),
+                rs.getObject("retirado_por", UUID.class), rs.getTimestamp("retirado_en").toInstant(),
+                rs.getString("motivo_retiro"));
+    }
+
+    private CustodyRow loadCustodyForUpdate(UUID custodyId) {
+        List<CustodyRow> rows = jdbc.query("""
+                SELECT id, reserva_id, orden_id, intervencion_id, producto_id, deposito_id,
+                       ubicacion_origen_id, cantidad_retirada, cantidad_pendiente,
+                       cantidad_consumida, cantidad_devuelta, cantidad_cuarentena,
+                       estado, version
+                  FROM dimension_tech.inventario_custodias
+                 WHERE id = ? FOR UPDATE
+                """, (rs, n) -> new CustodyRow(rs.getObject("id", UUID.class),
+                rs.getObject("reserva_id", UUID.class), rs.getObject("orden_id", UUID.class),
+                rs.getObject("intervencion_id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getObject("deposito_id", UUID.class), rs.getObject("ubicacion_origen_id", UUID.class),
+                rs.getBigDecimal("cantidad_retirada"), rs.getBigDecimal("cantidad_pendiente"),
+                rs.getBigDecimal("cantidad_consumida"), rs.getBigDecimal("cantidad_devuelta"),
+                rs.getBigDecimal("cantidad_cuarentena"), rs.getString("estado"), rs.getLong("version")), custodyId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Custodia no encontrada");
+        return rows.get(0);
+    }
+
+    private String custodyMovementType(String action) {
+        return switch (action) {
+            case "CONSUMIR" -> "consumo_custodia";
+            case "DEVOLVER" -> "devolucion_taller";
+            case "CUARENTENA" -> "cuarentena_taller";
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Acción de custodia inválida");
+        };
+    }
+
+    @Transactional
     public Movement consumeReservation(SessionUser actor, UUID reservationId,
                                         BigDecimal quantity, String idempotencyKey) {
         throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -1294,6 +1608,21 @@ public class InventoryService {
     }
     public record Reservation(UUID id, UUID productId, UUID warehouseId, UUID orderId, UUID interventionId,
                                BigDecimal quantity, String state, String idempotencyKey) {}
+    public record WithdrawalCommand(UUID interventionId, BigDecimal quantity,
+                                    String reason, String idempotencyKey) {}
+    public record CustodyResolutionCommand(String action, BigDecimal quantity,
+                                           String reason, String idempotencyKey) {}
+    public record CustodySummary(UUID id, UUID reservationId, UUID orderId, UUID interventionId,
+                                 UUID productId, String sku, String productName, UUID warehouseId,
+                                 UUID originLocationId, BigDecimal withdrawnQuantity,
+                                 BigDecimal pendingQuantity, BigDecimal consumedQuantity,
+                                 BigDecimal returnedQuantity, BigDecimal quarantineQuantity,
+                                 String state, UUID withdrawnBy, Instant withdrawnAt, String reason) {}
+    private record CustodyRow(UUID id, UUID reservationId, UUID orderId, UUID interventionId,
+                              UUID productId, UUID warehouseId, UUID originLocationId,
+                              BigDecimal quantityWithdrawn, BigDecimal pendingQuantity,
+                              BigDecimal consumedQuantity, BigDecimal returnedQuantity,
+                              BigDecimal quarantineQuantity, String state, long version) {}
     public record Movement(UUID id, UUID productId, UUID warehouseId, UUID orderId, UUID interventionId,
                            BigDecimal quantity, String direction, String idempotencyKey) {}
     public record AdjustmentCommand(UUID productId, UUID warehouseId, BigDecimal quantity,
