@@ -62,7 +62,7 @@ UPDATE dimension_tech.inventario_reservas r
    AND l.estado = 'ACTIVA'
    AND l.zona = 'ALMACENAMIENTO';
 
-DO $
+DO $mig$
 BEGIN
     IF EXISTS (
         SELECT 1 FROM dimension_tech.inventario_reservas
@@ -70,7 +70,7 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Hay reservas activas sin compartimiento de almacenamiento asignable; se requiere conciliación antes de migrar';
     END IF;
-END $;
+END $mig$;
 
 -- Consolida los saldos de los antiguos depósitos CUARENTENA dentro del único
 -- depósito activo de cada sucursal. Si la sucursal tiene una configuración
@@ -210,7 +210,7 @@ CREATE INDEX ix_inventario_ubicacion_existencias_ubicacion
     ON dimension_tech.inventario_ubicacion_existencias (ubicacion_id);
 
 -- A partir de esta migración, cada sucursal tiene como máximo un depósito operativo.
-DO $
+DO $mig$
 BEGIN
     IF EXISTS (
         SELECT 1
@@ -221,7 +221,7 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Hay sucursales con más de un depósito operativo activo; se requiere conciliación antes de cerrar el depósito único';
     END IF;
-END $;
+END $mig$;
 
 CREATE UNIQUE INDEX uq_depositos_operativo_unico_por_sucursal
     ON dimension_tech.depositos (sucursal_id)
@@ -233,7 +233,7 @@ CREATE UNIQUE INDEX uq_depositos_operativo_unico_por_sucursal
 CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_saldos_ubicacion_inventario()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $func$
 DECLARE
     v_location_id UUID;
     v_product_id UUID;
@@ -292,7 +292,7 @@ BEGIN
     END IF;
     RETURN NULL;
 END;
-$;
+$func$;
 
 CREATE CONSTRAINT TRIGGER ct_inventario_ubicacion_saldos_conciliados
 AFTER INSERT OR UPDATE OR DELETE ON dimension_tech.inventario_ubicacion_existencias
