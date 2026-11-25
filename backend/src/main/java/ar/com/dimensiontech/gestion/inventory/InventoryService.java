@@ -355,6 +355,7 @@ public class InventoryService {
         }
         Stock stock = loadStock(custody.productId(), custody.warehouseId(), true);
         UUID movementLocationId;
+        UUID inventoryReturnId = null;
         String movementType = custodyMovementType(action);
         String movementDirection;
         Instant now = Instant.now();
@@ -387,6 +388,16 @@ public class InventoryService {
                     stock.blocked().add(command.quantity()), stock.available(), stock.version());
             updateLocationBalance(movementLocationId, command.quantity(), BigDecimal.ZERO,
                     command.quantity(), BigDecimal.ZERO);
+            inventoryReturnId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_devoluciones
+                        (id, tipo_devolucion, venta_detalle_id, recepcion_compra_detalle_id,
+                         producto_id, cantidad, motivo, estado, resolucion,
+                         deposito_cuarentena_id, ubicacion_cuarentena_id, creado_por, creado_en)
+                    VALUES (?, 'taller', NULL, NULL, ?, ?, ?, 'cuarentena', NULL, ?, ?, ?, ?)
+                    """, inventoryReturnId, custody.productId(), command.quantity(),
+                    command.reason().trim(), custody.warehouseId(), movementLocationId,
+                    actor.userId(), Timestamp.from(now));
             movementDirection = "entrada";
             updateSparePartNeedAfterCustodyDefect(reservationId, command.quantity(),
                     actor.userId(), command.reason().trim());
@@ -412,14 +423,21 @@ public class InventoryService {
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, ubicacion_id, custodia_id,
+                    (id, producto_id, deposito_id, ubicacion_id, custodia_id, inventario_devolucion_id,
                      tipo_movimiento, cantidad, sentido, orden_id, intervencion_id,
                      motivo_ajuste, referencia, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, movementId, custody.productId(), custody.warehouseId(), movementLocationId,
-                custodyId, movementType, command.quantity(), movementDirection,
+                custodyId, inventoryReturnId, movementType, command.quantity(), movementDirection,
                 custody.orderId(), custody.interventionId(), command.reason().trim(),
                 custodyId.toString(), actor.userId(), Timestamp.from(now), key);
+        if (inventoryReturnId != null) {
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_devoluciones
+                       SET movimiento_stock_id = ?
+                     WHERE id = ?
+                    """, movementId, inventoryReturnId);
+        }
 
         updateReservationTerminalState(reservationId, actor.userId());
         audit(actor.userId(), "CUSTODIA_REPUESTO_RESUELTA_" + action, custodyId);
