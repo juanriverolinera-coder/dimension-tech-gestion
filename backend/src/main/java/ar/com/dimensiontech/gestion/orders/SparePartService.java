@@ -315,7 +315,8 @@ public class SparePartService {
             if ("RECHAZADA".equalsIgnoreCase(current.purchaseRequestState()) && shortage.signum() > 0) {
                 jdbc.update("""
                         UPDATE dimension_tech.solicitudes_compra
-                           SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL
+                           SET estado = 'PENDIENTE', aprobada_por = NULL, aprobada_en = NULL,
+                               motivo_rechazo = NULL
                          WHERE id = ?
                         """, current.purchaseRequestId());
                 jdbc.update("""
