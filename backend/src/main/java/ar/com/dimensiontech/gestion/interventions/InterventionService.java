@@ -221,6 +221,14 @@ public class InterventionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "No se puede completar la intervención: hay repuestos retirados que todavía deben consumirse, devolverse o pasar a cuarentena");
         }
+        Integer activeReservations = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_reservas
+                 WHERE intervencion_id = ? AND lower(estado) = 'activa'
+                """, Integer.class, interventionId);
+        if (activeReservations != null && activeReservations > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede completar la intervención: primero hay que retirar o liberar las reservas que siguen pendientes");
+        }
         Instant now = Instant.now();
         int closedPeriods = jdbc.update("""
                 UPDATE dimension_tech.intervencion_periodos
