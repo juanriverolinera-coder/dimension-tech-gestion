@@ -1570,23 +1570,31 @@ public class InventoryService {
         BigDecimal toReserve = BigDecimal.ZERO;
         UUID storageLocationId = findActiveLocationId(need.productId(), warehouseId, "ALMACENAMIENTO");
         Stock availableStock = loadStock(need.productId(), warehouseId, true);
+        BigDecimal locationAvailable = BigDecimal.ZERO;
+        if (storageLocationId != null) {
+            locationAvailable = jdbc.query("""
+                    SELECT cantidad_disponible
+                      FROM dimension_tech.inventario_ubicacion_existencias
+                     WHERE ubicacion_id = ? FOR UPDATE
+                    """, (rs, n) -> rs.getBigDecimal(1), storageLocationId)
+                    .stream().findFirst().orElse(BigDecimal.ZERO);
+        }
 
-        // La unidad defectuosa genera una necesidad de reposición, pero antes
-        // de pedir una compra se toma automáticamente stock realmente disponible.
-        // Si hay saldo global sin compartimiento asignado, no se compra a ciegas:
-        // queda pendiente para que administración asigne su ubicación QR.
-        if (storageLocationId != null && availableStock.available().signum() > 0
-                && shortageBeforeRefill.signum() > 0) {
-            toReserve = availableStock.available().min(shortageBeforeRefill);
+        // La unidad defectuosa genera una necesidad de reposición. Solo se reserva
+        // saldo que esté disponible tanto en el depósito como en el compartimiento.
+        // Si queda saldo global sin ubicación QR, no se compra a ciegas: administración
+        // debe asignarlo primero y el requerimiento queda parcialmente cubierto.
+        if (storageLocationId != null && shortageBeforeRefill.signum() > 0) {
+            toReserve = availableStock.available().min(locationAvailable).min(shortageBeforeRefill);
         }
 
         BigDecimal shortage = shortageBeforeRefill.subtract(toReserve);
         BigDecimal reserved = need.reserved().add(toReserve);
+        boolean unlocatedAvailableStock = availableStock.available().subtract(toReserve).signum() > 0;
         String nextState;
         if (shortage.signum() == 0) {
             nextState = "CUBIERTO";
-        } else if (toReserve.signum() == 0 && availableStock.available().signum() > 0
-                && storageLocationId == null) {
+        } else if (unlocatedAvailableStock) {
             nextState = "PARCIAL";
         } else {
             nextState = "COMPRA_PENDIENTE";
@@ -1630,9 +1638,7 @@ public class InventoryService {
                  WHERE id = ?
                 """, pending, reserved, shortage, nextState, need.id());
 
-        if (shortage.signum() > 0
-                && !(toReserve.signum() == 0 && availableStock.available().signum() > 0
-                     && storageLocationId == null)) {
+        if (shortage.signum() > 0 && !unlocatedAvailableStock) {
             ensurePurchaseRequestForNeed(need, shortage, actor.userId());
         } else if (shortage.signum() == 0 && need.purchaseRequestId() != null) {
             Integer linkedPurchaseOrders = jdbc.queryForObject("""
