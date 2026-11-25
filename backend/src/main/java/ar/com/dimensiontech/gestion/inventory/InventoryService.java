@@ -223,8 +223,9 @@ public class InventoryService {
         ensureCount("""
                 SELECT count(*) FROM dimension_tech.orden_intervenciones
                  WHERE id = ? AND orden_id = ?
+                   AND upper(estado) NOT IN ('COMPLETADA', 'CANCELADA')
                 """, command.interventionId(), reservation.orderId(),
-                "La intervención no pertenece a la orden de la reserva");
+                "La intervención no pertenece a la orden o ya está finalizada");
         if (reservation.interventionId() != null
                 && !reservation.interventionId().equals(command.interventionId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
