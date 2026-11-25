@@ -1260,7 +1260,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                                     }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Registrar evaluación") }
                             } else {
-                                DropdownField("Depósito vendible de destino", catalog?.warehouses?.map { it.id to "${it.name} · ${it.code}" } ?: emptyList(), quarantineDestinationId) { quarantineDestinationId = it }
+                                DropdownField("Depósito de la sucursal (único)", catalog?.warehouses?.map { it.id to "${it.name} · ${it.code}" } ?: emptyList(), quarantineDestinationId) { quarantineDestinationId = it }
                                 Field("Motivo de resolución / liberación", quarantineReason) { quarantineReason = it }
                                 Button(enabled = !busy && quarantineDestinationId.isNotBlank() && quarantineReason.isNotBlank(), onClick = {
                                     busy = true; error = null; message = null
@@ -1270,7 +1270,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                                             quarantineRows = api.inventoryQuarantine(branchId)
                                             if (productId.isNotBlank() && warehouseId.isNotBlank()) stock = api.stock(productId, warehouseId)
                                             quarantineReason = ""
-                                            message = "Producto liberado y transferido al depósito vendible."
+                                            message = "Devolución resuelta dentro del mismo depósito y trasladada a almacenamiento."
                                         } catch (e: Exception) { error = e.message ?: "No se pudo liberar el producto de cuarentena." }
                                         finally { busy = false }
                                     }
