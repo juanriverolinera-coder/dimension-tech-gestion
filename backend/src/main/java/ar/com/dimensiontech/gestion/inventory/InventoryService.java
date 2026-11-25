@@ -578,7 +578,7 @@ public class InventoryService {
                  WHERE dd.proveedor_devolucion_id = ?
                    AND d.tipo_devolucion = 'proveedor'
                    AND d.ubicacion_cuarentena_id IS NOT NULL
-                 ORDER BY d.id
+                 ORDER BY d.producto_id, d.id
                  FOR UPDATE OF d
                 """, (rs, row) -> new SupplierDispatchItem(
                 rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
