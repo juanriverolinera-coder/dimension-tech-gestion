@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
+import { WorkshopCustodyPanel } from "./WorkshopCustodyPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 import {
@@ -91,6 +92,12 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
     {!activeOrder && !orders.isPending && <p className="empty-state">No hay órdenes pendientes de taller para esta sucursal.</p>}
     {activeOrder && <>
       <SparePartsPanel orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.crear")} canApprove={hasPermission("compras.aprobar")} canReserve={hasPermission("inventario.reservar")} />
+      {hasPermission("inventario.ver") && <WorkshopCustodyPanel
+        orderId={activeOrder}
+        interventions={interventions.data ?? []}
+        canWithdraw={hasPermission("inventario.consumir")}
+        canRelease={hasPermission("inventario.liberar")}
+      />}
       {hasPermission("intervenciones.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
         <strong>Crear intervención</strong><form className="customer-form" onSubmit={(e) => { e.preventDefault(); createInterventionMutation.mutate(); }}>
           <div className="form-grid"><div><label htmlFor="intervention-type">Tipo</label><select id="intervention-type" value={interventionType} onChange={(e) => setInterventionType(e.target.value)}><option>DIAGNOSTICO</option><option>REPARACION</option><option>MICROELECTRONICA</option><option>PRUEBAS</option></select></div>
