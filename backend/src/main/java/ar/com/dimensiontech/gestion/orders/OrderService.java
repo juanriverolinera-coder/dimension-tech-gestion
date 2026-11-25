@@ -261,6 +261,14 @@ public class OrderService {
         if (activeReservations != null && activeReservations > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La entrega no puede continuar con repuestos todavía reservados");
         }
+        Integer pendingCustody = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_custodias
+                 WHERE orden_id = ? AND cantidad_pendiente > 0
+                """, Integer.class, orderId);
+        if (pendingCustody != null && pendingCustody > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La entrega no puede continuar: hay repuestos retirados pendientes de resolución en custodia");
+        }
         Integer openInterventions = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.orden_intervenciones
                  WHERE orden_id = ? AND estado NOT IN ('COMPLETADA', 'CANCELADA')
