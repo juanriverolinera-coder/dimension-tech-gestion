@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, evaluateQuarantine, releaseQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -19,9 +19,6 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [reservationId, setReservationId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [quarantineDestinationId, setQuarantineDestinationId] = useState("");
-  const [quarantineEvaluationNotes, setQuarantineEvaluationNotes] = useState("");
-  const [quarantineReason, setQuarantineReason] = useState("");
   const [quarantineWriteOffReason, setQuarantineWriteOffReason] = useState("");
   const [supplierReceiptDetailId, setSupplierReceiptDetailId] = useState("");
   const [supplierQuarantineQuantity, setSupplierQuarantineQuantity] = useState("1");
@@ -112,53 +109,20 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
           <p className="muted">Recibido: {new Date(item.createdAt).toLocaleString("es-AR")}</p>
           {item.evaluationNotes && <p className="muted">Evaluación: {item.evaluationNotes}</p>}
           {permissions.includes("*") ? <>
-          {item.returnType === "proveedor" ? <>
-            <p className="form-error">Unidad defectuosa: permanece bloqueada y nunca vuelve al stock utilizable.</p>
+            <p className="form-error">
+              {item.returnType === "proveedor"
+                ? "Unidad defectuosa de proveedor: queda bloqueada y solo puede darse de baja o despacharse mediante la devolución al proveedor."
+                : "Unidad devuelta en condición no apta: queda bloqueada y no vuelve al stock utilizable."}
+            </p>
             <label htmlFor={`quarantine-writeoff-${item.id}`}>Motivo de baja definitiva</label>
-            <input id={`quarantine-writeoff-${item.id}`} value={quarantineWriteOffReason} onChange={(e) => setQuarantineWriteOffReason(e.target.value)} placeholder="Ej.: unidad defectuosa sin reparación posible"/>
+            <input id={`quarantine-writeoff-${item.id}`} value={quarantineWriteOffReason} onChange={(e) => setQuarantineWriteOffReason(e.target.value)} placeholder="Ej.: unidad defectuosa sin posibilidad de recuperación"/>
             <button type="button" className="button-secondary" disabled={!quarantineWriteOffReason.trim()} onClick={() => void run(async () => {
               await writeOffQuarantine(item.id, quarantineWriteOffReason.trim());
               setQuarantineWriteOffReason("");
               await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
               await client.invalidateQueries({ queryKey: ["stock"] });
             }, "Baja definitiva registrada y stock descontado.")}>Autorizar baja definitiva</button>
-          </> : item.state === "cuarentena" ? <>
-            <label htmlFor={`quarantine-evaluation-${item.id}`}>Diagnóstico y observaciones técnicas</label>
-            <textarea id={`quarantine-evaluation-${item.id}`} value={quarantineEvaluationNotes} onChange={(e) => setQuarantineEvaluationNotes(e.target.value)} placeholder="Describí las pruebas realizadas y el resultado"/>
-            <button type="button" disabled={!quarantineEvaluationNotes.trim()} onClick={() => void run(async () => {
-              await evaluateQuarantine(item.id, quarantineEvaluationNotes.trim());
-              setQuarantineEvaluationNotes("");
-              await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
-            }, "Evaluación registrada. El producto continúa bloqueado hasta su resolución.")}>Registrar evaluación</button>
-          </> : <>
-            <div className="form-grid">
-              <div><label htmlFor={`quarantine-destination-${item.id}`}>Depósito de la sucursal (único)</label>
-                <select id={`quarantine-destination-${item.id}`} value={quarantineDestinationId} onChange={(e) => setQuarantineDestinationId(e.target.value)}>
-                  <option value="">Seleccionar depósito</option>
-                  {catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}
-                </select>
-              </div>
-              <div><label htmlFor={`quarantine-reason-${item.id}`}>Motivo de resolución / liberación</label>
-                <input id={`quarantine-reason-${item.id}`} value={quarantineReason} onChange={(e) => setQuarantineReason(e.target.value)} placeholder="Ej.: reparación comprobada y control de funcionamiento"/>
-              </div>
-            </div>
-            <button type="button" disabled={!quarantineDestinationId || !quarantineReason.trim()} onClick={() => void run(async () => {
-              await releaseQuarantine(item.id, quarantineDestinationId, quarantineReason.trim());
-              setQuarantineReason("");
-              await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
-              await client.invalidateQueries({ queryKey: ["stock"] });
-              await client.invalidateQueries({ queryKey: ["inventory-catalog", activeBranch] });
-            }, "Devolución resuelta dentro del mismo depósito y trasladada a almacenamiento.")}>Autorizar liberación</button>
-            <label htmlFor={`quarantine-writeoff-${item.id}`}>Motivo de baja definitiva</label>
-            <input id={`quarantine-writeoff-${item.id}`} value={quarantineWriteOffReason} onChange={(e) => setQuarantineWriteOffReason(e.target.value)} placeholder="Ej.: placa irrecuperable, sin posibilidad de reparación"/>
-            <button type="button" className="button-secondary" disabled={!quarantineWriteOffReason.trim()} onClick={() => void run(async () => {
-              await writeOffQuarantine(item.id, quarantineWriteOffReason.trim());
-              setQuarantineWriteOffReason("");
-              await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
-              await client.invalidateQueries({ queryKey: ["stock"] });
-            }, "Baja definitiva registrada y stock descontado.")}>Autorizar baja definitiva</button>
-          </>}
-          </> : <p className="muted">La liberación está reservada a Administración.</p>}
+          </> : <p className="muted">La resolución de unidades en cuarentena está reservada a Administración.</p>}
         </div>
       </div>)}
       <p className="muted">Los productos defectuosos en cuarentena permanecen bloqueados y nunca se ofrecen para venta ni reservas. La baja o devolución al proveedor requiere autorización administrativa.</p>
