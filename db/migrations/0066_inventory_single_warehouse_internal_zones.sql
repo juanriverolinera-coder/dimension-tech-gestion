@@ -187,4 +187,95 @@ UPDATE dimension_tech.depositos
 CREATE INDEX ix_inventario_ubicacion_existencias_ubicacion
     ON dimension_tech.inventario_ubicacion_existencias (ubicacion_id);
 
+-- A partir de esta migración, cada sucursal tiene como máximo un depósito operativo.
+DO $
+BEGIN
+    IF EXISTS (
+        SELECT 1
+          FROM dimension_tech.depositos
+         WHERE activo = true AND upper(tipo) <> 'CUARENTENA'
+         GROUP BY sucursal_id
+        HAVING count(*) > 1
+    ) THEN
+        RAISE EXCEPTION 'Hay sucursales con más de un depósito operativo activo; se requiere conciliación antes de cerrar el depósito único';
+    END IF;
+END $;
+
+CREATE UNIQUE INDEX uq_depositos_operativo_unico_por_sucursal
+    ON dimension_tech.depositos (sucursal_id)
+    WHERE activo = true AND upper(tipo) <> 'CUARENTENA';
+
+-- Impide que los saldos asignados a compartimientos superen el saldo global
+-- del mismo SKU y depósito. Se difiere al COMMIT para permitir movimientos
+-- transaccionales que actualizan resumen y ubicaciones en la misma operación.
+CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_saldos_ubicacion_inventario()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+DECLARE
+    v_location_id UUID;
+    v_product_id UUID;
+    v_warehouse_id UUID;
+    v_location_physical NUMERIC(18,4);
+    v_location_reserved NUMERIC(18,4);
+    v_location_blocked NUMERIC(18,4);
+    v_location_available NUMERIC(18,4);
+    v_global_physical NUMERIC(18,4);
+    v_global_reserved NUMERIC(18,4);
+    v_global_blocked NUMERIC(18,4);
+    v_global_available NUMERIC(18,4);
+BEGIN
+    v_location_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.ubicacion_id ELSE NEW.ubicacion_id END;
+
+    SELECT producto_id, deposito_id
+      INTO v_product_id, v_warehouse_id
+      FROM dimension_tech.inventario_ubicaciones
+     WHERE id = v_location_id;
+
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT COALESCE(sum(cantidad_fisica), 0),
+           COALESCE(sum(cantidad_reservada), 0),
+           COALESCE(sum(cantidad_bloqueada), 0),
+           COALESCE(sum(cantidad_disponible), 0)
+      INTO v_location_physical, v_location_reserved,
+           v_location_blocked, v_location_available
+      FROM dimension_tech.inventario_ubicacion_existencias le
+      JOIN dimension_tech.inventario_ubicaciones l ON l.id = le.ubicacion_id
+     WHERE l.producto_id = v_product_id AND l.deposito_id = v_warehouse_id
+       AND l.estado = 'ACTIVA';
+
+    SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada, cantidad_disponible
+      INTO v_global_physical, v_global_reserved, v_global_blocked, v_global_available
+      FROM dimension_tech.inventario_existencias
+     WHERE producto_id = v_product_id AND deposito_id = v_warehouse_id;
+
+    IF NOT FOUND THEN
+        IF v_location_physical > 0 OR v_location_reserved > 0
+           OR v_location_blocked > 0 OR v_location_available > 0 THEN
+            RAISE EXCEPTION 'Hay saldo en ubicaciones sin saldo global para producto % y depósito %',
+                v_product_id, v_warehouse_id;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    IF v_location_physical > v_global_physical
+       OR v_location_reserved > v_global_reserved
+       OR v_location_blocked > v_global_blocked
+       OR v_location_available > v_global_available THEN
+        RAISE EXCEPTION 'Los saldos por compartimiento superan el saldo global del producto % en depósito %',
+            v_product_id, v_warehouse_id;
+    END IF;
+    RETURN NULL;
+END;
+$;
+
+CREATE CONSTRAINT TRIGGER ct_inventario_ubicacion_saldos_conciliados
+AFTER INSERT OR UPDATE OR DELETE ON dimension_tech.inventario_ubicacion_existencias
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_validar_saldos_ubicacion_inventario();
+
 COMMIT;
