@@ -132,7 +132,7 @@ export function WorkshopCustodyPanel({ orderId, interventions, canWithdraw, canR
           <strong>{item.productName} · {item.sku} · {item.state}</strong>
           <p className="muted">Retirado: {item.withdrawnQuantity} · Pendiente: {item.pendingQuantity} · Consumido: {item.consumedQuantity} · Devuelto: {item.returnedQuantity} · Cuarentena: {item.quarantineQuantity}</p>
           <p className="muted">Intervención: {interventions.find((x) => x.id === item.interventionId)?.description ?? item.interventionId}</p>
-          {item.pendingQuantity > 0 && <div className="form-grid">
+          {item.pendingQuantity > 0 && canWithdraw && <div className="form-grid">
             <div><label htmlFor={`custody-qty-${item.id}`}>Cantidad a resolver</label>
               <input id={`custody-qty-${item.id}`} type="number" min="0.0001" step="0.0001" max={item.pendingQuantity}
                 value={resolutionQuantity[item.id] ?? String(item.pendingQuantity)} onChange={(e) => setResolutionQuantity((v) => ({ ...v, [item.id]: e.target.value }))}/>
