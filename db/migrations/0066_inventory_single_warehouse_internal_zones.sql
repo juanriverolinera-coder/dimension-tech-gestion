@@ -113,6 +113,7 @@ DECLARE
     main_count INTEGER;
     location_id UUID;
     actor_id UUID;
+    active_return_quantity NUMERIC(18,4);
     existing_stock RECORD;
 BEGIN
     IF EXISTS (
@@ -145,6 +146,18 @@ BEGIN
         IF q.cantidad_bloqueada <> q.cantidad_fisica THEN
             RAISE EXCEPTION 'El saldo de cuarentena del producto % en depósito % no está bloqueado en su totalidad; se requiere conciliación antes de migrar',
                 q.producto_id, q.quarantine_depot_id;
+        END IF;
+
+        SELECT COALESCE(sum(cantidad), 0)
+          INTO active_return_quantity
+          FROM dimension_tech.inventario_devoluciones
+         WHERE producto_id = q.producto_id
+           AND deposito_cuarentena_id = q.quarantine_depot_id
+           AND tipo_devolucion IN ('cliente', 'proveedor')
+           AND estado IN ('cuarentena', 'evaluacion');
+        IF active_return_quantity <> q.cantidad_fisica THEN
+            RAISE EXCEPTION 'El saldo físico de cuarentena del producto % no coincide con las devoluciones activas; se requiere conciliación antes de migrar',
+                q.producto_id;
         END IF;
 
         SELECT count(*)
