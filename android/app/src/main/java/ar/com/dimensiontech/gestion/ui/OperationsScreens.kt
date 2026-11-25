@@ -1393,20 +1393,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         }
         if (reservationId.isNotBlank()) {
             Text("Reserva: $reservationId", color = Color(0xFF52647B), modifier = Modifier.padding(top = 12.dp))
-            if (branchPermissions.contains("inventario.consumir")) {
-                OutlinedButton(enabled = !busy, onClick = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            api.consumeReservation(reservationId, ar.com.dimensiontech.gestion.data.remote.InventoryConsumeDto(null, java.util.UUID.randomUUID().toString()))
-                            message = "Consumo de la reserva registrado."
-                            reservationId = ""
-                            stock = api.stock(productId, warehouseId)
-                        } catch (e: Exception) { error = e.message ?: "No se pudo consumir la reserva." }
-                        finally { busy = false }
-                    }
-                }) { Text("Consumir reserva completa") }
-            }
+            Text("La reserva es administrativa. El retiro físico debe registrarse desde la orden y su intervención en Taller.", color = Color(0xFF52647B))
             if (branchPermissions.contains("inventario.liberar")) {
                 OutlinedButton(enabled = !busy && reason.isNotBlank(), onClick = {
                     busy = true
