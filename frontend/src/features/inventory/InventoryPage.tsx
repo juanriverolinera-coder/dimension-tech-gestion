@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock, linkWorkshopQuarantineToSupplierReceipt } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -23,6 +23,8 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [supplierReceiptDetailId, setSupplierReceiptDetailId] = useState("");
   const [supplierQuarantineQuantity, setSupplierQuarantineQuantity] = useState("1");
   const [supplierQuarantineReason, setSupplierQuarantineReason] = useState("");
+  const [workshopLinkReceiptById, setWorkshopLinkReceiptById] = useState<Record<string, string>>({});
+  const [workshopLinkReasonById, setWorkshopLinkReasonById] = useState<Record<string, string>>({});
   const [locationCode, setLocationCode] = useState("");
   const [locationName, setLocationName] = useState("");
   const [qrPayload, setQrPayload] = useState("");
@@ -176,8 +178,37 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
             <p className="form-error">
               {item.returnType === "proveedor"
                 ? "Unidad defectuosa de proveedor: queda bloqueada y solo puede darse de baja o despacharse mediante la devolución al proveedor."
-                : "Unidad devuelta en condición no apta: queda bloqueada y no vuelve al stock utilizable."}
+                : item.returnType === "taller"
+                  ? "Unidad defectuosa detectada durante una reparación: permanece bloqueada. Administración puede vincularla con la recepción de proveedor correspondiente o autorizar su baja definitiva."
+                  : "Unidad devuelta en condición no apta: queda bloqueada y no vuelve al stock utilizable."}
             </p>
+            {item.returnType === "taller" && <div className="form-grid">
+              <div className="form-span"><label htmlFor={`workshop-link-receipt-${item.id}`}>Recepción de proveedor de origen</label>
+                <select id={`workshop-link-receipt-${item.id}`} value={workshopLinkReceiptById[item.id] ?? ""}
+                  onChange={(e) => setWorkshopLinkReceiptById((v) => ({ ...v, [item.id]: e.target.value }))}>
+                  <option value="">Seleccionar recepción del mismo producto</option>
+                  {supplierOrigins.data?.filter((origin) => origin.productId === item.productId && origin.remainingQuantity >= item.quantity)
+                    .map((origin) => <option key={origin.receiptDetailId} value={origin.receiptDetailId}>
+                      {origin.receiptNumber} · {origin.supplierCode} · {origin.sku} · saldo reclamable: {origin.remainingQuantity}
+                    </option>)}
+                </select>
+              </div>
+              <div className="form-span"><label htmlFor={`workshop-link-reason-${item.id}`}>Confirmación de procedencia</label>
+                <input id={`workshop-link-reason-${item.id}`} value={workshopLinkReasonById[item.id] ?? ""}
+                  onChange={(e) => setWorkshopLinkReasonById((v) => ({ ...v, [item.id]: e.target.value }))}
+                  placeholder="Confirmo que esta unidad corresponde a la recepción seleccionada"/>
+              </div>
+              <div className="form-span"><button type="button" className="button-secondary"
+                disabled={!workshopLinkReceiptById[item.id] || !(workshopLinkReasonById[item.id] ?? "").trim()}
+                onClick={() => void run(async () => {
+                  await linkWorkshopQuarantineToSupplierReceipt(item.id, workshopLinkReceiptById[item.id], workshopLinkReasonById[item.id].trim());
+                  setWorkshopLinkReceiptById((v) => ({ ...v, [item.id]: "" }));
+                  setWorkshopLinkReasonById((v) => ({ ...v, [item.id]: "" }));
+                  await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
+                  await client.invalidateQueries({ queryKey: ["inventory-supplier-receipt-origins", activeBranch] });
+                  await client.invalidateQueries({ queryKey: ["supplier-quarantine-candidates"] });
+                }, "Unidad vinculada a la recepción. Ya puede continuar por el circuito de devolución al proveedor.")}>Vincular con recepción</button></div>
+            </div>}
             <label htmlFor={`quarantine-writeoff-${item.id}`}>Motivo de baja definitiva</label>
             <input id={`quarantine-writeoff-${item.id}`} value={quarantineWriteOffReason} onChange={(e) => setQuarantineWriteOffReason(e.target.value)} placeholder="Ej.: unidad defectuosa sin posibilidad de recuperación"/>
             <button type="button" className="button-secondary" disabled={!quarantineWriteOffReason.trim()} onClick={() => void run(async () => {
