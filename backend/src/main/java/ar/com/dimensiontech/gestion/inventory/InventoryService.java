@@ -1003,7 +1003,7 @@ public class InventoryService {
         return jdbc.query("""
                 SELECT d.id, d.tipo_devolucion, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
                        d.estado, d.creado_en, d.deposito_cuarentena_id,
-                       d.observaciones_evaluacion
+                       COALESCE(d.nota_vinculacion_proveedor, d.observaciones_evaluacion) AS observaciones_evaluacion
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
                   JOIN dimension_tech.productos p ON p.id = d.producto_id
