@@ -687,8 +687,6 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Unidad en cuarentena, renglón de recepción y motivo de vinculación son obligatorios");
         }
-        lockIdempotencyKey("workshop-quarantine-link:" + returnId + ":" + command.receiptDetailId());
-
         // Lock the receipt first, matching the supplier-return workflow lock order.
         SupplierReceiptOriginOption receipt = jdbc.query("""
                 SELECT rd.id AS receipt_detail_id, od.producto_id, p.sku, p.nombre,
@@ -718,6 +716,7 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Solo se puede vincular a una recepción de proveedor confirmada");
         }
+        lockIdempotencyKey("workshop-quarantine-link:" + returnId + ":" + command.receiptDetailId());
 
         SupplierWorkshopQuarantineRow item = jdbc.query("""
                 SELECT d.id, d.producto_id, d.cantidad, d.estado, d.tipo_devolucion,
