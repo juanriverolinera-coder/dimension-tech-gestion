@@ -927,51 +927,126 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     ) { Text("Registrar repuesto y reservar disponible") }
                 }
             }
+                Text("Retiro físico al taller", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                DropdownField(
+                    "Intervención para el retiro",
+                    listOf("" to "Seleccionar intervención") + interventions.filter { it.state != "COMPLETADA" }
+                        .map { it.id to it.description },
+                    partInterventionId
+                ) { partInterventionId = it }
+                Field("Cantidad a retirar", withdrawalQuantity) { withdrawalQuantity = it }
+                Field("Motivo del retiro", withdrawalReason) { withdrawalReason = it }
+
                 Text("Reservas registradas", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
                 if (reservations.isEmpty()) Text("No hay reservas de repuestos registradas.", color = Color(0xFF718096))
                 reservations.forEach { reservation ->
                     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium) {
                         Column(Modifier.padding(12.dp)) {
                             Text("Reserva ${reservation.id.take(8)} · ${reservation.state}", style = MaterialTheme.typography.titleSmall)
-                            Text("Intervención: ${interventions.firstOrNull { it.id == reservation.interventionId }?.description ?: "Reserva general de la orden"}", color = Color(0xFF52647B))
-                            Text("Cantidad: ${reservation.quantity} · Consumida: ${reservation.consumedQuantity} · Pendiente: ${reservation.remainingQuantity}", color = Color(0xFF52647B))
+                            Text("Intervención: ${interventions.firstOrNull { it.id == reservation.interventionId }?.description ?: "Sin intervención asignada"}", color = Color(0xFF52647B))
+                            Text("Reservado sin retirar: ${reservation.remainingQuantity} · Retirado total: ${reservation.withdrawnQuantity} · En custodia: ${reservation.custodyPendingQuantity}", color = Color(0xFF52647B))
+                            Text("Consumido: ${reservation.consumedQuantity} · Devuelto: ${reservation.returnedQuantity} · Cuarentena: ${reservation.quarantineQuantity} · Liberado: ${reservation.releasedQuantity}", color = Color(0xFF52647B))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0 && branchPermissions.contains("inventario.consumir")) {
-                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = {
-                                        busy = true
-                                        scope.launch {
-                                            try {
-                                                api.consumeReservation(reservation.id, ar.com.dimensiontech.gestion.data.remote.InventoryConsumeDto(null, java.util.UUID.randomUUID().toString()))
-                                                message = "Consumo de repuesto registrado."
-                                                reservations = api.reservationsForOrder(selectedOrder)
-                                                if (partProductId.isNotBlank() && partWarehouseId.isNotBlank()) partStock = api.stock(partProductId, partWarehouseId)
-                                            } catch (e: Exception) { error = e.message ?: "No se pudo consumir la reserva." }
-                                            finally { busy = false }
+                                val withdrawalIntervention = reservation.interventionId ?: partInterventionId
+                                if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0
+                                    && branchPermissions.contains("inventario.consumir")) {
+                                    OutlinedButton(
+                                        enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData)
+                                            && withdrawalIntervention.isNotBlank()
+                                            && (withdrawalQuantity.toDoubleOrNull() ?: 0.0) > 0
+                                            && withdrawalReason.isNotBlank(),
+                                        onClick = {
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    api.withdrawReservation(
+                                                        reservation.id,
+                                                        withdrawalIntervention,
+                                                        withdrawalQuantity.toDouble(),
+                                                        withdrawalReason.trim().ifBlank { "Retiro físico al taller" } 
+                                                    )
+                                                    message = "Retiro físico registrado. La unidad quedó bajo custodia del técnico."
+                                                    reservations = api.reservationsForOrder(selectedOrder)
+                                                    custodies = api.custodiesForOrder(selectedOrder)
+                                                    orderSpareParts = api.sparePartsForOrder(selectedOrder)
+                                                    if (partProductId.isNotBlank() && partWarehouseId.isNotBlank()) partStock = api.stock(partProductId, partWarehouseId)
+                                                } catch (e: Exception) { error = e.message ?: "No se pudo registrar el retiro físico." }
+                                                finally { busy = false }
+                                            }
                                         }
-                                    }) { Text("Consumir remanente") }
+                                    ) { Text("Retirar al taller") }
                                 }
-                                if (reservation.state.equals("activa", true) && branchPermissions.contains("inventario.liberar")) {
-                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && reservationReleaseReason.isNotBlank(), onClick = {
+                                if (reservation.state.equals("activa", true) && reservation.remainingQuantity > 0
+                                    && branchPermissions.contains("inventario.liberar")) {
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData)
+                                        && reservationReleaseReason.isNotBlank(), onClick = {
                                         busy = true
                                         scope.launch {
                                             try {
                                                 api.releaseReservation(reservation.id, ar.com.dimensiontech.gestion.data.remote.InventoryReleaseDto(reservationReleaseReason.trim()))
-                                                message = "Reserva liberada."
+                                                message = "Saldo nunca retirado: reserva liberada administrativamente."
                                                 reservationReleaseReason = ""
                                                 reservations = api.reservationsForOrder(selectedOrder)
+                                                orderSpareParts = api.sparePartsForOrder(selectedOrder)
                                                 if (partProductId.isNotBlank() && partWarehouseId.isNotBlank()) partStock = api.stock(partProductId, partWarehouseId)
                                             } catch (e: Exception) { error = e.message ?: "No se pudo liberar la reserva." }
                                             finally { busy = false }
                                         }
-                                    }) { Text("Liberar") }
+                                    }) { Text("Liberar saldo no retirado") }
                                 }
                             }
                         }
                     }
                 }
-            }
             if (branchPermissions.contains("inventario.liberar") && reservations.any { it.state.equals("activa", true) }) {
                 Field("Motivo para liberar el repuesto", reservationReleaseReason) { reservationReleaseReason = it }
+            }
+
+            Text("Custodia física pendiente de resolución", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp))
+            if (custodies.isEmpty()) Text("No hay retiros físicos registrados.", color = Color(0xFF718096))
+            Field("Cantidad a resolver", custodyResolutionQuantity) { custodyResolutionQuantity = it }
+            Field("Motivo de resolución", custodyResolutionReason) { custodyResolutionReason = it }
+            custodies.forEach { custody ->
+                Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("${custody.productName} · ${custody.sku} · ${custody.state}", style = MaterialTheme.typography.titleSmall)
+                        Text("Retirado: ${custody.withdrawnQuantity} · Pendiente: ${custody.pendingQuantity} · Consumido: ${custody.consumedQuantity} · Devuelto: ${custody.returnedQuantity} · Cuarentena: ${custody.quarantineQuantity}", color = Color(0xFF52647B))
+                        Text("Intervención: ${interventions.firstOrNull { it.id == custody.interventionId }?.description ?: custody.interventionId}", color = Color(0xFF52647B))
+                        if (custody.pendingQuantity > 0) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("CONSUMIR" to "Consumir", "DEVOLVER" to "Devolver al depósito", "CUARENTENA" to "Defectuoso / cuarentena").forEach { (action, label) ->
+                                    OutlinedButton(
+                                        enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData)
+                                            && (custodyResolutionQuantity.toDoubleOrNull() ?: 0.0) > 0
+                                            && custodyResolutionQuantity.toDoubleOrNull()!! <= custody.pendingQuantity
+                                            && custodyResolutionReason.isNotBlank(),
+                                        onClick = {
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    api.resolveCustody(
+                                                        custody.id, action, custodyResolutionQuantity.toDouble(),
+                                                        custodyResolutionReason.trim()
+                                                    )
+                                                    message = when (action) {
+                                                        "CONSUMIR" -> "Consumo definitivo registrado sin descontar el stock por segunda vez."
+                                                        "DEVOLVER" -> "Repuesto devuelto físicamente al almacenamiento."
+                                                        else -> "Unidad defectuosa trasladada a cuarentena y excluida de reservas futuras."
+                                                    }
+                                                    custodies = api.custodiesForOrder(selectedOrder)
+                                                    reservations = api.reservationsForOrder(selectedOrder)
+                                                    orderSpareParts = api.sparePartsForOrder(selectedOrder)
+                                                    if (partProductId.isNotBlank() && partWarehouseId.isNotBlank()) partStock = api.stock(partProductId, partWarehouseId)
+                                                } catch (e: Exception) { error = e.message ?: "No se pudo resolver la custodia." }
+                                                finally { busy = false }
+                                            }
+                                        }
+                                    ) { Text(label) }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.crear")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
