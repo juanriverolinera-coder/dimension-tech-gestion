@@ -115,7 +115,7 @@ public class InventoryService {
                     BigDecimal withdrawn = rs.getBigDecimal("retirada");
                     BigDecimal pendingCustody = rs.getBigDecimal("custodia_pendiente");
                     String state = rs.getString("estado");
-                    BigDecimal unwithdrawn = quantity.subtract(withdrawn).subtract(directConsumed);
+                    BigDecimal unwithdrawn = quantity.subtract(withdrawn).subtract(directConsumed).max(BigDecimal.ZERO);
                     BigDecimal pendingReserved = "activa".equalsIgnoreCase(state)
                             ? unwithdrawn : BigDecimal.ZERO.setScale(4);
                     BigDecimal released = "liberada".equalsIgnoreCase(state)
@@ -526,7 +526,11 @@ public class InventoryService {
         BigDecimal withdrawn = withdrawnReservationQuantity(reservationId);
         BigDecimal remaining = reservation.quantity().subtract(withdrawn)
                 .subtract(legacyConsumedReservationQuantity(reservationId));
-        if (remaining.signum() <= 0) {
+        if (remaining.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad retirada y consumida supera el total de la reserva; requiere conciliación");
+        }
+        if (remaining.signum() == 0) {
             if (pendingCustodyReservationQuantity(reservationId).signum() > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La reserva no tiene saldo sin retirar; todavía hay unidades pendientes de resolución en custodia");
