@@ -688,6 +688,37 @@ public class InventoryService {
                     "Unidad en cuarentena, renglón de recepción y motivo de vinculación son obligatorios");
         }
         lockIdempotencyKey("workshop-quarantine-link:" + returnId + ":" + command.receiptDetailId());
+
+        // Lock the receipt first, matching the supplier-return workflow lock order.
+        SupplierReceiptOriginOption receipt = jdbc.query("""
+                SELECT rd.id AS receipt_detail_id, od.producto_id, p.sku, p.nombre,
+                       oc.proveedor_id, pr.codigo_proveedor, oc.sucursal_id,
+                       r.numero_recepcion, rd.cantidad_aceptada
+                  FROM dimension_tech.compras_recepciones_detalles rd
+                  JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                  JOIN dimension_tech.productos p ON p.id = od.producto_id
+                  JOIN dimension_tech.proveedores pr ON pr.id = oc.proveedor_id
+                 WHERE rd.id = ?
+                 FOR UPDATE OF rd, r, oc, od
+                """, (rs, n) -> new SupplierReceiptOriginOption(
+                rs.getObject("receipt_detail_id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getString("sku"), rs.getString("nombre"), rs.getObject("proveedor_id", UUID.class),
+                rs.getString("codigo_proveedor"), rs.getObject("sucursal_id", UUID.class),
+                rs.getString("numero_recepcion"), rs.getBigDecimal("cantidad_aceptada"),
+                BigDecimal.ZERO, BigDecimal.ZERO), command.receiptDetailId()).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Renglón de recepción de proveedor no encontrado"));
+        String receiptState = jdbc.queryForObject("""
+                SELECT upper(estado) FROM dimension_tech.compras_recepciones
+                 WHERE id = (SELECT recepcion_id FROM dimension_tech.compras_recepciones_detalles WHERE id = ?)
+                """, String.class, command.receiptDetailId());
+        if (!"CONFIRMADA".equals(receiptState)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Solo se puede vincular a una recepción de proveedor confirmada");
+        }
+
         SupplierWorkshopQuarantineRow item = jdbc.query("""
                 SELECT d.id, d.producto_id, d.cantidad, d.estado, d.tipo_devolucion,
                        d.deposito_cuarentena_id, d.ubicacion_cuarentena_id, q.sucursal_id
@@ -709,39 +740,11 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Solo se puede vincular una unidad defectuosa de taller que siga en cuarentena");
         }
-
-        SupplierReceiptOriginOption receipt = jdbc.query("""
-                SELECT rd.id AS receipt_detail_id, od.producto_id, p.sku, p.nombre,
-                       oc.proveedor_id, pr.codigo_proveedor, oc.sucursal_id,
-                       r.numero_recepcion, rd.cantidad_aceptada
-                  FROM dimension_tech.compras_recepciones_detalles rd
-                  JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
-                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
-                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
-                  JOIN dimension_tech.productos p ON p.id = od.producto_id
-                  JOIN dimension_tech.proveedores pr ON pr.id = oc.proveedor_id
-                 WHERE rd.id = ?
-                 FOR UPDATE OF rd, r, oc, od
-                """, (rs, n) -> new SupplierReceiptOriginOption(
-                rs.getObject("receipt_detail_id", UUID.class), rs.getObject("producto_id", UUID.class),
-                rs.getString("sku"), rs.getString("nombre"), rs.getObject("proveedor_id", UUID.class),
-                rs.getString("codigo_proveedor"), rs.getObject("sucursal_id", UUID.class),
-                rs.getString("numero_recepcion"), rs.getBigDecimal("cantidad_aceptada"),
-                BigDecimal.ZERO, BigDecimal.ZERO), command.receiptDetailId()).stream().findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Renglón de recepción de proveedor no encontrado"));
         if (!receipt.productId().equals(item.productId()) || !receipt.branchId().equals(item.branchId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La recepción debe corresponder al mismo producto y sucursal de la unidad en cuarentena");
         }
-        String receiptState = jdbc.queryForObject("""
-                SELECT upper(estado) FROM dimension_tech.compras_recepciones
-                 WHERE id = (SELECT recepcion_id FROM dimension_tech.compras_recepciones_detalles WHERE id = ?)
-                """, String.class, command.receiptDetailId());
-        if (!"CONFIRMADA".equals(receiptState)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Solo se puede vincular a una recepción de proveedor confirmada");
-        }
+
         BigDecimal committed = jdbc.queryForObject("""
                 SELECT COALESCE(sum(d.cantidad), 0)
                   FROM dimension_tech.inventario_devoluciones d
