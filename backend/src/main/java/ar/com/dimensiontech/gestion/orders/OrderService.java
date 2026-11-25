@@ -269,6 +269,15 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La entrega no puede continuar: hay repuestos retirados pendientes de resolución en custodia");
         }
+        Integer unresolvedSpareParts = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.orden_repuestos
+                 WHERE orden_id = ? AND estado <> 'CANCELADO'
+                   AND (cantidad_reservada > 0 OR cantidad_retirada_pendiente > 0 OR cantidad_faltante > 0)
+                """, Integer.class, orderId);
+        if (unresolvedSpareParts != null && unresolvedSpareParts > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La entrega no puede continuar: hay requerimientos de repuestos reservados, faltantes o pendientes de resolución");
+        }
         Integer openInterventions = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.orden_intervenciones
                  WHERE orden_id = ? AND estado NOT IN ('COMPLETADA', 'CANCELADA')
