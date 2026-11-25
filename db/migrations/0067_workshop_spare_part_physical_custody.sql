@@ -82,6 +82,19 @@ CREATE INDEX ix_inventario_custodias_intervencion
 CREATE INDEX ix_inventario_custodias_reserva
     ON dimension_tech.inventario_custodias(reserva_id, retirado_en);
 
+-- Backfill de reservas activas anteriores a la trazabilidad por ubicación.
+-- Si no existe un compartimiento utilizable inequívoco, queda NULL y el retiro
+-- se bloquea hasta que administración complete la asignación física.
+UPDATE dimension_tech.inventario_reservas r
+   SET ubicacion_id = l.id
+  FROM dimension_tech.inventario_ubicaciones l
+ WHERE r.ubicacion_id IS NULL
+   AND lower(r.estado) = 'activa'
+   AND l.producto_id = r.producto_id
+   AND l.deposito_id = r.deposito_id
+   AND l.zona = 'ALMACENAMIENTO'
+   AND l.estado = 'ACTIVA';
+
 -- Garantiza que las reservas de inventario solo comprometan ubicaciones
 -- utilizables del mismo producto y depósito, nunca ubicaciones de cuarentena.
 CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_ubicacion_reserva_utilizable()
