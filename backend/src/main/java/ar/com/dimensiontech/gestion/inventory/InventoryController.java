@@ -141,13 +141,11 @@ public class InventoryController {
     }
 
     @PostMapping("/reservations")
-    @ResponseStatus(HttpStatus.CREATED)
     public InventoryService.Reservation reserve(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody ReserveRequest request) {
-        return inventory.reserve(auth.authenticate(bearer(authorization)),
-                new InventoryService.ReserveCommand(request.productId(), request.warehouseId(),
-                        request.orderId(), request.interventionId(), request.quantity(), request.expiresAt(), request.idempotencyKey()));
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Las reservas deben generarse desde el requerimiento de repuestos de la orden para conservar la trazabilidad de la necesidad y el faltante");
     }
 
     @PostMapping("/reservations/{reservationId}/withdraw")
