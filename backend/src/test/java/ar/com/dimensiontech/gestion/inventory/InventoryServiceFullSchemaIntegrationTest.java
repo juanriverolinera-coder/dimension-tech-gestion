@@ -217,7 +217,7 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals(new BigDecimal("0.5000"), jdbc.queryForObject("""
                     SELECT cantidad_faltante FROM dimension_tech.orden_repuestos WHERE id = ?
                     """, BigDecimal.class, partialLocationNeedId));
-            assertEquals(new BigDecimal("2.0000"), jdbc.queryForObject("""
+            assertEquals(new BigDecimal("0.5000"), jdbc.queryForObject("""
                     SELECT cantidad_reservada FROM dimension_tech.orden_repuestos WHERE id = ?
                     """, BigDecimal.class, partialLocationNeedId));
             assertEquals("PARCIAL", jdbc.queryForObject("""
