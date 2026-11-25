@@ -307,7 +307,7 @@ public class SparePartService {
                         reservationKey));
         BigDecimal reservedTotal = current.reservedQuantity().add(toReserve);
         BigDecimal shortage = current.shortageQuantity().subtract(toReserve);
-        String nextState = shortage.signum() == 0 ? "CUBIERTO" : "PARCIAL";
+        String nextState = shortage.signum() == 0 ? "CUBIERTO" : "COMPRA_PENDIENTE";
         jdbc.update("""
                 INSERT INTO dimension_tech.orden_repuestos_reservas
                     (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
@@ -318,7 +318,30 @@ public class SparePartService {
                    SET cantidad_reservada = ?, cantidad_faltante = ?, estado = ?, actualizado_en = now()
                  WHERE id = ?
                 """, reservedTotal, shortage, nextState, requirementId);
-        if (current.purchaseRequestId() != null) {
+        if (current.purchaseRequestId() == null && shortage.signum() > 0) {
+            UUID purchaseRequestId = UUID.randomUUID();
+            String requestNumber = "SC-" + purchaseRequestId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+            Instant now = Instant.now();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_compra
+                        (id, numero_solicitud, sucursal_id, solicitante_id, estado,
+                         prioridad, motivo, fecha_necesidad, orden_repuesto_id, creado_en)
+                    VALUES (?, ?, ?, ?, 'PENDIENTE', 'NORMAL', ?, CURRENT_DATE, ?, ?)
+                    """, purchaseRequestId, requestNumber, order.branchId(), actor.userId(),
+                    "Faltante de repuesto para orden " + order.number(), requirementId, Timestamp.from(now));
+            jdbc.update("""
+                    INSERT INTO dimension_tech.solicitudes_compra_detalles
+                        (id, solicitud_compra_id, producto_id, cantidad_solicitada,
+                         cantidad_aprobada, observaciones)
+                    VALUES (?, ?, ?, ?, NULL, ?)
+                    """, UUID.randomUUID(), purchaseRequestId, current.productId(), shortage,
+                    "Reposición del faltante después de reservar stock disponible · Orden " + order.number());
+            jdbc.update("""
+                    UPDATE dimension_tech.orden_repuestos
+                       SET solicitud_compra_id = ?
+                     WHERE id = ?
+                    """, purchaseRequestId, requirementId);
+        } else if (current.purchaseRequestId() != null) {
             if ("RECHAZADA".equalsIgnoreCase(current.purchaseRequestState()) && shortage.signum() > 0) {
                 jdbc.update("""
                         UPDATE dimension_tech.solicitudes_compra
