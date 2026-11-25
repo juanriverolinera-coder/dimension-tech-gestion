@@ -1644,7 +1644,8 @@ public class InventoryService {
         BigDecimal cancelled = need.cancelled().add(released);
         String nextState = need.shortage().signum() > 0
                 ? need.state()
-                : (reserved.signum() > 0 || need.consumed().signum() > 0 ? "CUBIERTO" : "CANCELADO");
+                : (reserved.signum() > 0 || need.withdrawnPending().signum() > 0
+                    || need.consumed().signum() > 0 ? "CUBIERTO" : "CANCELADO");
         jdbc.update("""
                 UPDATE dimension_tech.orden_repuestos
                    SET cantidad_reservada = ?, cantidad_cancelada = ?, estado = ?, actualizado_en = now()
