@@ -1,0 +1,182 @@
+-- Dimensión Tech — un depósito físico por sucursal con zonas internas.
+-- La cuarentena deja de ser un depósito independiente: es una ubicación interna
+-- del depósito de la sucursal. Los movimientos históricos no se modifican.
+BEGIN;
+
+ALTER TABLE dimension_tech.inventario_ubicaciones
+    ADD COLUMN zona VARCHAR(20) NOT NULL DEFAULT 'ALMACENAMIENTO';
+
+ALTER TABLE dimension_tech.inventario_ubicaciones
+    ADD CONSTRAINT ck_inventario_ubicacion_zona
+    CHECK (zona IN ('ALMACENAMIENTO', 'CUARENTENA'));
+
+DROP INDEX IF EXISTS dimension_tech.uq_inventario_ubicacion_producto_deposito_activo;
+
+CREATE UNIQUE INDEX uq_inventario_ubicacion_producto_deposito_zona_activo
+    ON dimension_tech.inventario_ubicaciones (deposito_id, producto_id, zona)
+    WHERE estado = 'ACTIVA';
+
+CREATE TABLE dimension_tech.inventario_ubicacion_existencias (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ubicacion_id UUID NOT NULL REFERENCES dimension_tech.inventario_ubicaciones(id) ON DELETE RESTRICT,
+    cantidad_fisica NUMERIC(18,4) NOT NULL DEFAULT 0,
+    cantidad_reservada NUMERIC(18,4) NOT NULL DEFAULT 0,
+    cantidad_bloqueada NUMERIC(18,4) NOT NULL DEFAULT 0,
+    cantidad_disponible NUMERIC(18,4) NOT NULL DEFAULT 0,
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT uq_inventario_ubicacion_existencia UNIQUE (ubicacion_id),
+    CONSTRAINT ck_inventario_ubicacion_existencia_saldos CHECK (
+        cantidad_fisica >= 0 AND cantidad_reservada >= 0
+        AND cantidad_bloqueada >= 0 AND cantidad_disponible >= 0
+        AND cantidad_reservada + cantidad_bloqueada <= cantidad_fisica
+        AND cantidad_disponible = cantidad_fisica - cantidad_reservada - cantidad_bloqueada
+    )
+);
+
+ALTER TABLE dimension_tech.inventario_devoluciones
+    ADD COLUMN deposito_cuarentena_legacy_id UUID REFERENCES dimension_tech.depositos(id) ON DELETE RESTRICT,
+    ADD COLUMN ubicacion_cuarentena_id UUID REFERENCES dimension_tech.inventario_ubicaciones(id) ON DELETE RESTRICT;
+
+-- Las ubicaciones QR que ya existían representan el almacenamiento utilizable.
+INSERT INTO dimension_tech.inventario_ubicacion_existencias
+    (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+     cantidad_disponible, actualizado_en)
+SELECT l.id, s.cantidad_fisica, s.cantidad_reservada, s.cantidad_bloqueada,
+       s.cantidad_disponible, now()
+  FROM dimension_tech.inventario_ubicaciones l
+  JOIN dimension_tech.inventario_existencias s
+    ON s.producto_id = l.producto_id AND s.deposito_id = l.deposito_id
+ WHERE l.estado = 'ACTIVA' AND l.zona = 'ALMACENAMIENTO'
+ON CONFLICT (ubicacion_id) DO NOTHING;
+
+-- Consolida los saldos de los antiguos depósitos CUARENTENA dentro del único
+-- depósito activo de cada sucursal. Si la sucursal tiene una configuración
+-- ambigua, la migración falla en lugar de elegir un depósito arbitrariamente.
+DO $$
+DECLARE
+    q RECORD;
+    main_depot UUID;
+    main_count INTEGER;
+    location_id UUID;
+    actor_id UUID;
+    existing_stock RECORD;
+BEGIN
+    FOR q IN
+        SELECT d.id AS quarantine_depot_id, d.sucursal_id, s.producto_id,
+               s.cantidad_fisica, s.cantidad_reservada, s.cantidad_bloqueada
+          FROM dimension_tech.depositos d
+          JOIN dimension_tech.inventario_existencias s ON s.deposito_id = d.id
+         WHERE upper(d.tipo) = 'CUARENTENA'
+           AND (s.cantidad_fisica <> 0 OR s.cantidad_reservada <> 0 OR s.cantidad_bloqueada <> 0)
+         ORDER BY d.sucursal_id, s.producto_id
+    LOOP
+        IF q.cantidad_reservada <> 0 THEN
+            RAISE EXCEPTION 'El depósito de cuarentena % contiene reservas activas para producto %; se requiere conciliación antes de migrar',
+                q.quarantine_depot_id, q.producto_id;
+        END IF;
+
+        SELECT count(*), min(id)
+          INTO main_count, main_depot
+          FROM dimension_tech.depositos
+         WHERE sucursal_id = q.sucursal_id
+           AND activo = true
+           AND upper(tipo) <> 'CUARENTENA';
+
+        IF main_count <> 1 THEN
+            RAISE EXCEPTION 'La sucursal % debe tener exactamente un depósito activo no-CUARENTENA; encontrados: %',
+                q.sucursal_id, main_count;
+        END IF;
+
+        SELECT min(creado_por)
+          INTO actor_id
+          FROM dimension_tech.inventario_devoluciones
+         WHERE producto_id = q.producto_id
+           AND deposito_cuarentena_id = q.quarantine_depot_id
+           AND tipo_devolucion = 'proveedor';
+
+        IF actor_id IS NULL THEN
+            SELECT min(creada_por)
+              INTO actor_id
+              FROM dimension_tech.inventario_ubicaciones
+             WHERE deposito_id = main_depot AND estado = 'ACTIVA';
+        END IF;
+
+        IF actor_id IS NULL THEN
+            RAISE EXCEPTION 'No se encontró usuario de auditoría para crear ubicación de cuarentena del producto % en sucursal %',
+                q.producto_id, q.sucursal_id;
+        END IF;
+
+        SELECT id INTO location_id
+          FROM dimension_tech.inventario_ubicaciones
+         WHERE deposito_id = main_depot AND producto_id = q.producto_id
+           AND zona = 'CUARENTENA' AND estado = 'ACTIVA'
+         FOR UPDATE;
+
+        IF location_id IS NULL THEN
+            location_id := gen_random_uuid();
+            INSERT INTO dimension_tech.inventario_ubicaciones
+                (id, deposito_id, codigo, nombre, producto_id, qr_token, estado,
+                 creada_por, creada_en, actualizada_en, zona)
+            VALUES
+                (location_id, main_depot,
+                 'Q-' || left(replace(q.producto_id::text, '-', ''), 20),
+                 'Cuarentena · ' || q.producto_id::text,
+                 q.producto_id, gen_random_uuid(), 'ACTIVA',
+                 actor_id, now(), now(), 'CUARENTENA');
+        END IF;
+
+        INSERT INTO dimension_tech.inventario_ubicacion_existencias
+            (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+             cantidad_disponible, actualizado_en)
+        VALUES
+            (location_id, q.cantidad_fisica, 0, q.cantidad_fisica, 0, now())
+        ON CONFLICT (ubicacion_id) DO UPDATE
+            SET cantidad_fisica = dimension_tech.inventario_ubicacion_existencias.cantidad_fisica
+                                  + EXCLUDED.cantidad_fisica,
+                cantidad_bloqueada = dimension_tech.inventario_ubicacion_existencias.cantidad_bloqueada
+                                     + EXCLUDED.cantidad_bloqueada,
+                cantidad_disponible = 0,
+                actualizado_en = now(),
+                version = dimension_tech.inventario_ubicacion_existencias.version + 1;
+
+        INSERT INTO dimension_tech.inventario_existencias
+            (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
+             cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
+        VALUES
+            (gen_random_uuid(), q.producto_id, main_depot, q.cantidad_fisica, 0,
+             q.cantidad_fisica, 0, now(), 0)
+        ON CONFLICT (producto_id, deposito_id) DO UPDATE
+            SET cantidad_fisica = dimension_tech.inventario_existencias.cantidad_fisica
+                                  + EXCLUDED.cantidad_fisica,
+                cantidad_bloqueada = dimension_tech.inventario_existencias.cantidad_bloqueada
+                                     + EXCLUDED.cantidad_bloqueada,
+                cantidad_disponible = dimension_tech.inventario_existencias.cantidad_disponible,
+                actualizado_en = now(),
+                version = dimension_tech.inventario_existencias.version + 1;
+
+        UPDATE dimension_tech.inventario_devoluciones
+           SET deposito_cuarentena_legacy_id = deposito_cuarentena_id,
+               deposito_cuarentena_id = main_depot,
+               ubicacion_cuarentena_id = location_id
+         WHERE producto_id = q.producto_id
+           AND deposito_cuarentena_id = q.quarantine_depot_id
+           AND tipo_devolucion = 'proveedor';
+
+        UPDATE dimension_tech.inventario_existencias
+           SET cantidad_fisica = 0, cantidad_reservada = 0, cantidad_bloqueada = 0,
+               cantidad_disponible = 0, actualizado_en = now(), version = version + 1
+         WHERE producto_id = q.producto_id AND deposito_id = q.quarantine_depot_id;
+    END LOOP;
+END $$;
+
+-- Los depósitos históricos se conservan para las FK y movimientos antiguos,
+-- pero dejan de ofrecerse como depósitos operativos.
+UPDATE dimension_tech.depositos
+   SET activo = false
+ WHERE upper(tipo) = 'CUARENTENA';
+
+CREATE INDEX ix_inventario_ubicacion_existencias_ubicacion
+    ON dimension_tech.inventario_ubicacion_existencias (ubicacion_id);
+
+COMMIT;
