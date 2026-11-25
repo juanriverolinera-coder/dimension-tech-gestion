@@ -587,7 +587,7 @@ public class InventoryService {
                 rs.getString("estado"), rs.getBigDecimal("cantidad_documentada")), supplierReturnId);
         Instant now = Instant.now();
         for (SupplierDispatchItem item : items) {
-            if (!"cuarentena".equals(item.state())
+            if (!"cuarentena".equals(item.state()) && !"evaluacion".equals(item.state())
                     || item.quantity().compareTo(item.documentedQuantity()) != 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Cada unidad defectuosa debe permanecer en cuarentena y coincidir exactamente con la cantidad documentada");
@@ -654,35 +654,8 @@ public class InventoryService {
     @Transactional
     public QuarantineEvaluationResult evaluateQuarantine(SessionUser actor, UUID returnId,
                                                            QuarantineEvaluationCommand command) {
-        auth.requireAdministrator(actor);
-        if (returnId == null || command == null || blank(command.observations())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Devolución y observaciones de evaluación son obligatorias");
-        }
-        List<UUID> rows = jdbc.query("""
-                SELECT d.id
-                  FROM dimension_tech.inventario_devoluciones d
-                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
-                 WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
-                   AND (upper(q.tipo) = 'CUARENTENA' OR d.ubicacion_cuarentena_id IS NOT NULL)
-                   AND d.estado = 'cuarentena'
-                 FOR UPDATE OF d
-                """, (rs, row) -> rs.getObject("id", UUID.class), returnId);
-        if (rows.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El producto no está pendiente de evaluación o ya fue evaluado");
-        }
-        Instant now = Instant.now();
-        int updated = jdbc.update("""
-                UPDATE dimension_tech.inventario_devoluciones
-                   SET estado = 'evaluacion', evaluado_por = ?, evaluado_en = ?,
-                       observaciones_evaluacion = ?
-                 WHERE id = ? AND estado = 'cuarentena'
-                """, actor.userId(), Timestamp.from(now), command.observations().trim(), returnId);
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "La devolución cambió durante la evaluación; volvé a consultar");
-        audit(actor.userId(), "INVENTARIO_CUARENTENA_EVALUADO", returnId);
-        return new QuarantineEvaluationResult(returnId, "evaluacion", now);
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Las unidades defectuosas en cuarentena no se evalúan ni se liberan; su destino es la baja definitiva o la devolución al proveedor");
     }
 
     @Transactional
@@ -759,84 +732,8 @@ public class InventoryService {
     @Transactional
     public QuarantineReleaseResult releaseQuarantine(SessionUser actor, UUID returnId,
                                                        QuarantineReleaseCommand command) {
-        auth.requireAdministrator(actor);
-        if (returnId == null || command == null || command.destinationWarehouseId() == null
-                || blank(command.reason())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Devolución, depósito de la sucursal y motivo de resolución son obligatorios");
-        }
-        QuarantineRow item = jdbc.query("""
-                SELECT d.id, d.producto_id, d.cantidad, d.deposito_cuarentena_id,
-                       q.sucursal_id, d.estado
-                  FROM dimension_tech.inventario_devoluciones d
-                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
-                 WHERE d.id = ? AND d.tipo_devolucion = 'cliente'
-                   AND (upper(q.tipo) = 'CUARENTENA' OR d.ubicacion_cuarentena_id IS NOT NULL)
-                 FOR UPDATE OF d
-                """, (rs, row) -> new QuarantineRow(
-                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
-                rs.getBigDecimal("cantidad"), rs.getObject("deposito_cuarentena_id", UUID.class),
-                rs.getObject("sucursal_id", UUID.class), rs.getString("estado")), returnId)
-                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "No se encontró la devolución de cliente en cuarentena"));
-        if (!"evaluacion".equals(item.state())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "La devolución debe tener evaluación registrada antes de resolverla");
-        }
-        if (!item.quarantineWarehouseId().equals(command.destinationWarehouseId())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "La resolución debe permanecer dentro del único depósito de la sucursal");
-        }
-
-        UUID quarantineLocationId = jdbc.query("""
-                SELECT ubicacion_cuarentena_id FROM dimension_tech.inventario_devoluciones
-                 WHERE id = ?
-                """, (rs, n) -> rs.getObject(1, UUID.class), returnId).stream().findFirst().orElse(null);
-        if (quarantineLocationId == null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "La devolución no tiene una ubicación interna de cuarentena asignada");
-        }
-        lockInventoryPosition(item.productId(), item.quarantineWarehouseId());
-        UUID storageLocationId = ensureInventoryLocation(actor.userId(), item.productId(),
-                item.quarantineWarehouseId(), "ALMACENAMIENTO");
-        Stock stock = loadStock(item.productId(), item.quarantineWarehouseId(), true);
-        if (stock.physical().compareTo(item.quantity()) < 0
-                || stock.blocked().compareTo(item.quantity()) < 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El saldo físico bloqueado de cuarentena no alcanza para resolver esta devolución");
-        }
-
-        Instant now = Instant.now();
-        updateStock(item.productId(), item.quarantineWarehouseId(), stock.physical(), stock.reserved(),
-                stock.blocked().subtract(item.quantity()), stock.available().add(item.quantity()), stock.version());
-        updateLocationBalance(quarantineLocationId, item.quantity().negate(), BigDecimal.ZERO,
-                item.quantity().negate(), BigDecimal.ZERO);
-        updateLocationBalance(storageLocationId, item.quantity(), BigDecimal.ZERO,
-                BigDecimal.ZERO, item.quantity());
-
-        UUID movementId = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
-                     inventario_devolucion_id, motivo_ajuste, referencia, confirmado_por,
-                     confirmado_en, idempotencia)
-                VALUES (?, ?, ?, ?, 'cuarentena_resuelta_interna', ?, 'traslado', ?, ?, ?, ?, ?, ?)
-                """, movementId, item.productId(), item.quarantineWarehouseId(), storageLocationId,
-                item.quantity(), returnId, command.reason().trim(), returnId.toString(), actor.userId(),
-                Timestamp.from(now), "quarantine-internal-release-" + returnId);
-        int updated = jdbc.update("""
-                UPDATE dimension_tech.inventario_devoluciones
-                   SET estado = 'resuelta', resolucion = 'reintegro',
-                       resuelto_por = ?, motivo_resolucion = ?, resuelto_en = ?,
-                       movimiento_resolucion_id = ?
-                 WHERE id = ? AND estado = 'evaluacion'
-                """, actor.userId(), command.reason().trim(), Timestamp.from(now), movementId, returnId);
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "La devolución cambió durante la resolución; volvé a consultar");
-        audit(actor.userId(), "INVENTARIO_CUARENTENA_RESUELTO_EN_DEPOSITO", returnId);
-        return new QuarantineReleaseResult(returnId, item.productId(),
-                item.quarantineWarehouseId(), item.quarantineWarehouseId(),
-                item.quantity(), "reintegro", now);
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Una unidad defectuosa en cuarentena nunca vuelve al stock utilizable; corresponde baja definitiva o devolución al proveedor");
     }
 
     private void ensureNotReservedForSupplierReturn(UUID inventoryReturnId) {
