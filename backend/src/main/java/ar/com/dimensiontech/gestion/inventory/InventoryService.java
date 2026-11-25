@@ -598,11 +598,11 @@ public class InventoryService {
             UUID movementId = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.inventario_movimientos
-                        (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                        (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                          inventario_devolucion_id, referencia, confirmado_por, confirmado_en, idempotencia)
-                    VALUES (?, ?, ?, 'devolucion_proveedor', ?, 'salida', ?, ?, ?, ?, ?)
-                    """, movementId, item.productId(), item.quarantineWarehouseId(), item.quantity(),
-                    item.id(), supplierReturnId.toString(), actor.userId(), Timestamp.from(now),
+                    VALUES (?, ?, ?, ?, 'devolucion_proveedor', ?, 'salida', ?, ?, ?, ?, ?)
+                    """, movementId, item.productId(), item.quarantineWarehouseId(), item.quarantineLocationId(),
+                    item.quantity(), item.id(), supplierReturnId.toString(), actor.userId(), Timestamp.from(now),
                     "supplier-return-dispatch-" + supplierReturnId + "-" + item.id());
             int updated = jdbc.update("""
                     UPDATE dimension_tech.inventario_devoluciones
@@ -724,10 +724,10 @@ public class InventoryService {
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                      motivo_ajuste, referencia, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'baja', ?, 'salida', ?, ?, ?, ?, ?)
-                """, movementId, item.productId(), item.quarantineWarehouseId(), item.quantity(),
+                VALUES (?, ?, ?, ?, 'baja', ?, 'salida', ?, ?, ?, ?, ?)
+                """, movementId, item.productId(), item.quarantineWarehouseId(), quarantineLocationId, item.quantity(),
                 command.reason().trim(), returnId.toString(), actor.userId(), Timestamp.from(now),
                 "quarantine-writeoff-" + returnId);
         int updated = jdbc.update("""
@@ -735,7 +735,7 @@ public class InventoryService {
                    SET estado = 'resuelta', resolucion = 'baja',
                        resuelto_por = ?, motivo_resolucion = ?, resuelto_en = ?,
                        movimiento_resolucion_id = ?
-                 WHERE id = ? AND estado = 'evaluacion'
+                 WHERE id = ? AND estado IN ('cuarentena', 'evaluacion')
                 """, actor.userId(), command.reason().trim(), Timestamp.from(now), movementId, returnId);
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "La devolución cambió durante la baja; volvé a consultar");
