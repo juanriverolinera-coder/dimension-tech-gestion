@@ -44,7 +44,11 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
     onSuccess: async () => {
       setError(""); setNotice("Requerimiento registrado en la orden. Se reservó el stock disponible y solo se solicitó el faltante.");
       setProductId(""); setQuantity("1"); setIdempotencyKey(newKey());
-      await client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }),
+        client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }),
+        client.invalidateQueries({ queryKey: ["inventory-custodies", orderId] })
+      ]);
     },
     onError: (reason) => { setNotice(""); setError(reason instanceof ApiError ? reason.message : "No se pudo registrar el repuesto."); }
   });
@@ -58,7 +62,14 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
   });
   const reserve = useMutation({
     mutationFn: (id: string) => apiRequest<Requirement>("/spare-parts/" + id + "/reserve-available", { method: "POST" }),
-    onSuccess: async () => { setError(""); setNotice("Se reservó el stock disponible para completar el requerimiento."); await client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }); },
+    onSuccess: async () => {
+      setError(""); setNotice("Se reservó el stock disponible para completar el requerimiento.");
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }),
+        client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }),
+        client.invalidateQueries({ queryKey: ["inventory-custodies", orderId] })
+      ]);
+    },
     onError: (reason) => setError(reason instanceof ApiError ? reason.message : "No se pudo reservar el stock disponible.")
   });
   return <section className="data-panel" aria-label="Repuestos requeridos de la orden">
