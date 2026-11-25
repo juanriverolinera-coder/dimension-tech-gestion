@@ -1075,6 +1075,7 @@ public class InventoryService {
     private void updateSparePartNeedAfterWithdrawal(UUID reservationId, BigDecimal quantity,
                                                        UUID actorId, UUID interventionId) {
         SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
+        if (need == null) return;
         if (need.reserved().compareTo(quantity) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El retiro supera la cantidad reservada en el requerimiento");
@@ -1096,6 +1097,7 @@ public class InventoryService {
     private void updateSparePartNeedAfterCustodyConsumption(UUID reservationId, BigDecimal quantity,
                                                              UUID actorId) {
         SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
+        if (need == null) return;
         if (need.withdrawnPending().compareTo(quantity) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El consumo supera la cantidad pendiente de custodia del requerimiento");
@@ -1117,6 +1119,7 @@ public class InventoryService {
     private void updateSparePartNeedAfterCustodyReturn(UUID reservationId, BigDecimal quantity,
                                                         UUID actorId, String reason) {
         SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
+        if (need == null) return;
         if (need.withdrawnPending().compareTo(quantity) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La devolución supera la cantidad pendiente de custodia del requerimiento");
@@ -1137,6 +1140,7 @@ public class InventoryService {
     private void updateSparePartNeedAfterCustodyDefect(UUID reservationId, BigDecimal quantity,
                                                         UUID actorId, String reason) {
         SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
+        if (need == null) return;
         if (need.withdrawnPending().compareTo(quantity) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La cantidad defectuosa supera la custodia pendiente del requerimiento");
