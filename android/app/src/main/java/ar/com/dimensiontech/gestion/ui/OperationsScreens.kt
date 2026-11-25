@@ -930,7 +930,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 Text("Retiro físico al taller", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
                 DropdownField(
                     "Intervención para el retiro",
-                    listOf("" to "Seleccionar intervención") + interventions.filter { it.state != "COMPLETADA" }
+                    listOf("" to "Seleccionar intervención") + interventions.filter { !it.state.equals("COMPLETADA", true) && !it.state.equals("CANCELADA", true) }
                         .map { it.id to it.description },
                     partInterventionId
                 ) { partInterventionId = it }
