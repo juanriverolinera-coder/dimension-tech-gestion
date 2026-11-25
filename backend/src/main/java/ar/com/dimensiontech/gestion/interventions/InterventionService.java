@@ -213,6 +213,14 @@ public class InterventionService {
         if (!"EN_CURSO".equals(scope.state()) && !"PAUSADA".equals(scope.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La intervención debe estar en curso o pausada");
         }
+        Integer pendingCustody = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_custodias
+                 WHERE intervencion_id = ? AND cantidad_pendiente > 0
+                """, Integer.class, interventionId);
+        if (pendingCustody != null && pendingCustody > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede completar la intervención: hay repuestos retirados que todavía deben consumirse, devolverse o pasar a cuarentena");
+        }
         Instant now = Instant.now();
         int closedPeriods = jdbc.update("""
                 UPDATE dimension_tech.intervencion_periodos
