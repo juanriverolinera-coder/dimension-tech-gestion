@@ -1300,6 +1300,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                         supplierReceiptOrigins = api.supplierReceiptOrigins(branchId)
                         productId = origin.productId
                         stock = api.stock(origin.productId, warehouseId)
+                        inventoryLocations = api.inventoryLocations(branchId)
                         supplierQuarantineReason = ""
                         supplierQuarantineQuantity = "1"
                         message = "Unidad trasladada a la zona de cuarentena del mismo depósito; el físico total se conserva y queda bloqueado."
@@ -1335,6 +1336,8 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                                     try {
                                         api.writeOffQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineWriteOffDto(quarantineWriteOffReason.trim()))
                                         quarantineRows = api.inventoryQuarantine(branchId)
+                                        inventoryLocations = api.inventoryLocations(branchId)
+                                        stock = api.stock(productId, warehouseId)
                                         quarantineWriteOffReason = ""
                                         message = "Baja definitiva registrada y stock descontado."
                                     } catch (e: Exception) { error = e.message ?: "No se pudo registrar la baja definitiva." }
@@ -1360,6 +1363,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                         api.adjustStock(InventoryAdjustmentDto(productId, warehouseId, quantity.toDouble(), direction, reason.trim(), java.util.UUID.randomUUID().toString()))
                         message = "Movimiento de stock registrado."
                         stock = api.stock(productId, warehouseId)
+                        inventoryLocations = api.inventoryLocations(branchId)
                     } catch (e: Exception) { error = e.message ?: "No se pudo ajustar el stock." }
                     finally { busy = false }
                 }
@@ -1403,6 +1407,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                             message = "Reserva liberada."
                             reservationId = ""
                             stock = api.stock(productId, warehouseId)
+                            inventoryLocations = api.inventoryLocations(branchId)
                         } catch (e: Exception) { error = e.message ?: "No se pudo liberar la reserva." }
                         finally { busy = false }
                     }
