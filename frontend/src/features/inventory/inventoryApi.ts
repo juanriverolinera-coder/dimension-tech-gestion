@@ -5,7 +5,6 @@ export type Product = { id: string; sku: string; name: string; type: string; uni
 export type Warehouse = { id: string; code: string; name: string; type: string };
 export type InventoryCatalog = { branchId: string; warehouses: Warehouse[]; products: Product[] };
 export type Stock = { physical: number; reserved: number; blocked: number; available: number; version: number };
-export type Reservation = { id: string; productId: string; warehouseId: string; orderId: string; interventionId: string | null; quantity: number; state: string; idempotencyKey: string };
 export type ReservationSummary = { id: string; productId: string; warehouseId: string; orderId: string; interventionId: string | null; quantity: number; consumedQuantity: number; withdrawnQuantity: number; custodyPendingQuantity: number; returnedQuantity: number; quarantineQuantity: number; remainingQuantity: number; releasedQuantity: number; state: string; idempotencyKey: string };
 export type InventoryCustody = { id: string; reservationId: string; orderId: string; interventionId: string; productId: string; sku: string; productName: string; warehouseId: string; originLocationId: string; withdrawnQuantity: number; pendingQuantity: number; consumedQuantity: number; returnedQuantity: number; quarantineQuantity: number; state: string; withdrawnBy: string; withdrawnAt: string; reason: string };
 export type Movement = { id: string; productId: string; warehouseId: string; orderId: string | null; interventionId: string | null; quantity: number; direction: string; idempotencyKey: string };
@@ -44,7 +43,5 @@ export const withdrawReservation = (reservationId: string, interventionId: strin
   apiRequest<InventoryCustody>(`/inventory/reservations/${reservationId}/withdraw`, { method: "POST", body: JSON.stringify({ interventionId, quantity, reason, idempotencyKey: crypto.randomUUID() }) });
 export const resolveCustody = (custodyId: string, action: "CONSUMIR" | "DEVOLVER" | "CUARENTENA", quantity: number, reason: string) =>
   apiRequest<InventoryCustody>(`/inventory/custodies/${custodyId}/resolve`, { method: "POST", body: JSON.stringify({ action, quantity, reason, idempotencyKey: crypto.randomUUID() }) });
-export const reserveStock = (productId: string, warehouseId: string, orderId: string, quantity: number, interventionId: string) =>
-  apiRequest<Reservation>("/inventory/reservations", { method: "POST", body: JSON.stringify({ productId, warehouseId, orderId, interventionId, quantity, expiresAt: null, idempotencyKey: crypto.randomUUID() }) });
 export const releaseReservation = (reservationId: string, reason: string) =>
   apiRequest<void>(`/inventory/reservations/${reservationId}/release`, { method: "POST", body: JSON.stringify({ reason }) });
