@@ -784,7 +784,7 @@ public class SupplierService {
                       JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
                       JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
                      WHERE d.id = ? AND d.tipo_devolucion = 'proveedor'
-                       AND upper(q.tipo) = 'CUARENTENA'
+                       AND (d.ubicacion_cuarentena_id IS NOT NULL OR upper(q.tipo) = 'CUARENTENA')
                        AND od.producto_id = d.producto_id
                      FOR UPDATE OF d, rd
                     """, (rs, row) -> new SupplierQuarantineLine(
@@ -794,8 +794,9 @@ public class SupplierService {
                     rs.getObject("sucursal_id", UUID.class)), inventoryReturnId).stream().findFirst()
                     .orElseThrow(() -> conflict("La unidad seleccionada no pertenece a una cuarentena de proveedor"));
             if (!command.receiptId().equals(line.receiptId()) || !supplierId.equals(line.supplierId())
-                    || !scope.branchId().equals(line.branchId()) || !"evaluacion".equals(line.state())) {
-                throw conflict("Cada unidad debe estar evaluada y pertenecer al proveedor, recepción y sucursal seleccionados");
+                    || !scope.branchId().equals(line.branchId())
+                    || !List.of("cuarentena", "evaluacion").contains(line.state())) {
+                throw conflict("Cada unidad debe permanecer en cuarentena y pertenecer al proveedor, recepción y sucursal seleccionados");
             }
             Integer linked = jdbc.queryForObject("""
                     SELECT count(*)
@@ -896,7 +897,8 @@ public class SupplierService {
                   JOIN dimension_tech.productos p ON p.id = d.producto_id
                  WHERE oc.proveedor_id = ? AND d.tipo_devolucion = 'proveedor'
                    AND od.producto_id = d.producto_id
-                   AND upper(q.tipo) = 'CUARENTENA' AND d.estado = 'evaluacion'
+                   AND (d.ubicacion_cuarentena_id IS NOT NULL OR upper(q.tipo) = 'CUARENTENA')
+                   AND d.estado IN ('cuarentena', 'evaluacion')
                    AND NOT EXISTS (
                        SELECT 1
                          FROM dimension_tech.proveedor_devoluciones_detalles dd
