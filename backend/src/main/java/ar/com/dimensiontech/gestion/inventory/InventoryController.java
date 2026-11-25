@@ -141,6 +141,31 @@ public class InventoryController {
                         request.orderId(), request.interventionId(), request.quantity(), request.expiresAt(), request.idempotencyKey()));
     }
 
+    @PostMapping("/reservations/{reservationId}/withdraw")
+    public InventoryService.CustodySummary withdraw(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID reservationId, @Valid @RequestBody WithdrawalRequest request) {
+        return inventory.withdrawReservation(auth.authenticate(bearer(authorization)), reservationId,
+                new InventoryService.WithdrawalCommand(request.interventionId(), request.quantity(),
+                        request.reason(), request.idempotencyKey()));
+    }
+
+    @GetMapping("/orders/{orderId}/custodies")
+    public java.util.List<InventoryService.CustodySummary> custodiesForOrder(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId) {
+        return inventory.custodiesForOrder(auth.authenticate(bearer(authorization)), orderId);
+    }
+
+    @PostMapping("/custodies/{custodyId}/resolve")
+    public InventoryService.CustodySummary resolveCustody(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID custodyId, @Valid @RequestBody CustodyResolutionRequest request) {
+        return inventory.resolveCustody(auth.authenticate(bearer(authorization)), custodyId,
+                new InventoryService.CustodyResolutionCommand(request.action(), request.quantity(),
+                        request.reason(), request.idempotencyKey()));
+    }
+
     @PostMapping("/reservations/{reservationId}/consume")
     public InventoryService.Movement consume(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -180,6 +205,14 @@ public class InventoryController {
     public record ReserveRequest(@NotNull UUID productId, @NotNull UUID warehouseId,
                                  @NotNull UUID orderId, @NotNull UUID interventionId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
                                  Instant expiresAt, @NotBlank @Size(max = 128) String idempotencyKey) {}
+    public record WithdrawalRequest(@NotNull UUID interventionId,
+            @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
+            @NotBlank @Size(max = 500) String reason,
+            @NotBlank @Size(max = 128) String idempotencyKey) {}
+    public record CustodyResolutionRequest(@NotBlank String action,
+            @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
+            @NotBlank @Size(max = 500) String reason,
+            @NotBlank @Size(max = 128) String idempotencyKey) {}
     public record IdempotencyRequest(@DecimalMin(value = "0.0001") BigDecimal quantity,
                                      @NotBlank @Size(max = 128) String idempotencyKey) {
         public IdempotencyRequest(String idempotencyKey) { this(null, idempotencyKey); }
