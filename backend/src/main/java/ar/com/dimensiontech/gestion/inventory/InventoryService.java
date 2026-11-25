@@ -399,8 +399,8 @@ public class InventoryService {
                     command.reason().trim(), custody.warehouseId(), movementLocationId,
                     actor.userId(), Timestamp.from(now));
             movementDirection = "entrada";
-            updateSparePartNeedAfterCustodyDefect(reservationId, command.quantity(),
-                    actor.userId(), command.reason().trim());
+            updateSparePartNeedAfterCustodyDefect(actor, reservationId, custody.warehouseId(),
+                    custody.interventionId(), custodyId, command.quantity(), command.reason().trim(), key);
         }
 
         BigDecimal pending = custody.pendingQuantity().subtract(command.quantity());
@@ -1547,25 +1547,103 @@ public class InventoryService {
         recordSparePartNeedHistory(need, actorId, "REPUESTO_DEVUELTO_AL_DEPOSITO", nextState, quantity, reason);
     }
 
-    private void updateSparePartNeedAfterCustodyDefect(UUID reservationId, BigDecimal quantity,
-                                                        UUID actorId, String reason) {
+    private void updateSparePartNeedAfterCustodyDefect(SessionUser actor, UUID reservationId,
+            UUID warehouseId, UUID interventionId, UUID custodyId, BigDecimal quantity,
+            String reason, String resolutionIdempotencyKey) {
         SparePartNeedRow need = loadSparePartNeedForReservation(reservationId);
         if (need == null) return;
         if (need.withdrawnPending().compareTo(quantity) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La cantidad defectuosa supera la custodia pendiente del requerimiento");
         }
+
         BigDecimal pending = need.withdrawnPending().subtract(quantity);
-        BigDecimal shortage = need.shortage().add(quantity);
+        BigDecimal shortageBeforeRefill = need.shortage().add(quantity);
+        BigDecimal toReserve = BigDecimal.ZERO;
+        UUID storageLocationId = findActiveLocationId(need.productId(), warehouseId, "ALMACENAMIENTO");
+        Stock availableStock = loadStock(need.productId(), warehouseId, true);
+
+        // La unidad defectuosa genera una necesidad de reposición, pero antes
+        // de pedir una compra se toma automáticamente stock realmente disponible.
+        // Si hay saldo global sin compartimiento asignado, no se compra a ciegas:
+        // queda pendiente para que administración asigne su ubicación QR.
+        if (storageLocationId != null && availableStock.available().signum() > 0
+                && shortageBeforeRefill.signum() > 0) {
+            toReserve = availableStock.available().min(shortageBeforeRefill);
+        }
+
+        BigDecimal shortage = shortageBeforeRefill.subtract(toReserve);
+        BigDecimal reserved = need.reserved().add(toReserve);
+        String nextState;
+        if (shortage.signum() == 0) {
+            nextState = "CUBIERTO";
+        } else if (toReserve.signum() == 0 && availableStock.available().signum() > 0
+                && storageLocationId == null) {
+            nextState = "PARCIAL";
+        } else {
+            nextState = "COMPRA_PENDIENTE";
+        }
+
+        if (toReserve.signum() > 0) {
+            ensureInterventionOrder(interventionId, need.orderId());
+            BigDecimal nextReserved = availableStock.reserved().add(toReserve);
+            BigDecimal nextAvailable = availableStock.available().subtract(toReserve);
+            updateStock(need.productId(), warehouseId, availableStock.physical(),
+                    nextReserved, availableStock.blocked(), nextAvailable, availableStock.version());
+            updateLocationBalance(storageLocationId, BigDecimal.ZERO, toReserve,
+                    BigDecimal.ZERO, toReserve.negate());
+
+            UUID refillReservationId = UUID.randomUUID();
+            String refillKey = "defect-refill-" + UUID.nameUUIDFromBytes(
+                    (custodyId + "|" + normalizeKey(resolutionIdempotencyKey))
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Instant now = Instant.now();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_reservas
+                        (id, producto_id, deposito_id, ubicacion_id, cantidad, orden_id,
+                         intervencion_id, estado, reservada_por, reservada_en, vence_en, idempotencia)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'activa', ?, ?, NULL, ?)
+                    """, refillReservationId, need.productId(), warehouseId, storageLocationId,
+                    toReserve, need.orderId(), interventionId, actor.userId(),
+                    Timestamp.from(now), refillKey);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_repuestos_reservas
+                        (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), need.id(), refillReservationId, toReserve,
+                    Timestamp.from(now));
+            audit(actor.userId(), "STOCK_DISPONIBLE_RESERVADO_POR_REPOSICION", refillReservationId);
+        }
+
         jdbc.update("""
                 UPDATE dimension_tech.orden_repuestos
-                   SET cantidad_retirada_pendiente = ?, cantidad_faltante = ?,
-                       estado = 'COMPRA_PENDIENTE', actualizado_en = now()
+                   SET cantidad_retirada_pendiente = ?, cantidad_reservada = ?,
+                       cantidad_faltante = ?, estado = ?, actualizado_en = now()
                  WHERE id = ?
-                """, pending, shortage, need.id());
-        ensurePurchaseRequestForNeed(need, shortage, actorId);
-        recordSparePartNeedHistory(need, actorId, "REPUESTO_DEFECTUOSO_FALTANTE",
-                "COMPRA_PENDIENTE", quantity, reason);
+                """, pending, reserved, shortage, nextState, need.id());
+
+        if (shortage.signum() > 0
+                && !(toReserve.signum() == 0 && availableStock.available().signum() > 0
+                     && storageLocationId == null)) {
+            ensurePurchaseRequestForNeed(need, shortage, actor.userId());
+        } else if (shortage.signum() == 0 && need.purchaseRequestId() != null) {
+            Integer linkedPurchaseOrders = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.ordenes_compra
+                     WHERE solicitud_compra_id = ?
+                    """, Integer.class, need.purchaseRequestId());
+            if (linkedPurchaseOrders == null || linkedPurchaseOrders == 0) {
+                jdbc.update("""
+                        UPDATE dimension_tech.solicitudes_compra
+                           SET estado = 'CUBIERTA'
+                         WHERE id = ?
+                        """, need.purchaseRequestId());
+            }
+        }
+
+        String historyReason = reason + " · Repuesto disponible reservado automáticamente: "
+                + toReserve + " · Faltante real: " + shortage;
+        recordSparePartNeedHistory(need, actor.userId(), "REPUESTO_DEFECTUOSO_REPOSICION",
+                nextState, quantity, historyReason);
     }
 
     private SparePartNeedRow loadSparePartNeedForReservation(UUID reservationId) {
