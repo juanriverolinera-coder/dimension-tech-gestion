@@ -83,26 +83,47 @@ public class InventoryService {
         if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
         auth.requirePermission(actor, "inventario.ver", branches.get(0));
         return jdbc.query("""
-                SELECT r.id, r.producto_id, r.deposito_id, r.orden_id, r.intervencion_id, r.cantidad, r.estado,
-                       r.idempotencia,
-                       COALESCE(sum(m.cantidad) FILTER (
-                           WHERE m.tipo_movimiento IN ('consumo_reparacion', 'venta')), 0) AS consumida
+                SELECT r.id, r.producto_id, r.deposito_id, r.orden_id, r.intervencion_id,
+                       r.cantidad, r.estado, r.idempotencia,
+                       COALESCE((SELECT sum(m.cantidad)
+                                   FROM dimension_tech.inventario_movimientos m
+                                  WHERE m.reserva_id = r.id
+                                    AND m.tipo_movimiento IN ('consumo_reparacion', 'venta')), 0)
+                       + COALESCE((SELECT sum(c.cantidad_consumida)
+                                     FROM dimension_tech.inventario_custodias c
+                                    WHERE c.reserva_id = r.id), 0) AS consumida,
+                       COALESCE((SELECT sum(c.cantidad_retirada)
+                                   FROM dimension_tech.inventario_custodias c
+                                  WHERE c.reserva_id = r.id), 0) AS retirada,
+                       COALESCE((SELECT sum(c.cantidad_pendiente)
+                                   FROM dimension_tech.inventario_custodias c
+                                  WHERE c.reserva_id = r.id), 0) AS custodia_pendiente,
+                       COALESCE((SELECT sum(c.cantidad_devuelta)
+                                   FROM dimension_tech.inventario_custodias c
+                                  WHERE c.reserva_id = r.id), 0) AS devuelta,
+                       COALESCE((SELECT sum(c.cantidad_cuarentena)
+                                   FROM dimension_tech.inventario_custodias c
+                                  WHERE c.reserva_id = r.id), 0) AS cuarentena
                   FROM dimension_tech.inventario_reservas r
-                  LEFT JOIN dimension_tech.inventario_movimientos m ON m.reserva_id = r.id
                  WHERE r.orden_id = ?
-                 GROUP BY r.id
                  ORDER BY r.reservada_en, r.id
                 """, (rs, row) -> {
                     BigDecimal quantity = rs.getBigDecimal("cantidad");
                     BigDecimal consumed = rs.getBigDecimal("consumida");
+                    BigDecimal withdrawn = rs.getBigDecimal("retirada");
+                    BigDecimal pendingCustody = rs.getBigDecimal("custodia_pendiente");
                     String state = rs.getString("estado");
-                    BigDecimal unconsumed = quantity.subtract(consumed);
-                    BigDecimal pending = "activa".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO.setScale(4);
-                    BigDecimal released = "liberada".equalsIgnoreCase(state) ? unconsumed : BigDecimal.ZERO.setScale(4);
+                    BigDecimal unwithdrawn = quantity.subtract(withdrawn);
+                    BigDecimal pendingReserved = "activa".equalsIgnoreCase(state)
+                            ? unwithdrawn : BigDecimal.ZERO.setScale(4);
+                    BigDecimal released = "liberada".equalsIgnoreCase(state)
+                            ? unwithdrawn : BigDecimal.ZERO.setScale(4);
                     return new ReservationSummary(rs.getObject("id", UUID.class),
                             rs.getObject("producto_id", UUID.class), rs.getObject("deposito_id", UUID.class),
-                            rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class), quantity, consumed,
-                            pending, released, state, rs.getString("idempotencia"));
+                            rs.getObject("orden_id", UUID.class), rs.getObject("intervencion_id", UUID.class),
+                            quantity, consumed, withdrawn, pendingCustody, rs.getBigDecimal("devuelta"),
+                            rs.getBigDecimal("cuarentena"), pendingReserved, released, state,
+                            rs.getString("idempotencia"));
                 }, orderId);
     }
 
@@ -1170,7 +1191,10 @@ public class InventoryService {
     public record InventoryCatalog(UUID branchId, List<WarehouseOption> warehouses, List<ProductOption> products) {}
     public record ReservationSummary(UUID id, UUID productId, UUID warehouseId, UUID orderId,
                                       UUID interventionId, BigDecimal quantity, BigDecimal consumedQuantity,
-                                      BigDecimal remainingQuantity, BigDecimal releasedQuantity, String state, String idempotencyKey) {}
+                                      BigDecimal withdrawnQuantity, BigDecimal custodyPendingQuantity,
+                                      BigDecimal returnedQuantity, BigDecimal quarantineQuantity,
+                                      BigDecimal remainingQuantity, BigDecimal releasedQuantity,
+                                      String state, String idempotencyKey) {}
     public record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
                         BigDecimal available, long version) {}
     public record ReserveCommand(UUID productId, UUID warehouseId, UUID orderId, UUID interventionId,
