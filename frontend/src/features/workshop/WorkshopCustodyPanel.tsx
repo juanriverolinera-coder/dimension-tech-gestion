@@ -63,7 +63,7 @@ export function WorkshopCustodyPanel({ orderId, interventions, canWithdraw, canR
         ? "Consumo definitivo registrado sin descontar el stock por segunda vez."
         : variables.action === "DEVOLVER"
           ? "Repuesto devuelto físicamente al almacenamiento."
-          : "Unidad defectuosa trasladada a cuarentena y excluida de reservas futuras.");
+          : "Unidad defectuosa bloqueada en cuarentena; el requerimiento se recalculó según el stock utilizable y el faltante real.");
       await refresh();
     },
     onError: (reason) => reportError(reason, "No se pudo resolver la custodia.")
