@@ -129,6 +129,9 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals(new BigDecimal("1.5000"), jdbc.queryForObject("""
                     SELECT cantidad_reservada FROM dimension_tech.orden_repuestos WHERE id = ?
                     """, BigDecimal.class, requirementId));
+            assertEquals(2, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.orden_repuestos_reservas WHERE orden_repuesto_id = ?
+                    """, Integer.class, requirementId));
             assertEquals(0, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.solicitudes_compra WHERE orden_repuesto_id = ?
                     """, Integer.class, requirementId));
