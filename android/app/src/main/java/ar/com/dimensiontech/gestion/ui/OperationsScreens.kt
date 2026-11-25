@@ -1033,9 +1033,6 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     var supplierReceiptDetailId by remember { mutableStateOf("") }
     var supplierQuarantineQuantity by remember { mutableStateOf("1") }
     var supplierQuarantineReason by remember { mutableStateOf("") }
-    var quarantineDestinationId by remember { mutableStateOf("") }
-    var quarantineEvaluationNotes by remember { mutableStateOf("") }
-    var quarantineReason by remember { mutableStateOf("") }
     var quarantineWriteOffReason by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -1232,65 +1229,26 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                         Text("Motivo: ${item.reason}", color = Color(0xFF52647B))
                         item.evaluationNotes?.let { Text("Evaluación: $it", color = Color(0xFF52647B)) }
                         if (branchPermissions.contains("*")) {
-                            if (item.returnType == "proveedor") {
-                                Text("Unidad defectuosa: permanece bloqueada y nunca vuelve al stock utilizable.", color = Color(0xFF9B2C2C))
-                                Field("Motivo de baja definitiva", quarantineWriteOffReason) { quarantineWriteOffReason = it }
-                                OutlinedButton(enabled = !busy && quarantineWriteOffReason.isNotBlank(), onClick = {
-                                    busy = true; error = null; message = null
-                                    scope.launch {
-                                        try {
-                                            api.writeOffQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineWriteOffDto(quarantineWriteOffReason.trim()))
-                                            quarantineRows = api.inventoryQuarantine(branchId)
-                                            quarantineWriteOffReason = ""
-                                            message = "Baja definitiva registrada y stock descontado."
-                                        } catch (e: Exception) { error = e.message ?: "No se pudo registrar la baja definitiva." }
-                                        finally { busy = false }
-                                    }
-                                }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar baja definitiva") }
-                            } else if (item.state == "cuarentena") {
-                                Field("Diagnóstico y observaciones técnicas", quarantineEvaluationNotes) { quarantineEvaluationNotes = it }
-                                Button(enabled = !busy && quarantineEvaluationNotes.isNotBlank(), onClick = {
-                                    busy = true; error = null; message = null
-                                    scope.launch {
-                                        try {
-                                            api.evaluateQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineEvaluationDto(quarantineEvaluationNotes.trim()))
-                                            quarantineRows = api.inventoryQuarantine(branchId)
-                                            quarantineEvaluationNotes = ""
-                                            message = "Evaluación registrada. El producto continúa bloqueado."
-                                        } catch (e: Exception) { error = e.message ?: "No se pudo registrar la evaluación." }
-                                        finally { busy = false }
-                                    }
-                                }, modifier = Modifier.fillMaxWidth()) { Text("Registrar evaluación") }
-                            } else {
-                                DropdownField("Depósito de la sucursal (único)", catalog?.warehouses?.map { it.id to "${it.name} · ${it.code}" } ?: emptyList(), quarantineDestinationId) { quarantineDestinationId = it }
-                                Field("Motivo de resolución / liberación", quarantineReason) { quarantineReason = it }
-                                Button(enabled = !busy && quarantineDestinationId.isNotBlank() && quarantineReason.isNotBlank(), onClick = {
-                                    busy = true; error = null; message = null
-                                    scope.launch {
-                                        try {
-                                            api.releaseQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineResolutionDto(quarantineDestinationId, quarantineReason.trim()))
-                                            quarantineRows = api.inventoryQuarantine(branchId)
-                                            if (productId.isNotBlank() && warehouseId.isNotBlank()) stock = api.stock(productId, warehouseId)
-                                            quarantineReason = ""
-                                            message = "Devolución resuelta dentro del mismo depósito y trasladada a almacenamiento."
-                                        } catch (e: Exception) { error = e.message ?: "No se pudo liberar el producto de cuarentena." }
-                                        finally { busy = false }
-                                    }
-                                }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar liberación") }
-                                Field("Motivo de baja definitiva", quarantineWriteOffReason) { quarantineWriteOffReason = it }
-                                OutlinedButton(enabled = !busy && quarantineWriteOffReason.isNotBlank(), onClick = {
-                                    busy = true; error = null; message = null
-                                    scope.launch {
-                                        try {
-                                            api.writeOffQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineWriteOffDto(quarantineWriteOffReason.trim()))
-                                            quarantineRows = api.inventoryQuarantine(branchId)
-                                            quarantineWriteOffReason = ""
-                                            message = "Baja definitiva registrada y stock descontado."
-                                        } catch (e: Exception) { error = e.message ?: "No se pudo registrar la baja definitiva." }
-                                        finally { busy = false }
-                                    }
-                                }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar baja definitiva") }
-                            }
+                            Text(
+                                if (item.returnType == "proveedor")
+                                    "Unidad defectuosa de proveedor: queda bloqueada y solo puede darse de baja o despacharse mediante la devolución al proveedor."
+                                else
+                                    "Unidad devuelta en condición no apta: queda bloqueada y no vuelve al stock utilizable.",
+                                color = Color(0xFF9B2C2C)
+                            )
+                            Field("Motivo de baja definitiva", quarantineWriteOffReason) { quarantineWriteOffReason = it }
+                            OutlinedButton(enabled = !busy && quarantineWriteOffReason.isNotBlank(), onClick = {
+                                busy = true; error = null; message = null
+                                scope.launch {
+                                    try {
+                                        api.writeOffQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineWriteOffDto(quarantineWriteOffReason.trim()))
+                                        quarantineRows = api.inventoryQuarantine(branchId)
+                                        quarantineWriteOffReason = ""
+                                        message = "Baja definitiva registrada y stock descontado."
+                                    } catch (e: Exception) { error = e.message ?: "No se pudo registrar la baja definitiva." }
+                                    finally { busy = false }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar baja definitiva") }
                         } else {
                             Text("La liberación está reservada a Administración.", color = Color(0xFF718096))
                         }
