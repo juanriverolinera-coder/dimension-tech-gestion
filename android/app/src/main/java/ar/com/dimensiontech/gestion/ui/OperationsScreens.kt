@@ -1035,7 +1035,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                                     message = when (action) {
                                                         "CONSUMIR" -> "Consumo definitivo registrado sin descontar el stock por segunda vez."
                                                         "DEVOLVER" -> "Repuesto devuelto físicamente al almacenamiento."
-                                                        else -> "Unidad defectuosa trasladada a cuarentena y excluida de reservas futuras."
+                                                        else -> "Unidad defectuosa bloqueada en cuarentena; el requerimiento se recalculó según el stock utilizable y el faltante real."
                                                     }
                                                     custodies = api.custodiesForOrder(selectedOrder)
                                                     reservations = api.reservationsForOrder(selectedOrder)
