@@ -60,6 +60,22 @@ class InventoryServiceFullSchemaIntegrationTest {
             InventoryService.Reservation reservation = inventory.reserve(actor, reserveCommand);
             assertEquals(reservation.id(), inventory.reserve(actor, reserveCommand).id());
 
+            UUID requirementId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_repuestos
+                        (id, orden_id, sucursal_id, producto_id, deposito_id, intervencion_id,
+                         cantidad_requerida, cantidad_disponible_snapshot, cantidad_reservada,
+                         cantidad_faltante, origen, estado, idempotency_key, creado_por,
+                         creado_en, actualizado_en)
+                    VALUES (?, ?, ?, ?, ?, ?, 3, 5, 3, 0, 'TALLER', 'RESERVADO', ?, ?, now(), now())
+                    """, requirementId, f.orderId(), f.branchId(), f.productId(), f.warehouseId(),
+                    interventionId, "full-schema-need-" + f.tag(), f.userId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_repuestos_reservas
+                        (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
+                    VALUES (?, ?, ?, 3, now())
+                    """, UUID.randomUUID(), requirementId, reservation.id());
+
             InventoryService.Stock reserved = inventory.getStock(actor, f.productId(), f.warehouseId());
             assertEquals(new BigDecimal("5.0000"), reserved.physical());
             assertEquals(new BigDecimal("3.0000"), reserved.reserved());
@@ -104,9 +120,18 @@ class InventoryServiceFullSchemaIntegrationTest {
 
             InventoryService.Stock afterCustody = inventory.getStock(actor, f.productId(), f.warehouseId());
             assertEquals(new BigDecimal("4.0000"), afterCustody.physical());
-            assertEquals(new BigDecimal("1.0000"), afterCustody.reserved());
+            assertEquals(new BigDecimal("1.5000"), afterCustody.reserved());
             assertEquals(new BigDecimal("0.5000"), afterCustody.blocked());
-            assertEquals(new BigDecimal("2.5000"), afterCustody.available());
+            assertEquals(new BigDecimal("2.0000"), afterCustody.available());
+            assertEquals(BigDecimal.ZERO.setScale(4), jdbc.queryForObject("""
+                    SELECT cantidad_faltante FROM dimension_tech.orden_repuestos WHERE id = ?
+                    """, BigDecimal.class, requirementId));
+            assertEquals(new BigDecimal("1.5000"), jdbc.queryForObject("""
+                    SELECT cantidad_reservada FROM dimension_tech.orden_repuestos WHERE id = ?
+                    """, BigDecimal.class, requirementId));
+            assertEquals(0, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.solicitudes_compra WHERE orden_repuesto_id = ?
+                    """, Integer.class, requirementId));
 
             assertEquals(new BigDecimal("0.5000"), jdbc.queryForObject("""
                     SELECT le.cantidad_fisica
@@ -133,9 +158,9 @@ class InventoryServiceFullSchemaIntegrationTest {
             inventory.releaseReservation(actor, reservation.id(), "Liberar solo la unidad nunca retirada");
             InventoryService.Stock afterRelease = inventory.getStock(actor, f.productId(), f.warehouseId());
             assertEquals(new BigDecimal("4.0000"), afterRelease.physical());
-            assertEquals(BigDecimal.ZERO.setScale(4), afterRelease.reserved());
+            assertEquals(new BigDecimal("0.5000"), afterRelease.reserved());
             assertEquals(new BigDecimal("0.5000"), afterRelease.blocked());
-            assertEquals(new BigDecimal("3.5000"), afterRelease.available());
+            assertEquals(new BigDecimal("3.0000"), afterRelease.available());
 
             var summary = inventory.reservationsForOrder(actor, f.orderId()).stream()
                     .filter(item -> item.id().equals(reservation.id())).findFirst().orElseThrow();
