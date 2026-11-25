@@ -82,6 +82,121 @@ CREATE INDEX ix_inventario_custodias_intervencion
 CREATE INDEX ix_inventario_custodias_reserva
     ON dimension_tech.inventario_custodias(reserva_id, retirado_en);
 
+-- Garantiza que las reservas de inventario solo comprometan ubicaciones
+-- utilizables del mismo producto y depósito, nunca ubicaciones de cuarentena.
+CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_ubicacion_reserva_utilizable()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_product_id UUID;
+    v_warehouse_id UUID;
+    v_zone VARCHAR(20);
+    v_state VARCHAR(16);
+BEGIN
+    IF NEW.ubicacion_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT producto_id, deposito_id, zona, estado
+      INTO v_product_id, v_warehouse_id, v_zone, v_state
+      FROM dimension_tech.inventario_ubicaciones
+     WHERE id = NEW.ubicacion_id;
+
+    IF NOT FOUND OR v_product_id <> NEW.producto_id
+       OR v_warehouse_id <> NEW.deposito_id
+       OR v_zone <> 'ALMACENAMIENTO' OR v_state <> 'ACTIVA' THEN
+        RAISE EXCEPTION 'Una reserva solo puede vincularse a una ubicación activa de almacenamiento del mismo producto y depósito'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER trg_inventario_reserva_ubicacion_utilizable
+BEFORE INSERT OR UPDATE OF ubicacion_id, producto_id, deposito_id
+ON dimension_tech.inventario_reservas
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_validar_ubicacion_reserva_utilizable();
+
+-- Cada custodia nace de la reserva exacta y del compartimiento de
+-- almacenamiento del que salió físicamente el repuesto.
+CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_origen_custodia_taller()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_reservation RECORD;
+    v_location RECORD;
+BEGIN
+    SELECT producto_id, deposito_id, orden_id, ubicacion_id
+      INTO v_reservation
+      FROM dimension_tech.inventario_reservas
+     WHERE id = NEW.reserva_id;
+
+    SELECT producto_id, deposito_id, zona, estado
+      INTO v_location
+      FROM dimension_tech.inventario_ubicaciones
+     WHERE id = NEW.ubicacion_origen_id;
+
+    IF NOT FOUND OR v_reservation.producto_id <> NEW.producto_id
+       OR v_reservation.deposito_id <> NEW.deposito_id
+       OR v_reservation.orden_id <> NEW.orden_id
+       OR v_reservation.ubicacion_id <> NEW.ubicacion_origen_id
+       OR v_location.producto_id <> NEW.producto_id
+       OR v_location.deposito_id <> NEW.deposito_id
+       OR v_location.zona <> 'ALMACENAMIENTO'
+       OR v_location.estado <> 'ACTIVA' THEN
+        RAISE EXCEPTION 'La custodia debe corresponder a la reserva, orden y ubicación de almacenamiento originales'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER trg_inventario_custodia_origen_valido
+BEFORE INSERT ON dimension_tech.inventario_custodias
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_validar_origen_custodia_taller();
+
+-- Los movimientos de custodia solo pueden registrar cada etapa en su zona:
+-- retiro/consumo/devolución desde almacenamiento; cuarentena hacia cuarentena.
+CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_zona_movimiento_custodia()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_zone VARCHAR(20);
+    v_expected_zone VARCHAR(20);
+BEGIN
+    IF NEW.custodia_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+
+    v_expected_zone := CASE
+        WHEN NEW.tipo_movimiento = 'cuarentena_taller' THEN 'CUARENTENA'
+        WHEN NEW.tipo_movimiento IN ('retiro_taller', 'consumo_custodia', 'devolucion_taller')
+            THEN 'ALMACENAMIENTO'
+        ELSE NULL
+    END;
+
+    SELECT zona INTO v_zone
+      FROM dimension_tech.inventario_ubicaciones
+     WHERE id = NEW.ubicacion_id;
+
+    IF v_expected_zone IS NULL OR v_zone IS DISTINCT FROM v_expected_zone THEN
+        RAISE EXCEPTION 'El movimiento de custodia no corresponde a la zona física permitida para su tipo'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER trg_inventario_movimiento_custodia_zona
+BEFORE INSERT ON dimension_tech.inventario_movimientos
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_validar_zona_movimiento_custodia();
+
 ALTER TABLE dimension_tech.inventario_movimientos
     ADD COLUMN custodia_id UUID
     REFERENCES dimension_tech.inventario_custodias(id) ON DELETE RESTRICT;
