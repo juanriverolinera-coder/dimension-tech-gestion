@@ -1220,7 +1220,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         if (branchPermissions.contains("inventario.ver")) {
             Text("Productos en cuarentena", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
             if (quarantineRows.isEmpty()) {
-                Text("No hay productos pendientes de evaluación.", color = Color(0xFF718096))
+                Text("No hay productos en cuarentena.", color = Color(0xFF718096))
             }
             quarantineRows.forEach { item ->
                 Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
@@ -1230,7 +1230,22 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                         Text("Motivo: ${item.reason}", color = Color(0xFF52647B))
                         item.evaluationNotes?.let { Text("Evaluación: $it", color = Color(0xFF52647B)) }
                         if (branchPermissions.contains("*")) {
-                            if (item.state == "cuarentena") {
+                            if (item.returnType == "proveedor") {
+                                Text("Unidad defectuosa: permanece bloqueada y nunca vuelve al stock utilizable.", color = Color(0xFF9B2C2C))
+                                Field("Motivo de baja definitiva", quarantineWriteOffReason) { quarantineWriteOffReason = it }
+                                OutlinedButton(enabled = !busy && quarantineWriteOffReason.isNotBlank(), onClick = {
+                                    busy = true; error = null; message = null
+                                    scope.launch {
+                                        try {
+                                            api.writeOffQuarantine(item.id, ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineWriteOffDto(quarantineWriteOffReason.trim()))
+                                            quarantineRows = api.inventoryQuarantine(branchId)
+                                            quarantineWriteOffReason = ""
+                                            message = "Baja definitiva registrada y stock descontado."
+                                        } catch (e: Exception) { error = e.message ?: "No se pudo registrar la baja definitiva." }
+                                        finally { busy = false }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar baja definitiva") }
+                            } else if (item.state == "cuarentena") {
                                 Field("Diagnóstico y observaciones técnicas", quarantineEvaluationNotes) { quarantineEvaluationNotes = it }
                                 Button(enabled = !busy && quarantineEvaluationNotes.isNotBlank(), onClick = {
                                     busy = true; error = null; message = null
