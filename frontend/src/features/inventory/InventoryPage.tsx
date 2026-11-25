@@ -107,7 +107,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
           <p className="muted">Cantidad: {item.quantity} · Estado: {item.state}</p>
           <p className="muted">Motivo: {item.reason}</p>
           <p className="muted">Recibido: {new Date(item.createdAt).toLocaleString("es-AR")}</p>
-          {item.evaluationNotes && <p className="muted">Evaluación: {item.evaluationNotes}</p>}
+          {item.evaluationNotes && <p className="muted">Nota histórica: {item.evaluationNotes}</p>}
           {permissions.includes("*") ? <>
             <p className="form-error">
               {item.returnType === "proveedor"
