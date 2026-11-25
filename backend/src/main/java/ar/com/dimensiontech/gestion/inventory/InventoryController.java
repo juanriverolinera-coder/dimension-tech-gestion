@@ -76,6 +76,15 @@ public class InventoryController {
                 new InventoryService.QuarantineEvaluationCommand(request.observations()));
     }
 
+    @PostMapping("/quarantine/{returnId}/link-supplier-receipt")
+    public InventoryService.QuarantineItem linkWorkshopQuarantineToSupplierReceipt(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID returnId, @Valid @RequestBody LinkWorkshopQuarantineRequest request) {
+        return inventory.linkWorkshopQuarantineToSupplierReceipt(auth.authenticate(bearer(authorization)),
+                returnId, new InventoryService.LinkWorkshopQuarantineCommand(
+                        request.receiptDetailId(), request.reason()));
+    }
+
     @PostMapping("/quarantine/{returnId}/write-off")
     public InventoryService.QuarantineWriteOffResult writeOffQuarantine(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -228,6 +237,8 @@ public class InventoryController {
             @NotBlank @Size(max = 128) String idempotencyKey) {}
     public record QuarantineEvaluationRequest(@NotBlank @Size(max = 2000) String observations) {}
     public record QuarantineWriteOffRequest(@NotBlank @Size(max = 500) String reason) {}
+    public record LinkWorkshopQuarantineRequest(@NotNull UUID receiptDetailId,
+            @NotBlank @Size(max = 500) String reason) {}
     public record QuarantineReleaseRequest(@NotNull UUID destinationWarehouseId,
                                            @NotBlank @Size(max = 500) String reason) {}
 }
