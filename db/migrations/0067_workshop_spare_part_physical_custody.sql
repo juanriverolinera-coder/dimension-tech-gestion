@@ -175,6 +175,8 @@ LANGUAGE plpgsql
 AS $function$
 DECLARE
     v_zone VARCHAR(20);
+    v_product_id UUID;
+    v_warehouse_id UUID;
     v_expected_zone VARCHAR(20);
 BEGIN
     IF NEW.custodia_id IS NULL THEN
@@ -188,12 +190,16 @@ BEGIN
         ELSE NULL
     END;
 
-    SELECT zona INTO v_zone
+    SELECT zona, producto_id, deposito_id
+      INTO v_zone, v_product_id, v_warehouse_id
       FROM dimension_tech.inventario_ubicaciones
      WHERE id = NEW.ubicacion_id;
 
-    IF v_expected_zone IS NULL OR v_zone IS DISTINCT FROM v_expected_zone THEN
-        RAISE EXCEPTION 'El movimiento de custodia no corresponde a la zona física permitida para su tipo'
+    IF v_expected_zone IS NULL
+       OR v_zone IS DISTINCT FROM v_expected_zone
+       OR v_product_id IS DISTINCT FROM NEW.producto_id
+       OR v_warehouse_id IS DISTINCT FROM NEW.deposito_id THEN
+        RAISE EXCEPTION 'El movimiento de custodia debe apuntar a la zona, producto y depósito correctos'
             USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
