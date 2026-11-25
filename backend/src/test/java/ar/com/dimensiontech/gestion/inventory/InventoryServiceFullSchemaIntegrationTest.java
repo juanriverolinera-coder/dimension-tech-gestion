@@ -174,6 +174,59 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals(new BigDecimal("1.0000"), summary.releasedQuantity());
             assertEquals(BigDecimal.ZERO.setScale(4), summary.remainingQuantity());
 
+            // Global available stock can include units not yet assigned to a QR compartment.
+            // A defect replacement may reserve only the physically located portion and must
+            // leave the unlocated balance for administration instead of creating a purchase.
+            InventoryService.ReserveCommand partialLocationReserveCommand = new InventoryService.ReserveCommand(
+                    f.productId(), f.warehouseId(), f.orderId(), interventionId,
+                    new BigDecimal("1.5000"), null, "full-schema-partial-location-reserve-" + f.tag());
+            InventoryService.Reservation partialLocationReservation =
+                    inventory.reserve(actor, partialLocationReserveCommand);
+            UUID partialLocationNeedId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_repuestos
+                        (id, orden_id, sucursal_id, producto_id, deposito_id, intervencion_id,
+                         cantidad_requerida, cantidad_disponible_snapshot, cantidad_reservada,
+                         cantidad_faltante, origen, estado, idempotency_key, creado_por,
+                         creado_en, actualizado_en)
+                    VALUES (?, ?, ?, ?, ?, ?, 1.5, 3, 1.5, 0, 'TALLER', 'CUBIERTO', ?, ?, now(), now())
+                    """, partialLocationNeedId, f.orderId(), f.branchId(), f.productId(), f.warehouseId(),
+                    interventionId, "full-schema-partial-location-need-" + f.tag(), f.userId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_repuestos_reservas
+                        (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
+                    VALUES (?, ?, ?, 1.5, now())
+                    """, UUID.randomUUID(), partialLocationNeedId, partialLocationReservation.id());
+            InventoryService.CustodySummary partialLocationCustody = inventory.withdrawReservation(actor,
+                    partialLocationReservation.id(), new InventoryService.WithdrawalCommand(interventionId,
+                            new BigDecimal("1.5000"), "Retiro para prueba de saldo sin ubicación",
+                            "full-schema-partial-location-withdraw-" + f.tag()));
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_ubicacion_existencias le
+                       SET cantidad_fisica = 0.5000, cantidad_disponible = 0.5000
+                      FROM dimension_tech.inventario_ubicaciones l
+                     WHERE l.id = le.ubicacion_id AND l.producto_id = ? AND l.deposito_id = ?
+                       AND l.zona = 'ALMACENAMIENTO'
+                    """, f.productId(), f.warehouseId());
+            InventoryService.CustodySummary partiallyRefilled = inventory.resolveCustody(actor,
+                    partialLocationCustody.id(), new InventoryService.CustodyResolutionCommand(
+                            "CUARENTENA", new BigDecimal("1.0000"),
+                            "Dos unidades defectuosas; parte del saldo global todavía no tiene ubicación QR",
+                            "full-schema-partial-location-quarantine-" + f.tag()));
+            assertEquals(new BigDecimal("1.0000"), partiallyRefilled.quarantineQuantity());
+            assertEquals(new BigDecimal("0.5000"), jdbc.queryForObject("""
+                    SELECT cantidad_faltante FROM dimension_tech.orden_repuestos WHERE id = ?
+                    """, BigDecimal.class, partialLocationNeedId));
+            assertEquals(new BigDecimal("2.0000"), jdbc.queryForObject("""
+                    SELECT cantidad_reservada FROM dimension_tech.orden_repuestos WHERE id = ?
+                    """, BigDecimal.class, partialLocationNeedId));
+            assertEquals("PARCIAL", jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.orden_repuestos WHERE id = ?
+                    """, String.class, partialLocationNeedId));
+            assertEquals(0, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.solicitudes_compra WHERE orden_repuesto_id = ?
+                    """, Integer.class, partialLocationNeedId));
+
             InventoryService.ReserveCommand fullReserveCommand = new InventoryService.ReserveCommand(
                     f.productId(), f.warehouseId(), f.orderId(), interventionId,
                     new BigDecimal("1.0000"), null, "full-schema-full-reserve-" + f.tag());
