@@ -268,6 +268,7 @@ public class PurchaseService {
                                   PurchaseLineRow line, BigDecimal quantity, String currency) {
         ensureCount("SELECT count(*) FROM dimension_tech.productos WHERE id = ? AND upper(estado) = 'ACTIVO' AND controla_stock = true",
                 line.productId(), "El producto ya no está activo o no controla stock");
+        lockInventoryPosition(line.productId(), warehouseId);
         ensureStockRow(line.productId(), warehouseId);
         Stock stock = loadStockForUpdate(line.productId(), warehouseId);
         BigDecimal physical = stock.physical().add(quantity);
@@ -296,6 +297,12 @@ public class PurchaseService {
                    SET movimiento_stock_id = ?
                  WHERE id = ?
                 """, movementId, receiptDetailId);
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; },
+                "inventory-position:" + warehouseId + ":" + productId);
     }
 
     private UUID findActiveStorageLocation(UUID productId, UUID warehouseId) {
