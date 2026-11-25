@@ -146,7 +146,7 @@ data class InventoryReservationDto(val productId: String, val warehouseId: Strin
 data class InventoryReservationResultDto(val id: String, val productId: String, val warehouseId: String, val orderId: String, val interventionId: String?, val quantity: Double, val state: String, val idempotencyKey: String)
 data class InventoryReleaseDto(val reason: String)
 data class InventoryQuarantineItemDto(
-    val id: String, val productId: String, val sku: String, val productName: String,
+    val id: String, val returnType: String, val productId: String, val sku: String, val productName: String,
     val quantity: Double, val reason: String, val state: String, val createdAt: String,
     val quarantineWarehouseId: String, val evaluationNotes: String?
 )
