@@ -1013,8 +1013,8 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         Text("${custody.productName} · ${custody.sku} · ${custody.state}", style = MaterialTheme.typography.titleSmall)
                         Text("Retirado: ${custody.withdrawnQuantity} · Pendiente: ${custody.pendingQuantity} · Consumido: ${custody.consumedQuantity} · Devuelto: ${custody.returnedQuantity} · Cuarentena: ${custody.quarantineQuantity}", color = Color(0xFF52647B))
                         Text("Intervención: ${interventions.firstOrNull { it.id == custody.interventionId }?.description ?: custody.interventionId}", color = Color(0xFF52647B))
-                        if (custody.pendingQuantity > 0) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (custody.pendingQuantity > 0 && branchPermissions.contains("inventario.consumir")) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("CONSUMIR" to "Consumir", "DEVOLVER" to "Devolver al depósito", "CUARENTENA" to "Defectuoso / cuarentena").forEach { (action, label) ->
                                     OutlinedButton(
                                         enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData)
