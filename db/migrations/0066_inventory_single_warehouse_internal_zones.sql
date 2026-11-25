@@ -34,6 +34,37 @@ CREATE TABLE dimension_tech.inventario_ubicacion_existencias (
     )
 );
 
+-- La cuarentena es siempre stock bloqueado: la base de datos impide que
+-- una unidad defectuosa vuelva a quedar disponible o pueda reservarse.
+CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_saldo_ubicacion_cuarentena()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_zona VARCHAR(20);
+BEGIN
+    SELECT zona INTO v_zona
+      FROM dimension_tech.inventario_ubicaciones
+     WHERE id = NEW.ubicacion_id;
+
+    IF v_zona = 'CUARENTENA'
+       AND (NEW.cantidad_reservada <> 0
+            OR NEW.cantidad_bloqueada <> NEW.cantidad_fisica
+            OR NEW.cantidad_disponible <> 0) THEN
+        RAISE EXCEPTION 'El stock de cuarentena debe permanecer totalmente bloqueado y no disponible'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER trg_inventario_ubicacion_cuarentena_bloqueada
+BEFORE INSERT OR UPDATE OF cantidad_fisica, cantidad_reservada,
+                           cantidad_bloqueada, cantidad_disponible
+ON dimension_tech.inventario_ubicacion_existencias
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_validar_saldo_ubicacion_cuarentena();
+
 ALTER TABLE dimension_tech.inventario_devoluciones
     ADD COLUMN deposito_cuarentena_legacy_id UUID REFERENCES dimension_tech.depositos(id) ON DELETE RESTRICT,
     ADD COLUMN ubicacion_cuarentena_id UUID REFERENCES dimension_tech.inventario_ubicaciones(id) ON DELETE RESTRICT;
