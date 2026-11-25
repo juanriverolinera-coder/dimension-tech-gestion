@@ -895,7 +895,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 branchPermissions.contains("inventario.reservar") && branchPermissions.contains("intervenciones.crear")) {
                 Text("Registrar necesidad de repuesto", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
                 partCatalog?.let { data ->
-                    DropdownField("Intervención (opcional)", listOf("" to "Sin intervención asignada") + interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, partInterventionId) { partInterventionId = it }
+                    DropdownField("Intervención (opcional)", listOf("" to "Sin intervención asignada") + interventions.filter { it.state !in setOf("COMPLETADA", "CANCELADA") }.map { it.id to "${it.type} · ${it.description}" }, partInterventionId) { partInterventionId = it }
                     DropdownField("Repuesto", data.products.map { it.id to "${it.sku} · ${it.name}" }, partProductId) { partProductId = it }
                     DropdownField("Depósito", data.warehouses.map { it.id to "${it.name} · ${it.code}" }, partWarehouseId) { partWarehouseId = it }
                     Field("Cantidad requerida", partQuantity) { partQuantity = it }
