@@ -49,6 +49,9 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["interventions", activeOrder] }),
+      client.invalidateQueries({ queryKey: ["inventory-reservations", activeOrder] }),
+      client.invalidateQueries({ queryKey: ["inventory-custodies", activeOrder] }),
+      client.invalidateQueries({ queryKey: ["order-spare-parts", activeOrder] }),
       client.invalidateQueries({ queryKey: ["quality", activeOrder] }),
       client.invalidateQueries({ queryKey: ["budget", activeOrder] })
     ]);
