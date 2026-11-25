@@ -30,6 +30,9 @@ DECLARE
   v_overreserve_rejected BOOLEAN := FALSE;
   v_overconsume_rejected BOOLEAN := FALSE;
   v_negative_stock_rejected BOOLEAN := FALSE;
+  v_negative_physical_rejected BOOLEAN := FALSE;
+  v_negative_reserved_rejected BOOLEAN := FALSE;
+  v_negative_blocked_rejected BOOLEAN := FALSE;
   v_projection_mismatch_rejected BOOLEAN := FALSE;
   v_release_consumption_rejected BOOLEAN := FALSE;
   v_wrong_sense_rejected BOOLEAN := FALSE;
@@ -520,6 +523,43 @@ BEGIN
 
   IF NOT v_negative_stock_rejected THEN
     RAISE EXCEPTION 'Se permitió una disponibilidad negativa';
+  END IF;
+
+  -- Cada componente del saldo también debe ser no negativo por separado.
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_fisica = -1,
+           cantidad_disponible = -1
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_negative_physical_rejected := TRUE;
+  END;
+  IF NOT v_negative_physical_rejected THEN
+    RAISE EXCEPTION 'Se permitió una cantidad física negativa';
+  END IF;
+
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_reservada = -1,
+           cantidad_disponible = 6
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_negative_reserved_rejected := TRUE;
+  END;
+  IF NOT v_negative_reserved_rejected THEN
+    RAISE EXCEPTION 'Se permitió una cantidad reservada negativa';
+  END IF;
+
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_bloqueada = -1,
+           cantidad_disponible = 6
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_negative_blocked_rejected := TRUE;
+  END;
+  IF NOT v_negative_blocked_rejected THEN
+    RAISE EXCEPTION 'Se permitió una cantidad bloqueada negativa';
   END IF;
 
   -- Una disponibilidad positiva pero distinta de físico - reservado - bloqueado
