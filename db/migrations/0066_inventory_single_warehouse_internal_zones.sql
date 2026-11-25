@@ -102,30 +102,42 @@ BEGIN
                 q.producto_id, q.quarantine_depot_id;
         END IF;
 
-        SELECT count(*), min(id)
-          INTO main_count, main_depot
+        SELECT count(*)
+          INTO main_count
           FROM dimension_tech.depositos
          WHERE sucursal_id = q.sucursal_id
            AND activo = true
            AND upper(tipo) <> 'CUARENTENA';
+        SELECT id
+          INTO main_depot
+          FROM dimension_tech.depositos
+         WHERE sucursal_id = q.sucursal_id
+           AND activo = true
+           AND upper(tipo) <> 'CUARENTENA'
+         ORDER BY id
+         LIMIT 1;
 
         IF main_count <> 1 THEN
             RAISE EXCEPTION 'La sucursal % debe tener exactamente un depósito activo no-CUARENTENA; encontrados: %',
                 q.sucursal_id, main_count;
         END IF;
 
-        SELECT min(creado_por)
+        SELECT creado_por
           INTO actor_id
           FROM dimension_tech.inventario_devoluciones
          WHERE producto_id = q.producto_id
            AND deposito_cuarentena_id = q.quarantine_depot_id
-           AND tipo_devolucion IN ('cliente', 'proveedor');
+           AND tipo_devolucion IN ('cliente', 'proveedor')
+         ORDER BY creado_en, id
+         LIMIT 1;
 
         IF actor_id IS NULL THEN
-            SELECT min(creada_por)
+            SELECT creada_por
               INTO actor_id
               FROM dimension_tech.inventario_ubicaciones
-             WHERE deposito_id = main_depot AND estado = 'ACTIVA';
+             WHERE deposito_id = main_depot AND estado = 'ACTIVA'
+             ORDER BY creada_en, id
+             LIMIT 1;
         END IF;
 
         IF actor_id IS NULL THEN
