@@ -197,10 +197,18 @@ public class InventoryService {
         }
         String key = normalizeKey(command.idempotencyKey());
         ReservationRow reservation = loadReservationForUpdate(reservationId);
+        if (reservation.orderId() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El retiro físico debe estar vinculado a una orden de reparación");
+        }
         UUID branchId = requireWarehouse(reservation.productId(), reservation.warehouseId());
         auth.requirePermission(actor, "inventario.consumir", branchId);
         ensureOrderBranch(reservation.orderId(), branchId);
         lockSparePartNeedForReservation(reservationId);
+        if (loadSparePartNeedForReservation(reservationId) == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La reserva no está vinculada a un requerimiento de repuestos de la orden; regularizá el requerimiento antes del retiro");
+        }
         lockIdempotencyKey(key);
 
         List<UUID> priorIds = jdbc.query("""
