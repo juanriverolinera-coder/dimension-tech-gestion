@@ -218,6 +218,7 @@ public class InventoryService {
                     "El consumo supera el remanente de la reserva");
         }
 
+        lockInventoryPosition(reservation.productId(), reservation.warehouseId());
         Stock stock = loadStock(reservation.productId(), reservation.warehouseId(), true);
         if (stock.physical().compareTo(toConsume) < 0
                 || stock.reserved().compareTo(toConsume) < 0) {
@@ -279,6 +280,7 @@ public class InventoryService {
         if (remaining.signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva no tiene remanente para liberar");
         }
+        lockInventoryPosition(reservation.productId(), reservation.warehouseId());
         Stock stock = loadStock(reservation.productId(), reservation.warehouseId(), true);
         if (stock.reserved().compareTo(remaining) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -325,6 +327,7 @@ public class InventoryService {
             return movement;
         }
 
+        lockInventoryPosition(command.productId(), command.warehouseId());
         ensureStockRow(command.productId(), command.warehouseId());
         Stock stock = loadStock(command.productId(), command.warehouseId(), true);
         BigDecimal physical;
@@ -480,6 +483,7 @@ public class InventoryService {
         }
 
         UUID quarantineWarehouseId = command.warehouseId();
+        lockInventoryPosition(command.productId(), command.warehouseId());
         Stock source = loadStock(command.productId(), command.warehouseId(), true);
         if (source.available().compareTo(command.quantity()) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -588,6 +592,7 @@ public class InventoryService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Cada unidad defectuosa debe permanecer en cuarentena y coincidir exactamente con la cantidad documentada");
             }
+            lockInventoryPosition(item.productId(), item.quarantineWarehouseId());
             Stock stock = loadStock(item.productId(), item.quarantineWarehouseId(), true);
             if (stock.physical().compareTo(item.quantity()) < 0
                     || stock.blocked().compareTo(item.quantity()) < 0) {
@@ -709,6 +714,7 @@ public class InventoryService {
                     "El producto ya no se encuentra pendiente de resolución en cuarentena");
         }
         ensureNotReservedForSupplierReturn(returnId);
+        lockInventoryPosition(item.productId(), item.quarantineWarehouseId());
         Stock stock = loadStock(item.productId(), item.quarantineWarehouseId(), true);
         if (stock.physical().compareTo(item.quantity()) < 0
                 || stock.blocked().compareTo(item.quantity()) < 0) {
@@ -790,6 +796,7 @@ public class InventoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La devolución no tiene una ubicación interna de cuarentena asignada");
         }
+        lockInventoryPosition(item.productId(), item.quarantineWarehouseId());
         UUID storageLocationId = ensureInventoryLocation(actor.userId(), item.productId(),
                 item.quarantineWarehouseId(), "ALMACENAMIENTO");
         Stock stock = loadStock(item.productId(), item.quarantineWarehouseId(), true);
