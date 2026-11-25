@@ -139,10 +139,12 @@ public class InventoryService {
 
         UUID reservationId = UUID.randomUUID();
         UUID locationId = findActiveLocationId(command.productId(), command.warehouseId());
-        if (locationId != null) {
-            updateLocationBalance(locationId, BigDecimal.ZERO, command.quantity(),
-                    BigDecimal.ZERO, command.quantity().negate());
+        if (locationId == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El repuesto no tiene un compartimiento activo de almacenamiento asignado en este depósito");
         }
+        updateLocationBalance(locationId, BigDecimal.ZERO, command.quantity(),
+                BigDecimal.ZERO, command.quantity().negate());
         Instant now = Instant.now();
         try {
             jdbc.update("""
@@ -485,6 +487,10 @@ public class InventoryService {
         }
 
         UUID storageLocationId = findActiveLocationId(command.productId(), command.warehouseId(), "ALMACENAMIENTO");
+        if (storageLocationId == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El repuesto no tiene un compartimiento de almacenamiento asignado; no se puede trasladar a cuarentena sin trazabilidad física");
+        }
         UUID quarantineLocationId = ensureInventoryLocation(actor.userId(), command.productId(),
                 command.warehouseId(), "CUARENTENA");
         Instant now = Instant.now();
@@ -494,10 +500,8 @@ public class InventoryService {
         updateStock(command.productId(), command.warehouseId(), source.physical(), source.reserved(),
                 source.blocked().add(command.quantity()), source.available().subtract(command.quantity()),
                 source.version());
-        if (storageLocationId != null) {
-            updateLocationBalance(storageLocationId, command.quantity().negate(), BigDecimal.ZERO,
-                    BigDecimal.ZERO, command.quantity().negate());
-        }
+        updateLocationBalance(storageLocationId, command.quantity().negate(), BigDecimal.ZERO,
+                BigDecimal.ZERO, command.quantity().negate());
         updateLocationBalance(quarantineLocationId, command.quantity(), BigDecimal.ZERO,
                 command.quantity(), BigDecimal.ZERO);
 
