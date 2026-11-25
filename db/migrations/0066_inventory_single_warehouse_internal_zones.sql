@@ -42,10 +42,10 @@ ALTER TABLE dimension_tech.inventario_devoluciones
 INSERT INTO dimension_tech.inventario_ubicacion_existencias
     (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
      cantidad_disponible, actualizado_en)
-SELECT l.id, s.cantidad_fisica, s.cantidad_reservada, s.cantidad_bloqueada,
-       s.cantidad_disponible, now()
+SELECT l.id, COALESCE(s.cantidad_fisica, 0), COALESCE(s.cantidad_reservada, 0),
+       COALESCE(s.cantidad_bloqueada, 0), COALESCE(s.cantidad_disponible, 0), now()
   FROM dimension_tech.inventario_ubicaciones l
-  JOIN dimension_tech.inventario_existencias s
+  LEFT JOIN dimension_tech.inventario_existencias s
     ON s.producto_id = l.producto_id AND s.deposito_id = l.deposito_id
  WHERE l.estado = 'ACTIVA' AND l.zona = 'ALMACENAMIENTO'
 ON CONFLICT (ubicacion_id) DO NOTHING;
