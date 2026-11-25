@@ -1227,7 +1227,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                         Text("${item.sku} · ${item.productName}", style = MaterialTheme.typography.titleSmall)
                         Text("Cantidad: ${item.quantity} · Estado: ${item.state}", color = Color(0xFF52647B))
                         Text("Motivo: ${item.reason}", color = Color(0xFF52647B))
-                        item.evaluationNotes?.let { Text("Evaluación: $it", color = Color(0xFF52647B)) }
+                        item.evaluationNotes?.let { Text("Nota histórica: $it", color = Color(0xFF52647B)) }
                         if (branchPermissions.contains("*")) {
                             Text(
                                 if (item.returnType == "proveedor")
@@ -1250,7 +1250,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                                 }
                             }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar baja definitiva") }
                         } else {
-                            Text("La liberación está reservada a Administración.", color = Color(0xFF718096))
+                            Text("La resolución de unidades en cuarentena está reservada a Administración.", color = Color(0xFF718096))
                         }
                     }
                 }
