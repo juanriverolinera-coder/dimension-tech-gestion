@@ -91,7 +91,6 @@ data class InventoryReservationSummaryDto(
     val quarantineQuantity: Double, val remainingQuantity: Double, val releasedQuantity: Double,
     val state: String, val idempotencyKey: String
 )
-data class InventoryConsumeDto(val quantity: Double? = null, val idempotencyKey: String)
 data class InventoryWithdrawalDto(val interventionId: String, val quantity: Double, val reason: String, val idempotencyKey: String)
 data class InventoryCustodyResolutionDto(val action: String, val quantity: Double, val reason: String, val idempotencyKey: String)
 data class InventoryCustodyDto(
@@ -154,8 +153,6 @@ data class SparePartRequirementDto(
     val createdBy: String, val createdAt: String
 )
 data class SparePartPurchaseDecisionDto(val approved: Boolean, val reason: String? = null)
-data class InventoryReservationDto(val productId: String, val warehouseId: String, val orderId: String, val quantity: Double, val expiresAt: String?, val idempotencyKey: String, val interventionId: String)
-data class InventoryReservationResultDto(val id: String, val productId: String, val warehouseId: String, val orderId: String, val interventionId: String?, val quantity: Double, val state: String, val idempotencyKey: String)
 data class InventoryReleaseDto(val reason: String)
 data class InventoryQuarantineItemDto(
     val id: String, val returnType: String, val productId: String, val sku: String, val productName: String,
@@ -343,12 +340,6 @@ interface OperationsApi {
 
     @POST("api/v1/inventory/custodies/{custodyId}/resolve")
     suspend fun resolveCustody(@Path("custodyId") custodyId: String, @Body request: InventoryCustodyResolutionDto): InventoryCustodyDto
-
-    @POST("api/v1/inventory/reservations")
-    suspend fun reserveStock(@Body request: InventoryReservationDto): InventoryReservationResultDto
-
-    @POST("api/v1/inventory/reservations/{reservationId}/consume")
-    suspend fun consumeReservation(@Path("reservationId") reservationId: String, @Body request: InventoryConsumeDto): MovementDto
 
     @POST("api/v1/inventory/reservations/{reservationId}/release")
     suspend fun releaseReservation(@Path("reservationId") reservationId: String, @Body request: InventoryReleaseDto)
