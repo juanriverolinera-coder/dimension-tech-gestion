@@ -961,9 +961,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                                 try {
                                                     api.withdrawReservation(
                                                         reservation.id,
-                                                        withdrawalIntervention,
-                                                        withdrawalQuantity.toDouble(),
-                                                        withdrawalReason.trim().ifBlank { "Retiro físico al taller" } 
+                                                        ar.com.dimensiontech.gestion.data.remote.InventoryWithdrawalDto(
+                                                            withdrawalIntervention, withdrawalQuantity.toDouble(),
+                                                            withdrawalReason.trim(), java.util.UUID.randomUUID().toString()
+                                                        )
                                                     )
                                                     message = "Retiro físico registrado. La unidad quedó bajo custodia del técnico."
                                                     reservations = api.reservationsForOrder(selectedOrder)
@@ -1025,8 +1026,11 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                             scope.launch {
                                                 try {
                                                     api.resolveCustody(
-                                                        custody.id, action, custodyResolutionQuantity.toDouble(),
-                                                        custodyResolutionReason.trim()
+                                                        custody.id,
+                                                        ar.com.dimensiontech.gestion.data.remote.InventoryCustodyResolutionDto(
+                                                            action, custodyResolutionQuantity.toDouble(),
+                                                            custodyResolutionReason.trim(), java.util.UUID.randomUUID().toString()
+                                                        )
                                                     )
                                                     message = when (action) {
                                                         "CONSUMIR" -> "Consumo definitivo registrado sin descontar el stock por segunda vez."
