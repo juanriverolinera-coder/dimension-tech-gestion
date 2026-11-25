@@ -205,6 +205,21 @@ BEFORE INSERT ON dimension_tech.inventario_movimientos
 FOR EACH ROW
 EXECUTE FUNCTION dimension_tech.fn_validar_zona_movimiento_custodia();
 
+ALTER TABLE dimension_tech.inventario_devoluciones
+    DROP CONSTRAINT ck_inventario_devoluciones_tipo_origen;
+
+ALTER TABLE dimension_tech.inventario_devoluciones
+    ADD CONSTRAINT ck_inventario_devoluciones_tipo_origen CHECK (
+        (tipo_devolucion = 'cliente'
+            AND venta_detalle_id IS NOT NULL AND recepcion_compra_detalle_id IS NULL)
+        OR
+        (tipo_devolucion = 'proveedor'
+            AND venta_detalle_id IS NULL AND recepcion_compra_detalle_id IS NOT NULL)
+        OR
+        (tipo_devolucion = 'taller'
+            AND venta_detalle_id IS NULL AND recepcion_compra_detalle_id IS NULL)
+    );
+
 ALTER TABLE dimension_tech.inventario_movimientos
     ADD COLUMN custodia_id UUID
     REFERENCES dimension_tech.inventario_custodias(id) ON DELETE RESTRICT;
@@ -303,7 +318,8 @@ ALTER TABLE dimension_tech.inventario_movimientos
           tipo_movimiento = 'cuarentena_taller' AND sentido = 'entrada'
           AND custodia_id IS NOT NULL AND ubicacion_id IS NOT NULL
           AND orden_id IS NOT NULL AND intervencion_id IS NOT NULL
-          AND num_nonnulls(venta_detalle_id, compra_recepcion_detalle_id, inventario_devolucion_id) = 0
+          AND inventario_devolucion_id IS NOT NULL
+          AND num_nonnulls(venta_detalle_id, compra_recepcion_detalle_id) = 0
         )
     );
 
