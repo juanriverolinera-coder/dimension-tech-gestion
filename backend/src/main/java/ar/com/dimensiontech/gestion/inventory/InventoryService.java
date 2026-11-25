@@ -765,8 +765,7 @@ public class InventoryService {
                   FROM dimension_tech.inventario_devoluciones d
                  WHERE d.tipo_devolucion = 'proveedor'
                    AND d.recepcion_compra_detalle_id = ?
-                   AND (d.estado IN ('cuarentena', 'evaluacion', 'aprobada')
-                        OR d.resolucion = 'rechazo')
+                   AND d.estado IN ('cuarentena', 'evaluacion', 'aprobada', 'resuelta')
                 """, BigDecimal.class, command.receiptDetailId());
         BigDecimal remaining = receipt.acceptedQuantity().subtract(committed == null ? BigDecimal.ZERO : committed);
         if (item.quantity().compareTo(remaining) > 0) {
@@ -861,7 +860,7 @@ public class InventoryService {
                   FROM dimension_tech.inventario_devoluciones
                  WHERE tipo_devolucion = 'proveedor'
                    AND recepcion_compra_detalle_id = ?
-                   AND (estado IN ('cuarentena', 'evaluacion', 'aprobada') OR resolucion = 'rechazo')
+                   AND estado IN ('cuarentena', 'evaluacion', 'aprobada', 'resuelta')
                 """, BigDecimal.class, command.receiptDetailId());
         if (origin.acceptedQuantity().subtract(alreadyQuarantinedOrReturned)
                 .compareTo(command.quantity()) < 0) {
