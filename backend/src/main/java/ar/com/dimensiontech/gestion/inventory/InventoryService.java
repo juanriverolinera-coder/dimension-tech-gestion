@@ -766,7 +766,7 @@ public class InventoryService {
                     "La unidad cambió mientras se vinculaba con la recepción del proveedor");
         }
         audit(actor.userId(), "CUARENTENA_TALLER_VINCULADA_A_PROVEEDOR", returnId);
-        return quarantine(actor).stream().filter(row -> row.id().equals(returnId)).findFirst()
+        return quarantine(actor, item.branchId()).stream().filter(row -> row.id().equals(returnId)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "La unidad vinculada no aparece en la cuarentena de la sucursal"));
     }
