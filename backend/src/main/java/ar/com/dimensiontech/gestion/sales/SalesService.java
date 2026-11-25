@@ -315,6 +315,7 @@ public class SalesService {
 
     private void deductStock(SessionUser actor, UUID warehouseId, UUID saleId,
                              UUID detailId, PricedSaleLine line) {
+        lockInventoryPosition(line.product().id(), warehouseId);
         List<Stock> rows = jdbc.query("""
                 SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
                        cantidad_disponible, version
@@ -413,6 +414,12 @@ public class SalesService {
                 """, (rs, row) -> rs.getObject(1, UUID.class), userId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El vendedor debe ser un empleado vigente");
         return rows.get(0);
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; },
+                "inventory-position:" + warehouseId + ":" + productId);
     }
 
     private UUID findActiveStorageLocation(UUID productId, UUID warehouseId) {
