@@ -381,7 +381,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
             <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setQuarantineReturnItemId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
             <div><label>Unidad defectuosa en cuarentena</label><select value={quarantineReturnItemId} onChange={e=>setQuarantineReturnItemId(e.target.value)}>
               <option value="">Seleccionar unidad en cuarentena</option>
-              {quarantineCandidates.data?.map(item=><option key={item.inventoryReturnId} value={item.inventoryReturnId}>{item.receiptNumber} · {item.sku} · {item.productName} · {item.quantity} · {item.evaluationNotes ?? "Evaluada"}</option>)}
+              {quarantineCandidates.data?.map(item=><option key={item.inventoryReturnId} value={item.inventoryReturnId}>{item.receiptNumber} · {item.sku} · {item.productName} · {item.quantity} · {item.evaluationNotes ?? "Sin nota de procedencia"}</option>)}
             </select></div>
             <div><label>Motivo de devolución al proveedor</label><input value={quarantineReturnReason} onChange={e=>setQuarantineReturnReason(e.target.value)} placeholder="Ej.: falla confirmada en garantía"/></div>
           </div>
