@@ -22,6 +22,17 @@ ALTER TABLE dimension_tech.orden_repuestos
             + cantidad_faltante + cantidad_cancelada = cantidad_requerida
     );
 
+-- Una necesidad sigue activa mientras haya unidades retiradas pendientes de
+-- resolución. Evita que recepción/taller creen un segundo requerimiento para
+-- el mismo SKU y orden durante la custodia física.
+DROP INDEX IF EXISTS dimension_tech.uq_orden_repuestos_orden_producto_activo;
+
+CREATE UNIQUE INDEX uq_orden_repuestos_orden_producto_activo
+    ON dimension_tech.orden_repuestos(orden_id, producto_id)
+    WHERE estado <> 'CANCELADO'
+      AND (cantidad_reservada > 0 OR cantidad_retirada_pendiente > 0
+           OR cantidad_faltante > 0);
+
 CREATE TABLE dimension_tech.inventario_custodias (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     reserva_id UUID NOT NULL REFERENCES dimension_tech.inventario_reservas(id) ON DELETE RESTRICT,
