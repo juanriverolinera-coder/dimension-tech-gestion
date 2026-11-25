@@ -880,6 +880,7 @@ public class InventoryService {
         }
         UUID id = UUID.randomUUID();
         String code = ("Q-" + id.toString().replace("-", "")).substring(0, 22);
+        boolean created = false;
         try {
             jdbc.update("""
                     INSERT INTO dimension_tech.inventario_ubicaciones
@@ -888,10 +889,18 @@ public class InventoryService {
                     VALUES (?, ?, ?, ?, ?, ?, 'ACTIVA', ?, now(), now(), ?)
                     """, id, warehouseId, code, "Cuarentena · " + productId.toString().substring(0, 8),
                     productId, UUID.randomUUID(), actorId, zone);
+            created = true;
         } catch (DuplicateKeyException ex) {
             existing = findActiveLocationId(productId, warehouseId, zone);
             if (existing == null) throw ex;
             id = existing;
+        }
+        if (created) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_ubicaciones_historial
+                        (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
+                    VALUES (?, NULL, ?, ?, 'Creación automática de ubicación interna de cuarentena', now())
+                    """, id, productId, actorId);
         }
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_ubicacion_existencias
