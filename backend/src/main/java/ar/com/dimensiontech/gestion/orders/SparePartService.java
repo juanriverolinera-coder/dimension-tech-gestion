@@ -283,8 +283,18 @@ public class SparePartService {
 
     @Transactional
     public SparePartRequirement reserveAvailable(SessionUser actor, UUID requirementId) {
+        UUID orderId = jdbc.query("""
+                SELECT orden_id FROM dimension_tech.orden_repuestos WHERE id = ?
+                """, (rs, n) -> rs.getObject(1, UUID.class), requirementId)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Requerimiento de repuesto no encontrado"));
+        // Mantener el orden de bloqueo compartido: orden -> requerimiento -> inventario.
+        OrderScope order = orderScopeForUpdate(orderId);
         SparePartRequirement current = loadRequirementForUpdate(requirementId);
-        OrderScope order = orderScope(current.orderId());
+        if (!current.orderId().equals(orderId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El requerimiento cambió de orden durante la operación");
+        }
         auth.requirePermission(actor, "inventario.reservar", order.branchId());
         if (current.shortageQuantity().signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El requerimiento ya está cubierto");
