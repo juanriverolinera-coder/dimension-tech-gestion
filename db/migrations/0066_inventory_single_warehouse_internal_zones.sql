@@ -50,6 +50,28 @@ SELECT l.id, COALESCE(s.cantidad_fisica, 0), COALESCE(s.cantidad_reservada, 0),
  WHERE l.estado = 'ACTIVA' AND l.zona = 'ALMACENAMIENTO'
 ON CONFLICT (ubicacion_id) DO NOTHING;
 
+-- Las reservas activas previas deben quedar asociadas al compartimiento de
+-- almacenamiento del mismo SKU para que consumo y liberación actualicen ambos saldos.
+UPDATE dimension_tech.inventario_reservas r
+   SET ubicacion_id = l.id
+  FROM dimension_tech.inventario_ubicaciones l
+ WHERE r.ubicacion_id IS NULL
+   AND r.estado = 'activa'
+   AND l.producto_id = r.producto_id
+   AND l.deposito_id = r.deposito_id
+   AND l.estado = 'ACTIVA'
+   AND l.zona = 'ALMACENAMIENTO';
+
+DO $
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM dimension_tech.inventario_reservas
+         WHERE estado = 'activa' AND ubicacion_id IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Hay reservas activas sin compartimiento de almacenamiento asignable; se requiere conciliación antes de migrar';
+    END IF;
+END $;
+
 -- Consolida los saldos de los antiguos depósitos CUARENTENA dentro del único
 -- depósito activo de cada sucursal. Si la sucursal tiene una configuración
 -- ambigua, la migración falla en lugar de elegir un depósito arbitrariamente.
