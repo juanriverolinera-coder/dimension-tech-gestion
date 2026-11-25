@@ -206,6 +206,7 @@ public class SparePartService {
                     "La intervención no pertenece a la orden seleccionada");
         }
 
+        lockInventoryPosition(command.productId(), command.warehouseId());
         BigDecimal available = jdbc.query("""
                 SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
                  WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
@@ -285,6 +286,7 @@ public class SparePartService {
         if (current.shortageQuantity().signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El requerimiento ya está cubierto");
         }
+        lockInventoryPosition(current.productId(), current.warehouseId());
         BigDecimal available = jdbc.query("""
                 SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
                  WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
@@ -401,7 +403,8 @@ public class SparePartService {
                 SELECT r.id, r.orden_id, r.producto_id, p.sku, p.nombre AS producto_nombre,
                        r.deposito_id, d.nombre AS deposito_nombre, r.intervencion_id,
                        r.cantidad_requerida, r.cantidad_disponible_snapshot,
-                       r.cantidad_reservada, r.cantidad_consumida, r.cantidad_faltante, r.origen, r.estado,
+                       r.cantidad_reservada, r.cantidad_retirada_pendiente, r.cantidad_consumida,
+                       r.cantidad_cancelada, r.cantidad_faltante, r.origen, r.estado,
                        r.solicitud_compra_id, sc.estado AS solicitud_estado, sc.motivo_rechazo,
                        COALESCE(scd.cantidad_aprobada, 0) AS cantidad_aprobada,
                        (SELECT string_agg(oc.numero_orden_compra || ' · ' || oc.estado, ', ' ORDER BY oc.fecha_emision)
@@ -445,7 +448,8 @@ public class SparePartService {
                 SELECT r.id, r.orden_id, r.producto_id, p.sku, p.nombre AS producto_nombre,
                        r.deposito_id, d.nombre AS deposito_nombre, r.intervencion_id,
                        r.cantidad_requerida, r.cantidad_disponible_snapshot,
-                       r.cantidad_reservada, r.cantidad_consumida, r.cantidad_faltante, r.origen, r.estado,
+                       r.cantidad_reservada, r.cantidad_retirada_pendiente, r.cantidad_consumida,
+                       r.cantidad_cancelada, r.cantidad_faltante, r.origen, r.estado,
                        r.solicitud_compra_id, sc.estado AS solicitud_estado, sc.motivo_rechazo,
                        COALESCE(scd.cantidad_aprobada, 0) AS cantidad_aprobada,
                        (SELECT string_agg(oc.numero_orden_compra || ' · ' || oc.estado, ', ' ORDER BY oc.fecha_emision)
@@ -483,7 +487,8 @@ public class SparePartService {
                 rs.getObject("deposito_id", UUID.class), rs.getString("deposito_nombre"),
                 rs.getObject("intervencion_id", UUID.class), rs.getBigDecimal("cantidad_requerida"),
                 rs.getBigDecimal("cantidad_disponible_snapshot"), rs.getBigDecimal("cantidad_reservada"),
-                rs.getBigDecimal("cantidad_consumida"), rs.getBigDecimal("cantidad_cancelada"),
+                rs.getBigDecimal("cantidad_retirada_pendiente"), rs.getBigDecimal("cantidad_consumida"),
+                rs.getBigDecimal("cantidad_cancelada"),
                 rs.getBigDecimal("cantidad_faltante"), rs.getString("origen"), rs.getString("estado"),
                 rs.getObject("solicitud_compra_id", UUID.class), rs.getString("solicitud_estado"), rs.getString("motivo_rechazo"),
                 rs.getBigDecimal("cantidad_aprobada"), rs.getString("ordenes_compra"), rs.getBigDecimal("cantidad_comprada"),
@@ -506,6 +511,12 @@ public class SparePartService {
                 """, (rs, n) -> new OrderScope(rs.getObject(1, UUID.class), rs.getString(2)), orderId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
         return rows.get(0);
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; },
+                "inventory-position:" + warehouseId + ":" + productId);
     }
 
     private void ensureCount(String sql, UUID first, String message) {
