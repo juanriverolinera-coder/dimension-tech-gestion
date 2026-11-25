@@ -147,14 +147,14 @@ BEGIN
             USING ERRCODE = '23503';
     END IF;
 
-    IF v_reservation.producto_id <> NEW.producto_id
-       OR v_reservation.deposito_id <> NEW.deposito_id
-       OR v_reservation.orden_id <> NEW.orden_id
-       OR v_reservation.ubicacion_id <> NEW.ubicacion_origen_id
-       OR v_location.producto_id <> NEW.producto_id
-       OR v_location.deposito_id <> NEW.deposito_id
-       OR v_location.zona <> 'ALMACENAMIENTO'
-       OR v_location.estado <> 'ACTIVA' THEN
+    IF v_reservation.producto_id IS DISTINCT FROM NEW.producto_id
+       OR v_reservation.deposito_id IS DISTINCT FROM NEW.deposito_id
+       OR v_reservation.orden_id IS DISTINCT FROM NEW.orden_id
+       OR v_reservation.ubicacion_id IS DISTINCT FROM NEW.ubicacion_origen_id
+       OR v_location.producto_id IS DISTINCT FROM NEW.producto_id
+       OR v_location.deposito_id IS DISTINCT FROM NEW.deposito_id
+       OR v_location.zona IS DISTINCT FROM 'ALMACENAMIENTO'
+       OR v_location.estado IS DISTINCT FROM 'ACTIVA' THEN
         RAISE EXCEPTION 'La custodia debe corresponder a la reserva, orden y ubicación de almacenamiento originales'
             USING ERRCODE = '23514';
     END IF;
