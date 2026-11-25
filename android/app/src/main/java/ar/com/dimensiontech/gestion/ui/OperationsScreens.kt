@@ -822,7 +822,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                 scope.launch { try { api.assignEmployee(item.id, EmployeeAssignmentDto(assignedEmployees[item.id]!!)); message = "Técnico asignado."; refresh() } catch (e: Exception) { error = e.message } }
                             }) { Text("Asignar técnico") }
                         }
-                        if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.crear")) {
+                        if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.trabajar")) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && (item.state == "PENDIENTE" || item.state == "PAUSADA"), onClick = { scope.launch { try { api.startIntervention(item.id); message = "Intervención iniciada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Iniciar / reanudar") }
                                 OutlinedButton(enabled = OfflinePolicy.canExecuteWrite(offlineData) && item.state == "EN_CURSO", onClick = { scope.launch { try { api.pauseIntervention(item.id, PauseInterventionDto("Pausa operativa")); message = "Intervención pausada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Pausar") }
