@@ -172,6 +172,7 @@ data class SupplierStockQuarantineRequestDto(
     val productId: String, val warehouseId: String, val receiptDetailId: String,
     val quantity: Double, val reason: String, val idempotencyKey: String
 )
+data class InventoryWorkshopQuarantineSupplierLinkDto(val receiptDetailId: String, val reason: String)
 data class InventoryQuarantineWriteOffDto(val reason: String)
 data class InventoryWorkshopQuarantineLinkDto(val receiptDetailId: String, val reason: String)
 data class InventoryQuarantineWriteOffResultDto(
@@ -295,6 +296,9 @@ interface OperationsApi {
 
     @GET("api/v1/inventory/quarantine")
     suspend fun inventoryQuarantine(@Query("branchId") branchId: String): List<InventoryQuarantineItemDto>
+
+    @POST("api/v1/inventory/quarantine/{returnId}/link-supplier-receipt")
+    suspend fun linkWorkshopQuarantineToSupplierReceipt(@Path("returnId") returnId: String, @Body request: InventoryWorkshopQuarantineSupplierLinkDto): InventoryQuarantineItemDto
 
     @POST("api/v1/inventory/quarantine/{returnId}/write-off")
     suspend fun writeOffQuarantine(@Path("returnId") returnId: String, @Body request: InventoryQuarantineWriteOffDto): InventoryQuarantineWriteOffResultDto
