@@ -393,7 +393,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             Text("Repuestos requeridos por orden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
             DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrderForParts) { selectedOrderForParts = it }
             intakeSpareParts.forEach { item ->
-                Text("${item.productName} · requerido ${item.requiredQuantity} · reservado ${item.reservedQuantity} · consumido ${item.consumedQuantity} · cancelado ${item.cancelledQuantity} · faltante ${item.shortageQuantity} · ${item.state}", color = Color(0xFF52647B), modifier = Modifier.padding(top = 6.dp))
+                Text("${item.productName} · requerido ${item.requiredQuantity} · reservado ${item.reservedQuantity} · retirado pendiente ${item.withdrawnPendingQuantity} · consumido ${item.consumedQuantity} · cancelado ${item.cancelledQuantity} · faltante ${item.shortageQuantity} · ${item.state}", color = Color(0xFF52647B), modifier = Modifier.padding(top = 6.dp))
                 item.purchaseRequestState?.let { Text("Solicitud de compra: $it", color = Color(0xFF52647B)) }
                 item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
                         if (item.purchaseRequestId != null) {
@@ -870,7 +870,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                     Column(Modifier.padding(12.dp)) {
                         Text("${item.productName} · ${item.sku}", style = MaterialTheme.typography.titleSmall)
-                        Text("Requerido: ${item.requiredQuantity} · Reservado: ${item.reservedQuantity} · Consumido: ${item.consumedQuantity} · Faltante: ${item.shortageQuantity}")
+                        Text("Requerido: ${item.requiredQuantity} · Reservado: ${item.reservedQuantity} · Retirado pendiente: ${item.withdrawnPendingQuantity} · Consumido: ${item.consumedQuantity} · Faltante: ${item.shortageQuantity}")
                         Text("Origen: ${item.origin} · Estado: ${item.state}", color = Color(0xFF52647B))
                         item.purchaseRequestState?.let { Text("Solicitud de compra: $it · Aprobado: ${item.approvedQuantity}", color = Color(0xFF52647B)) }
                         item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
