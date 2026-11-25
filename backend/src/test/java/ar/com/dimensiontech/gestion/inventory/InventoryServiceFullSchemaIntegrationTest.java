@@ -203,7 +203,7 @@ class InventoryServiceFullSchemaIntegrationTest {
                             "full-schema-partial-location-withdraw-" + f.tag()));
             jdbc.update("""
                     UPDATE dimension_tech.inventario_ubicacion_existencias le
-                       SET cantidad_fisica = 0.5000, cantidad_disponible = 0.5000
+                       SET cantidad_fisica = 1.0000, cantidad_disponible = 0.5000
                       FROM dimension_tech.inventario_ubicaciones l
                      WHERE l.id = le.ubicacion_id AND l.producto_id = ? AND l.deposito_id = ?
                        AND l.zona = 'ALMACENAMIENTO'
