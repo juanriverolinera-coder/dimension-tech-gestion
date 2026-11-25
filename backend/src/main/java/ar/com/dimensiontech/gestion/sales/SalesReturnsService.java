@@ -385,36 +385,29 @@ public class SalesReturnsService {
                                          ReturnLine line, String reason, Instant now) {
         UUID inventoryReturnId = UUID.randomUUID();
         boolean good = "BUENO".equals(line.condition());
-        UUID quarantineWarehouseId = null;
-        if (!good) {
-            UUID branchId = jdbc.queryForObject("""
-                    SELECT sucursal_id FROM dimension_tech.depositos WHERE id = ?
-                    """, UUID.class, line.warehouseId());
-            quarantineWarehouseId = jdbc.queryForObject("""
-                    INSERT INTO dimension_tech.depositos
-                        (id, sucursal_id, codigo, nombre, tipo, permite_venta, activo)
-                    VALUES (?, ?, 'CUARENTENA', 'Cuarentena', 'CUARENTENA', false, true)
-                    ON CONFLICT (sucursal_id) WHERE upper(tipo) = 'CUARENTENA'
-                    DO UPDATE SET activo = true
-                    RETURNING id
-                    """, UUID.class, UUID.randomUUID(), branchId);
-        }
+        UUID warehouseId = line.warehouseId();
+        UUID locationId = good
+                ? findActiveReturnLocation(line.productId(), warehouseId, "ALMACENAMIENTO")
+                : ensureReturnLocation(actor.userId(), line.productId(), warehouseId, "CUARENTENA");
+
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_devoluciones
                     (id, tipo_devolucion, venta_detalle_id, producto_id, cantidad, motivo,
-                     estado, resolucion, deposito_cuarentena_id, creado_por, creado_en, resuelto_en)
-                VALUES (?, 'cliente', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     estado, resolucion, deposito_cuarentena_id, ubicacion_cuarentena_id,
+                     creado_por, creado_en, resuelto_en)
+                VALUES (?, 'cliente', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, inventoryReturnId, line.detailId(), line.productId(), line.quantity(), reason,
                 good ? "resuelta" : "cuarentena", good ? "reintegro" : null,
-                quarantineWarehouseId, actor.userId(), Timestamp.from(now), good ? Timestamp.from(now) : null);
-        UUID stockWarehouseId = good ? line.warehouseId() : quarantineWarehouseId;
+                good ? null : warehouseId, good ? null : locationId,
+                actor.userId(), Timestamp.from(now), good ? Timestamp.from(now) : null);
+
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_existencias
                     (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
                      cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
                 VALUES (?, ?, ?, 0, 0, 0, 0, ?, 0)
                 ON CONFLICT (producto_id, deposito_id) DO NOTHING
-                """, UUID.randomUUID(), line.productId(), stockWarehouseId, Timestamp.from(now));
+                """, UUID.randomUUID(), line.productId(), warehouseId, Timestamp.from(now));
         int updated = good
                 ? jdbc.update("""
                     UPDATE dimension_tech.inventario_existencias
@@ -422,31 +415,106 @@ public class SalesReturnsService {
                            cantidad_disponible = cantidad_disponible + ?,
                            actualizado_en = ?, version = version + 1
                      WHERE producto_id = ? AND deposito_id = ?
-                    """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), stockWarehouseId)
+                    """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), warehouseId)
                 : jdbc.update("""
                     UPDATE dimension_tech.inventario_existencias
                        SET cantidad_fisica = cantidad_fisica + ?,
                            cantidad_bloqueada = cantidad_bloqueada + ?,
                            actualizado_en = ?, version = version + 1
                      WHERE producto_id = ? AND deposito_id = ?
-                    """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), stockWarehouseId);
+                    """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), warehouseId);
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "No se pudo actualizar el stock de la devolución");
+
+        if (locationId != null) {
+            applyReturnLocationDelta(locationId, line.quantity(), BigDecimal.ZERO,
+                    good ? BigDecimal.ZERO : line.quantity(),
+                    good ? line.quantity() : BigDecimal.ZERO);
+        }
+
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, inventario_devolucion_id,
                      referencia, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, ?, ?, 'entrada', ?, ?, ?, ?, ?, ?, ?)
-                """, movementId, line.productId(), stockWarehouseId,
-                "devolucion_cliente", line.quantity(),
+                VALUES (?, ?, ?, ?, 'devolucion_cliente', ?, 'entrada', ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, line.productId(), warehouseId, locationId, line.quantity(),
                 line.cost(), line.currency(), inventoryReturnId, returnId.toString(),
                 actor.userId(), Timestamp.from(now), "return-stock-" + returnDetailId);
         jdbc.update("UPDATE dimension_tech.inventario_devoluciones SET movimiento_stock_id = ? WHERE id = ?",
                 movementId, inventoryReturnId);
         jdbc.update("UPDATE dimension_tech.ventas_devoluciones_detalles SET movimiento_stock_id = ? WHERE id = ?",
                 movementId, returnDetailId);
+    }
+
+    private UUID findActiveReturnLocation(UUID productId, UUID warehouseId, String zone) {
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_ubicaciones
+                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA' AND zona = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId, zone)
+                .stream().findFirst().orElse(null);
+    }
+
+    private UUID ensureReturnLocation(UUID actorId, UUID productId, UUID warehouseId, String zone) {
+        UUID existing = findActiveReturnLocation(productId, warehouseId, zone);
+        if (existing != null) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                        (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                         cantidad_disponible, actualizado_en)
+                    VALUES (?, 0, 0, 0, 0, now())
+                    ON CONFLICT (ubicacion_id) DO NOTHING
+                    """, existing);
+            return existing;
+        }
+        UUID id = UUID.randomUUID();
+        String code = ("Q-" + id.toString().replace("-", "")).substring(0, 22);
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones
+                    (id, deposito_id, codigo, nombre, producto_id, qr_token, estado,
+                     creada_por, creada_en, actualizada_en, zona)
+                VALUES (?, ?, ?, ?, ?, ?, 'ACTIVA', ?, now(), now(), ?)
+                """, id, warehouseId, code, "Cuarentena · " + productId.toString().substring(0, 8),
+                productId, UUID.randomUUID(), actorId, zone);
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                    (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                     cantidad_disponible, actualizado_en)
+                VALUES (?, 0, 0, 0, 0, now())
+                """, id);
+        return id;
+    }
+
+    private void applyReturnLocationDelta(UUID locationId, BigDecimal physicalDelta,
+                                          BigDecimal reservedDelta, BigDecimal blockedDelta,
+                                          BigDecimal availableDelta) {
+        List<java.math.BigDecimal[]> balances = jdbc.query("""
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada, cantidad_disponible
+                  FROM dimension_tech.inventario_ubicacion_existencias
+                 WHERE ubicacion_id = ? FOR UPDATE
+                """, (rs, row) -> new java.math.BigDecimal[] {
+                rs.getBigDecimal(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4)
+        }, locationId);
+        if (balances.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "La ubicación no tiene saldo inicial para registrar la devolución");
+        java.math.BigDecimal[] current = balances.get(0);
+        BigDecimal physical = current[0].add(physicalDelta);
+        BigDecimal reserved = current[1].add(reservedDelta);
+        BigDecimal blocked = current[2].add(blockedDelta);
+        BigDecimal available = current[3].add(availableDelta);
+        if (physical.signum() < 0 || reserved.signum() < 0 || blocked.signum() < 0
+                || available.signum() < 0 || reserved.add(blocked).compareTo(physical) > 0
+                || physical.subtract(reserved).subtract(blocked).compareTo(available) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La devolución dejaría un saldo inconsistente en la ubicación");
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.inventario_ubicacion_existencias
+                   SET cantidad_fisica = ?, cantidad_reservada = ?, cantidad_bloqueada = ?,
+                       cantidad_disponible = ?, actualizado_en = now(), version = version + 1
+                 WHERE ubicacion_id = ?
+                """, physical, reserved, blocked, available, locationId);
     }
 
     private ReturnLine loadReturnLine(UUID saleId, RefundLineInput input) {
