@@ -383,6 +383,7 @@ public class SalesReturnsService {
 
     private void registerInventoryReturn(SessionUser actor, UUID returnId, UUID returnDetailId,
                                          ReturnLine line, String reason, Instant now) {
+        lockInventoryPosition(line.productId(), line.warehouseId());
         UUID inventoryReturnId = UUID.randomUUID();
         boolean good = "BUENO".equals(line.condition());
         UUID warehouseId = line.warehouseId();
@@ -446,6 +447,12 @@ public class SalesReturnsService {
                 movementId, inventoryReturnId);
         jdbc.update("UPDATE dimension_tech.ventas_devoluciones_detalles SET movimiento_stock_id = ? WHERE id = ?",
                 movementId, returnDetailId);
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; },
+                "inventory-position:" + warehouseId + ":" + productId);
     }
 
     private UUID findActiveReturnLocation(UUID productId, UUID warehouseId, String zone) {
