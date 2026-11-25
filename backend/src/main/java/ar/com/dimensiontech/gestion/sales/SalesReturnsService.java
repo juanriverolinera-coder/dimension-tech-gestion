@@ -478,6 +478,11 @@ public class SalesReturnsService {
                 """, id, warehouseId, code, "Cuarentena · " + productId.toString().substring(0, 8),
                 productId, UUID.randomUUID(), actorId, zone);
         jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones_historial
+                    (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
+                VALUES (?, NULL, ?, ?, 'Creación automática de ubicación interna por devolución de cliente', now())
+                """, id, productId, actorId);
+        jdbc.update("""
                 INSERT INTO dimension_tech.inventario_ubicacion_existencias
                     (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
                      cantidad_disponible, actualizado_en)
