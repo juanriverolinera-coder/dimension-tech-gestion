@@ -1211,7 +1211,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                         stock = api.stock(origin.productId, warehouseId)
                         supplierQuarantineReason = ""
                         supplierQuarantineQuantity = "1"
-                        message = "Stock retirado del depósito vendible y bloqueado en cuarentena."
+                        message = "Unidad trasladada a la zona de cuarentena del mismo depósito; el físico total se conserva y queda bloqueado."
                     } catch (e: Exception) { error = e.message ?: "No se pudo enviar el stock a cuarentena." }
                     finally { busy = false }
                 }
