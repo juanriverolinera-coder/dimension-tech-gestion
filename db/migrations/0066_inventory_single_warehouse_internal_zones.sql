@@ -128,6 +128,10 @@ BEGIN
                  'Cuarentena · ' || q.producto_id::text,
                  q.producto_id, gen_random_uuid(), 'ACTIVA',
                  actor_id, now(), now(), 'CUARENTENA');
+            INSERT INTO dimension_tech.inventario_ubicaciones_historial
+                (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
+            VALUES (location_id, NULL, q.producto_id, actor_id,
+                    'Consolidación de cuarentena al depósito único de sucursal', now());
         END IF;
 
         INSERT INTO dimension_tech.inventario_ubicacion_existencias
