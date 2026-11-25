@@ -133,13 +133,21 @@ BEGIN
       INTO v_reservation
       FROM dimension_tech.inventario_reservas
      WHERE id = NEW.reserva_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La reserva de origen de la custodia no existe'
+            USING ERRCODE = '23503';
+    END IF;
 
     SELECT producto_id, deposito_id, zona, estado
       INTO v_location
       FROM dimension_tech.inventario_ubicaciones
      WHERE id = NEW.ubicacion_origen_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La ubicación de origen de la custodia no existe'
+            USING ERRCODE = '23503';
+    END IF;
 
-    IF NOT FOUND OR v_reservation.producto_id <> NEW.producto_id
+    IF v_reservation.producto_id <> NEW.producto_id
        OR v_reservation.deposito_id <> NEW.deposito_id
        OR v_reservation.orden_id <> NEW.orden_id
        OR v_reservation.ubicacion_id <> NEW.ubicacion_origen_id
