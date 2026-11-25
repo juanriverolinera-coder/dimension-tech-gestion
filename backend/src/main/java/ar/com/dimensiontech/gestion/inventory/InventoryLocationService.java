@@ -52,6 +52,16 @@ public class InventoryLocationService {
                     "Ya existe esa ubicación o el repuesto ya tiene una ubicación activa en este depósito");
         }
         jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                    (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                     cantidad_disponible, actualizado_en)
+                SELECT ?, s.cantidad_fisica, s.cantidad_reservada, s.cantidad_bloqueada,
+                       s.cantidad_disponible, now()
+                  FROM dimension_tech.inventario_existencias s
+                 WHERE s.producto_id = ? AND s.deposito_id = ?
+                ON CONFLICT (ubicacion_id) DO NOTHING
+                """, id, command.productId(), command.warehouseId());
+        jdbc.update("""
                 INSERT INTO dimension_tech.inventario_ubicaciones_historial
                     (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
                 VALUES (?, NULL, ?, ?, 'Asignación inicial de ubicación', now())
@@ -146,19 +156,19 @@ public class InventoryLocationService {
     private String locationSelect() {
         return """
                 SELECT l.id, l.qr_token, l.codigo AS location_code, l.nombre AS location_name,
-                       l.estado, l.producto_id, p.sku, p.nombre AS product_name,
+                       l.estado, l.zona AS zone, l.producto_id, p.sku, p.nombre AS product_name,
                        d.id AS warehouse_id, d.codigo AS warehouse_code, d.nombre AS warehouse_name,
                        b.id AS branch_id, b.codigo AS branch_code, b.nombre AS branch_name,
-                       COALESCE(s.cantidad_fisica, 0) AS physical,
-                       COALESCE(s.cantidad_reservada, 0) AS reserved,
-                       COALESCE(s.cantidad_bloqueada, 0) AS blocked,
-                       COALESCE(s.cantidad_disponible, 0) AS available
+                       COALESCE(le.cantidad_fisica, 0) AS physical,
+                       COALESCE(le.cantidad_reservada, 0) AS reserved,
+                       COALESCE(le.cantidad_bloqueada, 0) AS blocked,
+                       COALESCE(le.cantidad_disponible, 0) AS available
                   FROM dimension_tech.inventario_ubicaciones l
                   JOIN dimension_tech.depositos d ON d.id = l.deposito_id
                   JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
                   JOIN dimension_tech.productos p ON p.id = l.producto_id
-                  LEFT JOIN dimension_tech.inventario_existencias s
-                    ON s.producto_id = l.producto_id AND s.deposito_id = l.deposito_id
+                  LEFT JOIN dimension_tech.inventario_ubicacion_existencias le
+                    ON le.ubicacion_id = l.id
                 """;
     }
 
@@ -166,7 +176,7 @@ public class InventoryLocationService {
         UUID token = rs.getObject("qr_token", UUID.class);
         return new LocationView(rs.getObject("id", UUID.class), QR_PREFIX + token,
                 rs.getString("location_code"), rs.getString("location_name"), rs.getString("estado"),
-                rs.getObject("branch_id", UUID.class), rs.getString("branch_code"), rs.getString("branch_name"),
+                rs.getString("zone"), rs.getObject("branch_id", UUID.class), rs.getString("branch_code"), rs.getString("branch_name"),
                 rs.getObject("warehouse_id", UUID.class), rs.getString("warehouse_code"),
                 rs.getString("warehouse_name"), rs.getObject("producto_id", UUID.class),
                 rs.getString("sku"), rs.getString("product_name"), rs.getBigDecimal("physical"),
@@ -244,7 +254,7 @@ public class InventoryLocationService {
     public record CreateLocation(UUID warehouseId, UUID productId, String code, String name) {}
     public record AssignProduct(UUID productId, String reason) {}
     public record LocationView(UUID id, String qrPayload, String locationCode, String locationName,
-            String state, UUID branchId, String branchCode, String branchName, UUID warehouseId,
+            String state, String zone, UUID branchId, String branchCode, String branchName, UUID warehouseId,
             String warehouseCode, String warehouseName, UUID productId, String sku, String productName,
             java.math.BigDecimal physical, java.math.BigDecimal reserved, java.math.BigDecimal blocked,
             java.math.BigDecimal available) {}
