@@ -915,13 +915,37 @@ public class InventoryService {
                             ? "Creación automática de ubicación interna de cuarentena"
                             : "Creación automática de ubicación de almacenamiento");
         }
-        jdbc.update("""
-                INSERT INTO dimension_tech.inventario_ubicacion_existencias
-                    (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
-                     cantidad_disponible, actualizado_en)
-                VALUES (?, 0, 0, 0, 0, now())
-                ON CONFLICT (ubicacion_id) DO NOTHING
-                """, id);
+        if ("ALMACENAMIENTO".equals(zone)) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                        (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                         cantidad_disponible, actualizado_en)
+                    SELECT ?, GREATEST(COALESCE(s.cantidad_fisica, 0) - COALESCE(sum(le.cantidad_fisica), 0), 0),
+                           GREATEST(COALESCE(s.cantidad_reservada, 0) - COALESCE(sum(le.cantidad_reservada), 0), 0),
+                           GREATEST(COALESCE(s.cantidad_bloqueada, 0) - COALESCE(sum(le.cantidad_bloqueada), 0), 0),
+                           GREATEST(COALESCE(s.cantidad_disponible, 0) - COALESCE(sum(le.cantidad_disponible), 0), 0),
+                           now()
+                      FROM (SELECT 1) seed
+                      LEFT JOIN dimension_tech.inventario_existencias s
+                        ON s.producto_id = ? AND s.deposito_id = ?
+                      LEFT JOIN dimension_tech.inventario_ubicaciones other
+                        ON other.producto_id = ? AND other.deposito_id = ?
+                       AND other.estado = 'ACTIVA' AND other.id <> ?
+                      LEFT JOIN dimension_tech.inventario_ubicacion_existencias le
+                        ON le.ubicacion_id = other.id
+                     GROUP BY s.cantidad_fisica, s.cantidad_reservada,
+                              s.cantidad_bloqueada, s.cantidad_disponible
+                    ON CONFLICT (ubicacion_id) DO NOTHING
+                    """, id, productId, warehouseId, productId, warehouseId, id);
+        } else {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                        (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                         cantidad_disponible, actualizado_en)
+                    VALUES (?, 0, 0, 0, 0, now())
+                    ON CONFLICT (ubicacion_id) DO NOTHING
+                    """, id);
+        }
         return id;
     }
 
