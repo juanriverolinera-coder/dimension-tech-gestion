@@ -93,7 +93,7 @@ BEGIN
           FROM dimension_tech.inventario_devoluciones
          WHERE producto_id = q.producto_id
            AND deposito_cuarentena_id = q.quarantine_depot_id
-           AND tipo_devolucion = 'proveedor';
+           AND tipo_devolucion IN ('cliente', 'proveedor');
 
         IF actor_id IS NULL THEN
             SELECT min(creada_por)
@@ -161,7 +161,7 @@ BEGIN
                ubicacion_cuarentena_id = location_id
          WHERE producto_id = q.producto_id
            AND deposito_cuarentena_id = q.quarantine_depot_id
-           AND tipo_devolucion = 'proveedor';
+           AND tipo_devolucion IN ('cliente', 'proveedor');
 
         UPDATE dimension_tech.inventario_existencias
            SET cantidad_fisica = 0, cantidad_reservada = 0, cantidad_bloqueada = 0,
