@@ -139,6 +139,10 @@ public class InventoryService {
 
         UUID reservationId = UUID.randomUUID();
         UUID locationId = findActiveLocationId(command.productId(), command.warehouseId());
+        if (locationId != null) {
+            updateLocationBalance(locationId, BigDecimal.ZERO, command.quantity(),
+                    BigDecimal.ZERO, command.quantity().negate());
+        }
         Instant now = Instant.now();
         try {
             jdbc.update("""
@@ -224,6 +228,10 @@ public class InventoryService {
         BigDecimal available = physical.subtract(reserved).subtract(stock.blocked());
         updateStock(reservation.productId(), reservation.warehouseId(), physical, reserved,
                 stock.blocked(), available, stock.version());
+        if (reservation.locationId() != null) {
+            updateLocationBalance(reservation.locationId(), toConsume.negate(), toConsume.negate(),
+                    BigDecimal.ZERO, BigDecimal.ZERO);
+        }
 
         Cost cost = loadProductCost(reservation.productId());
         UUID movementId = UUID.randomUUID();
@@ -278,6 +286,10 @@ public class InventoryService {
         BigDecimal available = stock.physical().subtract(reserved).subtract(stock.blocked());
         updateStock(reservation.productId(), reservation.warehouseId(), stock.physical(), reserved,
                 stock.blocked(), available, stock.version());
+        if (reservation.locationId() != null) {
+            updateLocationBalance(reservation.locationId(), BigDecimal.ZERO, remaining.negate(),
+                    BigDecimal.ZERO, remaining);
+        }
         jdbc.update("""
                 UPDATE dimension_tech.inventario_reservas
                    SET estado = 'liberada', liberada_en = now(), motivo_liberacion = ?
@@ -327,6 +339,11 @@ public class InventoryService {
         }
         updateStock(command.productId(), command.warehouseId(), physical, stock.reserved(),
                 stock.blocked(), available, stock.version());
+        UUID storageLocationId = findActiveLocationId(command.productId(), command.warehouseId(), "ALMACENAMIENTO");
+        if (storageLocationId != null) {
+            BigDecimal delta = "entrada".equals(command.direction()) ? command.quantity() : command.quantity().negate();
+            updateLocationBalance(storageLocationId, delta, BigDecimal.ZERO, BigDecimal.ZERO, delta);
+        }
         Cost cost = loadProductCost(command.productId());
         UUID movementId = UUID.randomUUID();
         Instant now = Instant.now();
@@ -558,6 +575,7 @@ public class InventoryService {
                 """, (rs, row) -> new SupplierDispatchItem(
                 rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
                 rs.getBigDecimal("cantidad"), rs.getObject("deposito_cuarentena_id", UUID.class),
+                rs.getObject("ubicacion_cuarentena_id", UUID.class),
                 rs.getString("estado"), rs.getBigDecimal("cantidad_documentada")), supplierReturnId);
         Instant now = Instant.now();
         for (SupplierDispatchItem item : items) {
@@ -837,11 +855,89 @@ public class InventoryService {
     }
 
     private UUID findActiveLocationId(UUID productId, UUID warehouseId) {
+        return findActiveLocationId(productId, warehouseId, "ALMACENAMIENTO");
+    }
+
+    private UUID findActiveLocationId(UUID productId, UUID warehouseId, String zone) {
         List<UUID> ids = jdbc.query("""
                 SELECT id FROM dimension_tech.inventario_ubicaciones
-                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA'
-                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId);
+                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA' AND zona = ?
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId, zone);
         return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    private UUID ensureInventoryLocation(UUID actorId, UUID productId, UUID warehouseId, String zone) {
+        UUID existing = findActiveLocationId(productId, warehouseId, zone);
+        if (existing != null) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                        (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                         cantidad_disponible, actualizado_en)
+                    VALUES (?, 0, 0, 0, 0, now())
+                    ON CONFLICT (ubicacion_id) DO NOTHING
+                    """, existing);
+            return existing;
+        }
+        UUID id = UUID.randomUUID();
+        String code = ("Q-" + id.toString().replace("-", "")).substring(0, 22);
+        try {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_ubicaciones
+                        (id, deposito_id, codigo, nombre, producto_id, qr_token, estado,
+                         creada_por, creada_en, actualizada_en, zona)
+                    VALUES (?, ?, ?, ?, ?, ?, 'ACTIVA', ?, now(), now(), ?)
+                    """, id, warehouseId, code, "Cuarentena · " + productId.toString().substring(0, 8),
+                    productId, UUID.randomUUID(), actorId, zone);
+        } catch (DuplicateKeyException ex) {
+            existing = findActiveLocationId(productId, warehouseId, zone);
+            if (existing == null) throw ex;
+            id = existing;
+        }
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                    (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                     cantidad_disponible, actualizado_en)
+                VALUES (?, 0, 0, 0, 0, now())
+                ON CONFLICT (ubicacion_id) DO NOTHING
+                """, id);
+        return id;
+    }
+
+    private void updateLocationBalance(UUID locationId, BigDecimal physicalDelta,
+                                       BigDecimal reservedDelta, BigDecimal blockedDelta,
+                                       BigDecimal availableDelta) {
+        List<Stock> rows = jdbc.query("""
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                       cantidad_disponible, version
+                  FROM dimension_tech.inventario_ubicacion_existencias
+                 WHERE ubicacion_id = ? FOR UPDATE
+                """, (rs, row) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
+                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
+                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")), locationId);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La ubicación no tiene saldo inicial; no se puede modificar sin conciliarla");
+        }
+        Stock current = rows.get(0);
+        BigDecimal physical = current.physical().add(physicalDelta);
+        BigDecimal reserved = current.reserved().add(reservedDelta);
+        BigDecimal blocked = current.blocked().add(blockedDelta);
+        BigDecimal available = current.available().add(availableDelta);
+        if (physical.signum() < 0 || reserved.signum() < 0 || blocked.signum() < 0
+                || available.signum() < 0 || reserved.add(blocked).compareTo(physical) > 0
+                || physical.subtract(reserved).subtract(blocked).compareTo(available) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La operación dejaría un saldo inconsistente en la ubicación");
+        }
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_ubicacion_existencias
+                   SET cantidad_fisica = ?, cantidad_reservada = ?, cantidad_bloqueada = ?,
+                       cantidad_disponible = ?, actualizado_en = now(), version = version + 1
+                 WHERE ubicacion_id = ? AND version = ?
+                """, physical, reserved, blocked, available, locationId, current.version());
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El saldo de la ubicación cambió; volvé a consultar");
     }
 
     private UUID requireWarehouse(UUID productId, UUID warehouseId) {
