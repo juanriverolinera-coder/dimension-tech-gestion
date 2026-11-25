@@ -120,6 +120,12 @@ class InventoryServiceFullSchemaIntegrationTest {
                       JOIN dimension_tech.inventario_ubicaciones l ON l.id = le.ubicacion_id
                      WHERE l.producto_id = ? AND l.deposito_id = ? AND l.zona = 'CUARENTENA'
                     """, BigDecimal.class, f.productId(), f.warehouseId()));
+            var listedCustodies = inventory.custodiesForOrder(actor, f.orderId());
+            assertEquals(1, listedCustodies.size());
+            assertEquals(custody.id(), listedCustodies.get(0).id());
+            assertEquals(new BigDecimal("1.0000"), listedCustodies.get(0).consumedQuantity());
+            assertEquals(new BigDecimal("0.5000"), listedCustodies.get(0).returnedQuantity());
+            assertEquals(new BigDecimal("0.5000"), listedCustodies.get(0).quarantineQuantity());
 
             assertThrows(ResponseStatusException.class, () -> inventory.consumeReservation(
                     actor, reservation.id(), new BigDecimal("1.0000"), "direct-consume-is-closed-" + f.tag()));
