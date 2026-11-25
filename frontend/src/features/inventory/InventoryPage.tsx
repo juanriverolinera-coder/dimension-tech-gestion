@@ -43,7 +43,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
 
   async function run(action: () => Promise<unknown>, success: string) {
     setError(""); setMessage("");
-    try { await action(); setMessage(success); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); await client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }); }
+    try { await action(); setMessage(success); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); await client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }); await client.invalidateQueries({ queryKey: ["inventory-locations", activeBranch] }); }
     catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo completar la operación."); }
   }
 
