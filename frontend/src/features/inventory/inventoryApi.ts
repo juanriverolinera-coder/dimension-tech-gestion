@@ -11,6 +11,7 @@ export type InventoryCustody = { id: string; reservationId: string; orderId: str
 export type Movement = { id: string; productId: string; warehouseId: string; orderId: string | null; interventionId: string | null; quantity: number; direction: string; idempotencyKey: string };
 export type QuarantineItem = { id: string; returnType: string; productId: string; sku: string; productName: string; quantity: number; reason: string; state: string; createdAt: string; quarantineWarehouseId: string; evaluationNotes: string | null };
 export type SupplierReceiptOrigin = { receiptDetailId: string; productId: string; sku: string; productName: string; supplierId: string; supplierCode: string; branchId: string; receiptNumber: string; acceptedQuantity: number; committedQuantity: number; remainingQuantity: number };
+export type InventoryLocation = { id: string; qrPayload: string; locationCode: string; locationName: string; state: string; zone: string; branchId: string; branchCode: string; branchName: string; warehouseId: string; warehouseCode: string; warehouseName: string; productId: string; sku: string; productName: string; physical: number; reserved: number; blocked: number; available: number };
 export const listQuarantine = (branchId: string) => apiRequest<QuarantineItem[]>(`/inventory/quarantine?branchId=${encodeURIComponent(branchId)}`);
 export const supplierReceiptOrigins = (branchId: string) =>
   apiRequest<SupplierReceiptOrigin[]>(`/inventory/supplier-receipt-origins?branchId=${encodeURIComponent(branchId)}`);
@@ -24,6 +25,11 @@ export const releaseQuarantine = (returnId: string, destinationWarehouseId: stri
   apiRequest<{ returnId: string; productId: string; quarantineWarehouseId: string; destinationWarehouseId: string; quantity: number; resolution: string; resolvedAt: string }>(`/inventory/quarantine/${returnId}/release`, { method: "POST", body: JSON.stringify({ destinationWarehouseId, reason }) });
 export const inventoryBranches = () => apiRequest<InventoryBranch[]>("/inventory/branches");
 export const inventoryCatalog = (branchId: string) => apiRequest<InventoryCatalog>(`/inventory/catalog?branchId=${encodeURIComponent(branchId)}`);
+export const inventoryLocations = (branchId: string) => apiRequest<InventoryLocation[]>(`/inventory/locations?branchId=${encodeURIComponent(branchId)}`);
+export const createInventoryLocation = (warehouseId: string, productId: string, code: string, name: string) =>
+  apiRequest<InventoryLocation>("/inventory/locations", { method: "POST", body: JSON.stringify({ warehouseId, productId, code, name }) });
+export const resolveInventoryLocationQr = (qrPayload: string) =>
+  apiRequest<InventoryLocation>("/inventory/locations/resolve-qr", { method: "POST", body: JSON.stringify({ qrPayload }) });
 export const getStock = (productId: string, warehouseId: string) => apiRequest<Stock>(`/inventory/stock?productId=${productId}&warehouseId=${warehouseId}`);
 export const ordersForInventory = (branchId: string) => apiRequest<Order[]>(`/orders?branchId=${branchId}&limit=100`);
 export const adjustStock = (productId: string, warehouseId: string, quantity: number, direction: string, reason: string) =>
