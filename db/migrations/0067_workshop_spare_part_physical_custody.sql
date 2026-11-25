@@ -206,6 +206,9 @@ FOR EACH ROW
 EXECUTE FUNCTION dimension_tech.fn_validar_zona_movimiento_custodia();
 
 ALTER TABLE dimension_tech.inventario_devoluciones
+    ADD COLUMN nota_vinculacion_proveedor TEXT;
+
+ALTER TABLE dimension_tech.inventario_devoluciones
     DROP CONSTRAINT ck_inventario_devoluciones_tipo_origen;
 
 ALTER TABLE dimension_tech.inventario_devoluciones
