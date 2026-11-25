@@ -84,6 +84,20 @@ DECLARE
     actor_id UUID;
     existing_stock RECORD;
 BEGIN
+    IF EXISTS (
+        SELECT 1
+          FROM dimension_tech.inventario_devoluciones r
+          JOIN dimension_tech.depositos qd ON qd.id = r.deposito_cuarentena_id
+          LEFT JOIN dimension_tech.inventario_existencias s
+            ON s.producto_id = r.producto_id AND s.deposito_id = r.deposito_cuarentena_id
+         WHERE upper(qd.tipo) = 'CUARENTENA'
+           AND r.estado IN ('cuarentena', 'evaluacion')
+         GROUP BY r.deposito_cuarentena_id, r.producto_id, s.cantidad_fisica
+        HAVING sum(r.cantidad) > COALESCE(s.cantidad_fisica, 0)
+    ) THEN
+        RAISE EXCEPTION 'Hay devoluciones activas en cuarentena que superan el saldo físico legacy; se requiere conciliación antes de migrar';
+    END IF;
+
     FOR q IN
         SELECT d.id AS quarantine_depot_id, d.sucursal_id, s.producto_id,
                s.cantidad_fisica, s.cantidad_reservada, s.cantidad_bloqueada
