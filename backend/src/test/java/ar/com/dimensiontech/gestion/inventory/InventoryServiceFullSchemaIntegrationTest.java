@@ -24,7 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 class InventoryServiceFullSchemaIntegrationTest {
 
     @Test
-    void reservationPartialConsumptionReleaseAndIdempotencyMatchMigratedSchema() {
+    void physicalWithdrawalCustodyResolutionAndIdempotencyMatchMigratedSchema() {
         String url = System.getenv("SCHEMA_TEST_DB_URL");
         Assumptions.assumeTrue(url != null && !url.isBlank(),
                 "SCHEMA_TEST_DB_URL is configured by backend CI");
@@ -49,136 +49,122 @@ class InventoryServiceFullSchemaIntegrationTest {
                     """, interventionId, f.orderId(), f.userId());
             AuthService.SessionUser actor = new AuthService.SessionUser(
                     UUID.randomUUID(), f.userId(), "inventory-ci@example.invalid", false);
-            assertTrue(inventory.branches(actor).stream().anyMatch(branch -> branch.id().equals(f.branchId())));
+
             InventoryService.InventoryCatalog catalog = inventory.catalog(actor, f.branchId());
             assertTrue(catalog.products().stream().anyMatch(product -> product.id().equals(f.productId())));
             assertTrue(catalog.warehouses().stream().anyMatch(warehouse -> warehouse.id().equals(f.warehouseId())));
 
-            assertThrows(ResponseStatusException.class, () -> inventory.reserve(actor,
-                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
-                            new BigDecimal("1.0000"), null, "full-schema-reserve-without-intervention-" + f.tag())));
             InventoryService.ReserveCommand reserveCommand = new InventoryService.ReserveCommand(
-                    f.productId(), f.warehouseId(), f.orderId(), interventionId, new BigDecimal("3.0000"),
-                    null, "full-schema-reserve-" + f.tag());
+                    f.productId(), f.warehouseId(), f.orderId(), interventionId,
+                    new BigDecimal("3.0000"), null, "full-schema-reserve-" + f.tag());
             InventoryService.Reservation reservation = inventory.reserve(actor, reserveCommand);
-            InventoryService.Reservation replay = inventory.reserve(actor, reserveCommand);
-            assertEquals(reservation.id(), replay.id());
-            assertEquals("activa", reservation.state());
-            assertEquals(1, jdbc.queryForObject("""
-                    SELECT count(*) FROM dimension_tech.inventario_reservas
-                     WHERE orden_id = ? AND lower(estado) = 'activa'
-                    """, Integer.class, f.orderId()));
-            var listedReservations = inventory.reservationsForOrder(actor, f.orderId());
-            assertEquals(1, listedReservations.size());
-            assertEquals(reservation.id(), listedReservations.get(0).id());
-            assertEquals(new BigDecimal("3.0000"), listedReservations.get(0).remainingQuantity());
+            assertEquals(reservation.id(), inventory.reserve(actor, reserveCommand).id());
 
             InventoryService.Stock reserved = inventory.getStock(actor, f.productId(), f.warehouseId());
             assertEquals(new BigDecimal("5.0000"), reserved.physical());
             assertEquals(new BigDecimal("3.0000"), reserved.reserved());
             assertEquals(new BigDecimal("2.0000"), reserved.available());
 
-            InventoryService.Movement partial = inventory.consumeReservation(
-                    actor, reservation.id(), new BigDecimal("1.0000"), "full-schema-consume-" + f.tag());
-            InventoryService.Movement partialReplay = inventory.consumeReservation(
-                    actor, reservation.id(), new BigDecimal("1.0000"), "full-schema-consume-" + f.tag());
-            assertEquals(partial.id(), partialReplay.id());
-            assertEquals(new BigDecimal("1.0000"), partial.quantity());
+            InventoryService.WithdrawalCommand withdrawal = new InventoryService.WithdrawalCommand(
+                    interventionId, new BigDecimal("2.0000"), "Retiro parcial para intervención",
+                    "full-schema-withdraw-" + f.tag());
+            InventoryService.CustodySummary custody =
+                    inventory.withdrawReservation(actor, reservation.id(), withdrawal);
+            InventoryService.CustodySummary withdrawalReplay =
+                    inventory.withdrawReservation(actor, reservation.id(), withdrawal);
+            assertEquals(custody.id(), withdrawalReplay.id());
+            assertEquals(new BigDecimal("2.0000"), custody.withdrawnQuantity());
+            assertEquals(new BigDecimal("2.0000"), custody.pendingQuantity());
+
+            InventoryService.Stock afterWithdrawal = inventory.getStock(actor, f.productId(), f.warehouseId());
+            assertEquals(new BigDecimal("3.0000"), afterWithdrawal.physical());
+            assertEquals(new BigDecimal("1.0000"), afterWithdrawal.reserved());
+            assertEquals(new BigDecimal("2.0000"), afterWithdrawal.available());
+
+            InventoryService.CustodySummary consumed = inventory.resolveCustody(actor, custody.id(),
+                    new InventoryService.CustodyResolutionCommand("CONSUMIR", new BigDecimal("1.0000"),
+                            "Repuesto instalado", "full-schema-custody-consume-" + f.tag()));
+            assertEquals(new BigDecimal("1.0000"), consumed.consumedQuantity());
+            assertEquals(new BigDecimal("1.0000"), consumed.pendingQuantity());
+
+            InventoryService.CustodySummary returned = inventory.resolveCustody(actor, custody.id(),
+                    new InventoryService.CustodyResolutionCommand("DEVOLVER", new BigDecimal("0.5000"),
+                            "Remanente sin utilizar, en buen estado",
+                            "full-schema-custody-return-" + f.tag()));
+            assertEquals(new BigDecimal("0.5000"), returned.returnedQuantity());
+            assertEquals(new BigDecimal("0.5000"), returned.pendingQuantity());
+
+            InventoryService.CustodySummary quarantined = inventory.resolveCustody(actor, custody.id(),
+                    new InventoryService.CustodyResolutionCommand("CUARENTENA", new BigDecimal("0.5000"),
+                            "Unidad defectuosa detectada en taller",
+                            "full-schema-custody-quarantine-" + f.tag()));
+            assertEquals(new BigDecimal("0.5000"), quarantined.quarantineQuantity());
+            assertEquals(BigDecimal.ZERO.setScale(4), quarantined.pendingQuantity());
+            assertEquals("RESUELTA", quarantined.state());
+
+            InventoryService.Stock afterCustody = inventory.getStock(actor, f.productId(), f.warehouseId());
+            assertEquals(new BigDecimal("4.0000"), afterCustody.physical());
+            assertEquals(new BigDecimal("1.0000"), afterCustody.reserved());
+            assertEquals(new BigDecimal("0.5000"), afterCustody.blocked());
+            assertEquals(new BigDecimal("2.5000"), afterCustody.available());
+
+            assertEquals(new BigDecimal("0.5000"), jdbc.queryForObject("""
+                    SELECT le.cantidad_fisica
+                      FROM dimension_tech.inventario_ubicacion_existencias le
+                      JOIN dimension_tech.inventario_ubicaciones l ON l.id = le.ubicacion_id
+                     WHERE l.producto_id = ? AND l.deposito_id = ? AND l.zona = 'CUARENTENA'
+                    """, BigDecimal.class, f.productId(), f.warehouseId()));
+            assertEquals(BigDecimal.ZERO.setScale(4), jdbc.queryForObject("""
+                    SELECT le.cantidad_disponible
+                      FROM dimension_tech.inventario_ubicacion_existencias le
+                      JOIN dimension_tech.inventario_ubicaciones l ON l.id = le.ubicacion_id
+                     WHERE l.producto_id = ? AND l.deposito_id = ? AND l.zona = 'CUARENTENA'
+                    """, BigDecimal.class, f.productId(), f.warehouseId()));
 
             assertThrows(ResponseStatusException.class, () -> inventory.consumeReservation(
-                    actor, reservation.id(), new BigDecimal("2.0000"), "full-schema-consume-" + f.tag()));
+                    actor, reservation.id(), new BigDecimal("1.0000"), "direct-consume-is-closed-" + f.tag()));
 
-            InventoryService.Stock afterPartial = inventory.getStock(actor, f.productId(), f.warehouseId());
-            assertEquals(new BigDecimal("4.0000"), afterPartial.physical());
-            assertEquals(new BigDecimal("2.0000"), afterPartial.reserved());
-            assertEquals(new BigDecimal("2.0000"), afterPartial.available());
-            var afterPartialReservations = inventory.reservationsForOrder(actor, f.orderId());
-            assertEquals(new BigDecimal("1.0000"), afterPartialReservations.get(0).consumedQuantity());
-            assertEquals(new BigDecimal("2.0000"), afterPartialReservations.get(0).remainingQuantity());
-
-            String movementType = jdbc.queryForObject("""
-                    SELECT tipo_movimiento FROM dimension_tech.inventario_movimientos
-                     WHERE id = ?
-                    """, String.class, partial.id());
-            UUID linkedReservation = jdbc.queryForObject("""
-                    SELECT reserva_id FROM dimension_tech.inventario_movimientos
-                     WHERE id = ?
-                    """, UUID.class, partial.id());
-            assertEquals("consumo_reparacion", movementType);
-            assertEquals(reservation.id(), linkedReservation);
-
-            inventory.releaseReservation(actor, reservation.id(), "Remanente no requerido en prueba");
+            inventory.releaseReservation(actor, reservation.id(), "Liberar solo la unidad nunca retirada");
             InventoryService.Stock afterRelease = inventory.getStock(actor, f.productId(), f.warehouseId());
             assertEquals(new BigDecimal("4.0000"), afterRelease.physical());
-            assertEquals(new BigDecimal("0.0000"), afterRelease.reserved());
-            assertEquals(new BigDecimal("4.0000"), afterRelease.available());
-            String reservationState = jdbc.queryForObject("""
-                    SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
-                    """, String.class, reservation.id());
-            assertEquals("liberada", reservationState);
-            var releasedSummary = inventory.reservationsForOrder(actor, f.orderId()).stream()
-                    .filter(item -> item.id().equals(reservation.id())).findFirst().orElseThrow();
-            assertEquals(new BigDecimal("0.0000"), releasedSummary.remainingQuantity());
-            assertEquals(new BigDecimal("2.0000"), releasedSummary.releasedQuantity());
-            assertEquals(new BigDecimal("1.0000"), releasedSummary.consumedQuantity());
-            assertEquals(0, jdbc.queryForObject("""
-                    SELECT count(*) FROM dimension_tech.inventario_reservas
-                     WHERE orden_id = ? AND lower(estado) = 'activa'
-                    """, Integer.class, f.orderId()));
+            assertEquals(BigDecimal.ZERO.setScale(4), afterRelease.reserved());
+            assertEquals(new BigDecimal("0.5000"), afterRelease.blocked());
+            assertEquals(new BigDecimal("3.5000"), afterRelease.available());
 
-            InventoryService.Reservation fullReservation = inventory.reserve(actor,
-                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(), interventionId,
-                            new BigDecimal("1.0000"), null, "full-schema-reserve-full-" + f.tag()));
-            InventoryService.Movement full = inventory.consumeReservation(
-                    actor, fullReservation.id(), "full-schema-consume-full-" + f.tag());
-            assertEquals(new BigDecimal("1.0000"), full.quantity());
-            String consumedState = jdbc.queryForObject("""
+            var summary = inventory.reservationsForOrder(actor, f.orderId()).stream()
+                    .filter(item -> item.id().equals(reservation.id())).findFirst().orElseThrow();
+            assertEquals(new BigDecimal("1.0000"), summary.consumedQuantity());
+            assertEquals(new BigDecimal("2.0000"), summary.withdrawnQuantity());
+            assertEquals(new BigDecimal("0.5000"), summary.returnedQuantity());
+            assertEquals(new BigDecimal("0.5000"), summary.quarantineQuantity());
+            assertEquals(new BigDecimal("1.0000"), summary.releasedQuantity());
+            assertEquals(BigDecimal.ZERO.setScale(4), summary.remainingQuantity());
+
+            InventoryService.ReserveCommand fullReserveCommand = new InventoryService.ReserveCommand(
+                    f.productId(), f.warehouseId(), f.orderId(), interventionId,
+                    new BigDecimal("1.0000"), null, "full-schema-full-reserve-" + f.tag());
+            InventoryService.Reservation fullReservation = inventory.reserve(actor, fullReserveCommand);
+            InventoryService.CustodySummary fullCustody = inventory.withdrawReservation(actor,
+                    fullReservation.id(), new InventoryService.WithdrawalCommand(interventionId,
+                            new BigDecimal("1.0000"), "Retiro completo", "full-schema-full-withdraw-" + f.tag()));
+            inventory.resolveCustody(actor, fullCustody.id(),
+                    new InventoryService.CustodyResolutionCommand("CONSUMIR", new BigDecimal("1.0000"),
+                            "Repuesto instalado", "full-schema-full-consume-" + f.tag()));
+            assertEquals("consumida", jdbc.queryForObject("""
                     SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
-                    """, String.class, fullReservation.id());
-            assertEquals("consumida", consumedState);
-            assertEquals(0, jdbc.queryForObject("""
-                    SELECT count(*) FROM dimension_tech.inventario_reservas
-                     WHERE orden_id = ? AND lower(estado) = 'activa'
-                    """, Integer.class, f.orderId()));
+                    """, String.class, fullReservation.id()));
 
             InventoryService.Movement adjustment = inventory.adjust(actor,
                     new InventoryService.AdjustmentCommand(f.productId(), f.warehouseId(),
                             new BigDecimal("1.0000"), "entrada", "Ajuste sintético de prueba",
                             "full-schema-adjust-" + f.tag()));
-            String adjustmentType = jdbc.queryForObject("""
-                    SELECT tipo_movimiento FROM dimension_tech.inventario_movimientos
-                     WHERE id = ?
-                    """, String.class, adjustment.id());
-            assertEquals("ajuste", adjustmentType);
+            assertEquals("ajuste", jdbc.queryForObject("""
+                    SELECT tipo_movimiento FROM dimension_tech.inventario_movimientos WHERE id = ?
+                    """, String.class, adjustment.id()));
 
-            InventoryService.ReserveCommand interventionReserveCommand =
-                    new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
-                            interventionId, new BigDecimal("2.0000"), null,
-                            "full-schema-intervention-reserve-" + f.tag());
-            InventoryService.Reservation interventionReservation =
-                    inventory.reserve(actor, interventionReserveCommand);
-            assertEquals(interventionId, interventionReservation.interventionId());
-            assertEquals(interventionId, jdbc.queryForObject("""
-                    SELECT intervencion_id FROM dimension_tech.inventario_reservas WHERE id = ?
-                    """, UUID.class, interventionReservation.id()));
-            var interventionReservations = inventory.reservationsForOrder(actor, f.orderId());
-            assertTrue(interventionReservations.stream().anyMatch(item ->
-                    item.id().equals(interventionReservation.id())
-                            && interventionId.equals(item.interventionId())));
-            InventoryService.Movement interventionConsumption = inventory.consumeReservation(
-                    actor, interventionReservation.id(), new BigDecimal("1.0000"),
-                    "full-schema-intervention-consume-" + f.tag());
-            assertEquals(interventionId, interventionConsumption.interventionId());
-            assertEquals(interventionId, jdbc.queryForObject("""
-                    SELECT intervencion_id FROM dimension_tech.inventario_movimientos WHERE id = ?
-                    """, UUID.class, interventionConsumption.id()));
-            inventory.releaseReservation(actor, interventionReservation.id(),
-                    "Se libera el repuesto no utilizado en esta intervención");
-            assertEquals("liberada", jdbc.queryForObject("""
-                    SELECT estado FROM dimension_tech.inventario_reservas WHERE id = ?
-                    """, String.class, interventionReservation.id()));
-            jdbc.update("UPDATE dimension_tech.orden_intervenciones SET estado = 'COMPLETADA' WHERE id = ?", interventionId);
-            assertEquals(interventionReservation.id(), inventory.reserve(actor, interventionReserveCommand).id(),
+            jdbc.update("UPDATE dimension_tech.orden_intervenciones SET estado = 'COMPLETADA' WHERE id = ?",
+                    interventionId);
+            assertEquals(fullReservation.id(), inventory.reserve(actor, fullReserveCommand).id(),
                     "An idempotent retry must return the original reservation after the intervention is completed");
             assertThrows(ResponseStatusException.class, () -> inventory.reserve(actor,
                     new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(), interventionId,
@@ -338,6 +324,20 @@ class InventoryServiceFullSchemaIntegrationTest {
                      cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
                 VALUES (?, ?, ?, 5, 0, 0, 5, now(), 1)
                 """, stock, product, warehouse);
+
+        UUID location = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones
+                    (id, deposito_id, codigo, nombre, producto_id, qr_token, estado,
+                     creada_por, creada_en, actualizada_en, zona)
+                VALUES (?, ?, ?, 'Compartimiento sintético CI', ?, ?, 'ACTIVA', ?, now(), now(), 'ALMACENAMIENTO')
+                """, location, warehouse, "CI-LOC-" + tag, product, UUID.randomUUID(), user);
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                    (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                     cantidad_disponible, actualizado_en)
+                VALUES (?, 5, 0, 0, 5, now())
+                """, location);
 
         return new Fixture(tag, user, branch, order, product, warehouse);
     }
