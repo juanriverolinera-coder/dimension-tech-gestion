@@ -735,6 +735,21 @@ public class InventoryService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Unidad en cuarentena no encontrada"));
         auth.requirePermission(actor, "inventario.ver", item.branchId());
+        if ("proveedor".equalsIgnoreCase(item.returnType())
+                && "cuarentena".equalsIgnoreCase(item.state()) && item.locationId() != null) {
+            List<UUID> linkedReceiptIds = jdbc.query("""
+                    SELECT recepcion_compra_detalle_id
+                      FROM dimension_tech.inventario_devoluciones
+                     WHERE id = ? AND nota_vinculacion_proveedor = ?
+                    """, (rs, n) -> rs.getObject(1, UUID.class), returnId, command.reason().trim());
+            if (!linkedReceiptIds.isEmpty()
+                    && command.receiptDetailId().equals(linkedReceiptIds.get(0))) {
+                return quarantine(actor, item.branchId()).stream()
+                        .filter(row -> row.id().equals(returnId)).findFirst()
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                                "La unidad vinculada no aparece en la cuarentena de la sucursal"));
+            }
+        }
         if (!"taller".equalsIgnoreCase(item.returnType())
                 || !"cuarentena".equalsIgnoreCase(item.state()) || item.locationId() == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
