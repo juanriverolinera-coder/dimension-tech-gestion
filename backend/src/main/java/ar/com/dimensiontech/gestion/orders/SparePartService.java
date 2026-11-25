@@ -206,6 +206,9 @@ public class SparePartService {
                     "La intervención no pertenece a la orden seleccionada");
         }
 
+        UUID requirementId = UUID.randomUUID();
+        String reservationKey = "need-" + requirementId;
+        lockIdempotencyKey(reservationKey);
         lockInventoryPosition(command.productId(), command.warehouseId());
         BigDecimal available = jdbc.query("""
                 SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
@@ -214,7 +217,6 @@ public class SparePartService {
                 .stream().findFirst().orElse(BigDecimal.ZERO);
         BigDecimal reserveQuantity = available.min(command.quantity());
         BigDecimal shortage = command.quantity().subtract(reserveQuantity);
-        UUID requirementId = UUID.randomUUID();
         Instant now = Instant.now();
         String initialState = shortage.signum() == 0 ? "RESERVADO" : "COMPRA_PENDIENTE";
         try {
@@ -238,7 +240,7 @@ public class SparePartService {
             InventoryService.Reservation reservation = inventory.reserve(actor,
                     new InventoryService.ReserveCommand(command.productId(), command.warehouseId(),
                             orderId, command.interventionId(), reserveQuantity, null,
-                            "need-" + requirementId));
+                            reservationKey));
             jdbc.update("""
                     INSERT INTO dimension_tech.orden_repuestos_reservas
                         (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
@@ -286,6 +288,8 @@ public class SparePartService {
         if (current.shortageQuantity().signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El requerimiento ya está cubierto");
         }
+        String reservationKey = "need-refill-" + UUID.randomUUID();
+        lockIdempotencyKey(reservationKey);
         lockInventoryPosition(current.productId(), current.warehouseId());
         BigDecimal available = jdbc.query("""
                 SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
@@ -299,7 +303,7 @@ public class SparePartService {
         InventoryService.Reservation reservation = inventory.reserve(actor,
                 new InventoryService.ReserveCommand(current.productId(), current.warehouseId(),
                         current.orderId(), current.interventionId(), toReserve, null,
-                        "need-refill-" + UUID.randomUUID()));
+                        reservationKey));
         BigDecimal reservedTotal = current.reservedQuantity().add(toReserve);
         BigDecimal shortage = current.shortageQuantity().subtract(toReserve);
         String nextState = shortage.signum() == 0 ? "CUBIERTO" : "PARCIAL";
@@ -511,6 +515,11 @@ public class SparePartService {
                 """, (rs, n) -> new OrderScope(rs.getObject(1, UUID.class), rs.getString(2)), orderId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
         return rows.get(0);
+    }
+
+    private void lockIdempotencyKey(String key) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; }, key);
     }
 
     private void lockInventoryPosition(UUID productId, UUID warehouseId) {
