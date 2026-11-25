@@ -879,7 +879,10 @@ public class InventoryService {
             return existing;
         }
         UUID id = UUID.randomUUID();
-        String code = ("Q-" + id.toString().replace("-", "")).substring(0, 22);
+        String prefix = "CUARENTENA".equals(zone) ? "Q-" : "A-";
+        String code = (prefix + id.toString().replace("-", "")).substring(0, 22);
+        String locationName = ("CUARENTENA".equals(zone) ? "Cuarentena · " : "Almacenamiento · ")
+                + productId.toString().substring(0, 8);
         boolean created = false;
         try {
             jdbc.update("""
@@ -887,7 +890,7 @@ public class InventoryService {
                         (id, deposito_id, codigo, nombre, producto_id, qr_token, estado,
                          creada_por, creada_en, actualizada_en, zona)
                     VALUES (?, ?, ?, ?, ?, ?, 'ACTIVA', ?, now(), now(), ?)
-                    """, id, warehouseId, code, "Cuarentena · " + productId.toString().substring(0, 8),
+                    """, id, warehouseId, code, locationName,
                     productId, UUID.randomUUID(), actorId, zone);
             created = true;
         } catch (DuplicateKeyException ex) {
@@ -899,8 +902,11 @@ public class InventoryService {
             jdbc.update("""
                     INSERT INTO dimension_tech.inventario_ubicaciones_historial
                         (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
-                    VALUES (?, NULL, ?, ?, 'Creación automática de ubicación interna de cuarentena', now())
-                    """, id, productId, actorId);
+                    VALUES (?, NULL, ?, ?, ?, now())
+                    """, id, productId, actorId,
+                    "CUARENTENA".equals(zone)
+                            ? "Creación automática de ubicación interna de cuarentena"
+                            : "Creación automática de ubicación de almacenamiento");
         }
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_ubicacion_existencias
