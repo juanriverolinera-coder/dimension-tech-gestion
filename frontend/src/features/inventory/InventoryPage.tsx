@@ -98,7 +98,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
           await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
           await client.invalidateQueries({ queryKey: ["inventory-supplier-receipt-origins", activeBranch] });
           await client.invalidateQueries({ queryKey: ["stock"] });
-        }, "Stock retirado del depósito vendible y bloqueado en cuarentena con su recepción de origen.")}>Retirar del stock y enviar a cuarentena</button>
+        }, "Unidad trasladada a la zona de cuarentena dentro del mismo depósito; el stock físico total se conserva y queda bloqueado.")}>Enviar a cuarentena</button>
     </div>}
     {permissions.includes("inventario.ver") && <div className="data-panel">
       <div className="data-panel-heading"><strong>Productos en cuarentena</strong><span>{quarantine.data?.length ?? "—"} pendientes</span></div>
@@ -112,7 +112,17 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
           <p className="muted">Recibido: {new Date(item.createdAt).toLocaleString("es-AR")}</p>
           {item.evaluationNotes && <p className="muted">Evaluación: {item.evaluationNotes}</p>}
           {permissions.includes("*") ? <>
-          {item.state === "cuarentena" ? <>
+          {item.returnType === "proveedor" ? <>
+            <p className="form-error">Unidad defectuosa: permanece bloqueada y nunca vuelve al stock utilizable.</p>
+            <label htmlFor={`quarantine-writeoff-${item.id}`}>Motivo de baja definitiva</label>
+            <input id={`quarantine-writeoff-${item.id}`} value={quarantineWriteOffReason} onChange={(e) => setQuarantineWriteOffReason(e.target.value)} placeholder="Ej.: unidad defectuosa sin reparación posible"/>
+            <button type="button" className="button-secondary" disabled={!quarantineWriteOffReason.trim()} onClick={() => void run(async () => {
+              await writeOffQuarantine(item.id, quarantineWriteOffReason.trim());
+              setQuarantineWriteOffReason("");
+              await client.invalidateQueries({ queryKey: ["inventory-quarantine", activeBranch] });
+              await client.invalidateQueries({ queryKey: ["stock"] });
+            }, "Baja definitiva registrada y stock descontado.")}>Autorizar baja definitiva</button>
+          </> : item.state === "cuarentena" ? <>
             <label htmlFor={`quarantine-evaluation-${item.id}`}>Diagnóstico y observaciones técnicas</label>
             <textarea id={`quarantine-evaluation-${item.id}`} value={quarantineEvaluationNotes} onChange={(e) => setQuarantineEvaluationNotes(e.target.value)} placeholder="Describí las pruebas realizadas y el resultado"/>
             <button type="button" disabled={!quarantineEvaluationNotes.trim()} onClick={() => void run(async () => {
