@@ -351,11 +351,11 @@ public class InventoryService {
         Instant now = Instant.now();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, motivo_ajuste, confirmado_por,
                      confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'ajuste', ?, ?, ?, ?, ?, ?, ?, ?)
-                """, movementId, command.productId(), command.warehouseId(), command.quantity(),
+                VALUES (?, ?, ?, ?, 'ajuste', ?, ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, command.productId(), command.warehouseId(), storageLocationId, command.quantity(),
                 command.direction(), cost.amount(), cost.currency(), command.reason().trim(),
                 actor.userId(), Timestamp.from(now), key);
         audit(actor.userId(), "STOCK_AJUSTADO", movementId);
