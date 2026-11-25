@@ -1267,7 +1267,8 @@ public class InventoryService {
         if (!"activa".equalsIgnoreCase(reservation.state())) return;
         BigDecimal withdrawn = withdrawnReservationQuantity(reservationId);
         BigDecimal pending = pendingCustodyReservationQuantity(reservationId);
-        if (withdrawn.compareTo(reservation.quantity()) != 0 || pending.signum() != 0) return;
+        if (withdrawn.add(legacyConsumedReservationQuantity(reservationId))
+                .compareTo(reservation.quantity()) != 0 || pending.signum() != 0) return;
         String nextState = consumedReservationQuantity(reservationId).compareTo(reservation.quantity()) == 0
                 ? "consumida" : "resuelta";
         jdbc.update("UPDATE dimension_tech.inventario_reservas SET estado = ? WHERE id = ?",
