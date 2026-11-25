@@ -209,10 +209,15 @@ BEGIN
     END IF;
 
     IF NEW.estado = 'resuelta' AND OLD.estado IS DISTINCT FROM NEW.estado THEN
-        SELECT COALESCE(sum(cantidad_retirada), 0), COALESCE(sum(cantidad_pendiente), 0)
+        SELECT COALESCE(sum(c.cantidad_retirada), 0)
+                 + COALESCE((SELECT sum(m.cantidad)
+                               FROM dimension_tech.inventario_movimientos m
+                              WHERE m.reserva_id = NEW.id
+                                AND m.tipo_movimiento IN ('consumo_reparacion', 'venta')), 0),
+               COALESCE(sum(c.cantidad_pendiente), 0)
           INTO v_cantidad_retirada, v_cantidad_pendiente
-          FROM dimension_tech.inventario_custodias
-         WHERE reserva_id = NEW.id;
+          FROM dimension_tech.inventario_custodias c
+         WHERE c.reserva_id = NEW.id;
 
         IF v_cantidad_retirada <> NEW.cantidad OR v_cantidad_pendiente <> 0 THEN
             RAISE EXCEPTION 'La reserva solo puede cerrarse como resuelta cuando todo lo retirado está conciliado'
