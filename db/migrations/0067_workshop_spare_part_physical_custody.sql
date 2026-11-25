@@ -136,6 +136,11 @@ ALTER TABLE dimension_tech.inventario_movimientos
           AND NULLIF(btrim(motivo_ajuste), '') IS NOT NULL
         )
         OR (
+          tipo_movimiento = 'cuarentena_interna' AND sentido = 'bloqueo'
+          AND ubicacion_id IS NOT NULL AND inventario_devolucion_id IS NOT NULL
+          AND num_nonnulls(orden_id, venta_detalle_id, compra_recepcion_detalle_id) = 0
+        )
+        OR (
           tipo_movimiento = 'retiro_taller' AND sentido = 'salida'
           AND custodia_id IS NOT NULL AND ubicacion_id IS NOT NULL
           AND orden_id IS NOT NULL AND intervencion_id IS NOT NULL
