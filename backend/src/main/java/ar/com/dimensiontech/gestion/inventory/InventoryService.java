@@ -88,10 +88,10 @@ public class InventoryService {
                        COALESCE((SELECT sum(m.cantidad)
                                    FROM dimension_tech.inventario_movimientos m
                                   WHERE m.reserva_id = r.id
-                                    AND m.tipo_movimiento IN ('consumo_reparacion', 'venta')), 0)
-                       + COALESCE((SELECT sum(c.cantidad_consumida)
-                                     FROM dimension_tech.inventario_custodias c
-                                    WHERE c.reserva_id = r.id), 0) AS consumida,
+                                    AND m.tipo_movimiento IN ('consumo_reparacion', 'venta')), 0) AS consumo_directo,
+                       COALESCE((SELECT sum(c.cantidad_consumida)
+                                   FROM dimension_tech.inventario_custodias c
+                                  WHERE c.reserva_id = r.id), 0) AS consumo_custodia,
                        COALESCE((SELECT sum(c.cantidad_retirada)
                                    FROM dimension_tech.inventario_custodias c
                                   WHERE c.reserva_id = r.id), 0) AS retirada,
@@ -109,11 +109,13 @@ public class InventoryService {
                  ORDER BY r.reservada_en, r.id
                 """, (rs, row) -> {
                     BigDecimal quantity = rs.getBigDecimal("cantidad");
-                    BigDecimal consumed = rs.getBigDecimal("consumida");
+                    BigDecimal directConsumed = rs.getBigDecimal("consumo_directo");
+                    BigDecimal custodyConsumed = rs.getBigDecimal("consumo_custodia");
+                    BigDecimal consumed = directConsumed.add(custodyConsumed);
                     BigDecimal withdrawn = rs.getBigDecimal("retirada");
                     BigDecimal pendingCustody = rs.getBigDecimal("custodia_pendiente");
                     String state = rs.getString("estado");
-                    BigDecimal unwithdrawn = quantity.subtract(withdrawn);
+                    BigDecimal unwithdrawn = quantity.subtract(withdrawn).subtract(directConsumed);
                     BigDecimal pendingReserved = "activa".equalsIgnoreCase(state)
                             ? unwithdrawn : BigDecimal.ZERO.setScale(4);
                     BigDecimal released = "liberada".equalsIgnoreCase(state)
@@ -230,7 +232,8 @@ public class InventoryService {
         }
 
         BigDecimal alreadyWithdrawn = withdrawnReservationQuantity(reservationId);
-        BigDecimal remainingReserved = reservation.quantity().subtract(alreadyWithdrawn);
+        BigDecimal remainingReserved = reservation.quantity().subtract(alreadyWithdrawn)
+                .subtract(legacyConsumedReservationQuantity(reservationId));
         if (command.quantity().compareTo(remainingReserved) > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El retiro supera la cantidad todavía reservada y no retirada");
@@ -520,7 +523,8 @@ public class InventoryService {
         }
 
         BigDecimal withdrawn = withdrawnReservationQuantity(reservationId);
-        BigDecimal remaining = reservation.quantity().subtract(withdrawn);
+        BigDecimal remaining = reservation.quantity().subtract(withdrawn)
+                .subtract(legacyConsumedReservationQuantity(reservationId));
         if (remaining.signum() <= 0) {
             if (pendingCustodyReservationQuantity(reservationId).signum() > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -1228,6 +1232,16 @@ public class InventoryService {
                                   WHERE c.reserva_id = ?), 0)
                 """, BigDecimal.class, reservationId, reservationId);
         return consumed == null ? BigDecimal.ZERO : consumed;
+    }
+
+    private BigDecimal legacyConsumedReservationQuantity(UUID reservationId) {
+        BigDecimal quantity = jdbc.queryForObject("""
+                SELECT COALESCE(sum(cantidad), 0)
+                  FROM dimension_tech.inventario_movimientos
+                 WHERE reserva_id = ?
+                   AND tipo_movimiento IN ('consumo_reparacion', 'venta')
+                """, BigDecimal.class, reservationId);
+        return quantity == null ? BigDecimal.ZERO : quantity;
     }
 
     private BigDecimal withdrawnReservationQuantity(UUID reservationId) {
