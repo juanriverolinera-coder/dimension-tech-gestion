@@ -97,7 +97,7 @@ export function WorkshopCustodyPanel({ orderId, interventions, canWithdraw, canR
               <select id={`withdraw-intervention-${item.id}`} value={interventionId} disabled={Boolean(item.interventionId)}
                 onChange={(e) => setInterventionByReservation((v) => ({ ...v, [item.id]: e.target.value }))}>
                 <option value="">Seleccionar intervención</option>
-                {interventions.filter((x) => x.state !== "COMPLETADA").map((x) => <option key={x.id} value={x.id}>{x.type} · {x.description}</option>)}
+                {interventions.filter((x) => !["COMPLETADA", "CANCELADA"].includes(x.state)).map((x) => <option key={x.id} value={x.id}>{x.type} · {x.description}</option>)}
               </select>
             </div>
             <div><label htmlFor={`withdraw-qty-${item.id}`}>Cantidad a retirar</label>
