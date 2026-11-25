@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reserveStock, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -23,6 +23,10 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [supplierReceiptDetailId, setSupplierReceiptDetailId] = useState("");
   const [supplierQuarantineQuantity, setSupplierQuarantineQuantity] = useState("1");
   const [supplierQuarantineReason, setSupplierQuarantineReason] = useState("");
+  const [locationCode, setLocationCode] = useState("");
+  const [locationName, setLocationName] = useState("");
+  const [qrPayload, setQrPayload] = useState("");
+  const [qrLookupPayload, setQrLookupPayload] = useState("");
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
@@ -30,6 +34,8 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
   const quarantine = useQuery({ queryKey: ["inventory-quarantine", activeBranch], queryFn: () => listQuarantine(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
+  const locations = useQuery({ queryKey: ["inventory-locations", activeBranch], queryFn: () => inventoryLocations(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
+  const qrLookup = useQuery({ queryKey: ["inventory-location-qr", qrLookupPayload], queryFn: () => resolveInventoryLocationQr(qrLookupPayload), enabled: Boolean(qrLookupPayload), retry: false });
   const supplierOrigins = useQuery({ queryKey: ["inventory-supplier-receipt-origins", activeBranch], queryFn: () => supplierReceiptOrigins(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("*") });
   const selectedSupplierOrigin = supplierOrigins.data?.find((item) => item.receiptDetailId === supplierReceiptDetailId);
   const product = catalog.data?.products.find((p) => p.id === activeProduct);
@@ -58,6 +64,64 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
       <div className="stock-card"><small>Reservado</small><strong>{stock.data.reserved} {product?.unit}</strong></div>
       <div className="stock-card"><small>Bloqueado</small><strong>{stock.data.blocked} {product?.unit}</strong></div>
       <div className="stock-card"><small>Disponible</small><strong>{stock.data.available} {product?.unit}</strong></div>
+    </div>}
+    {permissions.includes("inventario.ver") && <div className="data-panel">
+      <div className="data-panel-heading"><strong>Compartimientos internos y QR</strong><span>{locations.data?.length ?? "—"} ubicaciones</span></div>
+      <p className="muted">Cada compartimiento contiene un único SKU. El depósito es único por sucursal; almacenamiento y cuarentena son zonas internas. Las unidades en cuarentena permanecen bloqueadas y no se pueden reservar.</p>
+      {locations.isPending && <p className="empty-state">Consultando ubicaciones…</p>}
+      {locations.isError && <p className="form-error">No se pudieron consultar los compartimientos de esta sucursal.</p>}
+      {locations.data?.map((item) => <article className="operation-row" key={item.id}>
+        <div>
+          <strong>{item.locationCode} · {item.locationName}</strong>
+          <p className="muted">{item.sku} · {item.productName} · {item.zone === "CUARENTENA" ? "Cuarentena" : "Almacenamiento"}</p>
+          <p className="muted">Físico: {item.physical} · Reservado: {item.reserved} · Bloqueado: {item.blocked} · Disponible: {item.available}</p>
+          <p className="muted">Identificador QR: <code>{item.qrPayload}</code></p>
+          <button type="button" className="button-secondary" onClick={() => {
+            void navigator.clipboard?.writeText(item.qrPayload);
+            setMessage("Identificador QR copiado. Un lector QR tipo teclado puede ingresarlo en la consulta.");
+            setError("");
+          }}>Copiar identificador QR</button>
+        </div>
+      </article>)}
+      <form className="customer-form" onSubmit={(e) => {
+        e.preventDefault();
+        setQrLookupPayload(qrPayload.trim());
+      }}>
+        <strong>Consultar una ubicación por QR</strong>
+        <p className="muted">Escaneá el QR con un lector que escriba el contenido como teclado y confirmá la consulta.</p>
+        <div className="form-grid">
+          <div className="form-span"><label htmlFor="inventory-location-qr">Contenido del QR</label>
+            <input id="inventory-location-qr" value={qrPayload} onChange={(e) => setQrPayload(e.target.value)} placeholder="DTLOC:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/>
+          </div>
+        </div>
+        <button type="submit" disabled={!qrPayload.trim()}>Consultar ubicación</button>
+      </form>
+      {qrLookup.isError && <p className="form-error">El QR no corresponde a una ubicación activa o no tenés permiso para verla.</p>}
+      {qrLookup.data && qrLookupPayload && <div className="operation-row">
+        <strong>{qrLookup.data.locationCode} · {qrLookup.data.locationName}</strong>
+        <p className="muted">{qrLookup.data.sku} · {qrLookup.data.productName} · {qrLookup.data.zone}</p>
+        <p className="muted">Físico: {qrLookup.data.physical} · Reservado: {qrLookup.data.reserved} · Bloqueado: {qrLookup.data.blocked} · Disponible: {qrLookup.data.available}</p>
+      </div>}
+      {permissions.includes("inventario.ajustar") && <form className="customer-form" onSubmit={(e) => {
+        e.preventDefault();
+        void run(async () => {
+          await createInventoryLocation(activeWarehouse, activeProduct, locationCode.trim(), locationName.trim());
+          setLocationCode(""); setLocationName("");
+          await client.invalidateQueries({ queryKey: ["inventory-locations", activeBranch] });
+        }, "Compartimiento de almacenamiento creado y asociado al SKU seleccionado.");
+      }}>
+        <strong>Crear compartimiento de almacenamiento</strong>
+        <p className="muted">Se crea dentro del depósito único de la sucursal y queda asociado exclusivamente al producto seleccionado. La ubicación de cuarentena se genera automáticamente cuando una unidad pasa a esa zona.</p>
+        <div className="form-grid">
+          <div><label htmlFor="inventory-location-code">Código del compartimiento</label>
+            <input id="inventory-location-code" value={locationCode} onChange={(e) => setLocationCode(e.target.value)} placeholder="A-01-01"/>
+          </div>
+          <div><label htmlFor="inventory-location-name">Nombre / referencia</label>
+            <input id="inventory-location-name" value={locationName} onChange={(e) => setLocationName(e.target.value)} placeholder="Estante A · Nivel 1"/>
+          </div>
+        </div>
+        <button type="submit" disabled={!activeProduct || !activeWarehouse || !locationCode.trim() || !locationName.trim()}>Crear compartimiento</button>
+      </form>}
     </div>}
     {permissions.includes("*") && <div className="data-panel">
       <div className="data-panel-heading"><strong>Enviar stock aceptado a cuarentena de proveedor</strong><span>{supplierOrigins.data?.length ?? "—"} orígenes disponibles</span></div>
