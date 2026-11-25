@@ -86,10 +86,21 @@ data class QualityResultDto(
 data class MovementDto(val id: String, val productId: String, val warehouseId: String, val orderId: String?, val interventionId: String?, val quantity: Double, val direction: String, val idempotencyKey: String)
 data class InventoryReservationSummaryDto(
     val id: String, val productId: String, val warehouseId: String, val orderId: String,
-    val interventionId: String?, val quantity: Double, val consumedQuantity: Double, val remainingQuantity: Double, val releasedQuantity: Double,
+    val interventionId: String?, val quantity: Double, val consumedQuantity: Double,
+    val withdrawnQuantity: Double, val custodyPendingQuantity: Double, val returnedQuantity: Double,
+    val quarantineQuantity: Double, val remainingQuantity: Double, val releasedQuantity: Double,
     val state: String, val idempotencyKey: String
 )
 data class InventoryConsumeDto(val quantity: Double? = null, val idempotencyKey: String)
+data class InventoryWithdrawalDto(val interventionId: String, val quantity: Double, val reason: String, val idempotencyKey: String)
+data class InventoryCustodyResolutionDto(val action: String, val quantity: Double, val reason: String, val idempotencyKey: String)
+data class InventoryCustodyDto(
+    val id: String, val reservationId: String, val orderId: String, val interventionId: String,
+    val productId: String, val sku: String, val productName: String, val warehouseId: String,
+    val originLocationId: String, val withdrawnQuantity: Double, val pendingQuantity: Double,
+    val consumedQuantity: Double, val returnedQuantity: Double, val quarantineQuantity: Double,
+    val state: String, val withdrawnBy: String, val withdrawnAt: String, val reason: String
+)
 data class CreateQualityControlDto(val interventionId: String?)
 data class RecordQualityResultDto(val result: String, val notes: String?)
 
@@ -135,7 +146,8 @@ data class SparePartRequirementDto(
     val id: String, val orderId: String, val productId: String, val sku: String,
     val productName: String, val warehouseId: String, val warehouseName: String,
     val interventionId: String?, val requiredQuantity: Double, val availableSnapshot: Double,
-    val reservedQuantity: Double, val consumedQuantity: Double, val cancelledQuantity: Double, val shortageQuantity: Double, val origin: String,
+    val reservedQuantity: Double, val withdrawnPendingQuantity: Double, val consumedQuantity: Double,
+    val cancelledQuantity: Double, val shortageQuantity: Double, val origin: String,
     val state: String, val purchaseRequestId: String?, val purchaseRequestState: String?,
     val purchaseRejectionReason: String?, val approvedQuantity: Double, val purchaseOrders: String?,
     val orderedQuantity: Double, val receivedQuantity: Double, val acceptedQuantity: Double,
@@ -315,6 +327,15 @@ interface OperationsApi {
 
     @GET("api/v1/inventory/orders/{orderId}/reservations")
     suspend fun reservationsForOrder(@Path("orderId") orderId: String): List<InventoryReservationSummaryDto>
+
+    @GET("api/v1/inventory/orders/{orderId}/custodies")
+    suspend fun custodiesForOrder(@Path("orderId") orderId: String): List<InventoryCustodyDto>
+
+    @POST("api/v1/inventory/reservations/{reservationId}/withdraw")
+    suspend fun withdrawReservation(@Path("reservationId") reservationId: String, @Body request: InventoryWithdrawalDto): InventoryCustodyDto
+
+    @POST("api/v1/inventory/custodies/{custodyId}/resolve")
+    suspend fun resolveCustody(@Path("custodyId") custodyId: String, @Body request: InventoryCustodyResolutionDto): InventoryCustodyDto
 
     @POST("api/v1/inventory/reservations")
     suspend fun reserveStock(@Body request: InventoryReservationDto): InventoryReservationResultDto
