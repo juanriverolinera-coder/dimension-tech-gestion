@@ -431,12 +431,12 @@ public class InventoryService {
                         "La clave de idempotencia ya fue utilizada con otros datos");
             }
             return jdbc.query("""
-                    SELECT d.id, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
+                    SELECT d.id, d.tipo_devolucion, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
                            d.estado, d.creado_en, d.deposito_cuarentena_id, d.observaciones_evaluacion
                       FROM dimension_tech.inventario_devoluciones d
                       JOIN dimension_tech.productos p ON p.id = d.producto_id
                      WHERE d.id = ?
-                    """, (rs, row) -> new QuarantineItem(rs.getObject("id", UUID.class),
+                    """, (rs, row) -> new QuarantineItem(rs.getObject("id", UUID.class), rs.getString("tipo_devolucion"),
                     rs.getObject("producto_id", UUID.class), rs.getString("sku"), rs.getString("nombre"),
                     rs.getBigDecimal("cantidad"), rs.getString("motivo"), rs.getString("estado"),
                     rs.getTimestamp("creado_en").toInstant(),
@@ -526,12 +526,12 @@ public class InventoryService {
                 movementId, inventoryReturnId);
         audit(actor.userId(), "STOCK_ENVIADO_A_CUARENTENA_PARA_PROVEEDOR", inventoryReturnId);
         return jdbc.query("""
-                SELECT d.id, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
+                SELECT d.id, d.tipo_devolucion, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
                        d.estado, d.creado_en, d.deposito_cuarentena_id, d.observaciones_evaluacion
                   FROM dimension_tech.inventario_devoluciones d
                   JOIN dimension_tech.productos p ON p.id = d.producto_id
                  WHERE d.id = ?
-                """, (rs, row) -> new QuarantineItem(rs.getObject("id", UUID.class),
+                """, (rs, row) -> new QuarantineItem(rs.getObject("id", UUID.class), rs.getString("tipo_devolucion"),
                 rs.getObject("producto_id", UUID.class), rs.getString("sku"), rs.getString("nombre"),
                 rs.getBigDecimal("cantidad"), rs.getString("motivo"), rs.getString("estado"),
                 rs.getTimestamp("creado_en").toInstant(),
@@ -623,7 +623,7 @@ public class InventoryService {
     public List<QuarantineItem> quarantine(SessionUser actor, UUID branchId) {
         auth.requirePermission(actor, "inventario.ver", branchId);
         return jdbc.query("""
-                SELECT d.id, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
+                SELECT d.id, d.tipo_devolucion, d.producto_id, p.sku, p.nombre, d.cantidad, d.motivo,
                        d.estado, d.creado_en, d.deposito_cuarentena_id,
                        d.observaciones_evaluacion
                   FROM dimension_tech.inventario_devoluciones d
@@ -634,7 +634,7 @@ public class InventoryService {
                    AND d.estado IN ('cuarentena', 'evaluacion')
                  ORDER BY d.creado_en, d.id
                 """, (rs, row) -> new QuarantineItem(
-                rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
+                rs.getObject("id", UUID.class), rs.getString("tipo_devolucion"), rs.getObject("producto_id", UUID.class),
                 rs.getString("sku"), rs.getString("nombre"), rs.getBigDecimal("cantidad"),
                 rs.getString("motivo"), rs.getString("estado"),
                 rs.getTimestamp("creado_en").toInstant(),
@@ -1206,7 +1206,7 @@ public class InventoryService {
                                         String state, BigDecimal documentedQuantity) {}
     public record SupplierQuarantineCommand(UUID productId, UUID warehouseId, UUID receiptDetailId,
                                             BigDecimal quantity, String reason, String idempotencyKey) {}
-    public record QuarantineItem(UUID id, UUID productId, String sku, String productName,
+    public record QuarantineItem(UUID id, String returnType, UUID productId, String sku, String productName,
                                  BigDecimal quantity, String reason, String state, Instant createdAt,
                                  UUID quarantineWarehouseId, String evaluationNotes) {}
     public record QuarantineEvaluationCommand(String observations) {}
