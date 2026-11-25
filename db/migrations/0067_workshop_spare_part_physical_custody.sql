@@ -68,9 +68,16 @@ CREATE INDEX ix_inventario_custodias_orden_pendientes
 CREATE INDEX ix_inventario_custodias_intervencion
     ON dimension_tech.inventario_custodias(intervencion_id, retirado_en);
 
+CREATE INDEX ix_inventario_custodias_reserva
+    ON dimension_tech.inventario_custodias(reserva_id, retirado_en);
+
 ALTER TABLE dimension_tech.inventario_movimientos
     ADD COLUMN custodia_id UUID
     REFERENCES dimension_tech.inventario_custodias(id) ON DELETE RESTRICT;
+
+CREATE INDEX ix_inventario_movimientos_custodia
+    ON dimension_tech.inventario_movimientos(custodia_id)
+    WHERE custodia_id IS NOT NULL;
 
 ALTER TABLE dimension_tech.inventario_movimientos
     ADD CONSTRAINT ck_movimiento_inventario_custodia_tipo
