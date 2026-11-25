@@ -18,11 +18,13 @@ function newKey() {
   return globalThis.crypto?.randomUUID?.() ?? ("spare-" + Date.now() + "-" + Math.random().toString(36).slice(2));
 }
 
-export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canReserve }: {
+export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canReserve, interventions = [] }: {
   orderId: string; origin: "RECEPCION" | "TALLER"; canCreate: boolean; canApprove: boolean; canReserve: boolean;
+  interventions?: { id: string; type: string; description: string; state: string }[];
 }) {
   const client = useQueryClient();
   const [productId, setProductId] = useState("");
+  const [interventionId, setInterventionId] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(newKey);
   const [warehouseId, setWarehouseId] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -39,7 +41,7 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
   const create = useMutation({
     mutationFn: () => apiRequest<Requirement>("/orders/" + orderId + "/spare-parts", {
       method: "POST",
-      body: JSON.stringify({ productId, warehouseId, interventionId: null, quantity: Number(quantity), origin, idempotencyKey })
+      body: JSON.stringify({ productId, warehouseId, interventionId: origin === "TALLER" ? (interventionId || null) : null, quantity: Number(quantity), origin, idempotencyKey })
     }),
     onSuccess: async () => {
       setError(""); setNotice("Requerimiento registrado en la orden. Se reservó el stock disponible y solo se solicitó el faltante.");
@@ -109,6 +111,13 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
           <div><label>Repuesto</label><select required value={productId} onChange={(event) => setProductId(event.target.value)}><option value="">Seleccionar producto</option>{catalog.data?.products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select></div>
           <div><label>Depósito</label><select required value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} · {warehouse.code}</option>)}</select></div>
           <div><label>Cantidad requerida</label><input type="number" min="0.0001" max="999999" step="0.0001" required value={quantity} onChange={(event) => setQuantity(event.target.value)} /></div>
+          {origin === "TALLER" && <div><label>Intervención asociada</label>
+            <select value={interventionId} onChange={(event) => setInterventionId(event.target.value)}>
+              <option value="">Seleccionar intervención (opcional)</option>
+              {interventions.filter((item) => !["COMPLETADA", "CANCELADA"].includes(item.state)).map((item) =>
+                <option key={item.id} value={item.id}>{item.type} · {item.description}</option>)}
+            </select>
+          </div>}
         </div>
         <button disabled={create.isPending || !productId || !warehouseId || Number(quantity) <= 0}>{create.isPending ? "Registrando…" : "Registrar repuesto y reservar stock"}</button>
       </form>}
