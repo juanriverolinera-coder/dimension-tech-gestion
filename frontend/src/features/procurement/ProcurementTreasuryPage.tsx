@@ -191,7 +191,7 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
     e.preventDefault(); if (!supplierReturnId) return;
     const result = await run(() => apiRequest<SupplierReturn>(`/suppliers/returns/${supplierReturnId}/dispatch`, {
       method: "POST", body: JSON.stringify({ dispatchNote: returnDispatchNote.trim() })
-    }), "Despacho registrado. Las unidades que estaban en cuarentena fueron descontadas de ese depósito.");
+    }), "Despacho registrado. Las unidades defectuosas fueron descontadas del depósito único de la sucursal al registrar el despacho.");
     if (result) { setReturnDispatchNote(""); await supplierReturns.refetch(); }
   }
   async function confirmSupplierReturn(e: FormEvent) {
@@ -376,11 +376,11 @@ export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: 
         <p className="muted">Solo se ofrecen unidades rechazadas en una recepción confirmada y todavía no devueltas. Estas unidades nunca ingresaron al stock vendible.</p>
         {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={createSupplierReturnFromQuarantine}>
           <h3>Preparar devolución de productos que fallaron después de ingresar al stock</h3>
-          <p className="muted">Solo aparecen unidades de proveedor ya evaluadas en cuarentena. Al preparar el documento no se modifica el stock; el descuento se realiza al registrar el despacho.</p>
+          <p className="muted">Solo aparecen unidades defectuosas de proveedor en cuarentena vinculadas a una recepción confirmada. No requieren evaluación. Al preparar el documento no se modifica el stock; el descuento se realiza al registrar el despacho.</p>
           <div className="form-grid">
             <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setQuarantineReturnItemId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
-            <div><label>Unidad evaluada en cuarentena</label><select value={quarantineReturnItemId} onChange={e=>setQuarantineReturnItemId(e.target.value)}>
-              <option value="">Seleccionar unidad evaluada</option>
+            <div><label>Unidad defectuosa en cuarentena</label><select value={quarantineReturnItemId} onChange={e=>setQuarantineReturnItemId(e.target.value)}>
+              <option value="">Seleccionar unidad en cuarentena</option>
               {quarantineCandidates.data?.map(item=><option key={item.inventoryReturnId} value={item.inventoryReturnId}>{item.receiptNumber} · {item.sku} · {item.productName} · {item.quantity} · {item.evaluationNotes ?? "Evaluada"}</option>)}
             </select></div>
             <div><label>Motivo de devolución al proveedor</label><input value={quarantineReturnReason} onChange={e=>setQuarantineReturnReason(e.target.value)} placeholder="Ej.: falla confirmada en garantía"/></div>
