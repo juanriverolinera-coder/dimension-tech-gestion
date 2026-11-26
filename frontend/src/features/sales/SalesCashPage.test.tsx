@@ -15,10 +15,11 @@ describe("módulo de ventas y caja", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     render(<QueryClientProvider client={client}>
-      <SalesCashPage permissions={["ventas.ver"]} onBack={() => undefined} />
+      <SalesCashPage permissions={["ventas.ver", "caja.ver"]} onBack={() => undefined} initialSection="cash" />
     </QueryClientProvider>);
 
     expect(await screen.findByText("No se pudieron consultar las sucursales de operación.")).toHaveAttribute("role", "alert");
     expect(screen.getByRole("heading", { name: "Ventas y caja" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Caja y cierres" })).toHaveClass("active");
   });
 });
