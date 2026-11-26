@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 import { listCustomers } from "../customers/customerApi";
@@ -35,10 +35,11 @@ function parsePaymentCounts(raw: string): PaymentCountInput[] | null {
 
 const money = (value: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(value);
 
-export function SalesCashPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+export function SalesCashPage({ permissions, onBack, initialSection }: { permissions: string[]; onBack(): void; initialSection?: "sales" | "cash" }) {
   const canViewSales = permissions.includes("ventas.ver") || permissions.includes("ventas.crear");
   const canViewCash = permissions.includes("caja.ver");
-  const [section, setSection] = useState<"sales" | "cash">(canViewSales ? "sales" : "cash");
+  const [section, setSection] = useState<"sales" | "cash">(initialSection ?? (canViewSales ? "sales" : "cash"));
+  useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
   const branchQuery = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const branchId = selectedBranchId || branchQuery.data?.[0]?.id || "";
