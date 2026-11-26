@@ -266,6 +266,8 @@ AS $function$
 DECLARE
     v_reservation RECORD;
     v_location RECORD;
+    v_already_withdrawn NUMERIC(18,4);
+    v_direct_consumed NUMERIC(18,4);
 BEGIN
     IF TG_OP = 'UPDATE'
        AND ROW(NEW.reserva_id, NEW.orden_id, NEW.intervencion_id, NEW.producto_id,
@@ -279,15 +281,40 @@ BEGIN
             USING ERRCODE = '23514';
     END IF;
 
-    SELECT producto_id, deposito_id, orden_id, intervencion_id, ubicacion_id
+    SELECT producto_id, deposito_id, orden_id, intervencion_id, ubicacion_id,
+           cantidad, estado
       INTO v_reservation
       FROM dimension_tech.inventario_reservas
      WHERE id = NEW.reserva_id
-     FOR KEY SHARE;
+     FOR UPDATE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'La reserva de origen de la custodia no existe'
             USING ERRCODE = '23503';
+    END IF;
+
+    IF TG_OP = 'INSERT' THEN
+        IF v_reservation.estado IS DISTINCT FROM 'activa' THEN
+            RAISE EXCEPTION 'Solo una reserva activa puede originar una nueva custodia'
+                USING ERRCODE = '23514';
+        END IF;
+
+        SELECT COALESCE(sum(cantidad_retirada), 0)
+          INTO v_already_withdrawn
+          FROM dimension_tech.inventario_custodias
+         WHERE reserva_id = NEW.reserva_id;
+
+        SELECT COALESCE(sum(cantidad), 0)
+          INTO v_direct_consumed
+          FROM dimension_tech.inventario_movimientos
+         WHERE reserva_id = NEW.reserva_id
+           AND tipo_movimiento IN ('consumo_reparacion', 'venta');
+
+        IF v_already_withdrawn + v_direct_consumed + NEW.cantidad_retirada
+           > v_reservation.cantidad THEN
+            RAISE EXCEPTION 'La cantidad retirada y consumida supera la reserva original'
+                USING ERRCODE = '23514';
+        END IF;
     END IF;
 
     SELECT producto_id, deposito_id, zona, estado
