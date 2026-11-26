@@ -15,6 +15,7 @@ Estados utilizados:
 ### Web
 - **Incorporado:** los módulos visitados permanecen montados dentro del Dashboard y se ocultan al navegar a Resumen u otro módulo. Esto evita desmontar el componente y perder el estado React de formularios al volver.
 - **Incorporado:** prueba en `frontend/src/App.test.tsx` que navega desde Clientes al Resumen y vuelve, verificando que no se repita la consulta inicial.
+- **Incorporado:** los accesos directos de Caja y Tesorería ahora abren la pestaña correspondiente; antes compartían pantalla con selección inicial fija y podían mostrar Ventas/Compras aunque se hubiera pulsado Caja/Tesorería. Se agregaron props de sección inicial y pruebas para ambos accesos.
 - **Riesgo a vigilar:** los módulos visitados mantienen montadas sus consultas React Query mientras están ocultos. No hay refetch periódico configurado en esta vista, pero deben observarse uso de memoria y revalidaciones al recuperar foco.
 
 ### Android
@@ -44,7 +45,8 @@ Estados utilizados:
 
 ## 4. Builds y CI
 
-- La rama de trabajo actual fue confirmada en el commit inicial `8c6684a27eecf13c7b09090bb6170ffee749cb7c`; las correcciones posteriores se incorporaron en commits sucesivos.
+- La rama de trabajo actual está 22 commits por delante y 0 por detrás de `feature/order-spare-parts-lifecycle`, con head `2d9a890f236a07c36c6d517aa24db938c9898d53` al momento de esta auditoría.
+- Commits relevantes: Android ViewModel `8c6684a`; persistencia Android `c6068cf`, `ad6afb6`, `edac4fe`; retención de módulos Web `4fd1720`; navegación de sub-secciones Web `297d9f7`, `222c374`, `a41f1a9`; cobertura y errores Web `040847a`, `41538bc`, `4835285`, `2d9a890`.
 - El árbol remoto de esta rama contiene migraciones hasta `0067_workshop_spare_part_physical_custody.sql`.
 - Consulta de GitHub Actions para `work/finalization-web-android`: cero ejecuciones devueltas en la consulta realizada.
 - **Hallazgo de configuración:** `.github/workflows/backend-ci.yml` dispara por push solo en `feature/backend-central-base`, `feature/backend-central-stage3-sync` y `main`; no incluye `work/**`. El workflow Android solo declara `pull_request` y `workflow_dispatch`, no push.
@@ -59,7 +61,7 @@ Estados utilizados:
 - `application.yml` expone puerto 8080, PostgreSQL por variables `DB_URL`, `DB_USER`, `DB_PASSWORD`, almacenamiento local configurable y health probes.
 - Endpoints comprobados: `/api/v1/health`, `/api/v1/health/ready` y `/actuator/health`.
 - **Observado:** no hay wrapper Gradle `gradlew`, lockfile npm, Docker Compose, unidad systemd ni configuración Nginx/Caddy en el árbol revisado.
-- **Incorporado por separado:** guía de instalación/provisionamiento Linux en `docs/deployment/vm-linux-installation.md`.
+- **Incorporado por separado:** guía de instalación/provisionamiento Linux en `docs/deployment/vm-linux-installation.md`. Incluye topología, red, PostgreSQL, systemd, Nginx, APK y requisitos de secretos.
 - **Bloqueado para despliegue real:** no se proporcionaron IP/DNS, CIDR de red, credenciales administrativas de VM, dominio/certificado TLS, secretos ni acceso remoto a la máquina.
 
 ## 6. Diferencia de configuración detectada
