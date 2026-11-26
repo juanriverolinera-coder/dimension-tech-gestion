@@ -33,6 +33,8 @@ DECLARE
     v_need UUID := '41000000-0000-4000-8000-000000000026';
     v_custody UUID := '41000000-0000-4000-8000-000000000027';
     v_movement UUID := '41000000-0000-4000-8000-000000000028';
+    v_return UUID := '41000000-0000-4000-8000-000000000039';
+    v_return_bad UUID := '41000000-0000-4000-8000-000000000040';
     v_rejected BOOLEAN;
 BEGIN
     INSERT INTO dimension_tech.organizaciones
@@ -295,6 +297,60 @@ BEGIN
     END;
     IF NOT v_rejected THEN
         RAISE EXCEPTION 'Se permitió retirar más unidades que la reserva original';
+    END IF;
+
+    -- La etapa de cuarentena debe apuntar a una devolución de taller de la misma ubicación.
+    INSERT INTO dimension_tech.inventario_devoluciones
+        (id, tipo_devolucion, venta_detalle_id, recepcion_compra_detalle_id,
+         producto_id, cantidad, motivo, estado, resolucion, deposito_cuarentena_id,
+         ubicacion_cuarentena_id, creado_por, creado_en)
+    VALUES (v_return, 'taller', NULL, NULL, v_product, 0.25,
+            'Defecto detectado en taller', 'cuarentena', NULL, v_depot,
+            v_quarantine, v_user, now());
+
+    UPDATE dimension_tech.inventario_custodias
+       SET cantidad_pendiente = 0.75, cantidad_cuarentena = 0.25,
+           version = version + 1
+     WHERE id = v_custody;
+
+    INSERT INTO dimension_tech.inventario_movimientos
+        (producto_id, deposito_id, ubicacion_id, custodia_id, inventario_devolucion_id,
+         tipo_movimiento, cantidad, sentido, orden_id, intervencion_id, motivo_ajuste,
+         referencia, confirmado_por, confirmado_en, idempotencia)
+    VALUES (v_product, v_depot, v_quarantine, v_custody, v_return,
+            'cuarentena_taller', 0.25, 'entrada', v_order, v_intervention_a,
+            'Ingreso a cuarentena sintético', v_custody::text, v_user, now(),
+            'ci-0068-quarantine-valid');
+    UPDATE dimension_tech.inventario_devoluciones
+       SET movimiento_stock_id = (
+           SELECT id FROM dimension_tech.inventario_movimientos
+            WHERE idempotencia = 'ci-0068-quarantine-valid'
+       )
+     WHERE id = v_return;
+
+    INSERT INTO dimension_tech.inventario_devoluciones
+        (id, tipo_devolucion, venta_detalle_id, recepcion_compra_detalle_id,
+         producto_id, cantidad, motivo, estado, resolucion, deposito_cuarentena_id,
+         ubicacion_cuarentena_id, creado_por, creado_en)
+    VALUES (v_return_bad, 'taller', NULL, NULL, v_product, 0.1,
+            'Vínculo de ubicación incorrecto', 'cuarentena', NULL, v_depot,
+            v_storage, v_user, now());
+
+    v_rejected := false;
+    BEGIN
+        INSERT INTO dimension_tech.inventario_movimientos
+            (producto_id, deposito_id, ubicacion_id, custodia_id, inventario_devolucion_id,
+             tipo_movimiento, cantidad, sentido, orden_id, intervencion_id, motivo_ajuste,
+             referencia, confirmado_por, confirmado_en, idempotencia)
+        VALUES (v_product, v_depot, v_quarantine, v_custody, v_return_bad,
+                'cuarentena_taller', 0.1, 'entrada', v_order, v_intervention_a,
+                'Vínculo de cuarentena incorrecto', v_custody::text, v_user, now(),
+                'ci-0068-quarantine-invalid');
+    EXCEPTION WHEN check_violation THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió una cuarentena vinculada a otra ubicación';
     END IF;
 
     -- Un movimiento no puede tomar la intervención de otra custodia.
