@@ -11,9 +11,13 @@ on:
       - feature/backend-central-base
       - feature/backend-central-stage3-sync
       - main
+      - 'work/**'
     paths:
       - 'backend/**'
       - 'db/**'
+      - 'frontend/**'
+      - 'android/**'
+      - 'scripts/**'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
