@@ -164,6 +164,15 @@ BEGIN
         (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
     VALUES ('41000000-0000-4000-8000-000000000031', v_need, v_reservation_a, 1, now());
 
+    IF NOT EXISTS (
+        SELECT 1
+          FROM dimension_tech.orden_repuestos_reservas
+         WHERE id = '41000000-0000-4000-8000-000000000031'
+           AND orden_id = v_order AND producto_id = v_product AND deposito_id = v_depot
+    ) THEN
+        RAISE EXCEPTION 'La asociación no materializó el alcance del requerimiento';
+    END IF;
+
     INSERT INTO dimension_tech.inventario_custodias
         (id, reserva_id, orden_id, intervencion_id, producto_id, deposito_id,
          ubicacion_origen_id, cantidad_retirada, cantidad_pendiente,
@@ -267,6 +276,25 @@ BEGIN
     END;
     IF NOT v_rejected THEN
         RAISE EXCEPTION 'Se permitió cambiar la reserva/intervención de una custodia existente';
+    END IF;
+
+    -- La suma de retiros de una reserva no puede superar su cantidad original.
+    v_rejected := false;
+    BEGIN
+        INSERT INTO dimension_tech.inventario_custodias
+            (id, reserva_id, orden_id, intervencion_id, producto_id, deposito_id,
+             ubicacion_origen_id, cantidad_retirada, cantidad_pendiente,
+             cantidad_consumida, cantidad_devuelta, cantidad_cuarentena,
+             estado, idempotencia, motivo_retiro, retirado_por, retirado_en, version)
+        VALUES ('41000000-0000-4000-8000-000000000037', v_reservation_a, v_order,
+                v_intervention_a, v_product, v_depot, v_storage, 0.25, 0.25,
+                0, 0, 0, 'PENDIENTE', 'ci-0068-overdraw-custody',
+                'Retiro excedido sintético', v_user, now(), 0);
+    EXCEPTION WHEN check_violation THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió retirar más unidades que la reserva original';
     END IF;
 
     -- Un movimiento no puede tomar la intervención de otra custodia.
