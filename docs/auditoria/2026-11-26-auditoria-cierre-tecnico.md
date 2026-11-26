@@ -45,7 +45,7 @@ Estados utilizados:
 
 ## 4. Builds y CI
 
-- La rama de trabajo actual está 22 commits por delante y 0 por detrás de `feature/order-spare-parts-lifecycle`, con head `2d9a890f236a07c36c6d517aa24db938c9898d53` al momento de esta auditoría.
+- La rama de trabajo actual está 24 commits por delante y 0 por detrás de `feature/order-spare-parts-lifecycle`, con head `845d0c05c91f7c383a79128fed554214a5166d7c` al momento de esta auditoría.
 - Commits relevantes: Android ViewModel `8c6684a`; persistencia Android `c6068cf`, `ad6afb6`, `edac4fe`; retención de módulos Web `4fd1720`; navegación de sub-secciones Web `297d9f7`, `222c374`, `a41f1a9`; cobertura y errores Web `040847a`, `41538bc`, `4835285`, `2d9a890`.
 - El árbol remoto de esta rama contiene migraciones hasta `0067_workshop_spare_part_physical_custody.sql`.
 - Consulta de GitHub Actions para `work/finalization-web-android`: cero ejecuciones devueltas en la consulta realizada.
