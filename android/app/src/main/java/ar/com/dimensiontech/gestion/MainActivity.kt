@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,12 +28,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import ar.com.dimensiontech.gestion.data.remote.WorkContextResponse
 import ar.com.dimensiontech.gestion.data.remote.AuthApi
 import ar.com.dimensiontech.gestion.data.remote.NetworkModule
@@ -51,13 +55,18 @@ import ar.com.dimensiontech.gestion.ui.AuthUiState
 import ar.com.dimensiontech.gestion.ui.AuthViewModel
 
 class MainActivity : ComponentActivity() {
-    private lateinit var authViewModel: AuthViewModel
+    private val tokenStore by lazy(LazyThreadSafetyMode.NONE) {
+        TokenStore(applicationContext)
+    }
+    private val authViewModel: AuthViewModel by viewModels {
+        AuthViewModelFactory(
+            AuthRepository(NetworkModule.authApi(tokenStore), tokenStore, applicationContext)
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         OfflineMaintenanceScheduler.schedule(applicationContext)
-        val tokenStore = TokenStore(applicationContext)
-        authViewModel = AuthViewModel(AuthRepository(NetworkModule.authApi(tokenStore), tokenStore, applicationContext))
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
@@ -74,6 +83,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+private class AuthViewModelFactory(
+    private val repository: AuthRepository
+) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (!modelClass.isAssignableFrom(AuthViewModel::class.java)) {
+            throw IllegalArgumentException("ViewModel no soportado: ${modelClass.name}")
+        }
+        @Suppress("UNCHECKED_CAST")
+        return AuthViewModel(repository) as T
     }
 }
 
@@ -175,7 +196,7 @@ private fun Dashboard(
     financeApi: FinanceApi,
     onLogout: () -> Unit
 ) {
-    var activeScreen by remember { mutableStateOf<String?>(null) }
+    var activeScreen by rememberSaveable { mutableStateOf<String?>(null) }
     val visible = modules.filter { it.permission in permissions || "*" in permissions }
     val workstationTitle = if (workContext.isAdministrator) {
         "Administración central"
