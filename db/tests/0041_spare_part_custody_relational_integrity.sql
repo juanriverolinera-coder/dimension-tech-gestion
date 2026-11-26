@@ -316,6 +316,14 @@ BEGIN
         RAISE EXCEPTION 'Se permitió asignar a una ubicación más stock que el saldo global';
     END IF;
 
+    -- La cuarentena activa ocupa una única ubicación por SKU/zona.
+    -- Se desactiva temporalmente su ubicación vacía para aislar la regla de saldo.
+    UPDATE dimension_tech.inventario_ubicaciones
+       SET estado = 'INACTIVA'
+     WHERE id = v_quarantine;
+    SET CONSTRAINTS ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+    SET CONSTRAINTS ALL DEFERRED;
+
     -- Una ubicación con saldo no puede cambiar a cuarentena ni inactivarse.
     v_rejected := false;
     BEGIN
@@ -331,6 +339,12 @@ BEGIN
         RAISE EXCEPTION 'Se permitió convertir en cuarentena una ubicación con saldo disponible/reservado';
     END IF;
 
+    UPDATE dimension_tech.inventario_ubicaciones
+       SET estado = 'ACTIVA'
+     WHERE id = v_quarantine;
+    SET CONSTRAINTS ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+    SET CONSTRAINTS ALL DEFERRED;
+
     v_rejected := false;
     BEGIN
         UPDATE dimension_tech.inventario_ubicaciones
@@ -343,6 +357,19 @@ BEGIN
     SET CONSTRAINTS ALL DEFERRED;
     IF NOT v_rejected THEN
         RAISE EXCEPTION 'Se permitió inactivar una ubicación con existencias';
+    END IF;
+
+    -- La identidad QR no puede reasignarse a otro depósito o producto.
+    v_rejected := false;
+    BEGIN
+        UPDATE dimension_tech.inventario_ubicaciones
+           SET deposito_id = v_other_depot
+         WHERE id = v_storage;
+    EXCEPTION WHEN check_violation THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió reasignar una ubicación QR a otro depósito';
     END IF;
 
     -- La proyección puede cambiar cuando el global y la ubicación se actualizan juntos.
