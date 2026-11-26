@@ -35,7 +35,7 @@ private enum class FinanceArea { SALES, CASH, PURCHASES, SUPPLIERS, TREASURY }
 
 @Composable
 fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit, initialArea: String = "SALES") {
-    var area by remember { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
+    var area by rememberSaveable { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by rememberSaveable { mutableStateOf(false) }
