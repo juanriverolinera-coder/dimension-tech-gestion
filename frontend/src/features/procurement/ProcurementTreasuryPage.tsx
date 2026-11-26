@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 import { inventoryBranches, inventoryCatalog } from "../inventory/inventoryApi";
@@ -18,8 +18,9 @@ type SupplierQuarantineCandidate = { inventoryReturnId: string; receiptId: strin
 type SupplierReturn = { id: string; number: string; state: string; reason: string; dispatchNote: string | null; supplierReference: string | null; receiptId: string; lines: { id: string; receiptDetailId: string; inventoryReturnId: string | null; quantity: number; sku: string; productName: string }[] };
 const amount = (n: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(n);
 
-export function ProcurementTreasuryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
-  const [section, setSection] = useState<"purchases" | "suppliers" | "treasury">("purchases");
+export function ProcurementTreasuryPage({ permissions, onBack, initialSection }: { permissions: string[]; onBack(): void; initialSection?: "purchases" | "suppliers" | "treasury" }) {
+  const [section, setSection] = useState<"purchases" | "suppliers" | "treasury">(initialSection ?? "purchases");
+  useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
   const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const branchId = selectedBranchId || branches.data?.[0]?.id || "";
