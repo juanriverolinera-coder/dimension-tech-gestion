@@ -105,6 +105,29 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'Hay eventos de historial de repuestos con actor inexistente';
     END IF;
+
+    IF EXISTS (
+        SELECT 1
+          FROM dimension_tech.inventario_custodias c
+         WHERE c.cantidad_retirada <> COALESCE((
+                   SELECT sum(m.cantidad) FROM dimension_tech.inventario_movimientos m
+                    WHERE m.custodia_id = c.id AND m.tipo_movimiento = 'retiro_taller'
+               ), 0)
+            OR c.cantidad_consumida <> COALESCE((
+                   SELECT sum(m.cantidad) FROM dimension_tech.inventario_movimientos m
+                    WHERE m.custodia_id = c.id AND m.tipo_movimiento = 'consumo_custodia'
+               ), 0)
+            OR c.cantidad_devuelta <> COALESCE((
+                   SELECT sum(m.cantidad) FROM dimension_tech.inventario_movimientos m
+                    WHERE m.custodia_id = c.id AND m.tipo_movimiento = 'devolucion_taller'
+               ), 0)
+            OR c.cantidad_cuarentena <> COALESCE((
+                   SELECT sum(m.cantidad) FROM dimension_tech.inventario_movimientos m
+                    WHERE m.custodia_id = c.id AND m.tipo_movimiento = 'cuarentena_taller'
+               ), 0)
+    ) THEN
+        RAISE EXCEPTION 'Hay custodias cuyo detalle de cantidades no coincide con sus movimientos de inventario';
+    END IF;
 END;
 $preflight$;
 
@@ -420,7 +443,7 @@ BEGIN
     END IF;
 
     IF NEW.tipo_movimiento = 'cuarentena_taller' THEN
-        SELECT tipo_devolucion, producto_id, deposito_cuarentena_id, ubicacion_cuarentena_id
+        SELECT tipo_devolucion, producto_id, cantidad, deposito_cuarentena_id, ubicacion_cuarentena_id
           INTO v_return
           FROM dimension_tech.inventario_devoluciones
          WHERE id = NEW.inventario_devolucion_id
@@ -429,6 +452,7 @@ BEGIN
         IF NOT FOUND
            OR v_return.tipo_devolucion IS DISTINCT FROM 'taller'
            OR v_return.producto_id IS DISTINCT FROM v_custody.producto_id
+           OR v_return.cantidad IS DISTINCT FROM NEW.cantidad
            OR v_return.deposito_cuarentena_id IS DISTINCT FROM v_custody.deposito_id
            OR v_return.ubicacion_cuarentena_id IS DISTINCT FROM NEW.ubicacion_id THEN
             RAISE EXCEPTION 'La cuarentena del taller debe vincular una devolución de taller del mismo SKU, depósito y ubicación'
@@ -450,6 +474,67 @@ CREATE TRIGGER trg_inventario_movimiento_custodia_zona
 BEFORE INSERT ON dimension_tech.inventario_movimientos
 FOR EACH ROW
 EXECUTE FUNCTION dimension_tech.fn_validar_zona_movimiento_custodia();
+
+-- El detalle de la custodia y sus movimientos deben coincidir al finalizar
+-- cada transacción; los servicios actualizan ambos dentro de la misma unidad.
+CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_custodia_ledger_conciliado()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_custody_id UUID;
+    v_custody RECORD;
+    v_movements RECORD;
+BEGIN
+    IF TG_TABLE_NAME = 'inventario_custodias' THEN
+        v_custody_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.id ELSE NEW.id END;
+    ELSE
+        v_custody_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.custodia_id ELSE NEW.custodia_id END;
+    END IF;
+
+    IF v_custody_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT id, cantidad_retirada, cantidad_consumida, cantidad_devuelta, cantidad_cuarentena
+      INTO v_custody
+      FROM dimension_tech.inventario_custodias
+     WHERE id = v_custody_id;
+
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT COALESCE(sum(cantidad) FILTER (WHERE tipo_movimiento = 'retiro_taller'), 0) AS retirado,
+           COALESCE(sum(cantidad) FILTER (WHERE tipo_movimiento = 'consumo_custodia'), 0) AS consumido,
+           COALESCE(sum(cantidad) FILTER (WHERE tipo_movimiento = 'devolucion_taller'), 0) AS devuelto,
+           COALESCE(sum(cantidad) FILTER (WHERE tipo_movimiento = 'cuarentena_taller'), 0) AS cuarentena
+      INTO v_movements
+      FROM dimension_tech.inventario_movimientos
+     WHERE custodia_id = v_custody_id;
+
+    IF v_movements.retirado IS DISTINCT FROM v_custody.cantidad_retirada
+       OR v_movements.consumido IS DISTINCT FROM v_custody.cantidad_consumida
+       OR v_movements.devuelto IS DISTINCT FROM v_custody.cantidad_devuelta
+       OR v_movements.cuarentena IS DISTINCT FROM v_custody.cantidad_cuarentena THEN
+        RAISE EXCEPTION 'Las cantidades de la custodia % no coinciden con su libro de movimientos', v_custody_id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END;
+$function$;
+
+CREATE CONSTRAINT TRIGGER ct_inventario_custodia_ledger_conciliado
+AFTER INSERT OR UPDATE ON dimension_tech.inventario_custodias
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_validar_custodia_ledger_conciliado();
+
+CREATE CONSTRAINT TRIGGER ct_inventario_movimiento_custodia_ledger_conciliado
+AFTER INSERT ON dimension_tech.inventario_movimientos
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_validar_custodia_ledger_conciliado();
 
 -- La identidad de una ubicación QR no se puede reasignar a otro SKU o depósito.
 CREATE OR REPLACE FUNCTION dimension_tech.fn_inventario_ubicacion_identidad_inmutable()
