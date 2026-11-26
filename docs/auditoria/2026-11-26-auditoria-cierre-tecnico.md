@@ -61,7 +61,7 @@ Estados utilizados:
 - `application.yml` expone puerto 8080, PostgreSQL por variables `DB_URL`, `DB_USER`, `DB_PASSWORD`, almacenamiento local configurable y health probes.
 - Endpoints comprobados: `/api/v1/health`, `/api/v1/health/ready` y `/actuator/health`.
 - **Observado:** no hay wrapper Gradle `gradlew`, lockfile npm, Docker Compose, unidad systemd ni configuración Nginx/Caddy en el árbol revisado.
-- **Incorporado por separado:** guía de instalación/provisionamiento Linux en `docs/deployment/vm-linux-installation.md`. Incluye topología, red, PostgreSQL, systemd, Nginx, APK y requisitos de secretos.
+- **Incorporado por separado:** guía de instalación/provisionamiento Linux en `docs/deployment/vm-linux-installation.md`, instrucciones operativas en `deploy/README.md` y plantillas `deploy/systemd/dimension-tech-backend.service` y `deploy/nginx/dimension-tech.conf`. Incluyen topología, red, PostgreSQL, systemd, Nginx, APK y requisitos de secretos. Son plantillas, no una VM ya configurada.
 - **Bloqueado para despliegue real:** no se proporcionaron IP/DNS, CIDR de red, credenciales administrativas de VM, dominio/certificado TLS, secretos ni acceso remoto a la máquina.
 
 ## 6. Diferencia de configuración detectada
