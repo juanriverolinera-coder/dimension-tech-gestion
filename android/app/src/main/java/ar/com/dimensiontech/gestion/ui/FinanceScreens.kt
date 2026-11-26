@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,7 +38,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var area by remember { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun report(success: String, action: suspend () -> Unit) {
         scope.launch {
@@ -46,54 +47,54 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             finally { busy = false }
         }
     }
-    var customerId by remember { mutableStateOf("") }
-    var sessionId by remember { mutableStateOf("") }
-    var warehouseId by remember { mutableStateOf("") }
-    var productId by remember { mutableStateOf("") }
-    var paymentMethodId by remember { mutableStateOf("") }
-    var additionalPaymentMethodId by remember { mutableStateOf("") }
-    var saleQuantity by remember { mutableStateOf("1") }
-    var saleAmount by remember { mutableStateOf("") }
-    var additionalPaymentAmount by remember { mutableStateOf("") }
+    var customerId by rememberSaveable { mutableStateOf("") }
+    var sessionId by rememberSaveable { mutableStateOf("") }
+    var warehouseId by rememberSaveable { mutableStateOf("") }
+    var productId by rememberSaveable { mutableStateOf("") }
+    var paymentMethodId by rememberSaveable { mutableStateOf("") }
+    var additionalPaymentMethodId by rememberSaveable { mutableStateOf("") }
+    var saleQuantity by rememberSaveable { mutableStateOf("1") }
+    var saleAmount by rememberSaveable { mutableStateOf("") }
+    var additionalPaymentAmount by rememberSaveable { mutableStateOf("") }
     var additionalPayments by remember { mutableStateOf<List<PaymentAllocationInputDto>>(emptyList()) }
-    var saleId by remember { mutableStateOf("") }
-    var saleDetailId by remember { mutableStateOf("") }
-    var returnReason by remember { mutableStateOf("") }
-    var replacementProductId by remember { mutableStateOf("") }
-    var replacementQuantity by remember { mutableStateOf("1") }
-    var differenceMethodId by remember { mutableStateOf("") }
-    var differenceAmount by remember { mutableStateOf("0") }
-    var paymentCountsText by remember { mutableStateOf("") }
-    var boxId by remember { mutableStateOf("") }
-    var posId by remember { mutableStateOf("") }
-    var initialFund by remember { mutableStateOf("0") }
-    var cashAmount by remember { mutableStateOf("") }
-    var cashDirection by remember { mutableStateOf("entrada") }
-    var cashReason by remember { mutableStateOf("") }
-    var countedCash by remember { mutableStateOf("") }
-    var countDifferenceReason by remember { mutableStateOf("") }
+    var saleId by rememberSaveable { mutableStateOf("") }
+    var saleDetailId by rememberSaveable { mutableStateOf("") }
+    var returnReason by rememberSaveable { mutableStateOf("") }
+    var replacementProductId by rememberSaveable { mutableStateOf("") }
+    var replacementQuantity by rememberSaveable { mutableStateOf("1") }
+    var differenceMethodId by rememberSaveable { mutableStateOf("") }
+    var differenceAmount by rememberSaveable { mutableStateOf("0") }
+    var paymentCountsText by rememberSaveable { mutableStateOf("") }
+    var boxId by rememberSaveable { mutableStateOf("") }
+    var posId by rememberSaveable { mutableStateOf("") }
+    var initialFund by rememberSaveable { mutableStateOf("0") }
+    var cashAmount by rememberSaveable { mutableStateOf("") }
+    var cashDirection by rememberSaveable { mutableStateOf("entrada") }
+    var cashReason by rememberSaveable { mutableStateOf("") }
+    var countedCash by rememberSaveable { mutableStateOf("") }
+    var countDifferenceReason by rememberSaveable { mutableStateOf("") }
     val branchId = assignedBranchId
     var cashCatalog by remember { mutableStateOf<CashCatalogDto?>(null) }
-    var supplierId by remember { mutableStateOf("") }
-    var purchaseId by remember { mutableStateOf("") }
-    var purchaseLineId by remember { mutableStateOf("") }
-    var purchaseQuantity by remember { mutableStateOf("1") }
-    var purchaseCost by remember { mutableStateOf("") }
-    var receiptAccepted by remember { mutableStateOf("1") }
-    var receiptRejected by remember { mutableStateOf("0") }
-    var invoiceNumber by remember { mutableStateOf("") }
-    var invoiceNet by remember { mutableStateOf("") }
-    var invoiceTax by remember { mutableStateOf("0") }
-    var invoiceTotal by remember { mutableStateOf("") }
-    var paymentAmount by remember { mutableStateOf("") }
-    var paymentId by remember { mutableStateOf("") }
-    var treasuryAccountId by remember { mutableStateOf("") }
-    var externalReference by remember { mutableStateOf("") }
-    var destinationAccountId by remember { mutableStateOf("") }
-    var transferAmount by remember { mutableStateOf("") }
-    var reconId by remember { mutableStateOf("") }
-    var reconciliationDetailId by remember { mutableStateOf("") }
-    var treasuryMovementId by remember { mutableStateOf("") }
+    var supplierId by rememberSaveable { mutableStateOf("") }
+    var purchaseId by rememberSaveable { mutableStateOf("") }
+    var purchaseLineId by rememberSaveable { mutableStateOf("") }
+    var purchaseQuantity by rememberSaveable { mutableStateOf("1") }
+    var purchaseCost by rememberSaveable { mutableStateOf("") }
+    var receiptAccepted by rememberSaveable { mutableStateOf("1") }
+    var receiptRejected by rememberSaveable { mutableStateOf("0") }
+    var invoiceNumber by rememberSaveable { mutableStateOf("") }
+    var invoiceNet by rememberSaveable { mutableStateOf("") }
+    var invoiceTax by rememberSaveable { mutableStateOf("0") }
+    var invoiceTotal by rememberSaveable { mutableStateOf("") }
+    var paymentAmount by rememberSaveable { mutableStateOf("") }
+    var paymentId by rememberSaveable { mutableStateOf("") }
+    var treasuryAccountId by rememberSaveable { mutableStateOf("") }
+    var externalReference by rememberSaveable { mutableStateOf("") }
+    var destinationAccountId by rememberSaveable { mutableStateOf("") }
+    var transferAmount by rememberSaveable { mutableStateOf("") }
+    var reconId by rememberSaveable { mutableStateOf("") }
+    var reconciliationDetailId by rememberSaveable { mutableStateOf("") }
+    var treasuryMovementId by rememberSaveable { mutableStateOf("") }
     var treasuryMovementOptions by remember { mutableStateOf<List<TreasuryMovementCandidateDto>>(emptyList()) }
     var customerOptions by remember { mutableStateOf<List<CustomerDto>>(emptyList()) }
     var inventoryCatalog by remember { mutableStateOf<InventoryCatalogDto?>(null) }
@@ -102,19 +103,19 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var supplierReturns by remember { mutableStateOf<List<SupplierReturnDto>>(emptyList()) }
     var supplierPayables by remember { mutableStateOf<List<PayableDto>>(emptyList()) }
     var supplierCreditNotes by remember { mutableStateOf<List<SupplierCreditNoteDto>>(emptyList()) }
-    var supplierCreditNoteId by remember { mutableStateOf("") }
-    var supplierCreditInvoiceId by remember { mutableStateOf("") }
-    var supplierCreditNoteNumber by remember { mutableStateOf("") }
-    var supplierCreditNoteAmount by remember { mutableStateOf("") }
+    var supplierCreditNoteId by rememberSaveable { mutableStateOf("") }
+    var supplierCreditInvoiceId by rememberSaveable { mutableStateOf("") }
+    var supplierCreditNoteNumber by rememberSaveable { mutableStateOf("") }
+    var supplierCreditNoteAmount by rememberSaveable { mutableStateOf("") }
     var supplierQuarantineCandidates by remember { mutableStateOf<List<SupplierQuarantineCandidateDto>>(emptyList()) }
-    var supplierQuarantineReturnId by remember { mutableStateOf("") }
-    var supplierQuarantineReturnReason by remember { mutableStateOf("") }
-    var supplierReturnLineId by remember { mutableStateOf("") }
-    var supplierReturnQuantity by remember { mutableStateOf("1") }
-    var supplierReturnReason by remember { mutableStateOf("") }
-    var supplierReturnId by remember { mutableStateOf("") }
-    var supplierReturnDispatchNote by remember { mutableStateOf("") }
-    var supplierReturnReference by remember { mutableStateOf("") }
+    var supplierQuarantineReturnId by rememberSaveable { mutableStateOf("") }
+    var supplierQuarantineReturnReason by rememberSaveable { mutableStateOf("") }
+    var supplierReturnLineId by rememberSaveable { mutableStateOf("") }
+    var supplierReturnQuantity by rememberSaveable { mutableStateOf("1") }
+    var supplierReturnReason by rememberSaveable { mutableStateOf("") }
+    var supplierReturnId by rememberSaveable { mutableStateOf("") }
+    var supplierReturnDispatchNote by rememberSaveable { mutableStateOf("") }
+    var supplierReturnReference by rememberSaveable { mutableStateOf("") }
     var treasuryAccounts by remember { mutableStateOf<List<TreasuryAccountDto>>(emptyList()) }
     var paymentMethodOptions by remember { mutableStateOf<List<PaymentMethodOptionDto>>(emptyList()) }
 
