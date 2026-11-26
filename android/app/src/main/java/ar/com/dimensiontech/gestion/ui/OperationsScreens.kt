@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -71,18 +72,18 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     val context = LocalContext.current
     val offlineStore = remember { OfflineStore.get(context) }
     val offlineScope = remember { OfflineStore.scopeKey(context) }
-    var offlineData by remember { mutableStateOf(false) }
+    var offlineData by rememberSaveable { mutableStateOf(false) }
     var rows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
-    var first by remember { mutableStateOf("") }
-    var last by remember { mutableStateOf("") }
-    var docType by remember { mutableStateOf("DNI") }
-    var docNumber by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
+    var first by rememberSaveable { mutableStateOf("") }
+    var last by rememberSaveable { mutableStateOf("") }
+    var docType by rememberSaveable { mutableStateOf("DNI") }
+    var docNumber by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var editingCustomerId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         try {
             rows = api.customers()
@@ -149,20 +150,20 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
     val context = LocalContext.current
     val offlineStore = remember { OfflineStore.get(context) }
     val offlineScope = remember { OfflineStore.scopeKey(context) }
-    var offlineData by remember { mutableStateOf(false) }
+    var offlineData by rememberSaveable { mutableStateOf(false) }
     var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.EquipmentCatalogDto?>(null) }
     var rows by remember { mutableStateOf(emptyList<EquipmentDto>()) }
-    var typeId by remember { mutableStateOf("") }
-    var brandId by remember { mutableStateOf("") }
-    var modelId by remember { mutableStateOf("") }
-    var manufacturerModel by remember { mutableStateOf("") }
-    var serial by remember { mutableStateOf("") }
-    var color by remember { mutableStateOf("") }
-    var capacity by remember { mutableStateOf("") }
+    var typeId by rememberSaveable { mutableStateOf("") }
+    var brandId by rememberSaveable { mutableStateOf("") }
+    var modelId by rememberSaveable { mutableStateOf("") }
+    var manufacturerModel by rememberSaveable { mutableStateOf("") }
+    var serial by rememberSaveable { mutableStateOf("") }
+    var color by rememberSaveable { mutableStateOf("") }
+    var capacity by rememberSaveable { mutableStateOf("") }
     var editingEquipmentId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         try {
             catalog = api.equipmentCatalog()
@@ -238,32 +239,32 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val offlineStore = remember { OfflineStore.get(context) }
-    var offlineData by remember { mutableStateOf(false) }
+    var offlineData by rememberSaveable { mutableStateOf(false) }
     var statuses by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderStatusDto>()) }
     var customers by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.CustomerDto>()) }
     var equipment by remember { mutableStateOf(emptyList<EquipmentDto>()) }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
-    var selectedOrderForParts by remember { mutableStateOf("") }
+    var selectedOrderForParts by rememberSaveable { mutableStateOf("") }
     var intakeSparePartCatalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.SparePartCatalogDto?>(null) }
     var intakeSpareParts by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.SparePartRequirementDto>()) }
-    var intakeSpareProductId by remember { mutableStateOf("") }
-    var intakeSpareWarehouseId by remember { mutableStateOf("") }
-    var intakeSpareQuantity by remember { mutableStateOf("1") }
-    var intakeSparePartKey by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+    var intakeSpareProductId by rememberSaveable { mutableStateOf("") }
+    var intakeSpareWarehouseId by rememberSaveable { mutableStateOf("") }
+    var intakeSpareQuantity by rememberSaveable { mutableStateOf("1") }
+    var intakeSparePartKey by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     val branchId = assignedBranchId
-    var customerId by remember { mutableStateOf("") }
-    var equipmentId by remember { mutableStateOf("") }
-    var priority by remember { mutableStateOf("NORMAL") }
-    var fault by remember { mutableStateOf("") }
-    var history by remember { mutableStateOf("") }
-    var accessories by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var diagnosticConsent by remember { mutableStateOf(false) }
-    var dataConsent by remember { mutableStateOf(false) }
-    var lockDeclared by remember { mutableStateOf(false) }
+    var customerId by rememberSaveable { mutableStateOf("") }
+    var equipmentId by rememberSaveable { mutableStateOf("") }
+    var priority by rememberSaveable { mutableStateOf("NORMAL") }
+    var fault by rememberSaveable { mutableStateOf("") }
+    var history by rememberSaveable { mutableStateOf("") }
+    var accessories by rememberSaveable { mutableStateOf("") }
+    var notes by rememberSaveable { mutableStateOf("") }
+    var diagnosticConsent by rememberSaveable { mutableStateOf(false) }
+    var dataConsent by rememberSaveable { mutableStateOf(false) }
+    var lockDeclared by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val globalScope = OfflineStore.scopeKey(context)
         try {
@@ -460,7 +461,7 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun DropdownField(label: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean = true, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val current = options.firstOrNull { it.first == selected }?.second ?: "Seleccionar"
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Text(label, color = Color(0xFF52647B), style = MaterialTheme.typography.labelMedium)
@@ -493,42 +494,42 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val offlineStore = remember { OfflineStore.get(context) }
-    var offlineData by remember { mutableStateOf(false) }
-    var reconnecting by remember { mutableStateOf(false) }
+    var offlineData by rememberSaveable { mutableStateOf(false) }
+    var reconnecting by rememberSaveable { mutableStateOf(false) }
     val selectedBranch = assignedBranchId
     var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.WorkshopOrderDto>()) }
-    var selectedOrder by remember { mutableStateOf("") }
+    var selectedOrder by rememberSaveable { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
     var reservations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryReservationSummaryDto>()) }
     var custodies by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryCustodyDto>()) }
     var partCatalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
-    var partProductId by remember { mutableStateOf("") }
-    var partWarehouseId by remember { mutableStateOf("") }
-    var partQuantity by remember { mutableStateOf("1") }
-    var partInterventionId by remember { mutableStateOf("") }
+    var partProductId by rememberSaveable { mutableStateOf("") }
+    var partWarehouseId by rememberSaveable { mutableStateOf("") }
+    var partQuantity by rememberSaveable { mutableStateOf("1") }
+    var partInterventionId by rememberSaveable { mutableStateOf("") }
     var orderSpareParts by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.SparePartRequirementDto>()) }
-    var sparePartRequestKey by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+    var sparePartRequestKey by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var partStock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
-    var reservationReleaseReason by remember { mutableStateOf("") }
-    var withdrawalQuantity by remember { mutableStateOf("1") }
-    var withdrawalReason by remember { mutableStateOf("") }
-    var custodyResolutionQuantity by remember { mutableStateOf("1") }
-    var custodyResolutionReason by remember { mutableStateOf("") }
+    var reservationReleaseReason by rememberSaveable { mutableStateOf("") }
+    var withdrawalQuantity by rememberSaveable { mutableStateOf("1") }
+    var withdrawalReason by rememberSaveable { mutableStateOf("") }
+    var custodyResolutionQuantity by rememberSaveable { mutableStateOf("1") }
+    var custodyResolutionReason by rememberSaveable { mutableStateOf("") }
     var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
     var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
     var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
     var budget by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.BudgetDto?>(null) }
-    var budgetConsulted by remember { mutableStateOf(false) }
-    var workType by remember { mutableStateOf("DIAGNOSTICO") }
-    var description by remember { mutableStateOf("") }
+    var budgetConsulted by rememberSaveable { mutableStateOf(false) }
+    var workType by rememberSaveable { mutableStateOf("DIAGNOSTICO") }
+    var description by rememberSaveable { mutableStateOf("") }
     var assignedEmployees by remember { mutableStateOf(emptyMap<String, String>()) }
-    var tariffDetailId by remember { mutableStateOf("") }
-    var quantity by remember { mutableStateOf("1") }
-    var notes by remember { mutableStateOf("") }
+    var tariffDetailId by rememberSaveable { mutableStateOf("") }
+    var quantity by rememberSaveable { mutableStateOf("1") }
+    var notes by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(selectedBranch) {
         if (selectedBranch.isNotBlank()) {
@@ -1104,33 +1105,33 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
     val branchId = assignedBranchId
     var branchPermissions by remember { mutableStateOf(emptyList<String>()) }
     var catalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryCatalogDto?>(null) }
-    var productId by remember { mutableStateOf("") }
-    var warehouseId by remember { mutableStateOf("") }
+    var productId by rememberSaveable { mutableStateOf("") }
+    var warehouseId by rememberSaveable { mutableStateOf("") }
     var stock by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.StockDto?>(null) }
     var inventoryLocations by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryLocationDto>()) }
     var scannedLocation by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.InventoryLocationDto?>(null) }
-    var locationCode by remember { mutableStateOf("") }
-    var locationName by remember { mutableStateOf("") }
+    var locationCode by rememberSaveable { mutableStateOf("") }
+    var locationName by rememberSaveable { mutableStateOf("") }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
-    var orderId by remember { mutableStateOf("") }
+    var orderId by rememberSaveable { mutableStateOf("") }
     var interventions by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InterventionDto>()) }
-    var interventionId by remember { mutableStateOf("") }
-    var sparePartRequestKey by remember { mutableStateOf(java.util.UUID.randomUUID().toString()) }
-    var quantity by remember { mutableStateOf("1") }
-    var reason by remember { mutableStateOf("") }
-    var direction by remember { mutableStateOf("entrada") }
-    var reservationId by remember { mutableStateOf("") }
+    var interventionId by rememberSaveable { mutableStateOf("") }
+    var sparePartRequestKey by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+    var quantity by rememberSaveable { mutableStateOf("1") }
+    var reason by rememberSaveable { mutableStateOf("") }
+    var direction by rememberSaveable { mutableStateOf("entrada") }
+    var reservationId by rememberSaveable { mutableStateOf("") }
     var quarantineRows by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.InventoryQuarantineItemDto>()) }
     var supplierReceiptOrigins by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.SupplierReceiptOriginOptionDto>()) }
-    var supplierReceiptDetailId by remember { mutableStateOf("") }
-    var supplierQuarantineQuantity by remember { mutableStateOf("1") }
-    var supplierQuarantineReason by remember { mutableStateOf("") }
-    var quarantineWriteOffReason by remember { mutableStateOf("") }
+    var supplierReceiptDetailId by rememberSaveable { mutableStateOf("") }
+    var supplierQuarantineQuantity by rememberSaveable { mutableStateOf("1") }
+    var supplierQuarantineReason by rememberSaveable { mutableStateOf("") }
+    var quarantineWriteOffReason by rememberSaveable { mutableStateOf("") }
     var workshopLinkReceiptById by remember { mutableStateOf(emptyMap<String, String>()) }
     var workshopLinkReasonById by remember { mutableStateOf(emptyMap<String, String>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(branchId) {
         if (branchId.isNotBlank()) {
             try {
