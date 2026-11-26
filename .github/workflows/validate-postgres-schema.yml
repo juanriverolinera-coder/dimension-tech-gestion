@@ -1,9 +1,11 @@
 name: Validate PostgreSQL schema draft
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - audit/integridad-relacional
+      - fix/postgres-spare-parts-integrity-20261126
       - main
     paths:
       - 'db/migrations/**'
@@ -11,6 +13,8 @@ on:
       - '.github/workflows/validate-postgres-schema.yml'
   pull_request:
     branches:
+      - feature/order-spare-parts-lifecycle
+      - integration/stage4-android-web-reconciled
       - research/integraciones-arca-mercadopago
       - main
     paths:
@@ -147,3 +151,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
+
+      - name: Validate spare-part custody and location relational integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0041_spare_part_custody_relational_integrity.sql
