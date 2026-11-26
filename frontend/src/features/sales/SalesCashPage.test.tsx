@@ -18,7 +18,7 @@ describe("módulo de ventas y caja", () => {
       <SalesCashPage permissions={["ventas.ver"]} onBack={() => undefined} />
     </QueryClientProvider>);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron consultar las sucursales de operación.");
+    expect(await screen.findByText("No se pudieron consultar las sucursales de operación.")).toHaveAttribute("role", "alert");
     expect(screen.getByRole("heading", { name: "Ventas y caja" })).toBeInTheDocument();
   });
 });
