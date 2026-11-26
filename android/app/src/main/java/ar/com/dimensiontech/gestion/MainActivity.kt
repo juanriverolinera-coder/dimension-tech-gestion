@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -197,6 +198,7 @@ private fun Dashboard(
     onLogout: () -> Unit
 ) {
     var activeScreen by rememberSaveable { mutableStateOf<String?>(null) }
+    val screenStateHolder = rememberSaveableStateHolder()
     val visible = modules.filter { it.permission in permissions || "*" in permissions }
     val workstationTitle = if (workContext.isAdministrator) {
         "Administración central"
@@ -208,15 +210,33 @@ private fun Dashboard(
     val workstationModules = if (workContext.isAdministrator) emptyList() else visible
 
     when (activeScreen) {
-        "Clientes" -> CustomerScreen(api, permissions, onBack = { activeScreen = null })
-        "Equipos" -> EquipmentScreen(api, permissions, onBack = { activeScreen = null })
-        "Recepción y órdenes" -> OrderIntakeScreen(api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
-        "Taller" -> WorkshopScreen(api, authApi, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
-        "Inventario" -> InventoryScreen(api, authApi, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
-        "Ventas" -> FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "SALES")
-        "Caja y cobros" -> FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "CASH")
-        "Compras y proveedores" -> FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "PURCHASES")
-        "Tesorería" -> FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "TREASURY")
+        "Clientes" -> screenStateHolder.SaveableStateProvider("Clientes") {
+            CustomerScreen(api, permissions, onBack = { activeScreen = null })
+        }
+        "Equipos" -> screenStateHolder.SaveableStateProvider("Equipos") {
+            EquipmentScreen(api, permissions, onBack = { activeScreen = null })
+        }
+        "Recepción y órdenes" -> screenStateHolder.SaveableStateProvider("Recepción y órdenes") {
+            OrderIntakeScreen(api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
+        }
+        "Taller" -> screenStateHolder.SaveableStateProvider("Taller") {
+            WorkshopScreen(api, authApi, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
+        }
+        "Inventario" -> screenStateHolder.SaveableStateProvider("Inventario") {
+            InventoryScreen(api, authApi, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null })
+        }
+        "Ventas" -> screenStateHolder.SaveableStateProvider("Ventas") {
+            FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "SALES")
+        }
+        "Caja y cobros" -> screenStateHolder.SaveableStateProvider("Caja y cobros") {
+            FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "CASH")
+        }
+        "Compras y proveedores" -> screenStateHolder.SaveableStateProvider("Compras y proveedores") {
+            FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "PURCHASES")
+        }
+        "Tesorería" -> screenStateHolder.SaveableStateProvider("Tesorería") {
+            FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "TREASURY")
+        }
         else -> Column(Modifier.fillMaxSize()) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
