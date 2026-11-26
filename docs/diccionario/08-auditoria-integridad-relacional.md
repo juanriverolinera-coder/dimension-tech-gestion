@@ -146,3 +146,46 @@ No se define la transición automática a `vencida`; la política de expiración
 ## Hallazgo H-11 — Estado inicial de las reservas
 
 La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 verifica explícitamente el rechazo de los tres estados iniciales no activos. La política de vencimiento y su transición automática siguen pendientes.
+
+ 
+## Auditoría de continuidad — 2026-11-26
+
+### Estado del repositorio verificado antes de esta modificación
+
+- `main`: `dd555105c73275b7b278d821054e5e3813e29891`.
+- PR #2: cerrada y fusionada el 13/11/2026; no se reabrió.
+- `audit/integridad-relacional`: `1c459733a92962bac9d6040fe25b336f5d164735`; PR #9 permanece abierta/en borrador y conserva la secuencia histórica 0017–0021.
+- PR #38: abierta/en borrador, base `integration/stage4-android-web-reconciled`, head `4337441015d1b9e9f471682a8413a8c3c4a7962f`; incorpora las migraciones 0063–0067.
+- PR #31: abierta/en borrador, separada de la secuencia de repuestos.
+- No se rebasó la rama histórica ni se fusionó o desplegó ninguna PR.
+
+### Hallazgos estructurales y corrección escrita
+
+La revisión de 0063–0067 identificó:
+1. Requerimientos de repuestos sin FK compuesta que garantizara la misma sucursal de orden y depósito.
+2. Asociaciones entre requerimiento y reserva que solo tenían FK individuales, sin asegurar igualdad de orden, SKU, depósito, intervención ni límite de cantidad.
+3. Identidad de custodia modificable después del retiro.
+4. Movimientos de custodia que validaban zona/SKU/depósito, pero no el alcance exacto de la custodia.
+5. Conciliación de saldos que solo se disparaba desde `inventario_ubicacion_existencias`, no desde el saldo global ni desde cambios de zona/estado.
+6. Falta de protección append-only para los historiales de requerimientos/ubicaciones y las asociaciones de reservas.
+
+Se escribió la migración `0068_spare_part_relational_integrity.sql` y la prueba `0041_spare_part_custody_relational_integrity.sql` en la rama `fix/postgres-spare-parts-integrity-20261126`, basada en el head exacto de PR #38. La prueba incluye fixtures sintéticos, rechazos aislados y rollback.
+
+El workflow PostgreSQL se amplió para ejecutar la suite sobre push de esa rama y pull requests cuya base sea `feature/order-spare-parts-lifecycle` o `integration/stage4-android-web-reconciled`; también se agregó `workflow_dispatch` y el paso SQL 0041.
+
+### Estado de validación
+
+- Código de migración y prueba: escrito; pendiente de ejecución PostgreSQL real.
+- CI anterior de PR #38: `startup_failure` en las ejecuciones 45613472622 (Backend) y 45613474422 (Android), sin jobs ejecutados.
+- CI anterior de la rama de auditoría: 45615511888 terminó FAILURE sin steps; el log devolvió `BlobNotFound`. No valida el código nuevo.
+- La nueva ejecución debe comprobar migraciones 0001–0068 desde base PostgreSQL 16 vacía y las pruebas SQL, incluida 0041. No se debe declarar aprobada hasta tener job y steps SUCCESS sobre el head exacto.
+
+### Pendientes
+
+- Ejecutar y corregir cualquier fallo real de migración 0068 o prueba 0041.
+- Completar prueba de la ruta de devolución a cuarentena vinculada a la misma custodia y devolución de taller.
+- Ejecutar concurrencia real de reservas, consumos, retiros, devoluciones y actualizaciones de saldo.
+- Reconciliar periódicamente el ledger contra existencias globales y por ubicación.
+- Mantener separadas las decisiones comerciales aún abiertas (vencimiento de reservas, excepciones de stock, anticipos, pagos mixtos, reglas fiscales y caja).
+
+El Backend central no debe declararse completo ni recibir nuevas funcionalidades de dominio hasta que la integridad PostgreSQL esté validada por CI en el head exacto y los pendientes estructurales estén cerrados o clasificados. No se fusionó, desplegó ni modificó producción.
