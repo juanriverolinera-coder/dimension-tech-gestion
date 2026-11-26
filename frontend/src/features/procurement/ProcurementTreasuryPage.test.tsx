@@ -15,10 +15,11 @@ describe("módulo de compras y tesorería", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     render(<QueryClientProvider client={client}>
-      <ProcurementTreasuryPage permissions={["compras.ver"]} onBack={() => undefined} />
+      <ProcurementTreasuryPage permissions={["compras.ver"]} onBack={() => undefined} initialSection="treasury" />
     </QueryClientProvider>);
 
     expect(await screen.findByText("No se pudieron consultar las sucursales para compras y tesorería.")).toHaveAttribute("role", "alert");
     expect(screen.getByRole("heading", { name: "Compras y tesorería" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tesorería y conciliación" })).toHaveClass("active");
   });
 });
