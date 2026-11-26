@@ -18,7 +18,7 @@ describe("módulo de compras y tesorería", () => {
       <ProcurementTreasuryPage permissions={["compras.ver"]} onBack={() => undefined} />
     </QueryClientProvider>);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron consultar las sucursales para compras y tesorería.");
+    expect(await screen.findByText("No se pudieron consultar las sucursales para compras y tesorería.")).toHaveAttribute("role", "alert");
     expect(screen.getByRole("heading", { name: "Compras y tesorería" })).toBeInTheDocument();
   });
 });
