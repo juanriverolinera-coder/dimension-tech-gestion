@@ -56,6 +56,11 @@ describe("inicio de sesión web", () => {
     fireEvent.click(customerEntry);
     expect(screen.getByRole("heading", { name: "Clientes" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(4);
+    fireEvent.click(screen.getByRole("button", { name: "Volver al resumen" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Clientes/ })[0]);
+    expect(screen.getByRole("heading", { name: "Clientes" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
     expect(fetchMock.mock.calls[1][1].headers.get("Authorization")).toBe("Bearer token-de-prueba");
     const loginPayload = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(loginPayload.pairingCode).toBe("PAIRING12345");
