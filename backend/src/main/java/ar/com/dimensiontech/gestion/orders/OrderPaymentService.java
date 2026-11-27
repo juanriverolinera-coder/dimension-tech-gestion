@@ -55,15 +55,8 @@ public class OrderPaymentService {
 
         OrderScope order = loadOrder(orderId, true);
         auth.requirePermission(actor, "ventas.crear", order.branchId());
-        if ("CANCELADA".equalsIgnoreCase(order.statusCode())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "No se puede cobrar una orden cancelada");
-        }
 
         CashScope cash = loadCashSession(command.cashSessionId());
-        if (!"ABIERTA".equalsIgnoreCase(cash.state())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión de caja no está abierta");
-        }
         if (!order.branchId().equals(cash.branchId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sesión de caja y la orden deben pertenecer a la misma sucursal");
@@ -95,6 +88,13 @@ public class OrderPaymentService {
                         "La clave idempotente ya fue utilizada con otro cobro");
             }
             return new OrderPaymentResult(prior.operationId(), true, summaryInternal(orderId));
+        }
+        if ("CANCELADA".equalsIgnoreCase(order.statusCode())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede cobrar una orden cancelada");
+        }
+        if (!"ABIERTA".equalsIgnoreCase(cash.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La sesión de caja no está abierta");
         }
 
         PaymentMethod method = loadPaymentMethod(command.paymentMethodId());
