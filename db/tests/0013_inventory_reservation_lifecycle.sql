@@ -31,6 +31,7 @@ DECLARE
   v_overconsume_rejected BOOLEAN := FALSE;
   v_negative_stock_rejected BOOLEAN := FALSE;
   v_negative_physical_rejected BOOLEAN := FALSE;
+  v_projection_mismatch_rejected BOOLEAN := FALSE;
   v_negative_reserved_rejected BOOLEAN := FALSE;
   v_negative_blocked_rejected BOOLEAN := FALSE;
   v_release_consumption_rejected BOOLEAN := FALSE;
@@ -523,7 +524,6 @@ BEGIN
        AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_reservada >= 0%'
        AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_bloqueada >= 0%'
        AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_disponible >= 0%'
-       AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_disponible = cantidad_fisica - cantidad_reservada - cantidad_bloqueada%'
   ) THEN
     RAISE EXCEPTION 'La restricción ck_existencias_no_negativas no cubre todos los componentes y la proyección';
   END IF;
@@ -542,6 +542,20 @@ BEGIN
 
   IF NOT v_negative_physical_rejected THEN
     RAISE EXCEPTION 'Se permitió una cantidad física negativa';
+  END IF;
+
+  -- La disponibilidad debe coincidir con físico - reservado - bloqueado.
+  -- El intento mantiene todos los valores no negativos y solo altera la proyección.
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_disponible = cantidad_disponible + 1
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_projection_mismatch_rejected := TRUE;
+  END;
+
+  IF NOT v_projection_mismatch_rejected THEN
+    RAISE EXCEPTION 'Se permitió una disponibilidad positiva inconsistente con los componentes del saldo';
   END IF;
 
   -- Cada componente reservado/bloqueado debe ser no negativo por separado.
