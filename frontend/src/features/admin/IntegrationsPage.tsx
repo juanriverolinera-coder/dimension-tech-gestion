@@ -13,7 +13,7 @@ type ArcaConfig = {
 type Terminal = { id: string; model: string; posId: string | null; storeId: string | null; externalPosId: string | null; operatingMode: string };
 type TerminalPage = { terminals: Terminal[]; total: number; offset: number; limit: number };
 type Assignment = { id: string; branchId: string; boxId: string; terminalId: string; model: string; operatingMode: string; state: string; active: boolean };
-type Settlement = { reportId: string; reportReference: string; status: string; importedRows: number; matchedRows: number; unmatchedRows: number; currency: string; periodStart: string; periodEnd: string };
+type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };
 
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : error instanceof Error ? error.message : "No se pudo completar la operación.";
@@ -181,7 +181,7 @@ export function IntegrationsPage() {
           <label>Hasta<input required type="datetime-local" value={settlement.periodEnd} onChange={e=>setSettlement({...settlement,periodEnd:e.target.value})}/></label>
         </div><label>Contenido CSV<textarea required rows={7} maxLength={5000000} value={settlement.csvContent} onChange={e=>setSettlement({...settlement,csvContent:e.target.value})}/></label>
         <button type="submit" disabled={busy || !settlement.csvContent.trim()}>Importar y conciliar</button></form>
-        {lastImport && <div className="data-panel"><h3>Resultado de la última importación</h3><p>Estado: {lastImport.status} · Moneda: {lastImport.currency}</p><p>Filas: {lastImport.importedRows} · Coincidentes: {lastImport.matchedRows} · Pendientes: {lastImport.unmatchedRows}</p><button type="button" className="button-secondary" onClick={()=>void apiRequest(`/point-settlements/reports/${lastImport.reportId}/details`)}>Consultar detalle de conciliación</button></div>}
+        {lastImport && <div className="data-panel"><h3>Resultado de la última importación</h3><p>Estado: {lastImport.state} · {lastImport.replayed ? "Importación repetida (sin duplicar)" : "Importación nueva"}</p><p>Filas: {lastImport.totalLines} · Conciliadas: {lastImport.matchedLines} · Observadas: {lastImport.observedLines}</p></div>}
       </div>
     </>}
   </section>;
