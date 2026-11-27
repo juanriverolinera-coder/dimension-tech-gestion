@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
+import { OrderPaymentPanel } from "./OrderPaymentPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, deliverOrder, type CreateOrderInput } from "./orderApi";
@@ -123,6 +124,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <h3>Documentación y evidencia adjunta</h3><ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {x.mimeType}</li>)}</ul>
         <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
       </div>}
+      {selectedOrderId && branch && <OrderPaymentPanel orderId={selectedOrderId} branchId={branch} permissions={effectivePermissions} />}
       {receipt && effectivePermissions.includes("ordenes.cambiar_estado") && <div className="data-panel no-print">
         <h3>Entrega del equipo</h3>
         {receipt.statusCode === "ENTREGADA"
