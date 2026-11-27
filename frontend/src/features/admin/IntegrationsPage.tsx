@@ -22,6 +22,8 @@ type FiscalCatalogEntry = { id: number; description: string; validFrom: string |
 type IssuanceResult = { fiscalDocumentId: string; voucherNumber: number; status: string; payloadHash?: string; cae: string | null; caeDueDate: string | null; environment?: string; pointOfSale?: number; voucherType?: string; errorCode?: string | null; detailError?: string | null; lastArcaResult?: string | null; requestedAt?: string | null; finishedAt?: string | null };
 type SettlementDetail = { lineNumber: number; sourceId: string | null; orderId: string | null; externalReference: string | null; description: string | null; grossAmount: number; mpFee: number; netCredit: number; netDebit: number; state: string; note: string | null };
 
+function formatDate(value?: string | null) { return value ? new Date(value).toLocaleString("es-AR") : "—"; }
+
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : error instanceof Error ? error.message : "No se pudo completar la operación.";
 }
@@ -330,6 +332,8 @@ export function IntegrationsPage() {
           <div><small>Ambiente</small><strong>{issuance.environment ?? "—"}</strong></div>
           <div><small>Resultado ARCA</small><strong>{issuance.lastArcaResult ?? "—"}</strong></div>
           <div><small>ID fiscal</small><strong>{issuance.fiscalDocumentId}</strong></div>
+          <div><small>Solicitud</small><strong>{formatDate(issuance.requestedAt)}</strong></div>
+          <div><small>Respuesta final</small><strong>{formatDate(issuance.finishedAt)}</strong></div>
         </div>}
         {issuance?.errorCode && <p className="form-error">Código ARCA: {issuance.errorCode} · {issuance.detailError ?? "Sin detalle adicional."}</p>}
       </div>
@@ -365,6 +369,7 @@ export function IntegrationsPage() {
         <form className="customer-form" onSubmit={importSettlement}><div className="form-grid">
           <label>Referencia del informe<input required maxLength={160} value={settlement.reportReference} onChange={e=>setSettlement({...settlement,reportReference:e.target.value})}/></label>
           <label>Nombre del archivo<input maxLength={240} value={settlement.fileName} onChange={e=>setSettlement({...settlement,fileName:e.target.value})}/></label>
+          <label>Seleccionar CSV<input type="file" accept=".csv,text/csv" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>5000000){setError("El CSV no puede superar 5 MB.");e.currentTarget.value="";return;}try{const content=await file.text();setSettlement(current=>({...current,fileName:file.name,csvContent:content}));setError("");}catch{setError("No se pudo leer el archivo CSV.");}finally{e.currentTarget.value="";}}}/></label>
           <label>Moneda<select value={settlement.currency} onChange={e=>setSettlement({...settlement,currency:e.target.value})}><option>ARS</option><option>USD</option><option>BRL</option><option>UYU</option></select></label>
           <label>Desde<input required type="datetime-local" value={settlement.periodStart} onChange={e=>setSettlement({...settlement,periodStart:e.target.value})}/></label>
           <label>Hasta<input required type="datetime-local" value={settlement.periodEnd} onChange={e=>setSettlement({...settlement,periodEnd:e.target.value})}/></label>
