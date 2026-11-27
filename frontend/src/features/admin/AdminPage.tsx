@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 import { ReportsPage } from "./ReportsPage";
+import { IntegrationsPage } from "./IntegrationsPage";
 
 type Branch = { id: string; code: string; name: string; address?: string; city?: string; province?: string; status: string; employeeCount: number; deviceCount: number };
 type Organization = { id: string; name: string };
@@ -24,7 +25,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function AdminPage({ onBack }: { onBack: () => void }) {
-  const [tab, setTab] = useState<"branches" | "employees" | "devices" | "positions" | "reports">("branches");
+  const [tab, setTab] = useState<"branches" | "employees" | "devices" | "positions" | "reports" | "integrations">("branches");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -259,7 +260,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
       {tabs.map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>{label}</button>)}
       <button type="button" className="button-secondary compact" onClick={() => void refresh()} disabled={loading || busy}>Actualizar</button>
     </nav>
-    {tab === "reports" ? <ReportsPage branches={branches} /> : loading ? <div className="empty-state">Cargando información administrativa…</div> : <>
+    {tab === "reports" ? <ReportsPage branches={branches} /> : tab === "integrations" ? <IntegrationsPage /> : loading ? <div className="empty-state">Cargando información administrativa…</div> : <>
       {tab === "branches" && <>
         <div className="data-panel">
           <h2>Crear sucursal</h2><p className="field-hint">Las sucursales nuevas quedan suspendidas hasta su habilitación explícita.</p>
