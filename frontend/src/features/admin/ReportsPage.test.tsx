@@ -25,7 +25,7 @@ describe("informes de administración", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ReportsPage branches={[{ id: "branch-1", name: "Caseros" }]} />);
-    await waitFor(() => expect(screen.getByText("Todas las sucursales")).toBeInTheDocument());
+    await screen.findByRole("heading", { name: "Todas las sucursales" });
     expect(screen.getByText("48")).toBeInTheDocument();
     expect(screen.getByText(/2\\.845\\.000/)).toBeInTheDocument();
 
