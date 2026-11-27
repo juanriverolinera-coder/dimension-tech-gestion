@@ -82,7 +82,7 @@ export function IntegrationsPage() {
     finally { setLoading(false); }
   }, []);
 
-  const refreshPoint = useCallback(async () => {
+  const refreshPoint = useCallback(async (): Promise<boolean> => {
     try {
       const [page, linked, branchRows] = await Promise.all([
         apiRequest<TerminalPage>("/point-terminals?offset=0&limit=50"),
@@ -91,7 +91,8 @@ export function IntegrationsPage() {
       ]);
       setTerminals(page.terminals); setAssignments(linked); setBranches(branchRows);
       setSelectedBranchId(current => current || branchRows.find(branch => branch.status === "ACTIVO")?.id || "");
-    } catch (reason) { setError(messageOf(reason)); }
+      return true;
+    } catch (reason) { setError(messageOf(reason)); return false; }
   }, []);
 
   useEffect(() => { void refresh(); void refreshPoint(); }, [refresh, refreshPoint]);
@@ -197,8 +198,9 @@ export function IntegrationsPage() {
 
   async function loadTerminals() {
     setBusy(true); setError(""); setNotice("");
-    try { await refreshPoint(); setNotice("Listado de terminales actualizado desde Mercado Pago."); }
-    finally { setBusy(false); }
+    try {
+      if (await refreshPoint()) setNotice("Listado de terminales actualizado desde Mercado Pago.");
+    } finally { setBusy(false); }
   }
 
   async function importSettlement(event: FormEvent<HTMLFormElement>) {
