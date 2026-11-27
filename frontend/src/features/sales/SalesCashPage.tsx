@@ -139,12 +139,13 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
       || (amountDue === 0 && additionalPayments.length > 0)) {
       setError(`Los medios de pago deben sumar exactamente ${money(amountDue, activeSessionCurrency)} después de aplicar el saldo a favor.`); return;
     }
-    const selectedPaymentMethod = cashCatalog.data?.paymentMethods.find(method => method.id === activeMethod);
-    const usesPoint = selectedPaymentMethod?.provider?.toUpperCase() === "MERCADO_PAGO"
-      && selectedPaymentMethod.requiresConfirmation;
-    if (usesPoint) {
-      if (payments.length !== 1 || creditValue > 0 || payments[0].paymentMethodId !== activeMethod
-        || Math.round(Number(payments[0].amount) * 100) / 100 !== amountDue) {
+    const pointPayment = payments.find(payment => {
+      const method = cashCatalog.data?.paymentMethods.find(candidate => candidate.id === payment.paymentMethodId);
+      return method?.provider?.toUpperCase() === "MERCADO_PAGO" && method.requiresConfirmation;
+    });
+    if (pointPayment) {
+      if (payments.length !== 1 || creditValue > 0 || pointPayment.paymentMethodId !== activeMethod
+        || Math.round(Number(pointPayment.amount) * 100) / 100 !== amountDue) {
         setError("Mercado Pago Point debe cubrir el importe completo en una sola operación. Los pagos mixtos y saldos a favor con Point requieren un circuito específico.");
         return;
       }
@@ -171,6 +172,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
       creditAmount: creditDocumentId ? creditValue : null
     }) }), "Venta registrada. El servidor confirmó stock, saldo a favor y cobro.");
     if (result) {
+      setPointOperationId("");
       setSale(result); setSaleLookupId(result.id);
       setCreditDocumentId(""); setCreditAmount("");
       await customerCreditsQuery.refetch();
@@ -252,7 +254,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
     {canViewSales && catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos para ventas.</p>}
     {canViewSales && customerQuery.isError && <p className="form-error" role="alert">No se pudieron consultar los clientes para ventas.</p>}
     {permissions.includes("caja.ver") && cashCatalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de cajas y medios de pago.</p>}
-      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setWarehouseId(""); setProductId(""); setCashSessionId(""); setCreditDocumentId(""); setCreditAmount(""); setPaymentMethodId(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCountsJson(""); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
+      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setPointOperationId(""); setWarehouseId(""); setProductId(""); setCashSessionId(""); setCreditDocumentId(""); setCreditAmount(""); setPaymentMethodId(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCountsJson(""); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
     </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     <div className="module-tabs">{canViewSales && <button className={section === "sales" ? "tab active" : "tab"} onClick={() => setSection("sales")}>Ventas, cobros y cambios</button>}{canViewCash && <button className={section === "cash" ? "tab active" : "tab"} onClick={() => setSection("cash")}>Caja y cierres</button>}</div>
     {section === "sales" && <>
