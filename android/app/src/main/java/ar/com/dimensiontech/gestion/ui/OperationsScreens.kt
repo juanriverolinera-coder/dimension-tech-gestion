@@ -381,7 +381,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                 try {
                     receptionDetail = api.receptionDetail(selectedOrderForParts)
                     uploadedEvidence = receptionDetail?.attachments.orEmpty()
-                } catch {
+                } catch (_: Exception) {
                     uploadedEvidence = emptyList()
                     receptionDetail = null
                 }
