@@ -1208,7 +1208,12 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.crear")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && controls.none { it.finishedAt == null }, onClick = {
-                    scope.launch { try { api.createQualityControl(selectedOrder, CreateQualityControlDto(interventionId = null)); message = "Control de calidad iniciado."; refresh() } catch (e: Exception) { error = e.message ?: "No se pudo crear el control." } }
+                    busy = true; error = null; message = null
+                    scope.launch {
+                        try { api.createQualityControl(selectedOrder, CreateQualityControlDto(interventionId = null)); message = "Control de calidad iniciado."; refresh() }
+                        catch (e: Exception) { error = e.message ?: "No se pudo crear el control." }
+                        finally { busy = false }
+                    }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Iniciar control pre-entrega") }
             }
             controls.forEach { control ->
@@ -1225,8 +1230,22 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
-                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = {
+                                        busy = true; error = null; message = null
+                                        scope.launch {
+                                            try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Prueba aprobada."; refresh() }
+                                            catch (e: Exception) { error = e.message ?: "No se pudo registrar la aprobación de la prueba." }
+                                            finally { busy = false }
+                                        }
+                                    }) { Text("Aprobar") }
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = {
+                                        busy = true; error = null; message = null
+                                        scope.launch {
+                                            try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Falla registrada."; refresh() }
+                                            catch (e: Exception) { error = e.message ?: "No se pudo registrar la falla de la prueba." }
+                                            finally { busy = false }
+                                        }
+                                    }) { Text("Fallar") }
                                 }
                             }
                         }
@@ -1239,7 +1258,14 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
                             Button(
                                 enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && control.results.none { it.mandatory && it.result == "PENDIENTE" },
-                                onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = if (mandatoryFailures > 0) "Control finalizado como RECHAZADO." else "Control finalizado como APROBADO."; refresh() } catch (e: Exception) { error = e.message } } }
+                                onClick = {
+                                    busy = true; error = null; message = null
+                                    scope.launch {
+                                        try { api.finalizeQualityControl(control.id); message = if (mandatoryFailures > 0) "Control finalizado como RECHAZADO." else "Control finalizado como APROBADO."; refresh() }
+                                        catch (e: Exception) { error = e.message ?: "No se pudo finalizar el control de calidad." }
+                                        finally { busy = false }
+                                    }
+                                }
                             ) { Text(if (mandatoryFailures > 0) "Finalizar como rechazado" else "Finalizar como aprobado") }
                         }
                         if (control.finishedAt != null && control.result == "RECHAZADO" && branchPermissions.contains("calidad.excepcion")) {
