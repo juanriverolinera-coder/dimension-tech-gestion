@@ -56,4 +56,28 @@ class OrderPaymentServiceTest {
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
         verifyNoInteractions(jdbc, auth);
     }
+
+    @Test
+    void rejectsAmountsWithMoreThanTwoDecimalPlacesBeforeDatabaseAccess() {
+        var command = new OrderPaymentService.CollectCommand(
+                UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("10.001"), "order-payment-003");
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> service.collect(actor, UUID.randomUUID(), command));
+
+        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+        verifyNoInteractions(jdbc, auth);
+    }
+
+    @Test
+    void rejectsIdempotencyKeysLongerThanTheDatabaseLimitBeforeDatabaseAccess() {
+        var command = new OrderPaymentService.CollectCommand(
+                UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("10.00"), "x".repeat(129));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> service.collect(actor, UUID.randomUUID(), command));
+
+        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+        verifyNoInteractions(jdbc, auth);
+    }
 }
