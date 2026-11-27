@@ -46,7 +46,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  const methods = (cashCatalog.data?.paymentMethods ?? []).filter(method => !method.requiresConfirmation && !/MERCADO_PAGO|POINT/i.test(method.provider ?? ""));
+  const methods = (cashCatalog.data?.paymentMethods ?? []).filter(method => !method.requiresConfirmation && !/MERCADO_PAGO|MERCADOPAGO|POINT/i.test(`${method.provider ?? ""} ${method.code}`));
   useEffect(() => {
     const sessions = cashCatalog.data?.openSessions ?? [];
     if (!sessions.some(session => session.id === cashSessionId)) setCashSessionId(sessions[0]?.id ?? "");
