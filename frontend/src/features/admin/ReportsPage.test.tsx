@@ -13,7 +13,10 @@ describe("informes de administración", () => {
       from: "2026-11-01", to: "2026-11-27", branchId: null,
       branchName: "Todas las sucursales", ordersReceived: 48, ordersClosed: 36,
       ordersOpen: 12, ordersOverdue: 3, salesCount: 41, salesRevenue: 2845000,
-      averageTicket: 69390.24, lowStockProducts: 14
+      averageTicket: 69390.24, lowStockProducts: 14,
+      salesByCurrency: [{ currency: "ARS", operations: 41, revenue: 2845000, averageTicket: 69390.24 }],
+      purchasesByCurrency: [{ currency: "ARS", orders: 5, issuedTotal: 430000 }],
+      treasuryByCurrency: [{ currency: "ARS", inflows: 2500000, outflows: 780000, net: 1720000, movements: 28 }]
     };
     const requestedUrls: string[] = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
