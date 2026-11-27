@@ -12,7 +12,7 @@ describe("informes de administración", () => {
     const report = {
       from: "2026-11-01", to: "2026-11-27", branchId: null,
       branchName: "Todas las sucursales", ordersReceived: 48, ordersClosed: 36,
-      ordersOpen: 12, ordersOverdue: 3, salesCount: 41, salesRevenue: 2845000,
+      ordersOpen: 12, ordersOverdue: 3, salesCount: 41,
       lowStockProducts: 14,
       salesByCurrency: [{ currency: "ARS", operations: 41, revenue: 2845000, averageTicket: 69390.24 }],
       purchasesByCurrency: [{ currency: "ARS", orders: 5, issuedTotal: 430000 }],
