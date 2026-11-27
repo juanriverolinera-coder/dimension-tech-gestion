@@ -125,7 +125,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
       </div>}
       {selectedOrderId && branch && <OrderPaymentPanel orderId={selectedOrderId} branchId={branch} permissions={effectivePermissions} />}
-      {receipt && effectivePermissions.includes("ordenes.cambiar_estado") && <div className="data-panel no-print">
+      {receipt && effectivePermissions.includes("ordenes.cambiar_estado") && !catalog.data?.statuses.some(status => status.code === receipt.statusCode && status.finalState) && <div className="data-panel no-print">
         <h3>Entrega del equipo</h3>
         {receipt.statusCode === "ENTREGADA"
           ? <p className="success-note">El equipo figura como entregado.</p>
