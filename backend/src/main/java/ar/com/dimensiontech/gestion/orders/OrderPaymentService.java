@@ -104,7 +104,7 @@ public class OrderPaymentService {
                     "Este medio requiere confirmación externa y no puede registrarse como cobrado por este formulario");
         }
         UUID accountId = method.affectsPhysicalCash()
-                ? loadCashAccount(cash.boxCode(), cash.currency())
+                ? loadCashAccount(cash.boxCode(), cash.currency(), cash.branchId())
                 : loadConfiguredPaymentAccount(method.id(), cash.branchId(), cash.currency());
 
         BigDecimal paid = netApplied(document.id());
@@ -291,13 +291,17 @@ public class OrderPaymentService {
                         new ResponseStatusException(HttpStatus.BAD_REQUEST, "Medio de pago inexistente o inactivo"));
     }
 
-    private UUID loadCashAccount(String boxCode, String currency) {
-        return jdbc.query("""
+    private UUID loadCashAccount(String boxCode, String currency, UUID branchId) {
+        List<UUID> rows = jdbc.query("""
                 SELECT id FROM dimension_tech.tesoreria_cuentas
                  WHERE codigo = ? AND moneda = ? AND activa = true
-                """, (rs, row) -> rs.getObject(1, UUID.class), "CAJA-" + boxCode, currency)
-                .stream().findFirst().orElseThrow(() ->
-                        new ResponseStatusException(HttpStatus.CONFLICT, "No existe la cuenta de tesorería de caja"));
+                   AND lower(tipo) = 'caja' AND sucursal_id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), "CAJA-" + boxCode, currency, branchId);
+        if (rows.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No existe una única cuenta de tesorería de caja activa para esta sucursal y moneda");
+        }
+        return rows.get(0);
     }
 
     private UUID loadConfiguredPaymentAccount(UUID paymentMethodId, UUID branchId, String currency) {
