@@ -9,8 +9,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
@@ -81,14 +79,10 @@ public class OrderPaymentService {
                     "El documento de deuda no corresponde al cliente de la orden");
         }
 
-        PaymentMethod method = loadPaymentMethod(command.paymentMethodId());
-        if (method.requiresConfirmation()) {
+        if (!cash.currency().equalsIgnoreCase(document.currency())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Este medio requiere confirmación externa y no puede registrarse como cobrado por este formulario");
+                    "La moneda de la caja no coincide con la moneda del presupuesto");
         }
-        UUID accountId = method.affectsPhysicalCash()
-                ? loadCashAccount(cash.boxId(), cash.boxCode(), cash.currency())
-                : loadConfiguredPaymentAccount(method.id(), cash.branchId(), cash.currency());
 
         PriorPayment prior = loadPriorPayment(key);
         if (prior != null) {
@@ -102,6 +96,15 @@ public class OrderPaymentService {
             }
             return new OrderPaymentResult(prior.operationId(), true, summaryInternal(orderId));
         }
+
+        PaymentMethod method = loadPaymentMethod(command.paymentMethodId());
+        if (method.requiresConfirmation()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Este medio requiere confirmación externa y no puede registrarse como cobrado por este formulario");
+        }
+        UUID accountId = method.affectsPhysicalCash()
+                ? loadCashAccount(cash.boxCode(), cash.currency())
+                : loadConfiguredPaymentAccount(method.id(), cash.branchId(), cash.currency());
 
         BigDecimal paid = netApplied(document.id());
         BigDecimal outstanding = document.originalAmount().subtract(paid).setScale(2, RoundingMode.HALF_UP);
@@ -197,7 +200,7 @@ public class OrderPaymentService {
                  ORDER BY op.confirmado_en DESC, op.creado_en DESC
                 """, (rs, row) -> new OrderPaymentLine(
                 rs.getObject("id", UUID.class), rs.getBigDecimal("importe"),
-                rs.getString("moneda").trim(), rs.getString("reference_interna"),
+                rs.getString("moneda").trim(), rs.getString("referencia_interna"),
                 rs.getTimestamp("confirmado_en") == null ? null : rs.getTimestamp("confirmado_en").toInstant(),
                 rs.getString("payment_method")), document.id());
         return new OrderPaymentSummary(orderId, document.id(), document.number(),
@@ -268,7 +271,7 @@ public class OrderPaymentService {
                         new ResponseStatusException(HttpStatus.BAD_REQUEST, "Medio de pago inexistente o inactivo"));
     }
 
-    private UUID loadCashAccount(UUID boxId, String boxCode, String currency) {
+    private UUID loadCashAccount(String boxCode, String currency) {
         return jdbc.query("""
                 SELECT id FROM dimension_tech.tesoreria_cuentas
                  WHERE codigo = ? AND moneda = ? AND activa = true
