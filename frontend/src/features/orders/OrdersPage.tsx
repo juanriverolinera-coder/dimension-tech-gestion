@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
-import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, type CreateOrderInput } from "./orderApi";
+import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, deliverOrder, type CreateOrderInput } from "./orderApi";
 
 function newIdempotencyKey() { return globalThis.crypto?.randomUUID?.() ?? `reception-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
 
@@ -21,6 +21,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const [item, setItem] = useState({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" });
   const [physical, setPhysical] = useState({ zone: "PANTALLA", condition: "SIN_DANOS", detail: "" });
   const [attachmentCategory, setAttachmentCategory] = useState("FOTO");
+  const [deliveryReason, setDeliveryReason] = useState("Entrega al cliente");
   const catalog = useQuery({ queryKey: ["order-catalog"], queryFn: getOrderCatalog, enabled: canAccessCatalog });
   const branchPermissions = useQuery({
     queryKey: ["branch-permissions", branch],
@@ -40,6 +41,18 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const addItem = useMutation({ mutationFn: () => addReceivedItem(selectedOrderId, { ...item, quantity: Number(item.quantity) }), onSuccess: async () => { setItem({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" }); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Elemento recibido agregado a la ficha."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el elemento.") });
   const addCondition = useMutation({ mutationFn: () => addPhysicalCondition(selectedOrderId, physical), onSuccess: async () => { setPhysical((v) => ({ ...v, detail: "" })); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Condición física registrada."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar la condición física.") });
   const upload = useMutation({ mutationFn: (file: File) => uploadReceptionAttachment(selectedOrderId, file, attachmentCategory), onSuccess: async () => { await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Archivo guardado en la ficha de recepción."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el archivo.") });
+  const deliver = useMutation({
+    mutationFn: () => deliverOrder(selectedOrderId, deliveryReason.trim()),
+    onSuccess: async () => {
+      setNotice("Entrega registrada. El servidor confirmó los requisitos de calidad, presupuesto y repuestos.");
+      setError("");
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }),
+        client.invalidateQueries({ queryKey: ["orders", branch] })
+      ]);
+    },
+    onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo confirmar la entrega.")
+  });
   async function downloadAttachment(fileId: string, fileName: string) {
     try {
       const blob = await downloadReceptionAttachment(selectedOrderId, fileId);
@@ -109,6 +122,18 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <h3>Inspección física</h3><ul>{detailData!.physicalConditions.map(x => <li key={x.id}>{x.zone}: {x.condition}{x.detail ? ` · ${x.detail}` : ""}</li>)}</ul>
         <h3>Documentación y evidencia adjunta</h3><ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {x.mimeType}</li>)}</ul>
         <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
+      </div>}
+      {receipt && effectivePermissions.includes("ordenes.cambiar_estado") && <div className="data-panel no-print">
+        <h3>Entrega del equipo</h3>
+        {receipt.statusCode === "ENTREGADA"
+          ? <p className="success-note">El equipo figura como entregado.</p>
+          : <>
+            <p className="field-hint">La confirmación se valida en el servidor. No se permite entregar si falta el control de calidad aprobado, el presupuesto vigente autorizado o quedan repuestos pendientes de resolver.</p>
+            <label>Observación de entrega<input required maxLength={500} value={deliveryReason} onChange={event => setDeliveryReason(event.target.value)} /></label>
+            <button type="button" disabled={deliver.isPending || !deliveryReason.trim()} onClick={() => deliver.mutate()}>
+              {deliver.isPending ? "Validando entrega…" : "Confirmar entrega al cliente"}
+            </button>
+          </>}
       </div>}
       {receipt && <div className="no-print"><SparePartsPanel orderId={selectedOrderId} origin="RECEPCION" canCreate={canCreate} canApprove={effectivePermissions.includes("compras.aprobar")} canReserve={effectivePermissions.includes("inventario.reservar")} /></div>}
       {receipt && canCreate && <div className="reception-actions no-print">
