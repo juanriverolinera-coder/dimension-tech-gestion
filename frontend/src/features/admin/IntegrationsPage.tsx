@@ -263,7 +263,7 @@ export function IntegrationsPage() {
           <button type="button" disabled={busy || !certificate || !privateKey} onClick={() => void uploadCredentials()}>Cargar credenciales</button>
           <button type="button" className="button-secondary" disabled={busy || !form.cuitEmisor} onClick={() => void verifyArca()}>Verificar con ARCA</button>
           <button type="button" className="button-secondary" disabled={busy || !arca?.emisionHabilitada} onClick={() => void toggleIssuance(false)}>Bloquear emisión</button>
-          <button type="button" disabled={busy || !arca?.certificadoVerificado || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente} onClick={() => void toggleIssuance(true)}>Habilitar homologación</button>
+          <button type="button" disabled={busy || !arca?.certificadoVerificado || !arca?.claveVerificada || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente} onClick={() => void toggleIssuance(true)}>Habilitar homologación</button>
         </div>
         <p className="field-hint">Las credenciales nunca se vuelven a mostrar. La habilitación solo permite pruebas en homologación; no activa producción.</p>
       </div>
