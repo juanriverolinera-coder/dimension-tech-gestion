@@ -55,6 +55,12 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
     if (!availableMethods.some(method => method.id === paymentMethodId)) setPaymentMethodId(availableMethods[0]?.id ?? "");
   }, [cashCatalog.data, cashSessionId, paymentMethodId]);
   useEffect(() => {
+    setAmount("");
+    setNotice("");
+    setError("");
+    setIdempotencyKey(crypto.randomUUID());
+  }, [orderId]);
+  useEffect(() => {
     if (summary.data && summary.data.outstanding > 0) {
       setAmount(current => current.trim() ? current : String(summary.data!.outstanding));
     }
