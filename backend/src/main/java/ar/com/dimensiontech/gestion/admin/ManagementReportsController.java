@@ -93,6 +93,7 @@ public class ManagementReportsController {
                        COALESCE(sum(oc.total), 0) AS total_emitido
                   FROM dimension_tech.ordenes_compra oc
                  WHERE (?::uuid IS NULL OR oc.sucursal_id = ?)
+                   AND upper(oc.estado) <> 'BORRADOR'
                    AND oc.fecha_emision >= ? AND oc.fecha_emision < ?
                  GROUP BY oc.moneda
                  ORDER BY oc.moneda
