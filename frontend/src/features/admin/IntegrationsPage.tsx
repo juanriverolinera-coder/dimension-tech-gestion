@@ -13,7 +13,8 @@ type ArcaConfig = {
 type Terminal = { id: string; model: string; posId: string | null; storeId: string | null; externalPosId: string | null; operatingMode: string };
 type TerminalPage = { terminals: Terminal[]; total: number; offset: number; limit: number };
 type Assignment = { id: string; branchId: string; boxId: string; terminalId: string; model: string; operatingMode: string; state: string; active: boolean };
-type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };\ntype SettlementDetail = { lineNumber: number; sourceId: string | null; orderId: string | null; externalReference: string | null; description: string | null; grossAmount: number; mpFee: number; netCredit: number; netDebit: number; state: string; note: string | null };
+type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };
+type SettlementDetail = { lineNumber: number; sourceId: string | null; orderId: string | null; externalReference: string | null; description: string | null; grossAmount: number; mpFee: number; netCredit: number; netDebit: number; state: string; note: string | null };
 
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : error instanceof Error ? error.message : "No se pudo completar la operación.";
@@ -27,7 +28,8 @@ export function IntegrationsPage() {
   const [terminals, setTerminals] = useState<Terminal[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [settlement, setSettlement] = useState({ reportReference: "", fileName: "", currency: "ARS", periodStart: "", periodEnd: "", csvContent: "" });
-  const [lastImport, setLastImport] = useState<Settlement | null>(null);\n  const [settlementDetails, setSettlementDetails] = useState<SettlementDetail[]>([]);
+  const [lastImport, setLastImport] = useState<Settlement | null>(null);
+  const [settlementDetails, setSettlementDetails] = useState<SettlementDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
