@@ -106,6 +106,7 @@ data class InventoryCustodyDto(
 )
 data class CreateQualityControlDto(val interventionId: String?)
 data class RecordQualityResultDto(val result: String, val notes: String?)
+data class QualityExceptionDto(val reason: String)
 
 
 data class EmployeeOptionDto(val id: String, val employeeNumber: String, val firstName: String, val lastName: String)
@@ -362,4 +363,7 @@ interface OperationsApi {
 
     @POST("api/v1/quality-controls/{controlId}/finalize")
     suspend fun finalizeQualityControl(@Path("controlId") controlId: String): QualityControlDto
+
+    @POST("api/v1/quality-controls/{controlId}/exception")
+    suspend fun approveQualityException(@Path("controlId") controlId: String, @Body request: QualityExceptionDto): QualityControlDto
 }
