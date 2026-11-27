@@ -132,6 +132,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
         {!cashCatalog.isLoading && methods.length === 0 && <p className="field-hint">No hay medios internos habilitados. Los medios que requieren confirmación externa deben cobrarse desde su circuito integrado.</p>}
       </>}
       {summary.data.outstanding === 0 && <p className="success-note">La cuenta de la orden está totalmente cancelada.</p>}
+      {summary.data.outstanding > 0 && <p className="field-hint">Si la entrega se autoriza con saldo pendiente, el importe queda registrado en la cuenta corriente del cliente.</p>}
       {summary.data.payments.length > 0 && <div className="table-wrap">
         <table><thead><tr><th>Fecha</th><th>Medio</th><th>Referencia</th><th>Importe</th></tr></thead>
           <tbody>{summary.data.payments.map(payment => <tr key={payment.id}>
