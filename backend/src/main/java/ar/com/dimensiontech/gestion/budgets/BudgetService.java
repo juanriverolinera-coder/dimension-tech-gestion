@@ -9,6 +9,7 @@ import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -226,7 +227,7 @@ public class BudgetService {
                               WHERE orden_id = ? AND numero_documento = ?
                          )
                         """, UUID.randomUUID(), scope.customerId(), scope.orderId(), documentNumber,
-                        actor.userId(), LocalDate.now(), debt.total(), debt.currency(),
+                        actor.userId(), LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires")), debt.total(), debt.currency(),
                         Timestamp.from(Instant.now()), scope.orderId(), documentNumber);
             }
         }
