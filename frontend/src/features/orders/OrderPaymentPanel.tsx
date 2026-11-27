@@ -123,7 +123,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
         </div>
         <p className="field-hint">Clave idempotente: <code>{idempotencyKey}</code>. Si se interrumpe la respuesta, reintentá sin cambiar el importe ni el medio de pago.</p>
         <button type="button" disabled={collect.isPending || !cashSessionId || !paymentMethodId
-          || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || Math.round(Number(amount) * 100) !== Number(amount) * 100 || Number(amount) > summary.data.outstanding}
+          || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || Math.abs(Number(amount) * 100 - Math.round(Number(amount) * 100)) > 0.0000001 || Number(amount) > summary.data.outstanding}
           onClick={() => { setError(""); setNotice(""); collect.mutate(); }}>
           {collect.isPending ? "Registrando cobro…" : "Registrar seña / cobro"}
         </button>
