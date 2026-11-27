@@ -5,7 +5,9 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -13,11 +15,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.http.HttpStatus;
 
 /**
- * Informes consolidados para Administración. No expone datos personales ni
- * permite consultar sucursales fuera del ámbito administrativo.
+ * Informes consolidados de gestión. Las cifras monetarias se mantienen separadas
+ * por moneda y las consultas son de solo lectura.
  */
 @RestController
 @RequestMapping("/api/v1/admin/reports")
@@ -72,18 +73,52 @@ public class ManagementReportsController {
                     rs.getLong("abiertas"), rs.getLong("vencidas")),
                 branchId, branchId, start, end);
 
-        SalesTotals sales = jdbc.queryForObject("""
-                SELECT count(*) AS operaciones,
+        List<CurrencySales> sales = jdbc.query("""
+                SELECT v.moneda, count(*) AS operaciones,
                        COALESCE(sum(v.total), 0) AS facturacion,
                        COALESCE(avg(v.total), 0) AS ticket_promedio
                   FROM dimension_tech.ventas v
                  WHERE (?::uuid IS NULL OR v.sucursal_id = ?)
                    AND v.estado = 'CONFIRMADA' AND v.anulada_en IS NULL
                    AND v.confirmado_en >= ? AND v.confirmado_en < ?
-                """, (rs, row) -> new SalesTotals(
-                    rs.getLong("operaciones"), rs.getBigDecimal("facturacion"),
-                    rs.getBigDecimal("ticket_promedio")),
+                 GROUP BY v.moneda
+                 ORDER BY v.moneda
+                """, (rs, row) -> new CurrencySales(
+                    rs.getString("moneda").trim(), rs.getLong("operaciones"),
+                    rs.getBigDecimal("facturacion"), rs.getBigDecimal("ticket_promedio")),
                 branchId, branchId, start, end);
+
+        List<CurrencyPurchases> purchases = jdbc.query("""
+                SELECT oc.moneda, count(*) AS ordenes,
+                       COALESCE(sum(oc.total), 0) AS total_emitido
+                  FROM dimension_tech.ordenes_compra oc
+                 WHERE (?::uuid IS NULL OR oc.sucursal_id = ?)
+                   AND oc.fecha_emision >= ? AND oc.fecha_emision < ?
+                 GROUP BY oc.moneda
+                 ORDER BY oc.moneda
+                """, (rs, row) -> new CurrencyPurchases(
+                    rs.getString("moneda").trim(), rs.getLong("ordenes"),
+                    rs.getBigDecimal("total_emitido")),
+                branchId, branchId, start, end);
+
+        List<CurrencyTreasury> treasury = jdbc.query("""
+                SELECT tc.moneda,
+                       COALESCE(sum(tm.importe) FILTER (WHERE tm.sentido = 'ingreso'), 0) AS ingresos,
+                       COALESCE(sum(tm.importe) FILTER (WHERE tm.sentido = 'egreso'), 0) AS egresos,
+                       COALESCE(sum(CASE WHEN tm.sentido = 'ingreso' THEN tm.importe
+                                         WHEN tm.sentido = 'egreso' THEN -tm.importe ELSE 0 END), 0) AS neto,
+                       count(*) AS movimientos
+                  FROM dimension_tech.tesoreria_movimientos tm
+                  JOIN dimension_tech.tesoreria_cuentas tc ON tc.id = tm.cuenta_tesoreria_id
+                 WHERE tm.fecha_hora >= ? AND tm.fecha_hora < ?
+                   AND (?::uuid IS NULL OR tc.sucursal_id = ?)
+                 GROUP BY tc.moneda
+                 ORDER BY tc.moneda
+                """, (rs, row) -> new CurrencyTreasury(
+                    rs.getString("moneda").trim(), rs.getBigDecimal("ingresos"),
+                    rs.getBigDecimal("egresos"), rs.getBigDecimal("neto"),
+                    rs.getLong("movimientos")),
+                start, end, branchId, branchId);
 
         Integer lowStock = jdbc.queryForObject("""
                 SELECT count(*) FROM (
@@ -101,15 +136,21 @@ public class ManagementReportsController {
         String branchName = branchId == null ? "Todas las sucursales" : jdbc.queryForObject(
                 "SELECT nombre FROM dimension_tech.sucursales WHERE id = ?",
                 String.class, branchId);
+
+        // Campos simples conservados por compatibilidad. Si hay más de una moneda,
+        // no se suman monedas distintas: el detalle por moneda es la fuente correcta.
+        BigDecimal singleCurrencyRevenue = sales.size() == 1 ? sales.get(0).revenue() : BigDecimal.ZERO;
+        BigDecimal singleCurrencyTicket = sales.size() == 1 ? sales.get(0).averageTicket() : BigDecimal.ZERO;
+
         return new ManagementReport(from, to, branchId, branchName,
                 orders == null ? 0 : orders.received(),
                 orders == null ? 0 : orders.closed(),
                 orders == null ? 0 : orders.open(),
                 orders == null ? 0 : orders.overdue(),
-                sales == null ? 0 : sales.operations(),
-                sales == null ? BigDecimal.ZERO : sales.revenue(),
-                sales == null ? BigDecimal.ZERO : sales.averageTicket(),
-                lowStock == null ? 0 : lowStock);
+                sales.stream().mapToLong(CurrencySales::operations).sum(),
+                singleCurrencyRevenue, singleCurrencyTicket,
+                lowStock == null ? 0 : lowStock,
+                sales, purchases, treasury);
     }
 
     private String bearer(String authorization) {
@@ -118,10 +159,15 @@ public class ManagementReportsController {
     }
 
     private record OrderTotals(long received, long closed, long open, long overdue) {}
-    private record SalesTotals(long operations, BigDecimal revenue, BigDecimal averageTicket) {}
-
+    public record CurrencySales(String currency, long operations, BigDecimal revenue, BigDecimal averageTicket) {}
+    public record CurrencyPurchases(String currency, long orders, BigDecimal issuedTotal) {}
+    public record CurrencyTreasury(String currency, BigDecimal inflows, BigDecimal outflows,
+                                   BigDecimal net, long movements) {}
     public record ManagementReport(LocalDate from, LocalDate to, UUID branchId, String branchName,
                                    long ordersReceived, long ordersClosed, long ordersOpen,
                                    long ordersOverdue, long salesCount, BigDecimal salesRevenue,
-                                   BigDecimal averageTicket, int lowStockProducts) {}
+                                   BigDecimal averageTicket, int lowStockProducts,
+                                   List<CurrencySales> salesByCurrency,
+                                   List<CurrencyPurchases> purchasesByCurrency,
+                                   List<CurrencyTreasury> treasuryByCurrency) {}
 }
