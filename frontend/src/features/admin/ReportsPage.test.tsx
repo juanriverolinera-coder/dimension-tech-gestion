@@ -27,7 +27,7 @@ describe("informes de administración", () => {
     render(<ReportsPage branches={[{ id: "branch-1", name: "Caseros" }]} />);
     await screen.findByRole("heading", { name: "Todas las sucursales" });
     expect(screen.getByText("48")).toBeInTheDocument();
-    expect(screen.getByText(/2\\.845\\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/2\.845\.000/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Sucursal"), { target: { value: "branch-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Generar informe" }));
