@@ -46,6 +46,10 @@ data class WorkshopOrderDto(
     val id: String, val number: String, val statusCode: String, val priority: String,
     val receivedAt: String, val promisedAt: String?
 )
+data class ReceptionAttachmentDto(
+    val id: String, val name: String, val mimeType: String, val sizeBytes: Long,
+    val checksum: String, val category: String, val description: String?, val uploadedAt: String
+)
 data class CreateOrderDto(
     val branchId: String, val customerId: String, val equipmentId: String,
     val initialStatusId: String, val priority: String, val intakeChannel: String,
@@ -217,6 +221,15 @@ interface OperationsApi {
 
     @POST("api/v1/orders")
     suspend fun createOrder(@Body request: CreateOrderDto): OrderDto
+
+    @Multipart
+    @POST("api/v1/orders/{orderId}/attachments")
+    suspend fun uploadReceptionAttachment(
+        @Path("orderId") orderId: String,
+        @Part file: MultipartBody.Part,
+        @Part("category") category: RequestBody,
+        @Part("description") description: RequestBody
+    ): ReceptionAttachmentDto
 
 
     @GET("api/v1/interventions/{interventionId}")
