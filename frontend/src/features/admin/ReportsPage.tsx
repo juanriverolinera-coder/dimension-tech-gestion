@@ -15,8 +15,6 @@ type ManagementReport = {
   ordersOpen: number;
   ordersOverdue: number;
   salesCount: number;
-  salesRevenue: number;
-  averageTicket: number;
   lowStockProducts: number;
   salesByCurrency: CurrencySales[];
   purchasesByCurrency: CurrencyPurchases[];
