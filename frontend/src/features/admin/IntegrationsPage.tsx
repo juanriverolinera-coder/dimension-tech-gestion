@@ -15,6 +15,7 @@ type TerminalPage = { terminals: Terminal[]; total: number; offset: number; limi
 type Assignment = { id: string; branchId: string; boxId: string; terminalId: string; model: string; operatingMode: string; state: string; active: boolean };
 type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };
 type FiscalPointOption = { configurationId: string; configurationEnvironment: string; configurationState: string; fiscalPointId: string; pointOfSale: number; pointEnvironment: string; active: boolean };
+type FiscalCatalogEntry = { id: number; description: string; validFrom: string | null; validTo: string | null; voucherClass: string | null };
 type IssuanceResult = { fiscalDocumentId: string; voucherNumber: number; status: string; payloadHash: string; cae: string | null; caeDueDate: string | null };
 type SettlementDetail = { lineNumber: number; sourceId: string | null; orderId: string | null; externalReference: string | null; description: string | null; grossAmount: number; mpFee: number; netCredit: number; netDebit: number; state: string; note: string | null };
 
@@ -25,6 +26,7 @@ function messageOf(error: unknown): string {
 export function IntegrationsPage() {
   const [arca, setArca] = useState<ArcaConfig | null>(null);
   const [fiscalPoints, setFiscalPoints] = useState<FiscalPointOption[]>([]);
+  const [fiscalCatalogs, setFiscalCatalogs] = useState({ ivaRates: [] as FiscalCatalogEntry[], taxTypes: [] as FiscalCatalogEntry[], receiverConditions: [] as FiscalCatalogEntry[] });
   const [emissionForm, setEmissionForm] = useState({ configurationId: "", fiscalPointId: "", pointOfSale: "", idempotencyKey: "", voucherJson: "" });
   const [issuance, setIssuance] = useState<IssuanceResult | null>(null);
   const [lookupFiscalId, setLookupFiscalId] = useState("");
@@ -58,6 +60,14 @@ export function IntegrationsPage() {
             fiscalPointId: selected.fiscalPointId, pointOfSale: String(selected.pointOfSale) } : current;
         });
       } catch { setFiscalPoints([]); }
+      try {
+        const [ivaRates, taxTypes, receiverConditions] = await Promise.all([
+          apiRequest<FiscalCatalogEntry[]>("/arca/catalogs/iva-rates"),
+          apiRequest<FiscalCatalogEntry[]>("/arca/catalogs/tax-types"),
+          apiRequest<FiscalCatalogEntry[]>("/arca/catalogs/receiver-vat-conditions")
+        ]);
+        setFiscalCatalogs({ ivaRates, taxTypes, receiverConditions });
+      } catch { setFiscalCatalogs({ ivaRates: [], taxTypes: [], receiverConditions: [] }); }
     } catch (reason) { setError(messageOf(reason)); }
     finally { setLoading(false); }
   }, []);
@@ -265,6 +275,11 @@ export function IntegrationsPage() {
 }`}/>
           </label>
           <p className="field-hint">El JSON debe respetar los códigos vigentes de ARCA. La clave de idempotencia, el punto de venta y el número correlativo se completan desde el formulario/servidor. No ingreses importes ni condición fiscal estimados.</p>
+          <div className="form-grid">
+            <div><strong>Condiciones IVA receptor</strong><p className="field-hint">{fiscalCatalogs.receiverConditions.map(item => `${item.id}: ${item.description}`).join(" · ") || "Catálogo no disponible"}</p></div>
+            <div><strong>Alícuotas IVA</strong><p className="field-hint">{fiscalCatalogs.ivaRates.map(item => `${item.id}: ${item.description}`).join(" · ") || "Catálogo no disponible"}</p></div>
+            <div><strong>Tipos de tributo</strong><p className="field-hint">{fiscalCatalogs.taxTypes.map(item => `${item.id}: ${item.description}`).join(" · ") || "Catálogo no disponible"}</p></div>
+          </div>
           <button type="submit" disabled={busy || !emissionForm.configurationId || !emissionForm.fiscalPointId || !emissionForm.pointOfSale || !emissionForm.voucherJson.trim() || !arca?.emisionHabilitada || !arca?.wsfev1Verificado}>Emitir en homologación</button>
         </form>
         <div className="search-controls">
