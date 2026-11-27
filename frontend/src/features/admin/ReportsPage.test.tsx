@@ -30,6 +30,10 @@ describe("informes de administración", () => {
     render(<ReportsPage branches={[{ id: "branch-1", name: "Caseros" }]} />);
     await screen.findByRole("heading", { name: "Todas las sucursales" });
     expect(screen.getByText("48")).toBeInTheDocument();
+    expect(screen.getByText("Compras emitidas")).toBeInTheDocument();
+    expect(screen.getByText("Movimientos de tesorería")).toBeInTheDocument();
+    expect(screen.getByText("Total emitido")).toBeInTheDocument();
+    expect(screen.getByText("Flujo neto")).toBeInTheDocument();
     expect(screen.getByText(/2\.845\.000/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Sucursal"), { target: { value: "branch-1" } });
