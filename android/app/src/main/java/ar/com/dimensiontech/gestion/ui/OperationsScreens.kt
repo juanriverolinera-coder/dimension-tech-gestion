@@ -64,6 +64,7 @@ import ar.com.dimensiontech.gestion.data.remote.InventoryReleaseDto
 import ar.com.dimensiontech.gestion.data.remote.InventoryReservationDto
 import ar.com.dimensiontech.gestion.data.remote.PauseInterventionDto
 import ar.com.dimensiontech.gestion.data.remote.RecordQualityResultDto
+import ar.com.dimensiontech.gestion.data.remote.QualityExceptionDto
 import ar.com.dimensiontech.gestion.data.remote.BranchDto
 import ar.com.dimensiontech.gestion.data.remote.CreateCustomerDto
 import ar.com.dimensiontech.gestion.data.remote.CreateEquipmentDto
@@ -611,6 +612,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var employees by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.EmployeeOptionDto>()) }
     var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
     var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
+    var qualityExceptionReasons by remember { mutableStateOf(emptyMap<String, String>()) }
     var budget by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.BudgetDto?>(null) }
     var budgetConsulted by rememberSaveable { mutableStateOf(false) }
     var workType by rememberSaveable { mutableStateOf("DIAGNOSTICO") }
@@ -1164,11 +1166,40 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                 }
                             }
                         }
+                        val mandatoryFailures = control.results.count {
+                            it.mandatory && it.result in setOf("FALLIDO", "NO_APLICA")
+                        }
+                        if (control.finishedAt == null && mandatoryFailures > 0) {
+                            Text("Hay pruebas obligatorias fallidas. Al finalizar, el control quedará RECHAZADO y requerirá una excepción autorizada o una nueva revisión.", color = Color(0xFFB54708))
+                        }
                         if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.finalizar") && control.finishedAt == null) {
                             Button(
                                 enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && control.results.none { it.mandatory && it.result == "PENDIENTE" },
-                                onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = "Control finalizado."; refresh() } catch (e: Exception) { error = e.message } } }
-                            ) { Text("Finalizar control") }
+                                onClick = { scope.launch { try { api.finalizeQualityControl(control.id); message = if (mandatoryFailures > 0) "Control finalizado como RECHAZADO." else "Control finalizado como APROBADO."; refresh() } catch (e: Exception) { error = e.message } } }
+                            ) { Text(if (mandatoryFailures > 0) "Finalizar como rechazado" else "Finalizar como aprobado") }
+                        }
+                        if (control.finishedAt != null && control.result == "RECHAZADO" && branchPermissions.contains("calidad.excepcion")) {
+                            OutlinedTextField(
+                                value = qualityExceptionReasons[control.id].orEmpty(),
+                                onValueChange = { value -> qualityExceptionReasons = qualityExceptionReasons + (control.id to value) },
+                                label = { Text("Motivo de excepción autorizada") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && qualityExceptionReasons[control.id].orEmpty().isNotBlank(),
+                                onClick = {
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            api.approveQualityException(control.id, QualityExceptionDto(qualityExceptionReasons[control.id].orEmpty().trim()))
+                                            qualityExceptionReasons = qualityExceptionReasons - control.id
+                                            message = "Excepción de calidad aprobada y auditada."
+                                            refresh()
+                                        } catch (e: Exception) { error = e.message ?: "No se pudo aprobar la excepción." }
+                                        finally { busy = false }
+                                    }
+                                }
+                            ) { Text("Aprobar excepción") }
                         }
                     }
                 }
