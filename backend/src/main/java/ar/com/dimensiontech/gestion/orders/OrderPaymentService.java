@@ -97,7 +97,8 @@ public class OrderPaymentService {
         }
 
         PaymentMethod method = loadPaymentMethod(command.paymentMethodId());
-        if (method.requiresConfirmation()) {
+        if (method.requiresConfirmation() || (method.provider() != null
+                && (method.provider().toUpperCase().contains("MERCADO_PAGO") || method.provider().toUpperCase().contains("POINT")))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Este medio requiere confirmación externa y no puede registrarse como cobrado por este formulario");
         }
@@ -274,10 +275,10 @@ public class OrderPaymentService {
 
     private PaymentMethod loadPaymentMethod(UUID id) {
         return jdbc.query("""
-                SELECT id, codigo, requiere_confirmacion, afecta_caja_fisica
+                SELECT id, codigo, proveedor, requiere_confirmacion, afecta_caja_fisica
                   FROM dimension_tech.medios_pago WHERE id = ? AND activo = true
                 """, (rs, row) -> new PaymentMethod(rs.getObject("id", UUID.class),
-                rs.getString("codigo"), rs.getBoolean("requiere_confirmacion"),
+                rs.getString("codigo"), rs.getString("proveedor"), rs.getBoolean("requiere_confirmacion"),
                 rs.getBoolean("afecta_caja_fisica")), id)
                 .stream().findFirst().orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.BAD_REQUEST, "Medio de pago inexistente o inactivo"));
@@ -362,7 +363,7 @@ public class OrderPaymentService {
     private record CashScope(UUID boxId, String state, String currency, UUID branchId, String boxCode) {}
     private record DebtDocument(UUID id, UUID customerId, String number, BigDecimal originalAmount,
                                 String currency, String state) {}
-    private record PaymentMethod(UUID id, String code, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
+    private record PaymentMethod(UUID id, String code, String provider, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
     private record PriorPayment(UUID operationId, BigDecimal amount, String currency, UUID cashSessionId,
                                 UUID paymentMethodId, UUID documentId, UUID orderId) {}
 
