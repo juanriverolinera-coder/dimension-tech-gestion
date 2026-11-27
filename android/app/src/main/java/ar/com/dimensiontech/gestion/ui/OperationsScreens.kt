@@ -613,6 +613,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     var tariffs by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.TariffDto>()) }
     var controls by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.QualityControlDto>()) }
     var qualityExceptionReasons by remember { mutableStateOf(emptyMap<String, String>()) }
+    var qualityTestNotes by remember { mutableStateOf(emptyMap<String, String>()) }
     var budget by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.BudgetDto?>(null) }
     var budgetConsulted by rememberSaveable { mutableStateOf(false) }
     var workType by rememberSaveable { mutableStateOf("DIAGNOSTICO") }
@@ -1160,9 +1161,15 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         control.results.forEach { test ->
                             Text("${test.name} · ${test.result}${if (test.mandatory) " *" else ""}")
                             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.registrar") && control.finishedAt == null) {
+                                OutlinedTextField(
+                                    value = qualityTestNotes[test.id].orEmpty(),
+                                    onValueChange = { value -> qualityTestNotes = qualityTestNotes + (test.id to value) },
+                                    label = { Text("Observaciones de la prueba") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", null)); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
-                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", null)); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Prueba aprobada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Aprobar") }
+                                    OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = { scope.launch { try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Falla registrada."; refresh() } catch (e: Exception) { error = e.message } } }) { Text("Fallar") }
                                 }
                             }
                         }
