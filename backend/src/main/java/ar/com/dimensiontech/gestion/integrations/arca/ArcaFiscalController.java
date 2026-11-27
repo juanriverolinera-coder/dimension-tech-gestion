@@ -46,6 +46,12 @@ public class ArcaFiscalController {
                     ON pv.configuracion_fiscal_id = cf.id
                  WHERE lower(cf.ambiente) IN ('sandbox','homologacion','prueba','testing')
                    AND lower(pv.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                   AND upper(cf.estado) IN ('ACTIVA','ACTIVO','HABILITADA')
+                   AND pv.activo = true
+                   AND cf.vigente_desde <= current_date
+                   AND (cf.vigente_hasta IS NULL OR cf.vigente_hasta >= current_date)
+                   AND pv.vigente_desde <= current_date
+                   AND (pv.vigente_hasta IS NULL OR pv.vigente_hasta >= current_date)
                  ORDER BY pv.numero_punto_venta, cf.id
                 """, (rs, n) -> new FiscalPointOption(
                 rs.getObject("configuration_id", UUID.class), rs.getString("configuration_environment"),
