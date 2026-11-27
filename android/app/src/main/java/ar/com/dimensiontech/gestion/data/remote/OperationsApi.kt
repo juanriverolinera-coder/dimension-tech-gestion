@@ -47,6 +47,7 @@ data class WorkshopOrderDto(
     val id: String, val number: String, val statusCode: String, val priority: String,
     val receivedAt: String, val promisedAt: String?
 )
+data class ReceptionDetailDto(val attachments: List<ReceptionAttachmentDto> = emptyList())
 data class ReceptionAttachmentDto(
     val id: String, val name: String, val mimeType: String, val sizeBytes: Long,
     val checksum: String, val category: String, val description: String?, val uploadedAt: String
@@ -223,6 +224,9 @@ interface OperationsApi {
 
     @POST("api/v1/orders")
     suspend fun createOrder(@Header("Idempotency-Key") idempotencyKey: String, @Body request: CreateOrderDto): OrderDto
+
+    @GET("api/v1/orders/{orderId}/reception")
+    suspend fun receptionDetail(@Path("orderId") orderId: String): ReceptionDetailDto
 
     @Multipart
     @POST("api/v1/orders/{orderId}/attachments")
