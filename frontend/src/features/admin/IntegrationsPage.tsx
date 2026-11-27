@@ -11,6 +11,9 @@ type ArcaConfig = {
   certificadoPendienteNumeroSerie: string | null; certificadoPendienteValidoHasta: string | null;
 };
 type Terminal = { id: string; model: string; posId: string | null; storeId: string | null; externalPosId: string | null; operatingMode: string };
+type BranchOption = { id: string; code: string; name: string; status: string };
+type CashBoxOption = { id: string; code: string; name: string; currency: string; state: string };
+type CashCatalog = { boxes: CashBoxOption[] };
 type TerminalPage = { terminals: Terminal[]; total: number; offset: number; limit: number };
 type Assignment = { id: string; branchId: string; boxId: string; terminalId: string; model: string; operatingMode: string; state: string; active: boolean };
 type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };
@@ -35,6 +38,11 @@ export function IntegrationsPage() {
   const [privateKey, setPrivateKey] = useState<File | null>(null);
   const [terminals, setTerminals] = useState<Terminal[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [branches, setBranches] = useState<BranchOption[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const [boxes, setBoxes] = useState<CashBoxOption[]>([]);
+  const [selectedBoxId, setSelectedBoxId] = useState("");
+  const [boxError, setBoxError] = useState("");
   const [settlement, setSettlement] = useState({ reportReference: "", fileName: "", currency: "ARS", periodStart: "", periodEnd: "", csvContent: "" });
   const [lastImport, setLastImport] = useState<Settlement | null>(null);
   const [settlementDetails, setSettlementDetails] = useState<SettlementDetail[]>([]);
@@ -74,15 +82,30 @@ export function IntegrationsPage() {
 
   const refreshPoint = useCallback(async () => {
     try {
-      const [page, linked] = await Promise.all([
+      const [page, linked, branchRows] = await Promise.all([
         apiRequest<TerminalPage>("/point-terminals?offset=0&limit=50"),
-        apiRequest<Assignment[]>("/point-terminals/assignments")
+        apiRequest<Assignment[]>("/point-terminals/assignments"),
+        apiRequest<BranchOption[]>("/admin/branches")
       ]);
-      setTerminals(page.terminals); setAssignments(linked);
+      setTerminals(page.terminals); setAssignments(linked); setBranches(branchRows);
+      setSelectedBranchId(current => current || branchRows.find(branch => branch.status === "ACTIVO")?.id || "");
     } catch (reason) { setError(messageOf(reason)); }
   }, []);
 
   useEffect(() => { void refresh(); void refreshPoint(); }, [refresh, refreshPoint]);
+  useEffect(() => {
+    if (!selectedBranchId) { setBoxes([]); setSelectedBoxId(""); return; }
+    let active = true;
+    setBoxError("");
+    void apiRequest<CashCatalog>(`/cash/catalog?branchId=${encodeURIComponent(selectedBranchId)}`)
+      .then(catalog => {
+        if (!active) return;
+        setBoxes(catalog.boxes);
+        setSelectedBoxId(current => catalog.boxes.some(box => box.id === current) ? current : catalog.boxes[0]?.id ?? "");
+      })
+      .catch(reason => { if (active) { setBoxes([]); setSelectedBoxId(""); setBoxError(messageOf(reason)); } });
+    return () => { active = false; };
+  }, [selectedBranchId]);
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true); setError(""); setNotice("");
@@ -184,6 +207,16 @@ export function IntegrationsPage() {
       }) });
       setLastImport(result);
     }, "Archivo de liquidación importado. Revisá los registros conciliados y pendientes.");
+  }
+
+  async function link(terminalId: string) {
+    if (!selectedBranchId || !selectedBoxId) return;
+    await run(async () => {
+      await apiRequest(`/point-terminals/${encodeURIComponent(terminalId)}/link`, {
+        method: "POST", body: JSON.stringify({ branchId: selectedBranchId, boxId: selectedBoxId })
+      });
+      await refreshPoint();
+    }, "Terminal Point vinculada a la sucursal y caja seleccionadas.");
   }
 
   async function unlink(terminalId: string) {
@@ -304,8 +337,23 @@ export function IntegrationsPage() {
         <h2>Mercado Pago Point · Terminales</h2>
         <p className="field-hint">La consulta obtiene las terminales desde la cuenta configurada. La vinculación a sucursal y caja requiere una cuenta Point activa en sandbox y se administra de forma controlada.</p>
         <button type="button" className="button-secondary" disabled={busy} onClick={() => void loadTerminals()}>Actualizar terminales</button>
+        <div className="form-grid">
+          <label>Sucursal para vincular
+            <select value={selectedBranchId} onChange={event => setSelectedBranchId(event.target.value)}>
+              <option value="">Seleccionar sucursal</option>
+              {branches.filter(branch => branch.status === "ACTIVO").map(branch => <option key={branch.id} value={branch.id}>{branch.name} · {branch.code}</option>)}
+            </select>
+          </label>
+          <label>Caja de la sucursal
+            <select value={selectedBoxId} onChange={event => setSelectedBoxId(event.target.value)} disabled={!boxes.length}>
+              <option value="">Seleccionar caja</option>
+              {boxes.map(box => <option key={box.id} value={box.id}>{box.code} · {box.name} · {box.currency} · {box.state}</option>)}
+            </select>
+          </label>
+        </div>
+        {boxError && <p className="form-error">{boxError}</p>}
         <div className="table-scroll"><table className="data-table"><thead><tr><th>Terminal</th><th>Modelo</th><th>POS</th><th>Modo</th><th>Vinculación</th><th>Acción</th></tr></thead><tbody>
-          {terminals.map(t => { const linked = assignments.find(a => a.terminalId === t.id); return <tr key={t.id}><td>{t.id}</td><td>{t.model}</td><td>{t.posId ?? "—"}</td><td>{t.operatingMode}</td><td>{linked ? `Sucursal ${linked.branchId} · Caja ${linked.boxId}` : "Sin vincular"}</td><td>{linked ? <button type="button" className="button-secondary compact" disabled={busy} onClick={() => void unlink(t.id)}>Desvincular</button> : "—"}</td></tr>; })}
+          {terminals.map(t => { const linked = assignments.find(a => a.terminalId === t.id); return <tr key={t.id}><td>{t.id}</td><td>{t.model}</td><td>{t.posId ?? "—"}</td><td>{t.operatingMode}</td><td>{linked ? `Sucursal ${linked.branchId} · Caja ${linked.boxId}` : "Sin vincular"}</td><td>{linked ? <button type="button" className="button-secondary compact" disabled={busy} onClick={() => void unlink(t.id)}>Desvincular</button> : <button type="button" className="button-secondary compact" disabled={busy || !selectedBranchId || !selectedBoxId} onClick={() => void link(t.id)}>Vincular a caja</button>}</td></tr>; })}
           {terminals.length === 0 && <tr><td colSpan={6}>No hay terminales disponibles o la cuenta todavía no está configurada.</td></tr>}
         </tbody></table></div>
       </div>
