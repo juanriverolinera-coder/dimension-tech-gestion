@@ -1667,9 +1667,15 @@ class AuthServiceIntegrationTest {
         assertEquals(new java.math.BigDecimal("55000.00"),
                 cash.getSession(adminSession, session.id()).theoreticalCash());
 
+        UUID replacementSaleDetailId = jdbc.queryForObject(
+                "SELECT id FROM dimension_tech.ventas_detalles WHERE venta_id = ?",
+                UUID.class, exchange.replacementSaleId());
+        var replacementConditions = List.of(
+                new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelLineCondition(
+                        replacementSaleDetailId, "BUENO"));
         var cancelCommand = new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelCommand(
                 "MISMO_MEDIO", "Anulación integral de la venta de reemplazo",
-                "cancel-replacement-001", session.id());
+                "cancel-replacement-001", session.id(), replacementConditions);
         var cancellationFuture = java.util.concurrent.CompletableFuture.supplyAsync(
                 () -> salesReturns.cancel(adminSession, exchange.replacementSaleId(), cancelCommand));
         var cancellationReplayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
@@ -1681,7 +1687,7 @@ class AuthServiceIntegrationTest {
         assertThrows(ResponseStatusException.class, () -> salesReturns.cancel(adminSession,
                 exchange.replacementSaleId(), new ar.com.dimensiontech.gestion.sales.SalesReturnsService.CancelCommand(
                         "MISMO_MEDIO", "Motivo distinto con la misma clave",
-                        "cancel-replacement-001", session.id())));
+                        "cancel-replacement-001", session.id(), replacementConditions)));
         assertEquals("ANULADA", jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.ventas WHERE id = ?",
                 String.class, exchange.replacementSaleId()));
@@ -2149,26 +2155,33 @@ class AuthServiceIntegrationTest {
         assertEquals(new java.math.BigDecimal("6.0000"), inventory.getStock(adminSession, product, warehouse).available());
         assertEquals(new java.math.BigDecimal("4.0000"), inventory.getStock(adminSession, product, warehouse).reserved());
 
-        var consumed = inventory.consumeReservation(adminSession, reservation.id(), "consume-001");
-        var repeatedConsume = inventory.consumeReservation(adminSession, reservation.id(), "consume-001");
-        assertEquals(consumed.id(), repeatedConsume.id());
-        var afterConsume = inventory.getStock(adminSession, product, warehouse);
-        assertEquals(new java.math.BigDecimal("6.0000"), afterConsume.physical());
-        assertEquals(new java.math.BigDecimal("0.0000"), afterConsume.reserved());
-        assertEquals(new java.math.BigDecimal("6.0000"), afterConsume.available());
+        assertThrows(ResponseStatusException.class,
+                () -> inventory.consumeReservation(adminSession, reservation.id(),
+                        java.math.BigDecimal.valueOf(4), "consume-001"));
+        var afterRejectedConsume = inventory.getStock(adminSession, product, warehouse);
+        assertEquals(new java.math.BigDecimal("10.0000"), afterRejectedConsume.physical());
+        assertEquals(new java.math.BigDecimal("4.0000"), afterRejectedConsume.reserved());
+        assertEquals(new java.math.BigDecimal("6.0000"), afterRejectedConsume.available());
+
+        inventory.releaseReservation(adminSession, reservation.id(), "No se utilizó");
+        var afterRelease = inventory.getStock(adminSession, product, warehouse);
+        assertEquals(new java.math.BigDecimal("10.0000"), afterRelease.physical());
+        assertEquals(new java.math.BigDecimal("0.0000"), afterRelease.reserved());
+        assertEquals(new java.math.BigDecimal("10.0000"), afterRelease.available());
 
         var secondReservation = inventory.reserve(adminSession,
                 new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
                         product, warehouse, order, repairIntervention, java.math.BigDecimal.ONE, null, "reserve-duplicate-check"));
         assertThrows(ResponseStatusException.class,
-                () -> inventory.consumeReservation(adminSession, secondReservation.id(), "consume-001"));
-        inventory.releaseReservation(adminSession, secondReservation.id(), "Prueba de idempotencia");
+                () -> inventory.consumeReservation(adminSession, secondReservation.id(),
+                        java.math.BigDecimal.ONE, "consume-direct-closed"));
+        inventory.releaseReservation(adminSession, secondReservation.id(), "Reserva de prueba liberada");
 
         var releaseReservation = inventory.reserve(adminSession,
                 new ar.com.dimensiontech.gestion.inventory.InventoryService.ReserveCommand(
                         product, warehouse, order, repairIntervention, java.math.BigDecimal.valueOf(2), null, "reserve-002"));
         inventory.releaseReservation(adminSession, releaseReservation.id(), "No se utilizó");
-        assertEquals(new java.math.BigDecimal("6.0000"), inventory.getStock(adminSession, product, warehouse).available());
+        assertEquals(new java.math.BigDecimal("10.0000"), inventory.getStock(adminSession, product, warehouse).available());
 
         var entryMovement = inventory.adjust(adminSession,
                 new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
@@ -2180,11 +2193,11 @@ class AuthServiceIntegrationTest {
         inventory.adjust(adminSession, new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
                 product, warehouse, java.math.BigDecimal.valueOf(3), "salida", "Diferencia inventario", "adjust-002"));
         var finalStock = inventory.getStock(adminSession, product, warehouse);
-        assertEquals(new java.math.BigDecimal("8.0000"), finalStock.physical());
-        assertEquals(new java.math.BigDecimal("8.0000"), finalStock.available());
+        assertEquals(new java.math.BigDecimal("12.0000"), finalStock.physical());
+        assertEquals(new java.math.BigDecimal("12.0000"), finalStock.available());
         assertThrows(ResponseStatusException.class, () -> inventory.adjust(adminSession,
                 new ar.com.dimensiontech.gestion.inventory.InventoryService.AdjustmentCommand(
-                        product, warehouse, java.math.BigDecimal.valueOf(9), "salida", "No debe permitir negativo", "adjust-003")));
+                        product, warehouse, java.math.BigDecimal.valueOf(13), "salida", "No debe permitir negativo", "adjust-003")));
     }
 
     @Test
