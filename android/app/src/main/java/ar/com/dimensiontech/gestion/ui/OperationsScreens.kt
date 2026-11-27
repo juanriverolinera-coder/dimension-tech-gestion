@@ -314,6 +314,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     var equipment by remember { mutableStateOf(emptyList<EquipmentDto>()) }
     var orders by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.OrderDto>()) }
     var selectedOrderForParts by rememberSaveable { mutableStateOf("") }
+    var orderIntakeIdempotencyKey by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var intakeSparePartCatalog by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.SparePartCatalogDto?>(null) }
     var intakeSpareParts by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.SparePartRequirementDto>()) }
     var intakeSpareProductId by rememberSaveable { mutableStateOf("") }
@@ -446,7 +447,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             busy = true; error = null; message = null
             scope.launch {
                 try {
-                    val created = api.createOrder(CreateOrderDto(branchId, customerId, equipmentId, receivedStatus!!.id, priority, "MOSTRADOR", null, fault.trim(), history.ifBlank { null }, accessories.ifBlank { null }, lockDeclared, diagnosticConsent, dataConsent, "RECEPCION-1", notes.ifBlank { null }))
+                    val created = api.createOrder(orderIntakeIdempotencyKey, CreateOrderDto(branchId, customerId, equipmentId, receivedStatus!!.id, priority, "MOSTRADOR", null, fault.trim(), history.ifBlank { null }, accessories.ifBlank { null }, lockDeclared, diagnosticConsent, dataConsent, "RECEPCION-1", notes.ifBlank { null }))
                     orders = listOf(created) + orders
                     selectedOrderForParts = created.id
                     val receiptCustomer = customers.firstOrNull { it.id == customerId }
@@ -473,6 +474,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                         appendLine("Conservar este comprobante hasta retirar el equipo.")
                     }
                     uploadedEvidence = emptyList()
+                    orderIntakeIdempotencyKey = java.util.UUID.randomUUID().toString()
                     offlineStore.putSnapshot(OfflineStore.scopeKey(context, branchId), "orders", Gson().toJson(orders))
                     offlineStore.deleteDraft(OfflineStore.scopeKey(context, branchId), "order-intake")
                     fault = ""; history = ""; accessories = ""; notes = ""; diagnosticConsent = false; dataConsent = false; lockDeclared = false
