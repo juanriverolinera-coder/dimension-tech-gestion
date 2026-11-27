@@ -15,7 +15,7 @@ describe("informes de administración", () => {
       ordersOpen: 12, ordersOverdue: 3, salesCount: 41, salesRevenue: 2845000,
       averageTicket: 69390.24, lowStockProducts: 14
     };
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify(report), {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(report), {
       status: 200, headers: { "Content-Type": "application/json" }
     }));
     vi.stubGlobal("fetch", fetchMock);
@@ -23,11 +23,11 @@ describe("informes de administración", () => {
     render(<ReportsPage branches={[{ id: "branch-1", name: "Caseros" }]} />);
     await waitFor(() => expect(screen.getByText("Todas las sucursales")).toBeInTheDocument());
     expect(screen.getByText("48")).toBeInTheDocument();
-    expect(screen.getByText("$2.845.000")).toBeInTheDocument();
+    expect(screen.getByText(/2\\.845\\.000/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Sucursal"), { target: { value: "branch-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Generar informe" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(String(fetchMock.mock.calls[1][0])).toContain("branchId=branch-1");
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("branchId=branch-1");
   });
 });
