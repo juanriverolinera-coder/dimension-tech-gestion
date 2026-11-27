@@ -85,6 +85,15 @@ public class ArcaFiscalIssuanceService {
         }
     }
 
+    /** Read the durable result of a previously issued fiscal document. */
+    public IssuanceResult get(UUID fiscalDocumentId) {
+        IssuanceResult result = findById(fiscalDocumentId);
+        if (result == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Comprobante fiscal inexistente");
+        }
+        return result;
+    }
+
     /** Reconcile an uncertain request using FECompConsultar; this method never resends it. */
     public IssuanceResult recover(UUID fiscalDocumentId) {
         IssuanceResult current = findById(fiscalDocumentId);
