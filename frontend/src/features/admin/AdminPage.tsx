@@ -244,7 +244,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
 
   const activeBranches = branches.filter((branch) => branch.status === "ACTIVO");
   const tabs = [
-    ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"], ["reports", "Informes"]
+    ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"], ["reports", "Informes"], ["integrations", "Integraciones"]
   ] as const;
 
   return <section className="workspace-page admin-management">
