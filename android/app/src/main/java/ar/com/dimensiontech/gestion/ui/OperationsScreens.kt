@@ -398,6 +398,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
         }
     }
     LaunchedEffect(selectedOrderForParts) {
+        uploadedEvidence = emptyList()
         if (selectedOrderForParts.isNotBlank() && (permissions.contains("ordenes.ver") || permissions.contains("ordenes.crear"))) {
             try {
                 intakeSparePartCatalog = api.sparePartCatalog(selectedOrderForParts)
