@@ -35,9 +35,9 @@ public class ManagementReportsController {
     @GetMapping
     public ManagementReport summary(
             @RequestHeader(value = "Authorization", required = false) String authorization,
-            @RequestParam LocalDate from,
-            @RequestParam LocalDate to,
-            @RequestParam(required = false) UUID branchId) {
+            @RequestParam("from") LocalDate from,
+            @RequestParam("to") LocalDate to,
+            @RequestParam(value = "branchId", required = false) UUID branchId) {
         AuthService.SessionUser actor = auth.authenticate(bearer(authorization));
         auth.requireAdministrator(actor);
 
