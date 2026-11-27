@@ -86,6 +86,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
     {summary.isLoading && <p className="field-hint">Consultando cuenta de la orden…</p>}
     {summary.isError && <p className="form-error">No se pudo consultar el saldo de la orden.</p>}
     {summary.data?.state === "SIN_PRESUPUESTO" && <p className="field-hint">El saldo de cobro se habilita cuando el presupuesto vigente queda autorizado por el cliente.</p>}
+    {summary.data?.state === "SIN_CARGO" && <p className="success-note">El presupuesto vigente fue autorizado y no tiene importe pendiente de cobro.</p>}
     {summary.data && summary.data.documentId && <>
       <div className="sale-summary">
         <div><small>Presupuesto / deuda</small><strong>{summary.data.documentNumber}</strong></div>
