@@ -103,7 +103,7 @@ public class ManagementReportsController {
                 branchId, branchId, start, end);
 
         List<CurrencyTreasury> treasury = jdbc.query("""
-                SELECT tc.moneda,
+                SELECT tm.moneda,
                        COALESCE(sum(tm.importe) FILTER (WHERE tm.sentido = 'ingreso'), 0) AS ingresos,
                        COALESCE(sum(tm.importe) FILTER (WHERE tm.sentido = 'egreso'), 0) AS egresos,
                        COALESCE(sum(CASE WHEN tm.sentido = 'ingreso' THEN tm.importe
@@ -138,20 +138,13 @@ public class ManagementReportsController {
                 "SELECT nombre FROM dimension_tech.sucursales WHERE id = ?",
                 String.class, branchId);
 
-        // Campos simples conservados por compatibilidad. Si hay más de una moneda,
-        // no se suman monedas distintas: el detalle por moneda es la fuente correcta.
-        BigDecimal singleCurrencyRevenue = sales.size() == 1 ? sales.get(0).revenue() : BigDecimal.ZERO;
-        BigDecimal singleCurrencyTicket = sales.size() == 1 ? sales.get(0).averageTicket() : BigDecimal.ZERO;
-
         return new ManagementReport(from, to, branchId, branchName,
                 orders == null ? 0 : orders.received(),
                 orders == null ? 0 : orders.closed(),
                 orders == null ? 0 : orders.open(),
                 orders == null ? 0 : orders.overdue(),
                 sales.stream().mapToLong(CurrencySales::operations).sum(),
-                singleCurrencyRevenue, singleCurrencyTicket,
-                lowStock == null ? 0 : lowStock,
-                sales, purchases, treasury);
+                lowStock == null ? 0 : lowStock, sales, purchases, treasury);
     }
 
     private String bearer(String authorization) {
@@ -166,8 +159,7 @@ public class ManagementReportsController {
                                    BigDecimal net, long movements) {}
     public record ManagementReport(LocalDate from, LocalDate to, UUID branchId, String branchName,
                                    long ordersReceived, long ordersClosed, long ordersOpen,
-                                   long ordersOverdue, long salesCount, BigDecimal salesRevenue,
-                                   BigDecimal averageTicket, int lowStockProducts,
+                                   long ordersOverdue, long salesCount, int lowStockProducts,
                                    List<CurrencySales> salesByCurrency,
                                    List<CurrencyPurchases> purchasesByCurrency,
                                    List<CurrencyTreasury> treasuryByCurrency) {}
