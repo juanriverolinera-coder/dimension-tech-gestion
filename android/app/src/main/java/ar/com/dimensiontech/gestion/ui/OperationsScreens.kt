@@ -826,6 +826,15 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     }
     val tariff = tariffs.firstOrNull { it.defaultTariff && it.currentVersion != null } ?: tariffs.firstOrNull { it.currentVersion != null }
     val tariffDetails = tariff?.currentVersion?.details?.filter { it.active } ?: emptyList()
+    suspend fun refreshQualityControls() {
+        val latest = api.qualityControls(selectedOrder)
+        controls = latest
+        offlineStore.putSnapshot(
+            OfflineStore.scopeKey(context, selectedBranch),
+            "workshop-quality-controls:$selectedOrder",
+            Gson().toJson(latest)
+        )
+    }
     fun refresh() {
         scope.launch {
             try {
@@ -1210,7 +1219,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && controls.none { it.finishedAt == null }, onClick = {
                     busy = true; error = null; message = null
                     scope.launch {
-                        try { api.createQualityControl(selectedOrder, CreateQualityControlDto(interventionId = null)); message = "Control de calidad iniciado."; refresh() }
+                        try { api.createQualityControl(selectedOrder, CreateQualityControlDto(interventionId = null)); message = "Control de calidad iniciado."; refreshQualityControls() }
                         catch (e: Exception) { error = e.message ?: "No se pudo crear el control." }
                         finally { busy = false }
                     }
@@ -1233,7 +1242,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                     OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = {
                                         busy = true; error = null; message = null
                                         scope.launch {
-                                            try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Prueba aprobada."; refresh() }
+                                            try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("APROBADO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Prueba aprobada."; refreshQualityControls() }
                                             catch (e: Exception) { error = e.message ?: "No se pudo registrar la aprobación de la prueba." }
                                             finally { busy = false }
                                         }
@@ -1241,7 +1250,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                     OutlinedButton(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData), onClick = {
                                         busy = true; error = null; message = null
                                         scope.launch {
-                                            try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Falla registrada."; refresh() }
+                                            try { api.recordQualityResult(control.id, test.id, RecordQualityResultDto("FALLIDO", qualityTestNotes[test.id]?.takeIf { it.isNotBlank() })); message = "Falla registrada."; refreshQualityControls() }
                                             catch (e: Exception) { error = e.message ?: "No se pudo registrar la falla de la prueba." }
                                             finally { busy = false }
                                         }
@@ -1261,7 +1270,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                 onClick = {
                                     busy = true; error = null; message = null
                                     scope.launch {
-                                        try { api.finalizeQualityControl(control.id); message = if (mandatoryFailures > 0) "Control finalizado como RECHAZADO." else "Control finalizado como APROBADO."; refresh() }
+                                        try { api.finalizeQualityControl(control.id); message = if (mandatoryFailures > 0) "Control finalizado como RECHAZADO." else "Control finalizado como APROBADO."; refreshQualityControls() }
                                         catch (e: Exception) { error = e.message ?: "No se pudo finalizar el control de calidad." }
                                         finally { busy = false }
                                     }
@@ -1284,7 +1293,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                                             api.approveQualityException(control.id, QualityExceptionDto(qualityExceptionReasons[control.id].orEmpty().trim()))
                                             qualityExceptionReasons = qualityExceptionReasons - control.id
                                             message = "Excepción de calidad aprobada y auditada."
-                                            refresh()
+                                            refreshQualityControls()
                                         } catch (e: Exception) { error = e.message ?: "No se pudo aprobar la excepción." }
                                         finally { busy = false }
                                     }
