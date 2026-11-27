@@ -13,7 +13,7 @@ type ArcaConfig = {
 type Terminal = { id: string; model: string; posId: string | null; storeId: string | null; externalPosId: string | null; operatingMode: string };
 type TerminalPage = { terminals: Terminal[]; total: number; offset: number; limit: number };
 type Assignment = { id: string; branchId: string; boxId: string; terminalId: string; model: string; operatingMode: string; state: string; active: boolean };
-type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };
+type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };\ntype SettlementDetail = { lineNumber: number; sourceId: string | null; orderId: string | null; externalReference: string | null; description: string | null; grossAmount: number; mpFee: number; netCredit: number; netDebit: number; state: string; note: string | null };
 
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : error instanceof Error ? error.message : "No se pudo completar la operación.";
@@ -27,7 +27,7 @@ export function IntegrationsPage() {
   const [terminals, setTerminals] = useState<Terminal[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [settlement, setSettlement] = useState({ reportReference: "", fileName: "", currency: "ARS", periodStart: "", periodEnd: "", csvContent: "" });
-  const [lastImport, setLastImport] = useState<Settlement | null>(null);
+  const [lastImport, setLastImport] = useState<Settlement | null>(null);\n  const [settlementDetails, setSettlementDetails] = useState<SettlementDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -181,7 +181,7 @@ export function IntegrationsPage() {
           <label>Hasta<input required type="datetime-local" value={settlement.periodEnd} onChange={e=>setSettlement({...settlement,periodEnd:e.target.value})}/></label>
         </div><label>Contenido CSV<textarea required rows={7} maxLength={5000000} value={settlement.csvContent} onChange={e=>setSettlement({...settlement,csvContent:e.target.value})}/></label>
         <button type="submit" disabled={busy || !settlement.csvContent.trim()}>Importar y conciliar</button></form>
-        {lastImport && <div className="data-panel"><h3>Resultado de la última importación</h3><p>Estado: {lastImport.state} · {lastImport.replayed ? "Importación repetida (sin duplicar)" : "Importación nueva"}</p><p>Filas: {lastImport.totalLines} · Conciliadas: {lastImport.matchedLines} · Observadas: {lastImport.observedLines}</p></div>}
+        {lastImport && <div className="data-panel"><h3>Resultado de la última importación</h3><p>Estado: {lastImport.state} · {lastImport.replayed ? "Importación repetida (sin duplicar)" : "Importación nueva"}</p><p>Filas: {lastImport.totalLines} · Conciliadas: {lastImport.matchedLines} · Observadas: {lastImport.observedLines}</p><button type="button" className="button-secondary" disabled={busy} onClick={async()=>{setBusy(true);setError("");try{setSettlementDetails(await apiRequest<SettlementDetail[]>(`/point-settlements/reports/${lastImport.reportId}/details`));}catch(reason){setError(messageOf(reason));}finally{setBusy(false);}}}>Ver detalle</button>{settlementDetails.length>0 && <div className="table-scroll"><table className="data-table"><thead><tr><th>Línea</th><th>Referencia</th><th>Bruto</th><th>Neto acreditado</th><th>Neto debitado</th><th>Estado</th><th>Observación</th></tr></thead><tbody>{settlementDetails.map(d=><tr key={d.lineNumber}><td>{d.lineNumber}</td><td>{d.externalReference ?? d.sourceId ?? d.orderId ?? "—"}</td><td>{d.grossAmount}</td><td>{d.netCredit}</td><td>{d.netDebit}</td><td>{d.state}</td><td>{d.note ?? "—"}</td></tr>)}</tbody></table></div>}</div>}
       </div>
     </>}
   </section>;
