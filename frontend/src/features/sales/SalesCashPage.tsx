@@ -85,6 +85,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   const [busy, setBusy] = useState(false);
   const [pointOperationId, setPointOperationId] = useState("");
   const [pointIdempotencyKey, setPointIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [pointCancelIdempotencyKey, setPointCancelIdempotencyKey] = useState(() => crypto.randomUUID());
   const [pointLookupId, setPointLookupId] = useState("");
   const pointPaymentQuery = useQuery({
     queryKey: ["point-payment-status", pointOperationId],
@@ -102,6 +103,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   useEffect(() => {
     if (["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data?.state ?? "")) {
       setPointIdempotencyKey(crypto.randomUUID());
+      setPointCancelIdempotencyKey(crypto.randomUUID());
     }
   }, [pointPaymentQuery.data?.state]);
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
@@ -197,7 +199,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
     if (!pointOperationId) return;
     const result = await run(() => apiRequest<{ operationId: string; providerOrderId: string | null; state: string }>(
       `/point-payments/${encodeURIComponent(pointOperationId)}/cancel`,
-      { method: "POST", body: JSON.stringify({ idempotencyKey: crypto.randomUUID(), reason: "Cancelación solicitada desde caja" }) }
+      { method: "POST", body: JSON.stringify({ idempotencyKey: pointCancelIdempotencyKey, reason: "Cancelación solicitada desde caja" }) }
     ), "Solicitud de cancelación enviada a Mercado Pago Point.");
     if (result) await pointPaymentQuery.refetch();
   }
