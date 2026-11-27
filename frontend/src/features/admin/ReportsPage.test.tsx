@@ -33,7 +33,7 @@ describe("informes de administración", () => {
     expect(screen.getByText("Compras emitidas")).toBeInTheDocument();
     expect(screen.getByText("Movimientos de tesorería")).toBeInTheDocument();
     expect(screen.getByText("Total emitido")).toBeInTheDocument();
-    expect(screen.getByText("Flujo neto")).toBeInTheDocument();
+    expect(screen.getByText("Neto")).toBeInTheDocument();
     expect(screen.getByText(/2\.845\.000/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Sucursal"), { target: { value: "branch-1" } });
