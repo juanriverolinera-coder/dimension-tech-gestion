@@ -7,7 +7,7 @@ import {
   orderCatalog, ordersForBranch, employeesForBranch, listInterventions, createIntervention,
   assignEmployee, startIntervention, pauseIntervention, completeIntervention, listQuality,
   createQuality, recordQuality, finalizeQuality, tariffsForBranch, getBudget, createBudget,
-  authorizeBudget, type Intervention, type QualityControl
+  authorizeBudget, approveQualityException, type Intervention, type QualityControl
 } from "./workshopApi";
 
 export function WorkshopPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
@@ -21,6 +21,7 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
   const [employeeByIntervention, setEmployeeByIntervention] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
   const [qualityNotes, setQualityNotes] = useState<Record<string, string>>({});
+  const [qualityExceptionReasons, setQualityExceptionReasons] = useState<Record<string, string>>({});
   const [selectedTestResults, setSelectedTestResults] = useState<Record<string, string>>({});
   const [tariffDetailId, setTariffDetailId] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -153,7 +154,21 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
           {control.results.map((test) => <div className="quality-test" key={test.id}><div><strong>{test.name}{test.mandatory ? " *" : ""}</strong><small>{test.code} · {test.result}</small></div>
             {hasPermission("calidad.registrar") && !control.finishedAt && <div className="operation-actions"><select aria-label={`Resultado ${test.name}`} value={selectedTestResults[test.id] ?? ""} onChange={(e) => setSelectedTestResults((v) => ({ ...v, [test.id]: e.target.value }))}><option value="">Seleccionar resultado</option><option value="APROBADO">Aprobado</option><option value="FALLIDO">Fallido</option><option value="NO_APLICA">No aplica</option></select><input aria-label={`Observaciones ${test.name}`} value={qualityNotes[test.id] ?? test.notes ?? ""} onChange={(e) => setQualityNotes((v) => ({ ...v, [test.id]: e.target.value }))} placeholder="Observaciones"/><button className="button-secondary compact" onClick={() => void run(() => recordQuality(control.id, test.id, selectedTestResults[test.id], qualityNotes[test.id] ?? ""), "Resultado registrado.")} disabled={!selectedTestResults[test.id]}>Guardar</button></div>}
           </div>)}
-          {hasPermission("calidad.finalizar") && !control.finishedAt && <button onClick={() => void run(() => finalizeQuality(control.id), "Control de calidad finalizado.")}>Finalizar control</button>}
+          {(() => {
+            const failedMandatory = control.results.some(test => test.mandatory && ["FALLIDO", "NO_APLICA"].includes(test.result));
+            return <>
+              {!control.finishedAt && failedMandatory && <p className="field-hint">Hay pruebas obligatorias fallidas. Al finalizar, el control quedará rechazado y requerirá una excepción autorizada o una nueva revisión.</p>}
+              {hasPermission("calidad.finalizar") && !control.finishedAt && <button onClick={() => void run(() => finalizeQuality(control.id), failedMandatory ? "Control finalizado como rechazado." : "Control finalizado como aprobado.")}> {failedMandatory ? "Finalizar como rechazado" : "Finalizar como aprobado"} </button>}
+              {control.finishedAt && control.result === "RECHAZADO" && hasPermission("calidad.excepcion") && <>
+                <label>Motivo de excepción autorizada<input value={qualityExceptionReasons[control.id] ?? ""} onChange={event => setQualityExceptionReasons(current => ({ ...current, [control.id]: event.target.value }))} maxLength={500}/></label>
+                <button className="button-secondary" disabled={!qualityExceptionReasons[control.id]?.trim() || busyAction}
+                  onClick={() => void run(async () => {
+                    await approveQualityException(control.id, qualityExceptionReasons[control.id].trim());
+                    setQualityExceptionReasons(current => { const next = { ...current }; delete next[control.id]; return next; });
+                  }, "Excepción de calidad aprobada y auditada.")}>Aprobar excepción</button>
+              </>}
+            </>;
+          })()}
         </div>)}
       </div>}
     </>}
