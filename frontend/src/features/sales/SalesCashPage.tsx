@@ -84,6 +84,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pointOperationId, setPointOperationId] = useState("");
+  const [pointIdempotencyKey, setPointIdempotencyKey] = useState(() => crypto.randomUUID());
   const [pointLookupId, setPointLookupId] = useState("");
   const pointPaymentQuery = useQuery({
     queryKey: ["point-payment-status", pointOperationId],
@@ -98,6 +99,11 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
         .catch(reason => setError(reason instanceof Error ? reason.message : "El cobro se confirmó, pero no se pudo actualizar la venta."));
     }
   }, [pointPaymentQuery.data?.state, pointPaymentQuery.data?.saleId]);
+  useEffect(() => {
+    if (["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data?.state ?? "")) {
+      setPointIdempotencyKey(crypto.randomUUID());
+    }
+  }, [pointPaymentQuery.data?.state]);
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
   const activeCustomer = customerId || customerQuery.data?.[0]?.id || "";
@@ -154,7 +160,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
         method: "POST",
         body: JSON.stringify({
           cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer,
-          paymentMethodId: activeMethod, idempotencyKey: crypto.randomUUID(),
+          paymentMethodId: activeMethod, idempotencyKey: pointIdempotencyKey,
           lines: [{ productId: activeProduct, quantity: Number(quantity) }]
         })
       }), "Solicitud enviada a Mercado Pago Point. La venta y el stock quedan pendientes de confirmación.");
@@ -302,6 +308,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
       </div>}
       <div className="data-panel">
         <h2>Mercado Pago Point · Estado del cobro</h2>
+        <p className="field-hint">Clave idempotente del próximo intento: <code>{pointIdempotencyKey}</code>. Si la respuesta se interrumpe, repetí con los mismos datos; no cambies el importe ni generes otra clave hasta conocer el estado.</p>
         <div className="search-controls">
           <input value={pointLookupId} onChange={event => setPointLookupId(event.target.value)} placeholder="UUID de operación Point"/>
           <button type="button" className="button-secondary" disabled={!pointLookupId.trim()} onClick={() => setPointOperationId(pointLookupId.trim())}>Consultar / recuperar estado</button>
