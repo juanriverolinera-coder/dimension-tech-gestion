@@ -220,14 +220,14 @@ export function IntegrationsPage() {
       await apiRequest(`/point-terminals/${encodeURIComponent(terminalId)}/link`, {
         method: "POST", body: JSON.stringify({ branchId: selectedBranchId, boxId: selectedBoxId })
       });
-      await refreshPoint();
+      if (!(await refreshPoint())) throw new Error("La terminal se vinculó, pero no se pudo actualizar el listado.");
     }, "Terminal Point vinculada a la sucursal y caja seleccionadas.");
   }
 
   async function unlink(terminalId: string) {
     await run(async () => {
       await apiRequest(`/point-terminals/${encodeURIComponent(terminalId)}/link`, { method: "DELETE" });
-      await refreshPoint();
+      if (!(await refreshPoint())) throw new Error("La terminal se desvinculó, pero no se pudo actualizar el listado.");
     }, "Terminal desvinculada.");
   }
 
