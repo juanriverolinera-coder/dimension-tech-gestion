@@ -93,11 +93,11 @@ public class ArcaFiscalController {
     }
 
     @GetMapping("/fiscal-issuances/{documentId}")
-    public ArcaFiscalIssuanceService.IssuanceResult result(
+    public ArcaFiscalIssuanceService.FiscalDocumentDetail result(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable UUID documentId) {
         auth.requireAdministrator(auth.authenticate(bearer(authorization)));
-        return issuance.get(documentId);
+        return issuance.detail(documentId);
     }
 
     public record FiscalPointOption(UUID configurationId, String configurationEnvironment,
