@@ -355,16 +355,16 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                                     statementDate, "Transferencia saliente", new BigDecimal("125.00"), "egreso"),
                             new BankReconciliationService.StatementLine("REVERSA:" + transfer.id(),
                                     statementDate, "Reversión recibida", new BigDecimal("125.00"), "ingreso")));
-            BankReconciliationService.Reconciliation reconciliation =
+            BankReconciliationService.Reconciliation transferReconciliation =
                     bankReconciliation.create(actor, statement);
-            assertEquals(3, reconciliation.matchedCount());
-            assertEquals(0, reconciliation.unmatchedCount());
-            assertAmount("400.00", reconciliation.bookBalance());
-            BankReconciliationService.Reconciliation closedReconciliation =
-                    bankReconciliation.close(actor, reconciliation.id());
-            assertEquals("CONCILIADA", closedReconciliation.state());
-            assertAmount("0.00", closedReconciliation.difference());
-            assertEquals(closedReconciliation.id(),
+            assertEquals(3, transferReconciliation.matchedCount());
+            assertEquals(0, transferReconciliation.unmatchedCount());
+            assertAmount("400.00", transferReconciliation.bookBalance());
+            BankReconciliationService.Reconciliation closedTransferReconciliation =
+                    bankReconciliation.close(actor, transferReconciliation.id());
+            assertEquals("CONCILIADA", closedTransferReconciliation.state());
+            assertAmount("0.00", closedTransferReconciliation.difference());
+            assertEquals(closedTransferReconciliation.id(),
                     bankReconciliation.create(actor, statement).id());
 
             UUID boxId = UUID.randomUUID();
