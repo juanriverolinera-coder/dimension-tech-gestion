@@ -257,11 +257,11 @@ export function IntegrationsPage() {
               onChange={event => setEmissionForm(current => ({ ...current, voucherJson: event.target.value }))}
               placeholder={`{
   "concept": 1,
-  "voucherType": 11,
+  "voucherType": 0,
   "issueDate": "AAAA-MM-DD",
-  "currency": "PES",
+  "currency": "CÓDIGO_MONEDA_ARCA",
   "exchangeRate": 1,
-  "voucherClass": "C",
+  "voucherClass": "REEMPLAZAR",
   "receiverTaxCondition": "código ARCA",
   "receiverDocumentType": "código ARCA",
   "receiverDocumentNumber": "documento del receptor",
@@ -271,7 +271,7 @@ export function IntegrationsPage() {
   "taxAmount": 0,
   "otherTaxAmount": 0,
   "totalAmount": 10000,
-  "lines": []
+  "lines": [{ "description": "Descripción real", "quantity": 1, "unitPrice": 0, "taxableBase": 0, "taxAmount": 0, "ivaRateId": 0 }]
 }`}/>
           </label>
           <p className="field-hint">El JSON debe respetar los códigos vigentes de ARCA. La clave de idempotencia, el punto de venta y el número correlativo se completan desde el formulario/servidor. No ingreses importes ni condición fiscal estimados.</p>
@@ -280,7 +280,7 @@ export function IntegrationsPage() {
             <div><strong>Alícuotas IVA</strong><p className="field-hint">{fiscalCatalogs.ivaRates.map(item => `${item.id}: ${item.description}`).join(" · ") || "Catálogo no disponible"}</p></div>
             <div><strong>Tipos de tributo</strong><p className="field-hint">{fiscalCatalogs.taxTypes.map(item => `${item.id}: ${item.description}`).join(" · ") || "Catálogo no disponible"}</p></div>
           </div>
-          <button type="submit" disabled={busy || !emissionForm.configurationId || !emissionForm.fiscalPointId || !emissionForm.pointOfSale || !emissionForm.voucherJson.trim() || !arca?.emisionHabilitada || !arca?.wsfev1Verificado}>Emitir en homologación</button>
+          <button type="submit" disabled={busy || !emissionForm.configurationId || !emissionForm.fiscalPointId || !emissionForm.pointOfSale || !emissionForm.voucherJson.trim() || !arca?.emisionHabilitada || !arca?.certificadoVerificado || !arca?.claveVerificada || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente}>Emitir en homologación</button>
         </form>
         <div className="search-controls">
           <input value={lookupFiscalId} onChange={event => setLookupFiscalId(event.target.value)} placeholder="UUID del comprobante fiscal"/>
