@@ -277,6 +277,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     var busy by rememberSaveable { mutableStateOf(false) }
     var evidenceCategory by rememberSaveable { mutableStateOf("FOTO") }
     var uploadedEvidence by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.ReceptionAttachmentDto>()) }
+    var receptionDetail by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.ReceptionDetailDto?>(null) }
     var lastReceiptText by rememberSaveable { mutableStateOf("") }
     var lastReceiptNumber by rememberSaveable { mutableStateOf("") }
     val evidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -374,10 +375,16 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     }
     LaunchedEffect(selectedOrderForParts) {
         uploadedEvidence = emptyList()
+        receptionDetail = null
         if (selectedOrderForParts.isNotBlank() && (permissions.contains("ordenes.ver") || permissions.contains("ordenes.crear"))) {
             if (permissions.contains("ordenes.ver")) {
-                try { uploadedEvidence = api.receptionDetail(selectedOrderForParts).attachments }
-                catch { uploadedEvidence = emptyList() }
+                try {
+                    receptionDetail = api.receptionDetail(selectedOrderForParts)
+                    uploadedEvidence = receptionDetail?.attachments.orEmpty()
+                } catch {
+                    uploadedEvidence = emptyList()
+                    receptionDetail = null
+                }
             }
             try {
                 intakeSparePartCatalog = api.sparePartCatalog(selectedOrderForParts)
@@ -475,6 +482,48 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                 context.startActivity(Intent.createChooser(share, "Compartir comprobante"))
             }, modifier = Modifier.fillMaxWidth()) {
                 Text("Compartir comprobante ${lastReceiptNumber}")
+            }
+        }
+        val savedReceipt = receptionDetail?.order
+        if (savedReceipt != null && savedReceipt.id == selectedOrderForParts) {
+            OutlinedButton(onClick = {
+                val receiptText = buildString {
+                    appendLine("DIMENSIÓN TECH · COMPROBANTE DE RECEPCIÓN")
+                    appendLine("Orden: ${savedReceipt.number}")
+                    appendLine("Fecha: ${savedReceipt.receivedAt}")
+                    appendLine("Sucursal: ${savedReceipt.branchName}")
+                    appendLine("Estado: ${savedReceipt.statusName}")
+                    appendLine("Cliente: ${savedReceipt.customerLastName}, ${savedReceipt.customerFirstName}")
+                    appendLine("Teléfono: ${savedReceipt.customerPhone ?: "No informado"}")
+                    appendLine("Equipo: ${savedReceipt.brandName} ${savedReceipt.modelName.orEmpty()}")
+                    appendLine("Color/capacidad: ${savedReceipt.color ?: "No informado"} / ${savedReceipt.capacity ?: "No informada"}")
+                    appendLine("Serie/IMEI: ${savedReceipt.serialNumber ?: "No informado"}")
+                    appendLine("Falla declarada: ${savedReceipt.declaredFault}")
+                    appendLine("Antecedentes: ${savedReceipt.declaredHistory ?: "No informados"}")
+                    appendLine("Accesorios: ${savedReceipt.accessories ?: "Ninguno informado"}")
+                    appendLine("Prioridad: ${savedReceipt.priority}")
+                    appendLine("Autoriza diagnóstico: ${if (savedReceipt.diagnosticConsent) "Sí" else "No"}")
+                    appendLine("Tratamiento de datos: ${if (savedReceipt.dataConsent) "Sí" else "No"}")
+                    appendLine("Condiciones: ${savedReceipt.conditionsVersion}")
+                    appendLine("Recibido por: ${savedReceipt.receivedByFirstName} ${savedReceipt.receivedByLastName}")
+                    appendLine("Elementos recibidos:")
+                    receptionDetail?.receivedItems.orEmpty().forEach { item ->
+                        appendLine("- ${item.description} · ${item.quantity} · ${item.condition}")
+                    }
+                    appendLine("Inspección física:")
+                    receptionDetail?.physicalConditions.orEmpty().forEach { condition ->
+                        appendLine("- ${condition.zone}: ${condition.condition} ${condition.detail.orEmpty()}")
+                    }
+                    appendLine("Conservar este comprobante hasta retirar el equipo.")
+                }
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Comprobante de recepción ${savedReceipt.number}")
+                    putExtra(Intent.EXTRA_TEXT, receiptText)
+                }
+                context.startActivity(Intent.createChooser(share, "Compartir comprobante"))
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text("Compartir comprobante de la orden ${savedReceipt.number}")
             }
         }
         if (permissions.contains("ordenes.crear") && selectedOrderForParts.isNotBlank()) {
