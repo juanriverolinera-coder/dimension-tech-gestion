@@ -214,19 +214,21 @@ public class BudgetService {
                     rs.getString("moneda").trim()), versionId, budgetId)
                     .stream().findFirst().orElseThrow(() ->
                             new ResponseStatusException(HttpStatus.CONFLICT, "No se encontró el total de la versión autorizada"));
-            String documentNumber = "ORD-" + versionId.toString().replace("-", "").substring(0, 28);
-            jdbc.update("""
-                    INSERT INTO dimension_tech.documentos_cuenta_corriente
-                        (id, tipo, cliente_id, orden_id, numero_documento, creado_por,
-                         fecha_emision, importe_original, moneda, estado, creado_en)
-                    SELECT ?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?
-                     WHERE NOT EXISTS (
-                         SELECT 1 FROM dimension_tech.documentos_cuenta_corriente
-                          WHERE orden_id = ? AND numero_documento = ?
-                     )
-                    """, UUID.randomUUID(), scope.customerId(), scope.orderId(), documentNumber,
-                    actor.userId(), LocalDate.now(), debt.total(), debt.currency(),
-                    Timestamp.from(Instant.now()), scope.orderId(), documentNumber);
+            if (debt.total().signum() > 0) {
+                String documentNumber = "ORD-" + versionId.toString().replace("-", "").substring(0, 28);
+                jdbc.update("""
+                        INSERT INTO dimension_tech.documentos_cuenta_corriente
+                            (id, tipo, cliente_id, orden_id, numero_documento, creado_por,
+                             fecha_emision, importe_original, moneda, estado, creado_en)
+                        SELECT ?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?
+                         WHERE NOT EXISTS (
+                             SELECT 1 FROM dimension_tech.documentos_cuenta_corriente
+                              WHERE orden_id = ? AND numero_documento = ?
+                         )
+                        """, UUID.randomUUID(), scope.customerId(), scope.orderId(), documentNumber,
+                        actor.userId(), LocalDate.now(), debt.total(), debt.currency(),
+                        Timestamp.from(Instant.now()), scope.orderId(), documentNumber);
+            }
         }
         audit(actor.userId(), approved ? "PRESUPUESTO_AUTORIZADO" : "PRESUPUESTO_RECHAZADO", budgetId, versionId);
     }
