@@ -1530,7 +1530,7 @@ public class InventoryService {
                        estado = ?, actualizado_en = now()
                  WHERE id = ?
                 """, pending, consumed, nextState, need.id());
-        recordSparePartNeedHistory(need, actorId, "REPUESTO_CONSUMIDO_DESDE_CUSTODIA", nextState, quantity,
+        recordSparePartNeedHistory(need, actorId, "CONSUMO_DESDE_CUSTODIA", nextState, quantity,
                 "Consumo confirmado desde custodia física");
     }
 
@@ -1790,6 +1790,20 @@ public class InventoryService {
                     (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
                 VALUES (?, ?, ?, 'INVENTARIO', 'inventario', ?, 'EXITO', now())
                 """, UUID.randomUUID(), actor, action, entityId);
+    }
+
+    private void ensureCount(String sql, UUID first, UUID second, String message) {
+        Integer count = jdbc.queryForObject(sql, Integer.class, first, second);
+        if (count == null || count == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+        }
+    }
+
+    private void ensureCount(String sql, UUID first, UUID second, UUID third, String message) {
+        Integer count = jdbc.queryForObject(sql, Integer.class, first, second, third);
+        if (count == null || count == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+        }
     }
 
     private void validateQuantity(BigDecimal quantity) {
