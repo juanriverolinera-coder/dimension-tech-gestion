@@ -6,6 +6,8 @@ import { inventoryBranches, inventoryCatalog } from "../inventory/inventoryApi";
 
 type SaleLine = { id: string; productId: string; description: string; sku: string; quantity: number; price: number; subtotal: number };
 type Sale = { id: string; number: string; state: string; total: number; currency: string; lines: SaleLine[] };
+type PointPaymentStart = { saleId: string; operationId: string; externalReference: string; providerOrderId: string | null; amount: number; currency: string; state: string };
+type PointPaymentStatus = { operationId: string; saleId: string; saleState: string; state: string; providerOrderId: string | null; amount: number; currency: string; updatedAt: string };
 type CustomerCredit = { id: string; documentNumber: string; issueDate: string; originalAmount: number; netApplied: number; availableAmount: number; currency: string };
 type CashSession = { id: string; boxId: string; posId: string; state: string; initialFund: number; currency: string; theoreticalCash: number };
 type CashCatalog = {
@@ -81,6 +83,20 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pointOperationId, setPointOperationId] = useState("");
+  const pointPaymentQuery = useQuery({
+    queryKey: ["point-payment-status", pointOperationId],
+    queryFn: () => apiRequest<PointPaymentStatus>(`/point-payments/${encodeURIComponent(pointOperationId)}`),
+    enabled: Boolean(pointOperationId),
+    refetchInterval: query => ["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(query.state.data?.state ?? "") ? false : 2500
+  });
+  useEffect(() => {
+    if (pointPaymentQuery.data?.state === "CONFIRMADA") {
+      void apiRequest<Sale>(`/sales/${pointPaymentQuery.data.saleId}`)
+        .then(confirmedSale => { setSale(confirmedSale); setSaleLookupId(confirmedSale.id); })
+        .catch(reason => setError(reason instanceof Error ? reason.message : "El cobro se confirmó, pero no se pudo actualizar la venta."));
+    }
+  }, [pointPaymentQuery.data?.state, pointPaymentQuery.data?.saleId]);
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
   const activeCustomer = customerId || customerQuery.data?.[0]?.id || "";
@@ -123,6 +139,30 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
       || (amountDue === 0 && additionalPayments.length > 0)) {
       setError(`Los medios de pago deben sumar exactamente ${money(amountDue, activeSessionCurrency)} después de aplicar el saldo a favor.`); return;
     }
+    const selectedPaymentMethod = cashCatalog.data?.paymentMethods.find(method => method.id === activeMethod);
+    const usesPoint = selectedPaymentMethod?.provider?.toUpperCase() === "MERCADO_PAGO"
+      && selectedPaymentMethod.requiresConfirmation;
+    if (usesPoint) {
+      if (payments.length !== 1 || creditValue > 0 || payments[0].paymentMethodId !== activeMethod
+        || Math.round(Number(payments[0].amount) * 100) / 100 !== amountDue) {
+        setError("Mercado Pago Point debe cubrir el importe completo en una sola operación. Los pagos mixtos y saldos a favor con Point requieren un circuito específico.");
+        return;
+      }
+      const pointResult = await run(() => apiRequest<PointPaymentStart>("/point-payments", {
+        method: "POST",
+        body: JSON.stringify({
+          cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer,
+          paymentMethodId: activeMethod, idempotencyKey: crypto.randomUUID(),
+          lines: [{ productId: activeProduct, quantity: Number(quantity) }]
+        })
+      }), "Solicitud enviada a Mercado Pago Point. La venta y el stock quedan pendientes de confirmación.");
+      if (pointResult) {
+        setPointOperationId(pointResult.operationId);
+        setSale(null);
+        setSaleLookupId(pointResult.saleId);
+      }
+      return;
+    }
     const result = await run(() => apiRequest<Sale>("/sales", { method: "POST", body: JSON.stringify({
       cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer, paymentMethodId: payments.length === 1 ? payments[0].paymentMethodId : null,
       idempotencyKey: crypto.randomUUID(), lines: [{ productId: activeProduct, quantity: Number(quantity) }],
@@ -141,6 +181,15 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
     event.preventDefault();
     const result = await run(() => apiRequest<Sale>(`/sales/${saleLookupId.trim()}`), "Venta consultada.");
     if (result) setSale(result);
+  }
+
+  async function cancelPointPayment() {
+    if (!pointOperationId) return;
+    const result = await run(() => apiRequest<{ operationId: string; providerOrderId: string | null; state: string }>(
+      `/point-payments/${encodeURIComponent(pointOperationId)}/cancel`,
+      { method: "POST", body: JSON.stringify({ idempotencyKey: crypto.randomUUID(), reason: "Cancelación solicitada desde caja" }) }
+    ), "Solicitud de cancelación enviada a Mercado Pago Point.");
+    if (result) await pointPaymentQuery.refetch();
   }
 
   async function refund() {
@@ -246,6 +295,25 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
             || (creditDocumentId !== "" && (!selectedCredit || appliedCreditAmount <= 0 || Math.round(appliedCreditAmount * 100) / 100 !== appliedCreditAmount || appliedCreditAmount > selectedCredit.availableAmount || appliedCreditAmount > estimatedSaleTotal))
             || (expectedPaymentDue > 0 && (!activeMethod || Number(paymentAmount) <= 0 || Math.round((Number(paymentAmount) + additionalPayments.reduce((sum, p) => sum + p.amount, 0)) * 100) / 100 !== expectedPaymentDue))}>Confirmar venta y cobro</button>
         </form>
+      </div>}
+      {pointOperationId && <div className="data-panel">
+        <h2>Mercado Pago Point · Estado del cobro</h2>
+        {pointPaymentQuery.isLoading && <p>Consultando el estado de la terminal…</p>}
+        {pointPaymentQuery.isError && <p className="form-error" role="alert">No se pudo consultar el estado. La operación no debe repetirse; volvé a consultar esta misma referencia.</p>}
+        {pointPaymentQuery.data && <>
+          <div className="sale-summary">
+            <div><small>Estado del cobro</small><strong>{pointPaymentQuery.data.state}</strong></div>
+            <div><small>Venta</small><strong>{pointPaymentQuery.data.saleId}</strong></div>
+            <div><small>Importe</small><strong>{money(pointPaymentQuery.data.amount, pointPaymentQuery.data.currency)}</strong></div>
+          </div>
+          <p className="field-hint">Referencia Point: {pointPaymentQuery.data.providerOrderId ?? "pendiente de asignación"} · Última actualización: {pointPaymentQuery.data.updatedAt}</p>
+          {["PENDIENTE_CONFIRMACION", "RESULTADO_INCIERTO"].includes(pointPaymentQuery.data.state)
+            && pointPaymentQuery.data.providerOrderId && <button type="button" className="button-secondary" disabled={busy}
+              onClick={() => void cancelPointPayment()}>Solicitar cancelación en terminal</button>}
+          {pointPaymentQuery.data.state === "CONFIRMADA" && <p className="success-note">Pago confirmado por Mercado Pago. La venta ya puede consultarse y continuar con su circuito fiscal.</p>}
+          {["RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data.state)
+            && <p className="field-hint">El cobro no fue confirmado. Consultá el registro antes de iniciar una nueva operación.</p>}
+        </>}
       </div>}
       {permissions.includes("ventas.ver") && <div className="data-panel"><h2>Consultar venta</h2><form className="search-controls" onSubmit={loadSale}><input required value={saleLookupId} onChange={e => setSaleLookupId(e.target.value)} placeholder="UUID de venta"/><button disabled={busy}>Consultar</button></form>
         {sale && <><div className="sale-summary"><div><small>Comprobante interno</small><strong>{sale.number}</strong></div><div><small>Estado</small><strong>{sale.state}</strong></div><div><small>Total</small><strong>{money(sale.total, sale.currency)}</strong></div></div>
