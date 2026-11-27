@@ -69,6 +69,14 @@ public class ArcaFiscalController {
         return issuance.recover(documentId);
     }
 
+    @GetMapping("/fiscal-issuances/{documentId}")
+    public ArcaFiscalIssuanceService.IssuanceResult result(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID documentId) {
+        auth.requireAdministrator(auth.authenticate(bearer(authorization)));
+        return issuance.get(documentId);
+    }
+
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
         return authorization.substring(7).trim();
