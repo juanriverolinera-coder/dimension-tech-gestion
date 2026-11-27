@@ -330,14 +330,6 @@ public class OrderPaymentService {
                 .stream().findFirst().orElse(null);
     }
 
-    private void audit(UUID actor, UUID documentId) {
-        jdbc.update("""
-                INSERT INTO dimension_tech.auditoria_eventos
-                    (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
-                VALUES (?, ?, 'COBRO_ORDEN_REGISTRADO', 'ORDENES', 'documentos_cuenta_corriente', ?, 'EXITO', now())
-                """, UUID.randomUUID(), actor, documentId);
-    }
-
     private String normalizeKey(String value) {
         String key = value.trim();
         if (key.isBlank() || key.length() > 128) {
