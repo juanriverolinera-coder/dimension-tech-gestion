@@ -146,6 +146,7 @@ class InventoryServiceFullSchemaIntegrationTest {
                     SELECT le.cantidad_disponible
                       FROM dimension_tech.inventario_ubicacion_existencias le
                       JOIN dimension_tech.inventario_ubicaciones l ON l.id = le.ubicacion_id
+
                      WHERE l.producto_id = ? AND l.deposito_id = ? AND l.zona = 'CUARENTENA'
                     """, BigDecimal.class, f.productId(), f.warehouseId()));
             var listedCustodies = inventory.custodiesForOrder(actor, f.orderId());
@@ -173,15 +174,28 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals(new BigDecimal("0.5000"), summary.quarantineQuantity());
             assertEquals(new BigDecimal("1.0000"), summary.releasedQuantity());
             assertEquals(BigDecimal.ZERO.setScale(4), summary.remainingQuantity());
+            Fixture partialFixture = seed(jdbc);
+            UUID partialInterventionId = UUID.randomUUID();
+
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_intervenciones
+                        (id, orden_id, tipo_intervencion, descripcion, estado, prioridad,
+                         creado_por, creado_en)
+                    VALUES (?, ?, 'REPARACION', 'Prueba de saldo sin ubicación QR', 'EN_CURSO',
+                            'NORMAL', ?, now())
+                    """, partialInterventionId, partialFixture.orderId(), partialFixture.userId());
+
+            AuthService.SessionUser partialActor = new AuthService.SessionUser(
+                    UUID.randomUUID(), partialFixture.userId(), "inventory-partial-ci@example.invalid", false);
 
             // Global available stock can include units not yet assigned to a QR compartment.
             // A defect replacement may reserve only the physically located portion and must
             // leave the unlocated balance for administration instead of creating a purchase.
             InventoryService.ReserveCommand partialLocationReserveCommand = new InventoryService.ReserveCommand(
-                    f.productId(), f.warehouseId(), f.orderId(), interventionId,
-                    new BigDecimal("1.5000"), null, "full-schema-partial-location-reserve-" + f.tag());
+                    partialFixture.productId(), partialFixture.warehouseId(), partialFixture.orderId(), partialInterventionId,
+                    new BigDecimal("1.5000"), null, "full-schema-partial-location-reserve-" + partialFixture.tag());
             InventoryService.Reservation partialLocationReservation =
-                    inventory.reserve(actor, partialLocationReserveCommand);
+                    inventory.reserve(partialActor, partialLocationReserveCommand);
             UUID partialLocationNeedId = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.orden_repuestos
@@ -190,29 +204,29 @@ class InventoryServiceFullSchemaIntegrationTest {
                          cantidad_faltante, origen, estado, idempotency_key, creado_por,
                          creado_en, actualizado_en)
                     VALUES (?, ?, ?, ?, ?, ?, 1.5, 3, 1.5, 0, 'TALLER', 'CUBIERTO', ?, ?, now(), now())
-                    """, partialLocationNeedId, f.orderId(), f.branchId(), f.productId(), f.warehouseId(),
-                    interventionId, "full-schema-partial-location-need-" + f.tag(), f.userId());
+                    """, partialLocationNeedId, partialFixture.orderId(), partialFixture.branchId(), partialFixture.productId(), partialFixture.warehouseId(),
+                    partialInterventionId, "full-schema-partial-location-need-" + partialFixture.tag(), partialFixture.userId());
             jdbc.update("""
                     INSERT INTO dimension_tech.orden_repuestos_reservas
                         (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
                     VALUES (?, ?, ?, 1.5, now())
                     """, UUID.randomUUID(), partialLocationNeedId, partialLocationReservation.id());
-            InventoryService.CustodySummary partialLocationCustody = inventory.withdrawReservation(actor,
-                    partialLocationReservation.id(), new InventoryService.WithdrawalCommand(interventionId,
+            InventoryService.CustodySummary partialLocationCustody = inventory.withdrawReservation(partialActor,
+                    partialLocationReservation.id(), new InventoryService.WithdrawalCommand(partialInterventionId,
                             new BigDecimal("1.5000"), "Retiro para prueba de saldo sin ubicación",
-                            "full-schema-partial-location-withdraw-" + f.tag()));
+                            "full-schema-partial-location-withdraw-" + partialFixture.tag()));
             jdbc.update("""
                     UPDATE dimension_tech.inventario_ubicacion_existencias le
-                       SET cantidad_fisica = 1.0000, cantidad_disponible = 0.5000
+                       SET cantidad_fisica = 0.5000, cantidad_disponible = 0.5000
                       FROM dimension_tech.inventario_ubicaciones l
                      WHERE l.id = le.ubicacion_id AND l.producto_id = ? AND l.deposito_id = ?
                        AND l.zona = 'ALMACENAMIENTO'
-                    """, f.productId(), f.warehouseId());
-            InventoryService.CustodySummary partiallyRefilled = inventory.resolveCustody(actor,
+                    """, partialFixture.productId(), partialFixture.warehouseId());
+            InventoryService.CustodySummary partiallyRefilled = inventory.resolveCustody(partialActor,
                     partialLocationCustody.id(), new InventoryService.CustodyResolutionCommand(
                             "CUARENTENA", new BigDecimal("1.0000"),
                             "Dos unidades defectuosas; parte del saldo global todavía no tiene ubicación QR",
-                            "full-schema-partial-location-quarantine-" + f.tag()));
+                            "full-schema-partial-location-quarantine-" + partialFixture.tag()));
             assertEquals(new BigDecimal("1.0000"), partiallyRefilled.quarantineQuantity());
             assertEquals(new BigDecimal("0.5000"), jdbc.queryForObject("""
                     SELECT cantidad_faltante FROM dimension_tech.orden_repuestos WHERE id = ?
@@ -271,8 +285,11 @@ class InventoryServiceFullSchemaIntegrationTest {
         UUID organization = UUID.randomUUID();
         UUID branch = UUID.randomUUID();
         UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
         UUID user = UUID.randomUUID();
         UUID role = UUID.randomUUID();
+        UUID area = UUID.randomUUID();
+        UUID position = UUID.randomUUID();
         UUID customerPerson = UUID.randomUUID();
         UUID customer = UUID.randomUUID();
         UUID deviceType = UUID.randomUUID();
@@ -306,32 +323,66 @@ class InventoryServiceFullSchemaIntegrationTest {
                 VALUES (?, 'Usuario', ?, 'OTRO', ?, 'AR', 'activo', now(), now())
                 """, person, tag, "U-" + tag);
         jdbc.update("""
+                INSERT INTO dimension_tech.empleados
+                    (id, persona_id, legajo, fecha_ingreso, estado_laboral, creado_en)
+                VALUES (?, ?, ?, current_date, 'ACTIVO', now())
+                """, employee, person, "CI-EMP-" + tag);
+        jdbc.update("""
                 INSERT INTO dimension_tech.usuarios
-                    (id, persona_id, email_login, hash_credencial, estado,
+                    (id, persona_id, empleado_id, email_login, hash_credencial, estado,
                      mfa_obligatorio, credencial_actualizada_en, creado_en)
-                VALUES (?, ?, ?, 'HASH-SINTETICO-NO-ES-UNA-CREDENCIAL',
+                VALUES (?, ?, ?, ?, 'HASH-SINTETICO-NO-ES-UNA-CREDENCIAL',
                         'activo', false, now(), now())
-                """, user, person, "inventory-" + tag + "@example.invalid");
+                """, user, person, employee, "inventory-" + tag + "@example.invalid");
 
         jdbc.update("""
                 INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
                 VALUES (?, ?, 'Rol sintético inventario', 1, true)
                 """, role, "CI_INVENTORY_" + tag);
         jdbc.update("""
+                INSERT INTO dimension_tech.areas (id, nombre, activa)
+                VALUES (?, ?, true)
+                """, area, "Inventario " + tag);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puestos
+                    (id, area_id, nombre, descripcion, activo)
+                VALUES (?, ?, 'Responsable de inventario', 'Puesto sintético para integración', true)
+                """, position, area);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles
+                    (id, puesto_id, rol_id, activo, asignado_por, asignado_en)
+                VALUES (?, ?, ?, true, ?, now())
+                """, UUID.randomUUID(), position, role, user);
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, sucursal_id, area_id, puesto_id,
+                     jornada, vigente_desde, motivo_cambio)
+                VALUES (?, ?, ?, ?, ?, 'COMPLETA', current_date, 'ALTA DE EMPLEADO')
+                """, UUID.randomUUID(), employee, branch, area, position);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_sucursal_asignaciones
+                    (id, usuario_id, sucursal_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, ?, now())
+                """, UUID.randomUUID(), user, branch, user);
+        jdbc.update("""
                 INSERT INTO dimension_tech.usuario_roles
-                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
-                VALUES (?, ?, ?, NULL, ?, now())
-                """, UUID.randomUUID(), user, role, user);
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en,
+                     es_puesto, puesto_id)
+                VALUES (?, ?, ?, ?, ?, now(), true, ?)
+                """, UUID.randomUUID(), user, role, branch, user, position);
 
         for (String code : new String[] {
                 "inventario.ver", "inventario.reservar", "inventario.consumir",
                 "inventario.liberar", "inventario.ajustar"
         }) {
-            UUID permission = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso)
                     VALUES (?, ?, 'INVENTARIO', 'GESTIONAR', 'STOCK')
-                    """, permission, code);
+                    ON CONFLICT (codigo) DO NOTHING
+                    """, UUID.randomUUID(), code);
+            UUID permission = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.permisos WHERE codigo = ?
+                    """, UUID.class, code);
             jdbc.update("""
                     INSERT INTO dimension_tech.rol_permisos
                         (id, rol_id, permiso_id, alcance, creado_en)
