@@ -205,7 +205,13 @@ public class OrderPaymentService {
         }
         String state = outstanding.signum() == 0 ? "PAGADO" : paid.signum() > 0 ? "PARCIAL" : "PENDIENTE";
         List<OrderPaymentLine> payments = jdbc.query("""
-                SELECT op.id, op.importe, op.moneda, op.referencia_interna,
+                SELECT op.id,
+                       pa.importe_aplicado_documento - COALESCE((
+                           SELECT SUM(reversa.importe_aplicado_documento)
+                             FROM dimension_tech.pagos_aplicaciones reversa
+                            WHERE reversa.reversa_de_id = pa.id
+                       ), 0) AS importe_neto,
+                       pa.moneda_documento AS moneda, op.referencia_interna,
                        op.confirmado_en, COALESCE(mp.nombre, mp.codigo, 'Medio de pago') AS payment_method
                   FROM dimension_tech.pagos_aplicaciones pa
                   JOIN dimension_tech.operaciones_pago op ON op.id = pa.operacion_pago_id
@@ -213,7 +219,7 @@ public class OrderPaymentService {
                  WHERE pa.documento_cuenta_corriente_id = ? AND pa.reversa_de_id IS NULL
                  ORDER BY op.confirmado_en DESC, op.creado_en DESC
                 """, (rs, row) -> new OrderPaymentLine(
-                rs.getObject("id", UUID.class), rs.getBigDecimal("importe"),
+                rs.getObject("id", UUID.class), rs.getBigDecimal("importe_neto"),
                 rs.getString("moneda").trim(), rs.getString("referencia_interna"),
                 rs.getTimestamp("confirmado_en") == null ? null : rs.getTimestamp("confirmado_en").toInstant(),
                 rs.getString("payment_method")), document.id());
