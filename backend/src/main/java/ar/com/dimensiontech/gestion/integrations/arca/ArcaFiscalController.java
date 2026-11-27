@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.integrations.arca;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import org.springframework.jdbc.core.JdbcTemplate;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -20,14 +21,36 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/arca")
 public class ArcaFiscalController {
     private final AuthService auth;
+    private final JdbcTemplate jdbc;
     private final ArcaFiscalCatalogService catalogs;
     private final ArcaFiscalIssuanceService issuance;
 
-    public ArcaFiscalController(AuthService auth, ArcaFiscalCatalogService catalogs,
+    public ArcaFiscalController(AuthService auth, JdbcTemplate jdbc, ArcaFiscalCatalogService catalogs,
             ArcaFiscalIssuanceService issuance) {
         this.auth = auth;
+        this.jdbc = jdbc;
         this.catalogs = catalogs;
         this.issuance = issuance;
+    }
+
+    @GetMapping("/fiscal-configurations")
+    public List<FiscalPointOption> fiscalConfigurations(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        auth.requireAdministrator(auth.authenticate(bearer(authorization)));
+        return jdbc.query("""
+                SELECT cf.id AS configuration_id, cf.ambiente AS configuration_environment,
+                       cf.estado AS configuration_state, pv.id AS fiscal_point_id,
+                       pv.numero_punto_venta, pv.ambiente AS point_environment, pv.activo
+                  FROM dimension_tech.configuracion_fiscal cf
+                  JOIN dimension_tech.puntos_venta_fiscales pv
+                    ON pv.configuracion_fiscal_id = cf.id
+                 WHERE lower(cf.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                   AND lower(pv.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                 ORDER BY pv.numero_punto_venta, cf.id
+                """, (rs, n) -> new FiscalPointOption(
+                rs.getObject("configuration_id", UUID.class), rs.getString("configuration_environment"),
+                rs.getString("configuration_state"), rs.getObject("fiscal_point_id", UUID.class),
+                rs.getInt("numero_punto_venta"), rs.getString("point_environment"), rs.getBoolean("activo")));
     }
 
     @GetMapping("/catalogs/iva-rates")
@@ -76,6 +99,10 @@ public class ArcaFiscalController {
         auth.requireAdministrator(auth.authenticate(bearer(authorization)));
         return issuance.get(documentId);
     }
+
+    public record FiscalPointOption(UUID configurationId, String configurationEnvironment,
+            String configurationState, UUID fiscalPointId, int pointOfSale,
+            String pointEnvironment, boolean active) {}
 
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
