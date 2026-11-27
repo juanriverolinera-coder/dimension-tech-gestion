@@ -181,6 +181,19 @@ public class OrderPaymentService {
     private OrderPaymentSummary summaryInternal(UUID orderId) {
         DebtDocument document = loadOrderDebt(orderId, false);
         if (document == null) {
+            List<BudgetStatus> budgets = jdbc.query("""
+                    SELECT p.estado, v.total, v.moneda
+                      FROM dimension_tech.presupuestos p
+                      JOIN dimension_tech.presupuesto_versiones v ON v.id = p.version_actual_id
+                     WHERE p.orden_id = ?
+                     ORDER BY p.creado_en DESC LIMIT 1
+                    """, (rs, row) -> new BudgetStatus(rs.getString("estado"),
+                    rs.getBigDecimal("total"), rs.getString("moneda").trim()), orderId);
+            if (!budgets.isEmpty() && "AUTORIZADO".equalsIgnoreCase(budgets.get(0).state())
+                    && budgets.get(0).total().signum() == 0) {
+                return new OrderPaymentSummary(orderId, null, null, budgets.get(0).currency(),
+                        BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "SIN_CARGO", List.of());
+            }
             return new OrderPaymentSummary(orderId, null, null, null, BigDecimal.ZERO,
                     BigDecimal.ZERO, BigDecimal.ZERO, "SIN_PRESUPUESTO", List.of());
         }
@@ -345,6 +358,7 @@ public class OrderPaymentService {
 
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
+    private record BudgetStatus(String state, BigDecimal total, String currency) {}
     private record OrderScope(UUID id, String orderNumber, UUID customerId, UUID branchId, String statusCode) {}
     private record CashScope(UUID boxId, String state, String currency, UUID branchId, String boxCode) {}
     private record DebtDocument(UUID id, UUID customerId, String number, BigDecimal originalAmount,
