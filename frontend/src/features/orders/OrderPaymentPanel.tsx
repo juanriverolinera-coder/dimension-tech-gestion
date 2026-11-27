@@ -27,8 +27,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
   orderId: string; branchId: string; permissions: string[];
 }) {
   const client = useQueryClient();
-  const canRead = permissions.includes("ordenes.ver") || permissions.includes("ventas.ver")
-    || permissions.includes("ventas.crear");
+  const canRead = permissions.includes("ventas.ver") || permissions.includes("ventas.crear");
   const canCollect = permissions.includes("ventas.crear") && permissions.includes("caja.ver");
   const summary = useQuery({
     queryKey: ["order-payment-summary", orderId],
