@@ -51,7 +51,8 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
   useEffect(() => {
     const sessions = cashCatalog.data?.openSessions ?? [];
     if (!sessions.some(session => session.id === cashSessionId)) setCashSessionId(sessions[0]?.id ?? "");
-    if (!methods.some(method => method.id === paymentMethodId)) setPaymentMethodId(methods[0]?.id ?? "");
+    const availableMethods = (cashCatalog.data?.paymentMethods ?? []).filter(method => !method.requiresConfirmation);
+    if (!availableMethods.some(method => method.id === paymentMethodId)) setPaymentMethodId(availableMethods[0]?.id ?? "");
   }, [cashCatalog.data, cashSessionId, paymentMethodId]);
   useEffect(() => {
     if (summary.data && summary.data.outstanding > 0) {
@@ -116,7 +117,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
         </div>
         <p className="field-hint">Clave idempotente: <code>{idempotencyKey}</code>. Si se interrumpe la respuesta, reintentá sin cambiar el importe ni el medio de pago.</p>
         <button type="button" disabled={collect.isPending || !cashSessionId || !paymentMethodId
-          || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || Number(amount) > summary.data.outstanding}
+          || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || Math.round(Number(amount) * 100) !== Number(amount) * 100 || Number(amount) > summary.data.outstanding}
           onClick={() => { setError(""); setNotice(""); collect.mutate(); }}>
           {collect.isPending ? "Registrando cobro…" : "Registrar seña / cobro"}
         </button>
