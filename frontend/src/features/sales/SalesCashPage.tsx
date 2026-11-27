@@ -84,6 +84,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pointOperationId, setPointOperationId] = useState("");
+  const [pointLookupId, setPointLookupId] = useState("");
   const pointPaymentQuery = useQuery({
     queryKey: ["point-payment-status", pointOperationId],
     queryFn: () => apiRequest<PointPaymentStatus>(`/point-payments/${encodeURIComponent(pointOperationId)}`),
@@ -159,6 +160,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
       }), "Solicitud enviada a Mercado Pago Point. La venta y el stock quedan pendientes de confirmación.");
       if (pointResult) {
         setPointOperationId(pointResult.operationId);
+        setPointLookupId(pointResult.operationId);
         setSale(null);
         setSaleLookupId(pointResult.saleId);
       }
@@ -298,8 +300,13 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
             || (expectedPaymentDue > 0 && (!activeMethod || Number(paymentAmount) <= 0 || Math.round((Number(paymentAmount) + additionalPayments.reduce((sum, p) => sum + p.amount, 0)) * 100) / 100 !== expectedPaymentDue))}>Confirmar venta y cobro</button>
         </form>
       </div>}
-      {pointOperationId && <div className="data-panel">
+      <div className="data-panel">
         <h2>Mercado Pago Point · Estado del cobro</h2>
+        <div className="search-controls">
+          <input value={pointLookupId} onChange={event => setPointLookupId(event.target.value)} placeholder="UUID de operación Point"/>
+          <button type="button" className="button-secondary" disabled={!pointLookupId.trim()} onClick={() => setPointOperationId(pointLookupId.trim())}>Consultar / recuperar estado</button>
+          <button type="button" className="button-secondary" disabled={!pointOperationId || pointPaymentQuery.isFetching} onClick={() => void pointPaymentQuery.refetch()}>Actualizar</button>
+        </div>
         {pointPaymentQuery.isLoading && <p>Consultando el estado de la terminal…</p>}
         {pointPaymentQuery.isError && <p className="form-error" role="alert">No se pudo consultar el estado. La operación no debe repetirse; volvé a consultar esta misma referencia.</p>}
         {pointPaymentQuery.data && <>
@@ -316,7 +323,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
           {["RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data.state)
             && <p className="field-hint">El cobro no fue confirmado. Consultá el registro antes de iniciar una nueva operación.</p>}
         </>}
-      </div>}
+      </div>
       {permissions.includes("ventas.ver") && <div className="data-panel"><h2>Consultar venta</h2><form className="search-controls" onSubmit={loadSale}><input required value={saleLookupId} onChange={e => setSaleLookupId(e.target.value)} placeholder="UUID de venta"/><button disabled={busy}>Consultar</button></form>
         {sale && <><div className="sale-summary"><div><small>Comprobante interno</small><strong>{sale.number}</strong></div><div><small>Estado</small><strong>{sale.state}</strong></div><div><small>Total</small><strong>{money(sale.total, sale.currency)}</strong></div></div>
           <div className="table-scroll"><table className="data-table"><thead><tr><th>Artículo</th><th>SKU</th><th>Cantidad</th><th>Subtotal</th><th>ID detalle</th></tr></thead><tbody>{sale.lines.map(line => <tr key={line.id}><td>{line.description}</td><td>{line.sku}</td><td>{line.quantity}</td><td>{money(line.subtotal, sale.currency)}</td><td><code>{line.id}</code></td></tr>)}</tbody></table></div>
