@@ -30,6 +30,7 @@ DECLARE
   v_overreserve_rejected BOOLEAN := FALSE;
   v_overconsume_rejected BOOLEAN := FALSE;
   v_negative_stock_rejected BOOLEAN := FALSE;
+  v_negative_physical_rejected BOOLEAN := FALSE;
   v_negative_reserved_rejected BOOLEAN := FALSE;
   v_negative_blocked_rejected BOOLEAN := FALSE;
   v_release_consumption_rejected BOOLEAN := FALSE;
@@ -505,6 +506,42 @@ BEGIN
 
   IF NOT v_negative_stock_rejected THEN
     RAISE EXCEPTION 'Se permitió una disponibilidad negativa';
+  END IF;
+
+  -- La definición del CHECK debe cubrir explícitamente los cuatro componentes.
+  -- Esto evita que el rechazo de disponibilidad negativa oculte la ausencia
+  -- de la condición independiente sobre cantidad_fisica.
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_constraint c
+      JOIN pg_class t ON t.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+     WHERE n.nspname = 'dimension_tech'
+       AND t.relname = 'inventario_existencias'
+       AND c.conname = 'ck_existencias_no_negativas'
+       AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_fisica >= 0%'
+       AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_reservada >= 0%'
+       AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_bloqueada >= 0%'
+       AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_disponible >= 0%'
+       AND pg_get_constraintdef(c.oid) ILIKE '%cantidad_disponible = cantidad_fisica - cantidad_reservada - cantidad_bloqueada%'
+  ) THEN
+    RAISE EXCEPTION 'La restricción ck_existencias_no_negativas no cubre todos los componentes y la proyección';
+  END IF;
+
+  -- Intento de existencia física negativa. La consulta anterior verifica
+  -- que la causa incluya explícitamente el componente físico, no solo el
+  -- efecto secundario de una disponibilidad negativa.
+  BEGIN
+    UPDATE dimension_tech.inventario_existencias
+       SET cantidad_fisica = -1,
+           cantidad_disponible = -1
+     WHERE id = v_stock;
+  EXCEPTION WHEN check_violation THEN
+    v_negative_physical_rejected := TRUE;
+  END;
+
+  IF NOT v_negative_physical_rejected THEN
+    RAISE EXCEPTION 'Se permitió una cantidad física negativa';
   END IF;
 
   -- Cada componente reservado/bloqueado debe ser no negativo por separado.
