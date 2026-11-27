@@ -514,6 +514,10 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                     receptionDetail?.physicalConditions.orEmpty().forEach { condition ->
                         appendLine("- ${condition.zone}: ${condition.condition} ${condition.detail.orEmpty()}")
                     }
+                    appendLine("Evidencias adjuntas:")
+                    receptionDetail?.attachments.orEmpty().forEach { evidence ->
+                        appendLine("- ${evidence.name} · ${evidence.category} · ${evidence.mimeType}")
+                    }
                     appendLine("Conservar este comprobante hasta retirar el equipo.")
                 }
                 val share = Intent(Intent.ACTION_SEND).apply {
