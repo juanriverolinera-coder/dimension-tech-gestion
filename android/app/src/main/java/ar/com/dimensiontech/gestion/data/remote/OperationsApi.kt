@@ -7,6 +7,7 @@ import retrofit2.http.PATCH
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Header
 
 data class CustomerDto(
     val id: String, val code: String, val firstName: String, val lastName: String,
@@ -221,7 +222,7 @@ interface OperationsApi {
     suspend fun workshopOrders(@Path("branchId") branchId: String): List<WorkshopOrderDto>
 
     @POST("api/v1/orders")
-    suspend fun createOrder(@Body request: CreateOrderDto): OrderDto
+    suspend fun createOrder(@Header("Idempotency-Key") idempotencyKey: String, @Body request: CreateOrderDto): OrderDto
 
     @Multipart
     @POST("api/v1/orders/{orderId}/attachments")
