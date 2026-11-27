@@ -603,6 +603,10 @@ public class AdministrationController {
         return authorization.substring(7).trim();
     }
 
+    private java.sql.Timestamp timestamp(Instant value) {
+        return value == null ? null : java.sql.Timestamp.from(value);
+    }
+
     private String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
     }
