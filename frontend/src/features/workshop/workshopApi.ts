@@ -30,6 +30,7 @@ export const createQuality = (orderId: string, interventionId: string | null) =>
 export const recordQuality = (controlId: string, resultId: string, result: string, notes: string) =>
   apiRequest<QualityResult>(`/quality-controls/${controlId}/tests/${resultId}`, { method: "PATCH", body: JSON.stringify({ result, notes }) });
 export const finalizeQuality = (controlId: string) => apiRequest<QualityControl>(`/quality-controls/${controlId}/finalize`, { method: "POST" });
+export const approveQualityException = (controlId: string, reason: string) => apiRequest<QualityControl>(`/quality-controls/${controlId}/exception`, { method: "POST", body: JSON.stringify({ reason }) });
 export const tariffsForBranch = (branchId: string) => apiRequest<Tariff[]>(`/branches/${branchId}/tariffs`);
 export const getBudget = (orderId: string) => apiRequest<Budget>(`/orders/${orderId}/budget`);
 export const createBudget = (orderId: string, tariffId: string, tariffDetailId: string, quantity: number, conditions: string) =>
