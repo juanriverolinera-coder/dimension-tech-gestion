@@ -102,13 +102,18 @@ private class AuthViewModelFactory(
 @Composable
 private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operationsApi: OperationsApi, financeApi: FinanceApi) {
     val state by viewModel.state.collectAsState()
+    var showDemo by rememberSaveable { mutableStateOf(false) }
+    if (showDemo) {
+        DemoAndroidScreen(onExit = { showDemo = false })
+        return
+    }
     when (val current = state) {
         AuthUiState.Loading -> Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center) {
             CircularProgressIndicator()
             Text("Conectando con Dimensión Tech…", modifier = Modifier.padding(top = 16.dp))
         }
-        AuthUiState.SignedOut -> LoginScreen(onLogin = viewModel::login)
-        is AuthUiState.Error -> LoginScreen(current.message, viewModel::login)
+        AuthUiState.SignedOut -> LoginScreen(onLogin = viewModel::login, onDemo = { showDemo = true })
+        is AuthUiState.Error -> LoginScreen(current.message, viewModel::login, onDemo = { showDemo = true })
         is AuthUiState.MustChangePassword -> PasswordScreen(
             email = current.email,
             error = current.error,
@@ -120,7 +125,7 @@ private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operatio
 }
 
 @Composable
-private fun LoginScreen(error: String? = null, onLogin: (String, String, String?) -> Unit) {
+private fun LoginScreen(error: String? = null, onLogin: (String, String, String?) -> Unit, onDemo: () -> Unit = {}) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var pairingCode by remember { mutableStateOf("") }
@@ -149,6 +154,9 @@ private fun LoginScreen(error: String? = null, onLogin: (String, String, String?
         if (error != null) Text(error, color = Color(0xFFB42318), modifier = Modifier.padding(top = 12.dp))
         Button(onClick = { onLogin(email.trim(), password, pairingCode.trim().takeIf { it.isNotBlank() }) }, enabled = email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
             Text("Ingresar al sistema")
+        }
+        OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text("Ver demostración del sistema")
         }
     }
 }
@@ -298,5 +306,123 @@ private fun Dashboard(
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun DemoAndroidScreen(onExit: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf("Resumen") }
+    val navy = Color(0xFF10243F)
+    val blue = Color(0xFF1769C2)
+    val muted = Color(0xFF718096)
+    Column(Modifier.fillMaxSize()) {
+        Surface(color = navy) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("DIMENSIÓN TECH", color = Color(0xFF8CC5FF), fontWeight = FontWeight.Bold)
+                        Text("GESTIÓN MÓVIL · CASEROS", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(onClick = onExit, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("Salir demo") }
+                }
+                Text(page, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
+                Text("Vista de demostración · Datos ficticios", color = Color(0xFFB9D5F5), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Resumen", "Órdenes", "Orden").forEach { item ->
+                if (page == item) Button(onClick = { page = item }, modifier = Modifier.weight(1f)) { Text(item) }
+                else OutlinedButton(onClick = { page = item }, modifier = Modifier.weight(1f)) { Text(item) }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (page == "Resumen") {
+                item {
+                    Text("Panel de control", color = navy, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Actividad del taller · Viernes 27 de noviembre", color = muted, style = MaterialTheme.typography.bodySmall)
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        DemoMetric("Órdenes abiertas", "12", Modifier.weight(1f))
+                        DemoMetric("En reparación", "8", Modifier.weight(1f))
+                    }
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        DemoMetric("Para entregar", "5", Modifier.weight(1f))
+                        DemoMetric("Ingresos del mes", "$2,84 M", Modifier.weight(1f))
+                    }
+                }
+                item { DemoOrderCard(onClick = { page = "Orden" }) }
+                item { Text("Movimientos recientes", color = navy, fontWeight = FontWeight.Bold) }
+                items(listOf("OT-2026-00427 · iPhone 12 · Lista para entregar", "OT-2026-00426 · Moto G84 · En diagnóstico")) { label ->
+                    Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                        Text(label, Modifier.fillMaxWidth().padding(14.dp), color = navy, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            } else if (page == "Órdenes") {
+                item { Text("Órdenes de reparación", color = navy, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+                item { DemoOrderCard(onClick = { page = "Orden" }) }
+                items(listOf("OT-2026-00427 · Lucas Benítez · iPhone 12", "OT-2026-00426 · Sofía Ramírez · Motorola G84")) { label ->
+                    Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                        Text(label, Modifier.fillMaxWidth().padding(14.dp), color = navy)
+                    }
+                }
+            } else {
+                item {
+                    Surface(color = Color.White, shape = MaterialTheme.shapes.large, shadowElevation = 2.dp) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                            Text("ORDEN DE REPARACIÓN", color = blue, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text("OT-2026-00428", color = navy, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("27/11/2026 · 09:42 · Presupuesto aprobado", color = muted, style = MaterialTheme.typography.bodySmall)
+                            DemoOrderField("CLIENTE", "María Fernández · 11 5555-0182")
+                            DemoOrderField("EQUIPO", "Samsung Galaxy A54 5G · Grafito")
+                            DemoOrderField("IMEI", "356789104523671")
+                            DemoOrderField("FALLA INFORMADA", "No carga correctamente; el conector presenta falso contacto.")
+                            DemoOrderField("DIAGNÓSTICO", "Centro de carga desgastado. Se recomienda reemplazo y limpieza interna.")
+                            DemoOrderField("TRABAJO", "Reemplazo de placa secundaria, limpieza y prueba de carga.")
+                            DemoOrderField("REPUESTO", "Placa de carga Samsung A54 · $24.500")
+                            DemoOrderField("MANO DE OBRA", "$38.000")
+                            DemoOrderField("TOTAL", "$62.500")
+                            DemoOrderField("SEÑA", "$20.000")
+                            DemoOrderField("SALDO", "$42.500")
+                            Text("Datos ficticios para demostración. La orden real se imprime desde la versión web conectada.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.padding(bottom = 10.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun DemoMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(modifier, color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+        Column(Modifier.padding(13.dp)) {
+            Text(label, color = Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
+            Text(value, color = Color(0xFF10243F), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+        }
+    }
+}
+
+@Composable
+private fun DemoOrderCard(onClick: () -> Unit) {
+    Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+        Column(Modifier.fillMaxWidth().padding(15.dp)) {
+            Text("ÚLTIMA ORDEN · OT-2026-00428", color = Color(0xFF1769C2), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            Text("María Fernández", color = Color(0xFF10243F), fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 7.dp))
+            Text("Samsung Galaxy A54 5G · Presupuesto aprobado", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            Button(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("Ver orden completa") }
+        }
+    }
+}
+
+@Composable
+private fun DemoOrderField(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = Color(0xFF718096), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        Text(value, color = Color(0xFF25354D), style = MaterialTheme.typography.bodyMedium)
     }
 }
