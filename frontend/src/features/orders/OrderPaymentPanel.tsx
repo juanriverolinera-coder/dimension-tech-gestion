@@ -100,6 +100,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
         <div><small>Saldo pendiente</small><strong>{money(summary.data.outstanding, summary.data.currency)}</strong></div>
         <div><small>Estado</small><strong>{summary.data.state}</strong></div>
       </div>
+      {cashCatalog.isError && canCollect && <p className="form-error">No se pudieron cargar las cajas abiertas y los medios de pago de esta sucursal.</p>}
       {summary.data.outstanding > 0 && canCollect && <>
         <div className="form-grid">
           <label>Sesión de caja abierta
