@@ -1214,7 +1214,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                     }
                 }
             }
-            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.crear")) {
+            if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("calidad.crear") && branchPermissions.contains("calidad.ver")) {
                 Text("Control de calidad", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 Button(enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && controls.none { it.finishedAt == null }, onClick = {
                     busy = true; error = null; message = null
