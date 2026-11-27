@@ -17,11 +17,17 @@ type ManagementReport = {
   lowStockProducts: number;
 };
 
+function localDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 function monthStart() {
   const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+  return localDate(new Date(now.getFullYear(), now.getMonth(), 1));
 }
-function today() { return new Date().toISOString().slice(0, 10); }
+function today() { return localDate(new Date()); }
 function currency(value: number) {
   return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(value || 0);
 }
