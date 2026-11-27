@@ -16,7 +16,7 @@ type Assignment = { id: string; branchId: string; boxId: string; terminalId: str
 type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };
 type FiscalPointOption = { configurationId: string; configurationEnvironment: string; configurationState: string; fiscalPointId: string; pointOfSale: number; pointEnvironment: string; active: boolean };
 type FiscalCatalogEntry = { id: number; description: string; validFrom: string | null; validTo: string | null; voucherClass: string | null };
-type IssuanceResult = { fiscalDocumentId: string; voucherNumber: number; status: string; payloadHash: string; cae: string | null; caeDueDate: string | null };
+type IssuanceResult = { fiscalDocumentId: string; voucherNumber: number; status: string; payloadHash?: string; cae: string | null; caeDueDate: string | null; environment?: string; pointOfSale?: number; voucherType?: string; errorCode?: string | null; detailError?: string | null; lastArcaResult?: string | null; requestedAt?: string | null; finishedAt?: string | null };
 type SettlementDetail = { lineNumber: number; sourceId: string | null; orderId: string | null; externalReference: string | null; description: string | null; grossAmount: number; mpFee: number; netCredit: number; netDebit: number; state: string; note: string | null };
 
 function messageOf(error: unknown): string {
@@ -151,7 +151,8 @@ export function IntegrationsPage() {
           voucher
         })
       });
-      setIssuance(result);
+      const detail = await apiRequest<IssuanceResult>(`/arca/fiscal-issuances/${encodeURIComponent(result.fiscalDocumentId)}`);
+      setIssuance(detail);
       setLookupFiscalId(result.fiscalDocumentId);
     }, "Solicitud fiscal procesada. Consultá el estado antes de repetir cualquier emisión.");
   }
@@ -160,11 +161,10 @@ export function IntegrationsPage() {
     const id = lookupFiscalId.trim();
     if (!id) return;
     await run(async () => {
-      const result = await apiRequest<IssuanceResult>(
-        recover ? `/arca/fiscal-issuances/${encodeURIComponent(id)}/recover`
-          : `/arca/fiscal-issuances/${encodeURIComponent(id)}`,
-        recover ? { method: "POST" } : {}
-      );
+      if (recover) {
+        await apiRequest<IssuanceResult>(`/arca/fiscal-issuances/${encodeURIComponent(id)}/recover`, { method: "POST" });
+      }
+      const result = await apiRequest<IssuanceResult>(`/arca/fiscal-issuances/${encodeURIComponent(id)}`);
       setIssuance(result);
     }, recover ? "Recuperación consultada en ARCA." : "Resultado fiscal actualizado.");
   }
@@ -292,8 +292,12 @@ export function IntegrationsPage() {
           <div><small>Número</small><strong>{issuance.voucherNumber}</strong></div>
           <div><small>CAE</small><strong>{issuance.cae ?? "Pendiente"}</strong></div>
           <div><small>Vencimiento CAE</small><strong>{issuance.caeDueDate ?? "—"}</strong></div>
+          <div><small>Punto de venta / tipo</small><strong>{issuance.pointOfSale ?? "—"} / {issuance.voucherType ?? "—"}</strong></div>
+          <div><small>Ambiente</small><strong>{issuance.environment ?? "—"}</strong></div>
+          <div><small>Resultado ARCA</small><strong>{issuance.lastArcaResult ?? "—"}</strong></div>
           <div><small>ID fiscal</small><strong>{issuance.fiscalDocumentId}</strong></div>
         </div>}
+        {issuance?.errorCode && <p className="form-error">Código ARCA: {issuance.errorCode} · {issuance.detailError ?? "Sin detalle adicional."}</p>}
       </div>
 
       <div className="data-panel">
