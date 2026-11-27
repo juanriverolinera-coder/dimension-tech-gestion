@@ -174,9 +174,10 @@ export function IntegrationsPage() {
           voucher
         })
       });
+      setLookupFiscalId(result.fiscalDocumentId);
+      setIssuance(result);
       const detail = await apiRequest<IssuanceResult>(`/arca/fiscal-issuances/${encodeURIComponent(result.fiscalDocumentId)}`);
       setIssuance(detail);
-      setLookupFiscalId(result.fiscalDocumentId);
     }, "Solicitud fiscal procesada. Consultá el estado antes de repetir cualquier emisión.");
   }
 
