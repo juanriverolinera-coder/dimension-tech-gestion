@@ -9,6 +9,7 @@ import { SalesCashPage } from "./features/sales/SalesCashPage";
 import { ProcurementTreasuryPage } from "./features/procurement/ProcurementTreasuryPage";
 import { useAuth } from "./auth/AuthContext";
 import { AdminPage } from "./features/admin/AdminPage";
+import { DemoPreview } from "./features/demo/DemoPreview";
 
 const modules = [
   { id: "clientes", title: "Clientes", detail: "Ficha e historial de atención", permission: "clientes.ver" },
@@ -82,6 +83,7 @@ function LoginScreen() {
           <button type="submit" disabled={busy}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
         </form>
         <p className="security-note">Conexión segura · Acceso según permisos de usuario</p>
+        <a className="demo-login-link" href="/?demo=1">Ver demostración interactiva del sistema →</a>
       </section>
     </main>
   );
@@ -219,6 +221,7 @@ function Dashboard() {
 }
 
 export default function App() {
+  if (new URLSearchParams(window.location.search).get("demo") === "1") return <DemoPreview />;
   const { authenticated, mustChangeCredential } = useAuth();
   if (!authenticated) return <LoginScreen />;
   if (mustChangeCredential) return <PasswordChangeScreen />;
