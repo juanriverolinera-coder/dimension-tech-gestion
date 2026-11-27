@@ -33,7 +33,7 @@ public class OrderPaymentService {
     public OrderPaymentSummary summary(SessionUser actor, UUID orderId) {
         OrderScope order = loadOrder(orderId, false);
         List<String> permissions = auth.effectivePermissions(actor, order.branchId());
-        if (!permissions.contains("ventas.ver") && !permissions.contains("ventas.crear")) {
+        if (!permissions.contains("ordenes.ver") && !permissions.contains("ventas.ver") && !permissions.contains("ventas.crear")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "No tenés permiso para consultar cobros de esta orden");
         }
