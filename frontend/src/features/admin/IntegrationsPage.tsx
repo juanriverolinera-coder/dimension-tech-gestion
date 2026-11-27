@@ -90,7 +90,7 @@ export function IntegrationsPage() {
         apiRequest<BranchOption[]>("/admin/branches")
       ]);
       setTerminals(page.terminals); setAssignments(linked); setBranches(branchRows);
-      setSelectedBranchId(current => current || branchRows.find(branch => branch.status === "ACTIVO")?.id || "");
+      setSelectedBranchId(current => current || branchRows.find(branch => branch.status.toUpperCase().startsWith("ACTIV"))?.id || "");
       return true;
     } catch (reason) { setError(messageOf(reason)); return false; }
   }, []);
@@ -348,7 +348,7 @@ export function IntegrationsPage() {
           <label>Sucursal para vincular
             <select value={selectedBranchId} onChange={event => setSelectedBranchId(event.target.value)}>
               <option value="">Seleccionar sucursal</option>
-              {branches.filter(branch => branch.status === "ACTIVO").map(branch => <option key={branch.id} value={branch.id}>{branch.name} · {branch.code}</option>)}
+              {branches.filter(branch => branch.status.toUpperCase().startsWith("ACTIV")).map(branch => <option key={branch.id} value={branch.id}>{branch.name} · {branch.code}</option>)}
             </select>
           </label>
           <label>Caja de la sucursal
