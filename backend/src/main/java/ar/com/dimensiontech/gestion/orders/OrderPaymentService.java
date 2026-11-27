@@ -123,7 +123,7 @@ public class OrderPaymentService {
         UUID operationId = UUID.randomUUID();
         UUID treasuryMovementId = UUID.randomUUID();
         Instant now = Instant.now();
-        String reference = "OC-" + order.orderNumber();
+        String reference = "OC-" + order.orderNumber() + "-" + operationId.toString().substring(0, 8);
         String movementKey = "order-payment-" + digest(key);
 
         jdbc.update("""
