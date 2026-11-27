@@ -113,8 +113,8 @@ public class ManagementReportsController {
                   JOIN dimension_tech.tesoreria_cuentas tc ON tc.id = tm.cuenta_tesoreria_id
                  WHERE tm.fecha_hora >= ? AND tm.fecha_hora < ?
                    AND (?::uuid IS NULL OR tc.sucursal_id = ?)
-                 GROUP BY tc.moneda
-                 ORDER BY tc.moneda
+                 GROUP BY tm.moneda
+                 ORDER BY tm.moneda
                 """, (rs, row) -> new CurrencyTreasury(
                     rs.getString("moneda").trim(), rs.getBigDecimal("ingresos"),
                     rs.getBigDecimal("egresos"), rs.getBigDecimal("neto"),
