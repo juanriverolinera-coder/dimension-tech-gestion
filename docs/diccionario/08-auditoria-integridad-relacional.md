@@ -186,3 +186,31 @@ La Etapa 2 Backend central no se declara cerrada hasta que la integridad Postgre
 - El cambio de workflow no altera DDL ni lógica de negocio. La última prueba SQL sigue siendo el commit `0ea217f002bde92641424db37b9eecf005d8e240`; sus ejecuciones también fallaron antes de ejecutar pasos (45174459476 y 45174459426).
 - La rama de PR #31 queda 20 commits adelante y 1 detrás de `main`, con merge-base `314a29f0d0a09bdfd81aefd29765614994731009`. No se actualizó el historial mediante rebase ni se fusionó.
 
+## Seguimiento de integridad PostgreSQL — 2026-11-27
+
+### Ramas y PR
+- PR #2 está cerrada y fusionada (2026-11-13) en research/integraciones-arca-mercadopago; head histórico db5e0809115eace616488c1bc995e571bc2771aa, merge commit 4fe1d559545451fc95744e209865f9f2dea3b6d8.
+- La referencia viva audit/integridad-relacional apunta a 1c459733a92962bac9d6040fe25b336f5d164735. Comparada con main dd555105c73275b7b278d821054e5e3813e29891 está 29 commits adelante y 734 detrás; merge-base 1d8b98bf7859f324afa4c1871b0a8929ba40c80d. No rebasar ni fusionar automáticamente.
+- La continuidad se mantiene en PR #31, rama audit/budget-version-immutability, abierta y en borrador.
+
+### Cobertura SQL añadida
+- Commit 9f643bc09f61ff18f6172ab5ffd9846625be76fe: la prueba 0013 verifica que ck_existencias_no_negativas contiene las condiciones no negativas para cantidad física, reservada, bloqueada y disponible; además intenta una existencia física negativa.
+- Commit 9653ceccf302068f19b4e979d1df56c8b8651278: agrega un intento de disponibilidad positiva inconsistente, manteniendo los componentes no negativos para aislar el CHECK de proyección.
+- db/tests/0013_inventory_reservation_lifecycle.sql conserva fixtures sintéticos y BEGIN/ROLLBACK; el workflow PostgreSQL de PR #31 incluye la ejecución de esa suite.
+- La prueba SQL valida restricciones/trigger e idempotencia por unicidad; no sustituye replay de payload ni pruebas concurrentes del servicio.
+
+### CI del commit de código 9653ceccf302068f19b4e979d1df56c8b8651278
+- PostgreSQL [45996976161](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/45996976161): FAILURE.
+- Backend [45996975105](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/45996975105): FAILURE.
+- Se reintentaron ambos runs. Los jobs terminaron sin pasos (steps vacíos) y sin logs descargables. No se ejecutó PostgreSQL, SQL ni Maven; no se clasifica como fallo funcional del código ni como aprobación.
+- La ejecución de la rama histórica [45615511888](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/45615511888) también terminó sin pasos.
+
+### Pendientes para el cierre
+- Obtener una ejecución real de PostgreSQL 16 y Backend CI sobre el head de código actual.
+- Pruebas concurrentes de reserva, consumo parcial, liberación y venta sobre el mismo producto/depósito.
+- Reconciliación periódica del saldo proyectado contra el ledger y recuperación ante fallos transaccionales.
+- Concurrencia de aplicaciones de pagos, caja/tesorería y secuencias por sucursal/año.
+- Demostrar que la sincronización offline no confirme caja, pagos, stock definitivo ni fiscalidad.
+- Definir con el responsable las políticas aún abiertas: vencimiento de reservas, productos sin control de stock, excepción de stock negativo, sesiones de caja, reglas fiscales, anticipos, saldos a favor, devoluciones y redondeos. No codificar por inferencia.
+
+PR #31 permanece abierta y en borrador. Sin merge, despliegue ni cambios en producción.
