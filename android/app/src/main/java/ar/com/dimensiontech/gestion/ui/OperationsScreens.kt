@@ -93,41 +93,6 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by rememberSaveable { mutableStateOf(false) }
-    var evidenceCategory by rememberSaveable { mutableStateOf("FOTO") }
-    var uploadedEvidence by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.ReceptionAttachmentDto>()) }
-    var lastReceiptText by rememberSaveable { mutableStateOf("") }
-    var lastReceiptNumber by rememberSaveable { mutableStateOf("") }
-    val evidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && selectedOrderForParts.isNotBlank()) {
-            scope.launch {
-                busy = true; error = null; message = null
-                try {
-                    val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                    if (mimeType !in setOf("image/jpeg", "image/png", "image/webp", "application/pdf")) {
-                        throw IllegalArgumentException("El archivo debe ser JPG, PNG, WEBP o PDF.")
-                    }
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw IOException("No se pudo leer el archivo seleccionado.")
-                    if (bytes.isEmpty() || bytes.size > 10 * 1024 * 1024) {
-                        throw IllegalArgumentException("El archivo debe tener contenido y no superar 10 MB.")
-                    }
-                    val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                        ?: "evidencia-recepcion"
-                    val filePart = MultipartBody.Part.createFormData(
-                        "file", fileName, bytes.toRequestBody(mimeType.toMediaTypeOrNull())
-                    )
-                    val categoryPart = evidenceCategory.toRequestBody("text/plain".toMediaTypeOrNull())
-                    val descriptionPart = "".toRequestBody("text/plain".toMediaTypeOrNull())
-                    val saved = api.uploadReceptionAttachment(selectedOrderForParts, filePart, categoryPart, descriptionPart)
-                    uploadedEvidence = listOf(saved) + uploadedEvidence
-                    message = "Evidencia adjuntada a la orden: ${saved.name}"
-                } catch (e: Exception) {
-                    error = e.message ?: "No se pudo adjuntar la evidencia."
-                } finally { busy = false }
-            }
-        }
-    }
     LaunchedEffect(Unit) {
         try {
             rows = api.customers()
@@ -174,31 +139,6 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingCustomerId == null) "Guardar cliente" else "Guardar cambios") }
         }
         Notice(message, error)
-        if (lastReceiptText.isNotBlank()) {
-            OutlinedButton(onClick = {
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Comprobante de recepción ${lastReceiptNumber}")
-                    putExtra(Intent.EXTRA_TEXT, lastReceiptText)
-                }
-                context.startActivity(Intent.createChooser(share, "Compartir comprobante"))
-            }, modifier = Modifier.fillMaxWidth()) {
-                Text("Compartir comprobante ${lastReceiptNumber}")
-            }
-        }
-        if (permissions.contains("ordenes.crear") && selectedOrderForParts.isNotBlank()) {
-            Text("Evidencia de recepción", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
-            DropdownField("Tipo de evidencia", listOf("FOTO" to "Fotografía", "DOCUMENTO" to "Documento", "FIRMA" to "Firma"), evidenceCategory) { evidenceCategory = it }
-            OutlinedButton(
-                enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData),
-                onClick = { evidencePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf")) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(if (busy) "Adjuntando…" else "Adjuntar fotografía o documento") }
-            uploadedEvidence.forEach { evidence ->
-                Text("${evidence.name} · ${evidence.category} · ${evidence.sizeBytes / 1024} KB", color = Color(0xFF52647B))
-            }
-            if (offlineData) Text("La carga de evidencia requiere conexión. El borrador local no se envía al servidor.", color = Color(0xFFB54708))
-        }
         Text("Clientes registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         rows.forEach { item ->
             Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
@@ -335,6 +275,41 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by rememberSaveable { mutableStateOf(false) }
+    var evidenceCategory by rememberSaveable { mutableStateOf("FOTO") }
+    var uploadedEvidence by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.ReceptionAttachmentDto>()) }
+    var lastReceiptText by rememberSaveable { mutableStateOf("") }
+    var lastReceiptNumber by rememberSaveable { mutableStateOf("") }
+    val evidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && selectedOrderForParts.isNotBlank()) {
+            scope.launch {
+                busy = true; error = null; message = null
+                try {
+                    val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                    if (mimeType !in setOf("image/jpeg", "image/png", "image/webp", "application/pdf")) {
+                        throw IllegalArgumentException("El archivo debe ser JPG, PNG, WEBP o PDF.")
+                    }
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IOException("No se pudo leer el archivo seleccionado.")
+                    if (bytes.isEmpty() || bytes.size > 10 * 1024 * 1024) {
+                        throw IllegalArgumentException("El archivo debe tener contenido y no superar 10 MB.")
+                    }
+                    val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        ?: "evidencia-recepcion"
+                    val filePart = MultipartBody.Part.createFormData(
+                        "file", fileName, bytes.toRequestBody(mimeType.toMediaTypeOrNull())
+                    )
+                    val categoryPart = evidenceCategory.toRequestBody("text/plain".toMediaTypeOrNull())
+                    val descriptionPart = "".toRequestBody("text/plain".toMediaTypeOrNull())
+                    val saved = api.uploadReceptionAttachment(selectedOrderForParts, filePart, categoryPart, descriptionPart)
+                    uploadedEvidence = listOf(saved) + uploadedEvidence
+                    message = "Evidencia adjuntada a la orden: ${saved.name}"
+                } catch (e: Exception) {
+                    error = e.message ?: "No se pudo adjuntar la evidencia."
+                } finally { busy = false }
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         val globalScope = OfflineStore.scopeKey(context)
         try {
@@ -490,6 +465,32 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Registrando…" else "Confirmar recepción") }
         }
         Notice(message, error)
+        if (lastReceiptText.isNotBlank()) {
+            OutlinedButton(onClick = {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Comprobante de recepción ${lastReceiptNumber}")
+                    putExtra(Intent.EXTRA_TEXT, lastReceiptText)
+                }
+                context.startActivity(Intent.createChooser(share, "Compartir comprobante"))
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text("Compartir comprobante ${lastReceiptNumber}")
+            }
+        }
+        if (permissions.contains("ordenes.crear") && selectedOrderForParts.isNotBlank()) {
+            Text("Evidencia de recepción", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+            DropdownField("Tipo de evidencia", listOf("FOTO" to "Fotografía", "DOCUMENTO" to "Documento", "FIRMA" to "Firma"), evidenceCategory) { evidenceCategory = it }
+            OutlinedButton(
+                enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData),
+                onClick = { evidencePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf")) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (busy) "Adjuntando…" else "Adjuntar fotografía o documento") }
+            uploadedEvidence.forEach { evidence ->
+                Text("${evidence.name} · ${evidence.category} · ${evidence.sizeBytes / 1024} KB", color = Color(0xFF52647B))
+            }
+            if (offlineData) Text("La carga de evidencia requiere conexión. El borrador local no se envía al servidor.", color = Color(0xFFB54708))
+        }
+
         if (orders.isNotEmpty() && (permissions.contains("ordenes.ver") || permissions.contains("ordenes.crear"))) {
             Text("Repuestos requeridos por orden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
             DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrderForParts) { selectedOrderForParts = it }
