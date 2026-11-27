@@ -51,7 +51,34 @@ data class WorkshopOrderDto(
     val id: String, val number: String, val statusCode: String, val priority: String,
     val receivedAt: String, val promisedAt: String?
 )
-data class ReceptionDetailDto(val attachments: List<ReceptionAttachmentDto> = emptyList())
+data class ReceptionDetailDto(
+    val order: ReceptionHeaderDto? = null,
+    val receivedItems: List<ReceptionReceivedItemDto> = emptyList(),
+    val physicalConditions: List<ReceptionPhysicalConditionDto> = emptyList(),
+    val attachments: List<ReceptionAttachmentDto> = emptyList(),
+    val statusHistory: List<ReceptionHistoryDto> = emptyList()
+)
+data class ReceptionHeaderDto(
+    val id: String, val number: String, val receivedAt: String, val promisedAt: String?,
+    val priority: String, val channel: String, val notes: String?, val statusCode: String,
+    val statusName: String, val branchName: String, val receivedByFirstName: String,
+    val receivedByLastName: String, val customerFirstName: String, val customerLastName: String,
+    val customerPhone: String?, val customerEmail: String?, val brandName: String,
+    val modelName: String?, val color: String?, val capacity: String?, val serialNumber: String?,
+    val declaredFault: String, val declaredHistory: String?, val accessories: String?,
+    val lockPatternDeclared: Boolean, val diagnosticConsent: Boolean, val dataConsent: Boolean,
+    val conditionsVersion: String
+)
+data class ReceptionReceivedItemDto(
+    val id: String, val type: String, val description: String, val quantity: Double,
+    val condition: String, val notes: String?
+)
+data class ReceptionPhysicalConditionDto(
+    val id: String, val zone: String, val condition: String, val detail: String?, val recordedAt: String
+)
+data class ReceptionHistoryDto(
+    val statusCode: String, val statusName: String, val reason: String?, val occurredAt: String
+)
 data class ReceptionAttachmentDto(
     val id: String, val name: String, val mimeType: String, val sizeBytes: Long,
     val checksum: String, val category: String, val description: String?, val uploadedAt: String
