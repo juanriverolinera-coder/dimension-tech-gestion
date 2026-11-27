@@ -14,6 +14,8 @@ type Terminal = { id: string; model: string; posId: string | null; storeId: stri
 type TerminalPage = { terminals: Terminal[]; total: number; offset: number; limit: number };
 type Assignment = { id: string; branchId: string; boxId: string; terminalId: string; model: string; operatingMode: string; state: string; active: boolean };
 type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };
+type FiscalPointOption = { configurationId: string; configurationEnvironment: string; configurationState: string; fiscalPointId: string; pointOfSale: number; pointEnvironment: string; active: boolean };
+type IssuanceResult = { fiscalDocumentId: string; voucherNumber: number; status: string; payloadHash: string; cae: string | null; caeDueDate: string | null };
 type SettlementDetail = { lineNumber: number; sourceId: string | null; orderId: string | null; externalReference: string | null; description: string | null; grossAmount: number; mpFee: number; netCredit: number; netDebit: number; state: string; note: string | null };
 
 function messageOf(error: unknown): string {
@@ -22,6 +24,10 @@ function messageOf(error: unknown): string {
 
 export function IntegrationsPage() {
   const [arca, setArca] = useState<ArcaConfig | null>(null);
+  const [fiscalPoints, setFiscalPoints] = useState<FiscalPointOption[]>([]);
+  const [emissionForm, setEmissionForm] = useState({ configurationId: "", fiscalPointId: "", pointOfSale: "", idempotencyKey: "", voucherJson: "" });
+  const [issuance, setIssuance] = useState<IssuanceResult | null>(null);
+  const [lookupFiscalId, setLookupFiscalId] = useState("");
   const [form, setForm] = useState({ cuitEmisor: "", razonSocial: "", condicionIva: "", puntoVenta: "1", domicilioFiscal: "" });
   const [certificate, setCertificate] = useState<File | null>(null);
   const [privateKey, setPrivateKey] = useState<File | null>(null);
@@ -43,6 +49,15 @@ export function IntegrationsPage() {
       setForm({ cuitEmisor: config.cuitEmisor ?? "", razonSocial: config.razonSocial ?? "",
         condicionIva: config.condicionIva ?? "", puntoVenta: String(config.puntoVenta ?? 1),
         domicilioFiscal: config.domicilioFiscal ?? "" });
+      try {
+        const options = await apiRequest<FiscalPointOption[]>("/arca/fiscal-configurations");
+        setFiscalPoints(options);
+        setEmissionForm(current => {
+          const selected = options.find(option => option.fiscalPointId === current.fiscalPointId) ?? options[0];
+          return selected ? { ...current, configurationId: selected.configurationId,
+            fiscalPointId: selected.fiscalPointId, pointOfSale: String(selected.pointOfSale) } : current;
+        });
+      } catch { setFiscalPoints([]); }
     } catch (reason) { setError(messageOf(reason)); }
     finally { setLoading(false); }
   }, []);
@@ -97,6 +112,51 @@ export function IntegrationsPage() {
     await run(async () => {
       await apiRequest(`/admin/integrations/arca/issuance/${enable ? "enable" : "disable"}`, { method: "POST" });
     }, enable ? "Emisión habilitada únicamente en homologación." : "Emisión fiscal deshabilitada.");
+  }
+
+  async function issueFiscal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    let voucher: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(emissionForm.voucherJson);
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error();
+      voucher = parsed as Record<string, unknown>;
+    } catch {
+      setError("El detalle fiscal debe ser un objeto JSON válido.");
+      return;
+    }
+    const idempotencyKey = emissionForm.idempotencyKey.trim() || crypto.randomUUID();
+    voucher.idempotencyReference = idempotencyKey;
+    voucher.pointOfSale = Number(emissionForm.pointOfSale);
+    voucher.voucherNumber = 0;
+    setEmissionForm(current => ({ ...current, idempotencyKey }));
+    await run(async () => {
+      const result = await apiRequest<IssuanceResult>("/arca/fiscal-issuances", {
+        method: "POST",
+        body: JSON.stringify({
+          configurationId: emissionForm.configurationId,
+          fiscalPointId: emissionForm.fiscalPointId,
+          arcaPointOfSale: Number(emissionForm.pointOfSale),
+          idempotencyKey,
+          voucher
+        })
+      });
+      setIssuance(result);
+      setLookupFiscalId(result.fiscalDocumentId);
+    }, "Solicitud fiscal procesada. Consultá el estado antes de repetir cualquier emisión.");
+  }
+
+  async function lookupFiscal(recover: boolean) {
+    const id = lookupFiscalId.trim();
+    if (!id) return;
+    await run(async () => {
+      const result = await apiRequest<IssuanceResult>(
+        recover ? `/arca/fiscal-issuances/${encodeURIComponent(id)}/recover`
+          : `/arca/fiscal-issuances/${encodeURIComponent(id)}`,
+        recover ? { method: "POST" } : {}
+      );
+      setIssuance(result);
+    }, recover ? "Recuperación consultada en ARCA." : "Resultado fiscal actualizado.");
   }
 
   async function loadTerminals() {
@@ -160,6 +220,65 @@ export function IntegrationsPage() {
           <button type="button" disabled={busy || !arca?.certificadoVerificado || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente} onClick={() => void toggleIssuance(true)}>Habilitar homologación</button>
         </div>
         <p className="field-hint">Las credenciales nunca se vuelven a mostrar. La habilitación solo permite pruebas en homologación; no activa producción.</p>
+      </div>
+
+      <div className="data-panel">
+        <h2>ARCA · Emisión y consulta de comprobantes</h2>
+        <p className="field-hint">Solo homologación. La numeración la reserva el servidor; si una respuesta queda incierta, se recupera consultando el mismo comprobante, nunca reenviando a ciegas la emisión.</p>
+        <form className="customer-form" onSubmit={issueFiscal}>
+          <div className="form-grid">
+            <label>Configuración y punto de venta fiscal
+              <select required value={emissionForm.fiscalPointId} onChange={event => {
+                const selected = fiscalPoints.find(option => option.fiscalPointId === event.target.value);
+                setEmissionForm(current => ({ ...current, fiscalPointId: event.target.value,
+                  configurationId: selected?.configurationId ?? "", pointOfSale: selected ? String(selected.pointOfSale) : "" }));
+              }}>
+                <option value="">Seleccionar configuración fiscal</option>
+                {fiscalPoints.map(option => <option key={option.fiscalPointId} value={option.fiscalPointId}>
+                  PV {option.pointOfSale} · {option.configurationState} · {option.configurationId.slice(0, 8)}
+                </option>)}
+              </select>
+            </label>
+            <label>Clave de idempotencia<input maxLength={128} value={emissionForm.idempotencyKey}
+              onChange={event => setEmissionForm(current => ({ ...current, idempotencyKey: event.target.value }))} placeholder="Se genera automáticamente si queda vacía"/></label>
+          </div>
+          <label>Datos del comprobante (JSON)
+            <textarea required rows={12} value={emissionForm.voucherJson}
+              onChange={event => setEmissionForm(current => ({ ...current, voucherJson: event.target.value }))}
+              placeholder={'{
+  "concept": 1,
+  "voucherType": 11,
+  "issueDate": "AAAA-MM-DD",
+  "currency": "PES",
+  "exchangeRate": 1,
+  "voucherClass": "C",
+  "receiverTaxCondition": "código ARCA",
+  "receiverDocumentType": "código ARCA",
+  "receiverDocumentNumber": "documento del receptor",
+  "netAmount": 10000,
+  "nonTaxedAmount": 0,
+  "exemptAmount": 0,
+  "taxAmount": 0,
+  "otherTaxAmount": 0,
+  "totalAmount": 10000,
+  "lines": []
+}'}/>
+          </label>
+          <p className="field-hint">El JSON debe respetar los códigos vigentes de ARCA. La clave de idempotencia, el punto de venta y el número correlativo se completan desde el formulario/servidor. No ingreses importes ni condición fiscal estimados.</p>
+          <button type="submit" disabled={busy || !emissionForm.configurationId || !emissionForm.fiscalPointId || !emissionForm.pointOfSale || !emissionForm.voucherJson.trim() || !arca?.emisionHabilitada || !arca?.wsfev1Verificado}>Emitir en homologación</button>
+        </form>
+        <div className="search-controls">
+          <input value={lookupFiscalId} onChange={event => setLookupFiscalId(event.target.value)} placeholder="UUID del comprobante fiscal"/>
+          <button type="button" className="button-secondary" disabled={busy || !lookupFiscalId.trim()} onClick={() => void lookupFiscal(false)}>Consultar resultado</button>
+          <button type="button" disabled={busy || !lookupFiscalId.trim()} onClick={() => void lookupFiscal(true)}>Recuperar estado en ARCA</button>
+        </div>
+        {issuance && <div className="sale-summary">
+          <div><small>Estado</small><strong>{issuance.status}</strong></div>
+          <div><small>Número</small><strong>{issuance.voucherNumber}</strong></div>
+          <div><small>CAE</small><strong>{issuance.cae ?? "Pendiente"}</strong></div>
+          <div><small>Vencimiento CAE</small><strong>{issuance.caeDueDate ?? "—"}</strong></div>
+          <div><small>ID fiscal</small><strong>{issuance.fiscalDocumentId}</strong></div>
+        </div>}
       </div>
 
       <div className="data-panel">
