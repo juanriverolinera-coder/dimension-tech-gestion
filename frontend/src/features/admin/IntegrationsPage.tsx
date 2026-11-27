@@ -245,7 +245,7 @@ export function IntegrationsPage() {
           <label>Datos del comprobante (JSON)
             <textarea required rows={12} value={emissionForm.voucherJson}
               onChange={event => setEmissionForm(current => ({ ...current, voucherJson: event.target.value }))}
-              placeholder={'{
+              placeholder={`{
   "concept": 1,
   "voucherType": 11,
   "issueDate": "AAAA-MM-DD",
@@ -262,7 +262,7 @@ export function IntegrationsPage() {
   "otherTaxAmount": 0,
   "totalAmount": 10000,
   "lines": []
-}'}/>
+}`}/>
           </label>
           <p className="field-hint">El JSON debe respetar los códigos vigentes de ARCA. La clave de idempotencia, el punto de venta y el número correlativo se completan desde el formulario/servidor. No ingreses importes ni condición fiscal estimados.</p>
           <button type="submit" disabled={busy || !emissionForm.configurationId || !emissionForm.fiscalPointId || !emissionForm.pointOfSale || !emissionForm.voucherJson.trim() || !arca?.emisionHabilitada || !arca?.wsfev1Verificado}>Emitir en homologación</button>
