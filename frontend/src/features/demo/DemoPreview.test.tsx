@@ -18,7 +18,7 @@ describe("demostración navegable de Dimensión Tech", () => {
     expect(screen.getByText("María Fernández")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Imprimir orden/ }));
-    expect(print).toHaveBeenCalledOnce();
+    expect(print).toHaveBeenCalledTimes(1);
   });
 
   it("muestra el inventario y los informes de ejemplo", () => {
