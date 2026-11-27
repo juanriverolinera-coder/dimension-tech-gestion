@@ -9,7 +9,6 @@ import { SalesCashPage } from "./features/sales/SalesCashPage";
 import { ProcurementTreasuryPage } from "./features/procurement/ProcurementTreasuryPage";
 import { useAuth } from "./auth/AuthContext";
 import { AdminPage } from "./features/admin/AdminPage";
-import { DemoPreview } from "./features/demo/DemoPreview";
 
 const modules = [
   { id: "clientes", title: "Clientes", detail: "Ficha e historial de atención", permission: "clientes.ver" },
@@ -221,7 +220,6 @@ function Dashboard() {
 }
 
 export default function App() {
-  if (new URLSearchParams(window.location.search).get("demo") === "1") return <DemoPreview />;
   const { authenticated, mustChangeCredential } = useAuth();
   if (!authenticated) return <LoginScreen />;
   if (mustChangeCredential) return <PasswordChangeScreen />;
