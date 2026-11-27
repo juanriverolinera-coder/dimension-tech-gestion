@@ -54,6 +54,7 @@ public class OrderPaymentService {
 
         OrderScope order = loadOrder(orderId, true);
         auth.requirePermission(actor, "ventas.crear", order.branchId());
+        auth.requirePermission(actor, "caja.ver", order.branchId());
 
         CashScope cash = loadCashSession(command.cashSessionId());
         if (!order.branchId().equals(cash.branchId())) {
