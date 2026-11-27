@@ -114,7 +114,10 @@ public class PointPosService {
                 rs.getObject("sucursal_id", UUID.class)), operationId)
                 .stream().findFirst().orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.NOT_FOUND, "Operación Point no encontrada"));
-        auth.requirePermission(actor, "ventas.crear", status.branchId());
+        List<String> permissions = auth.effectivePermissions(actor, status.branchId());
+        if (!permissions.contains("ventas.ver") && !permissions.contains("ventas.crear")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para consultar cobros de esta sucursal");
+        }
         return status;
     }
 
