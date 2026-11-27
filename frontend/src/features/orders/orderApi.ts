@@ -24,6 +24,11 @@ export type ReceptionHeader = {
   diagnosticConsent: boolean; dataConsent: boolean; conditionsVersion: string;
 };
 export type ReceptionDetail = { order: ReceptionHeader; receivedItems: ReceptionItem[]; physicalConditions: PhysicalCondition[]; attachments: ReceptionAttachment[]; statusHistory: ReceptionHistory[] };
+export function deliverOrder(orderId: string, reason: string) {
+  return apiRequest<Order>(`/orders/${encodeURIComponent(orderId)}/status`, {
+    method: "PATCH", body: JSON.stringify({ statusCode: "ENTREGADA", reason })
+  });
+}
 export function getOrderCatalog() { return apiRequest<OrderCatalog>("/orders/catalog"); }
 export function listOrders(branchId: string, status?: string) {
   const params = new URLSearchParams({ branchId, limit: "100" });
