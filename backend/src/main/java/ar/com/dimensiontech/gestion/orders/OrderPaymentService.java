@@ -88,7 +88,7 @@ public class OrderPaymentService {
             }
             return new OrderPaymentResult(prior.operationId(), true, summaryInternal(orderId));
         }
-        if ("CANCELADA".equalsIgnoreCase(order.statusCode())) {
+        if ("CANCELADA".equalsIgnoreCase(order.statusCode()) || "ANULADA".equalsIgnoreCase(order.statusCode())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "No se puede cobrar una orden cancelada");
         }
