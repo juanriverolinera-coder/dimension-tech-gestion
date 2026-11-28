@@ -1034,6 +1034,21 @@ class AuthServiceIntegrationTest {
         assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(inactivePerson, inactiveEmployee,
                         "sucursal-inactiva@dimension.test", role, inactiveBranch))).getStatusCode().value());
+
+        UUID mismatchPerson = UUID.randomUUID();
+        UUID mismatchEmployee = UUID.randomUUID();
+        UUID assignedBranch = UUID.randomUUID();
+        UUID requestedBranch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", mismatchPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", mismatchEmployee, mismatchPerson);
+        createActiveBranchAssignment(mismatchEmployee, assignedBranch, "ACTIVO");
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, zona_horaria, estado)
+                VALUES (?, 'SUC-MISMATCH', 'America/Argentina/Buenos_Aires', 'ACTIVO')
+                """, requestedBranch);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(mismatchPerson, mismatchEmployee,
+                        "sucursal-distinta@dimension.test", role, requestedBranch))).getStatusCode().value());
     }
 
     @Test
