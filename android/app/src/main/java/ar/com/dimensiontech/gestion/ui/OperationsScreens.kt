@@ -277,6 +277,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     var busy by rememberSaveable { mutableStateOf(false) }
     var evidenceCategory by rememberSaveable { mutableStateOf("FOTO") }
     var uploadedEvidence by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.ReceptionAttachmentDto>()) }
+    var evidenceLoadError by remember { mutableStateOf<String?>(null) }
     var receptionDetail by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.ReceptionDetailDto?>(null) }
     var lastReceiptText by rememberSaveable { mutableStateOf("") }
     var lastReceiptNumber by rememberSaveable { mutableStateOf("") }
@@ -303,8 +304,18 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                     val categoryPart = evidenceCategory.toRequestBody("text/plain".toMediaTypeOrNull())
                     val descriptionPart = "".toRequestBody("text/plain".toMediaTypeOrNull())
                     val saved = api.uploadReceptionAttachment(selectedOrderForParts, filePart, categoryPart, descriptionPart)
-                    uploadedEvidence = listOf(saved) + uploadedEvidence
-                    message = "Evidencia adjuntada a la orden: ${saved.name}"
+                    val refreshed = runCatching { api.receptionDetail(selectedOrderForParts) }.getOrNull()
+                    if (refreshed != null) {
+                        receptionDetail = refreshed
+                        uploadedEvidence = refreshed.attachments
+                        evidenceLoadError = null
+                        message = "Evidencia adjuntada a la orden: ${saved.name}"
+                    } else {
+                        uploadedEvidence = listOf(saved) + uploadedEvidence.filterNot { it.id == saved.id }
+                        receptionDetail = receptionDetail?.copy(attachments = uploadedEvidence)
+                        evidenceLoadError = "La evidencia se guardó, pero no se pudo actualizar la ficha. Volvé a seleccionar la orden para sincronizarla."
+                        message = "Evidencia adjuntada: ${saved.name}"
+                    }
                 } catch (e: Exception) {
                     error = e.message ?: "No se pudo adjuntar la evidencia."
                 } finally { busy = false }
@@ -375,15 +386,17 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     }
     LaunchedEffect(selectedOrderForParts) {
         uploadedEvidence = emptyList()
+        evidenceLoadError = null
         receptionDetail = null
         if (selectedOrderForParts.isNotBlank() && (permissions.contains("ordenes.ver") || permissions.contains("ordenes.crear"))) {
             if (permissions.contains("ordenes.ver")) {
                 try {
                     receptionDetail = api.receptionDetail(selectedOrderForParts)
                     uploadedEvidence = receptionDetail?.attachments.orEmpty()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     uploadedEvidence = emptyList()
                     receptionDetail = null
+                    evidenceLoadError = e.message ?: "No se pudieron consultar las evidencias de la recepción."
                 }
             }
             try {
@@ -541,6 +554,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             uploadedEvidence.forEach { evidence ->
                 Text("${evidence.name} · ${evidence.category} · ${evidence.sizeBytes / 1024} KB", color = Color(0xFF52647B))
             }
+            evidenceLoadError?.let { Text(it, color = Color(0xFFB54708), modifier = Modifier.padding(top = 6.dp)) }
             if (offlineData) Text("La carga de evidencia requiere conexión. El borrador local no se envía al servidor.", color = Color(0xFFB54708))
         }
 
