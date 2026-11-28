@@ -288,3 +288,10 @@ La rama `fix/postgres-spare-parts-integrity-20261126` sigue en PR #40, abierta y
 La revisión estática de `fn_validar_inactivacion_ubicacion_inventario` detecta referencias ya visibles al ejecutar el UPDATE, pero los caminos de alta de reservas, custodias y devoluciones no comparten todavía un protocolo explícito de exclusión mutua con el cambio de estado de la ubicación. La FK simple a `inventario_ubicaciones.id` y el `FOR KEY SHARE` usado por la validación de custodia no demuestran por sí solos que un INSERT concurrente quede serializado frente a un UPDATE de la columna no-clave `estado`.
 
 Esto no se probó con dos sesiones PostgreSQL y no se declara un fallo reproducido. Queda como riesgo estático que debe resolverse o descartarse mediante una estrategia de bloqueo consistente y una prueba concurrente real antes de cerrar la integridad de 0068. También deben verificarse reservas activas/custodias/devoluciones pendientes que ya apunten a ubicaciones inactivas al momento de aplicar la migración.
+
+
+### Reintento de CI — 2026-11-28
+
+Se solicitó reintentar PostgreSQL sobre el run de pull request `46145664267`. GitHub creó el intento 2, pero volvió a finalizar en FAILURE con el job `validate-postgres` sin pasos (`steps: []`). No comenzó el contenedor PostgreSQL ni se aplicaron migraciones.
+
+El reintento de Backend sobre `46145666138` fue rechazado por GitHub con HTTP 403: `This workflow run cannot be retried`. El run original continúa `startup_failure` y sin jobs. No se intentó modificar permisos ni configuración de facturación desde el repositorio.
