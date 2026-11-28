@@ -636,6 +636,15 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.asignaciones_laborales (
+                    id UUID PRIMARY KEY,
+                    empleado_id UUID NOT NULL,
+                    sucursal_id UUID NOT NULL,
+                    vigente_desde DATE NOT NULL,
+                    vigente_hasta DATE
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.roles (
                     id UUID PRIMARY KEY,
                     codigo VARCHAR(40) NOT NULL,
@@ -764,6 +773,18 @@ class AuthServiceIntegrationTest {
                 """, UUID.randomUUID(), adminUser, adminRole, adminUser);
         AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
         adminSession = auth.authenticate(login.accessToken());
+    }
+
+    private void createActiveBranchAssignment(UUID employeeId, UUID branchId, String branchState) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, zona_horaria, estado)
+                VALUES (?, ?, 'America/Argentina/Buenos_Aires', ?)
+                """, branchId, "SUC-" + branchId.toString().substring(0, 8), branchState);
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, sucursal_id, vigente_desde, vigente_hasta)
+                VALUES (?, ?, ?, CURRENT_DATE, NULL)
+                """, UUID.randomUUID(), employeeId, branchId);
     }
 
     @Test
@@ -949,12 +970,14 @@ class AuthServiceIntegrationTest {
         UUID person = UUID.randomUUID();
         UUID employee = UUID.randomUUID();
         UUID employeeRole = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
         jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", employee, person);
         jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'TECNICO', true)", employeeRole);
+        createActiveBranchAssignment(employee, branch, "ACTIVO");
 
         AuthService.CreatedUser created = auth.createEmployeeUser(adminSession,
-                new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeeRole, null));
+                new AuthService.CreateUserCommand(person, employee, "tecnico@dimension.test", employeeRole, branch));
         assertNotNull(created.temporaryCredential());
         assertTrue(created.temporaryCredentialExpiresAt().isAfter(java.time.Instant.now()));
 
@@ -978,6 +1001,58 @@ class AuthServiceIntegrationTest {
         Integer retainedUser = jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.usuarios WHERE id = ?", Integer.class, created.userId());
         assertEquals(1, retainedUser);
+    }
+
+    @Test
+    void employeeAccountRequiresExistingActiveBranchAssignment() {
+        UUID role = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'TECNICO', true)", role);
+
+        UUID missingPerson = UUID.randomUUID();
+        UUID missingEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", missingPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", missingEmployee, missingPerson);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(missingPerson, missingEmployee,
+                        "sin-sucursal@dimension.test", role, null))).getStatusCode().value());
+
+        UUID unknownPerson = UUID.randomUUID();
+        UUID unknownEmployee = UUID.randomUUID();
+        UUID unknownBranch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", unknownPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", unknownEmployee, unknownPerson);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(unknownPerson, unknownEmployee,
+                        "sucursal-inexistente@dimension.test", role, unknownBranch))).getStatusCode().value());
+
+        UUID inactivePerson = UUID.randomUUID();
+        UUID inactiveEmployee = UUID.randomUUID();
+        UUID inactiveBranch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", inactivePerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", inactiveEmployee, inactivePerson);
+        createActiveBranchAssignment(inactiveEmployee, inactiveBranch, "INACTIVO");
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(inactivePerson, inactiveEmployee,
+                        "sucursal-inactiva@dimension.test", role, inactiveBranch))).getStatusCode().value());
+    }
+
+    @Test
+    void employeeAccountRejectsMultipleCurrentBranchAssignments() {
+        UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID role = UUID.randomUUID();
+        UUID firstBranch = UUID.randomUUID();
+        UUID secondBranch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", employee, person);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'TECNICO', true)", role);
+        createActiveBranchAssignment(employee, firstBranch, "ACTIVO");
+        createActiveBranchAssignment(employee, secondBranch, "ACTIVA");
+
+        ResponseStatusException denied = assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(
+                adminSession, new AuthService.CreateUserCommand(person, employee,
+                        "duplicado-sucursal@dimension.test", role, firstBranch)));
+        assertEquals(400, denied.getStatusCode().value());
     }
 
     @Test
