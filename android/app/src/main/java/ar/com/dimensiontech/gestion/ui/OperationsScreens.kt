@@ -495,7 +495,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Registrando…" else "Confirmar recepción") }
         }
         Notice(message, error)
-        if (lastReceiptText.isNotBlank()) {
+        if (lastReceiptText.isNotBlank() && receptionDetail?.order?.id != selectedOrderForParts) {
             OutlinedButton(onClick = {
                 val share = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -572,10 +572,12 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                                 receivedItemCondition, receivedItemNotes.ifBlank { null }
                             ))
                             if (permissions.contains("ordenes.ver")) {
-                                receptionDetail = api.receptionDetail(selectedOrderForParts)
+                                val refreshed = runCatching { api.receptionDetail(selectedOrderForParts) }.getOrNull()
+                                if (refreshed != null) receptionDetail = refreshed
+                                else error = "El elemento se guardó, pero no se pudo actualizar la ficha. Volvé a cargar la orden."
                             }
                             receivedItemDescription = ""; receivedItemQuantity = "1"; receivedItemNotes = ""
-                            message = "Elemento recibido agregado a la ficha."
+                            if (error == null) message = "Elemento recibido agregado a la ficha."
                         } catch (e: Exception) { error = e.message ?: "No se pudo registrar el elemento recibido." }
                         finally { busy = false }
                     }
@@ -597,10 +599,12 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                                 physicalZone, physicalCondition, physicalDetail.ifBlank { null }
                             ))
                             if (permissions.contains("ordenes.ver")) {
-                                receptionDetail = api.receptionDetail(selectedOrderForParts)
+                                val refreshed = runCatching { api.receptionDetail(selectedOrderForParts) }.getOrNull()
+                                if (refreshed != null) receptionDetail = refreshed
+                                else error = "La condición se guardó, pero no se pudo actualizar la ficha. Volvé a cargar la orden."
                             }
                             physicalDetail = ""
-                            message = "Condición física registrada."
+                            if (error == null) message = "Condición física registrada."
                         } catch (e: Exception) { error = e.message ?: "No se pudo registrar la condición física." }
                         finally { busy = false }
                     }
