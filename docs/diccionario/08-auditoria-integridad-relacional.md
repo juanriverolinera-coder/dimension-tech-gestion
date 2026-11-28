@@ -281,3 +281,10 @@ El commit `cf0d4503df937d9d20ed94964ae768a29000989d` amplía la prueba 0041 con 
 - No se ejecutaron PostgreSQL, la suite SQL 0041, Maven ni Gradle. Estos resultados no prueban un fallo funcional del código y tampoco constituyen una aprobación.
 
 La rama `fix/postgres-spare-parts-integrity-20261126` sigue en PR #40, abierta y en borrador, basada directamente en el head de PR #38. La integridad de 0068/0041 continúa pendiente de CI PostgreSQL 16 real desde una base vacía. No se fusionó, desplegó ni modificó producción.
+
+
+### Riesgo de concurrencia pendiente — inactivación de ubicaciones
+
+La revisión estática de `fn_validar_inactivacion_ubicacion_inventario` detecta referencias ya visibles al ejecutar el UPDATE, pero los caminos de alta de reservas, custodias y devoluciones no comparten todavía un protocolo explícito de exclusión mutua con el cambio de estado de la ubicación. La FK simple a `inventario_ubicaciones.id` y el `FOR KEY SHARE` usado por la validación de custodia no demuestran por sí solos que un INSERT concurrente quede serializado frente a un UPDATE de la columna no-clave `estado`.
+
+Esto no se probó con dos sesiones PostgreSQL y no se declara un fallo reproducido. Queda como riesgo estático que debe resolverse o descartarse mediante una estrategia de bloqueo consistente y una prueba concurrente real antes de cerrar la integridad de 0068. También deben verificarse reservas activas/custodias/devoluciones pendientes que ya apunten a ubicaciones inactivas al momento de aplicar la migración.
