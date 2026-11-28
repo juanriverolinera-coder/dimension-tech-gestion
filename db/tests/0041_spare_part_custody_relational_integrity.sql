@@ -487,9 +487,11 @@ BEGIN
         UPDATE dimension_tech.inventario_ubicacion_existencias
            SET cantidad_bloqueada = 0, cantidad_disponible = 1
          WHERE ubicacion_id = v_quarantine;
+        SET CONSTRAINTS ct_inventario_ubicacion_saldos_conciliados IMMEDIATE;
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
+    SET CONSTRAINTS ALL DEFERRED;
     IF NOT v_rejected THEN
         RAISE EXCEPTION 'Se permitió que la cuarentena tuviera unidades disponibles';
     END IF;
@@ -543,6 +545,39 @@ BEGIN
 
     v_rejected := false;
     BEGIN
+        DELETE FROM dimension_tech.orden_repuestos_historial
+         WHERE orden_repuesto_id = v_need;
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió eliminar el historial de requerimientos';
+    END IF;
+
+    v_rejected := false;
+    BEGIN
+        UPDATE dimension_tech.inventario_ubicaciones_historial
+           SET motivo = 'Alteración no permitida'
+         WHERE ubicacion_id = v_storage;
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió modificar el historial de ubicaciones';
+    END IF;
+
+    v_rejected := false;
+    BEGIN
+        EXECUTE 'TRUNCATE TABLE dimension_tech.inventario_ubicaciones_historial CASCADE';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió truncar el historial de ubicaciones';
+    END IF;
+
+    v_rejected := false;
+    BEGIN
         UPDATE dimension_tech.orden_repuestos_reservas
            SET cantidad = 0.5
          WHERE orden_repuesto_id = v_need;
@@ -551,6 +586,27 @@ BEGIN
     END;
     IF NOT v_rejected THEN
         RAISE EXCEPTION 'Se permitió modificar la asociación histórica de reserva';
+    END IF;
+
+    v_rejected := false;
+    BEGIN
+        DELETE FROM dimension_tech.orden_repuestos_reservas
+         WHERE id = '41000000-0000-4000-8000-000000000031';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió eliminar la asociación histórica de reserva';
+    END IF;
+
+    v_rejected := false;
+    BEGIN
+        EXECUTE 'TRUNCATE TABLE dimension_tech.orden_repuestos_reservas CASCADE';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió truncar las asociaciones históricas de reserva';
     END IF;
 END;
 $test$;
