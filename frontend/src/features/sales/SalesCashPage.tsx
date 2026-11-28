@@ -162,7 +162,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
         method: "POST",
         body: JSON.stringify({
           cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer,
-          paymentMethodId: activeMethod, idempotencyKey: pointIdempotencyKey,
+          paymentMethodId: activeMethod, expectedAmount: amountDue, idempotencyKey: pointIdempotencyKey,
           lines: [{ productId: activeProduct, quantity: Number(quantity) }]
         })
       }), "Solicitud enviada a Mercado Pago Point. La venta y el stock quedan pendientes de confirmación.");
