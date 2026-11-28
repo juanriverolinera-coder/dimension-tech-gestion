@@ -328,6 +328,23 @@ BEGIN
        )
      WHERE id = v_return;
 
+    -- El resumen de custodia no puede divergir del ledger, aunque conserve
+    -- la ecuación interna de cantidades y el estado PENDIENTE sea válido.
+    v_rejected := false;
+    BEGIN
+        UPDATE dimension_tech.inventario_custodias
+           SET cantidad_pendiente = 0.1, cantidad_cuarentena = 0.9,
+               estado = 'PENDIENTE', resuelto_en = NULL, version = version + 1
+         WHERE id = v_custody;
+        SET CONSTRAINTS ct_inventario_custodia_ledger_conciliado IMMEDIATE;
+    EXCEPTION WHEN check_violation THEN
+        v_rejected := true;
+    END;
+    SET CONSTRAINTS ALL DEFERRED;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió que el resumen de custodia divergiera del ledger de movimientos';
+    END IF;
+
     UPDATE dimension_tech.inventario_reservas
        SET estado = 'resuelta'
      WHERE id = v_reservation_a;
