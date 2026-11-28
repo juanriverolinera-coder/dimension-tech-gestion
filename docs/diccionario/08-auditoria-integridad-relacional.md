@@ -189,3 +189,57 @@ El workflow PostgreSQL se amplió para ejecutar la suite sobre push de esa rama 
 - Mantener separadas las decisiones comerciales aún abiertas (vencimiento de reservas, excepciones de stock, anticipos, pagos mixtos, reglas fiscales y caja).
 
 El Backend central no debe declararse completo ni recibir nuevas funcionalidades de dominio hasta que la integridad PostgreSQL esté validada por CI en el head exacto y los pendientes estructurales estén cerrados o clasificados. No se fusionó, desplegó ni modificó producción.
+
+## Continuación de auditoría — 2026-11-28
+
+### Estado de referencias antes de continuar
+
+- `main`: `dd555105c73275b7b278d821054e5e3813e29891`.
+- PR #2 está cerrada y fusionada el 13/11/2026; su head histórico fue `db5e0809115eace616488c1bc995e571bc2771aa`. No se reabrió.
+- La rama `audit/integridad-relacional` conserva el head `1c459733a92962bac9d6040fe25b336f5d164735`; PR #9 sigue abierta/en borrador. La rama está 29 commits adelante y 734 detrás de `main`, por lo que no se rebasó.
+- PR #38 sigue abierta/en borrador sobre `integration/stage4-android-web-reconciled`, head `4337441015d1b9e9f471682a8413a8c3c4a7962f`.
+- La continuación de las correcciones 0068/0041 permanece en `fix/postgres-spare-parts-integrity-20261126`, descendiente directo del head de PR #38. Se mantiene separada de la rama histórica para evitar mezclar secuencias divergentes.
+
+### Revisión de migración 0068 y prueba 0041
+
+La migración `0068_spare_part_relational_integrity.sql` añade:
+
+- FKs compuestas para que orden, sucursal, depósito y requerimiento de repuestos conserven el mismo alcance.
+- FKs compuestas y validación transaccional para asociar cada reserva al mismo requerimiento, orden, intervención, SKU y depósito.
+- Identidad de custodia inmutable y relación tipada con la reserva y ubicación de origen.
+- Validación de que cada movimiento conserve el alcance de la custodia y que la cuarentena apunte a una devolución de taller de la misma ubicación.
+- Conciliación diferida entre cantidades de custodia y ledger de movimientos.
+- Conciliación diferida entre existencias globales y por ubicación, incluyendo cambios de zona/estado, stock bloqueado en cuarentena y prohibición de saldos en ubicaciones inactivas.
+- Protección append-only de historiales y asociaciones de reservas.
+
+La prueba `0041_spare_part_custody_relational_integrity.sql` usa fixtures sintéticos, casos de rechazo aislados mediante subbloques PL/pgSQL y `BEGIN/ROLLBACK`.
+
+### Corrección adicional de la prueba 0041
+
+La revisión encontró que el caso de cuarentena con disponibilidad positiva intentaba capturar una restricción diferida sin ejecutar antes `SET CONSTRAINTS ... IMMEDIATE`. Eso podía dejar la validación pendiente hasta el final de la transacción y provocar que la prueba fallara por el propio `RAISE EXCEPTION` de aserción, no por la restricción que pretendía probar.
+
+En el commit `16528f551c8930c896943959aebc984c1f678f17` se corrigió el caso para forzar `ct_inventario_ubicacion_saldos_conciliados` dentro del subbloque y restaurar el modo diferido después.
+
+También se ampliaron las pruebas append-only para verificar:
+- DELETE del historial de requerimientos.
+- UPDATE y TRUNCATE del historial de ubicaciones.
+- DELETE y TRUNCATE de asociaciones requerimiento/reserva.
+
+La suite conserva `ROLLBACK`. El cambio está escrito; todavía requiere una ejecución PostgreSQL real sobre el head exacto.
+
+### Estado de CI
+
+La última ejecución previa sobre el head `5a1d60c6581d8157903545bdf49b44339dcfcf5e` fue [45826579615](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/45826579615): FAILURE. GitHub devolvió un job sin steps (`steps: null`); no se ejecutó PostgreSQL. No se interpreta como fallo funcional ni como aprobación.
+
+El commit `16528f551c8930c896943959aebc984c1f678f17` es el primer head con la corrección de la suite 0041. Debe validarse con PostgreSQL 16 desde una base vacía, aplicando 0001–0068 y ejecutando 0041, además de las suites anteriores. Backend CI debe ejecutarse sobre el mismo head para comprobar la compatibilidad del esquema completo. No hay aprobación registrada para este commit al momento de esta actualización.
+
+### Pendientes de cierre
+
+1. Ejecutar PostgreSQL CI sobre el head exacto con migraciones 0001–0068 y suites SQL, incluida 0041.
+2. Ejecutar Backend CI sobre el mismo head.
+3. Revisar y corregir cualquier fallo real de migración o prueba; no confundir `startup_failure`/jobs sin steps con ejecución.
+4. Completar pruebas de concurrencia real de reservas, retiros, consumos, devoluciones y saldos.
+5. Reconciliar el resumen de requerimientos de repuestos con asociaciones, custodias y ledger; mantener separadas las reglas que requieren coordinación transaccional del servicio.
+6. Continuar la revisión de constraints y reglas comerciales pendientes sin inferir vencimientos, excepciones de stock, anticipos, pagos mixtos ni reglas fiscales.
+
+No se fusionó ni desplegó ninguna PR y no se modificó producción. El Backend central sigue sujeto al cierre de integridad PostgreSQL.
