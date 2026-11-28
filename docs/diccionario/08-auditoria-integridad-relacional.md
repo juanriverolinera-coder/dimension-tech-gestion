@@ -266,3 +266,18 @@ No se ejecutaron migraciones, SQL 0041, Maven ni Android. No se considera aproba
 ### Coordinación de numeración con PR #31
 
 PR #31 conserva `0046_budget_authorization_immutability.sql`, mientras que la secuencia de PR #38/PR #40 ya usa `0046_reception_attachments_integrity.sql` y continúa hasta 0068. La comparación actual de `audit/budget-version-immutability` con `main` indica 24 commits adelante y 1 detrás. Antes de integrar ambas líneas, la migración de presupuesto debe renumerarse después de la última migración consolidada y actualizar workflows/documentación. No se reescribió ni fusionó ninguna de las dos ramas.
+
+
+### Actualización de protección de ubicaciones — 2026-11-28
+
+El commit `22d655cdfa845ef62a5c4e6698b52be8e4d58fff` amplía la migración 0068 con una protección inmediata: una ubicación no puede pasar a INACTIVA mientras conserve existencias, reservas activas, custodia pendiente o devoluciones en cuarentena/evaluación, incluso si su saldo proyectado es cero.
+
+El commit `cf0d4503df937d9d20ed94964ae768a29000989d` amplía la prueba 0041 con un caso que crea una devolución de taller en estado `cuarentena` y, antes de registrar su movimiento de ingreso, intenta inactivar la ubicación de cuarentena con saldo cero. La prueba exige el rechazo de la operación. Mantiene fixtures sintéticos, subtransacción de rechazo y `BEGIN/ROLLBACK`.
+
+### CI del head exacto `cf0d4503df937d9d20ed94964ae768a29000989d`
+
+- PostgreSQL push [46145660415](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46145660415) y pull request [46145664267](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46145664267): FAILURE antes de ejecutar pasos; cada run tiene un job `validate-postgres` con `steps: null`.
+- Backend [46145666138](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46145666138) y Android [46145665209](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46145665209): `startup_failure`, sin jobs.
+- No se ejecutaron PostgreSQL, la suite SQL 0041, Maven ni Gradle. Estos resultados no prueban un fallo funcional del código y tampoco constituyen una aprobación.
+
+La rama `fix/postgres-spare-parts-integrity-20261126` sigue en PR #40, abierta y en borrador, basada directamente en el head de PR #38. La integridad de 0068/0041 continúa pendiente de CI PostgreSQL 16 real desde una base vacía. No se fusionó, desplegó ni modificó producción.
