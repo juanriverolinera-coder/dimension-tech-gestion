@@ -2,9 +2,8 @@
 -- Una necesidad existe aunque el stock alcance; la solicitud de compra solo cubre el faltante.
 BEGIN;
 
--- Permite que la FK compuesta garantice que la intervención pertenece a la misma orden.
-CREATE UNIQUE INDEX uq_orden_intervenciones_id_orden
-    ON dimension_tech.orden_intervenciones(id, orden_id);
+-- La clave compuesta (id, orden_id) ya fue creada por la migración 0048.
+-- Se reutiliza para la FK de intervención sin crear un índice duplicado.
 
 CREATE TABLE dimension_tech.orden_repuestos (
     id UUID PRIMARY KEY,
