@@ -35,6 +35,8 @@ DECLARE
     v_movement UUID := '41000000-0000-4000-8000-000000000028';
     v_return UUID := '41000000-0000-4000-8000-000000000039';
     v_return_bad UUID := '41000000-0000-4000-8000-000000000040';
+    v_purchase_bad UUID := '41000000-0000-4000-8000-000000000041';
+    v_purchase UUID := '41000000-0000-4000-8000-000000000042';
     v_rejected BOOLEAN;
 BEGIN
     INSERT INTO dimension_tech.organizaciones
@@ -175,6 +177,42 @@ BEGIN
         RAISE EXCEPTION 'La asociación no materializó el alcance del requerimiento';
     END IF;
 
+    -- Una solicitud de compra no puede apuntar a un requerimiento si este no
+    -- conserva el vínculo recíproco. Las dos FK son diferibles para permitir
+    -- que el servicio inserte la solicitud y actualice el requerimiento en la misma transacción.
+    v_rejected := false;
+    BEGIN
+        INSERT INTO dimension_tech.solicitudes_compra
+            (id, numero_solicitud, sucursal_id, solicitante_id, estado, prioridad,
+             motivo, fecha_necesidad, orden_repuesto_id, creado_en)
+        VALUES
+            (v_purchase_bad, 'CI-0068-SC-BAD', v_branch, v_user, 'PENDIENTE',
+             'NORMAL', 'Fixture de vínculo no recíproco', CURRENT_DATE, v_need, now());
+        SET CONSTRAINTS fk_solicitud_compra_necesidad_reciproca_integridad,
+                        fk_orden_repuestos_solicitud_misma_necesidad_integridad IMMEDIATE;
+    EXCEPTION WHEN foreign_key_violation THEN
+        v_rejected := true;
+    END;
+    SET CONSTRAINTS ALL DEFERRED;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió una solicitud de compra sin vínculo recíproco con el requerimiento';
+    END IF;
+
+    INSERT INTO dimension_tech.solicitudes_compra
+        (id, numero_solicitud, sucursal_id, solicitante_id, estado, prioridad,
+         motivo, fecha_necesidad, orden_repuesto_id, creado_en)
+    VALUES
+        (v_purchase, 'CI-0068-SC-OK', v_branch, v_user, 'PENDIENTE',
+         'NORMAL', 'Fixture de vínculo recíproco válido', CURRENT_DATE, v_need, now());
+
+    UPDATE dimension_tech.orden_repuestos
+       SET solicitud_compra_id = v_purchase
+     WHERE id = v_need;
+
+    SET CONSTRAINTS fk_solicitud_compra_necesidad_reciproca_integridad,
+                    fk_orden_repuestos_solicitud_misma_necesidad_integridad IMMEDIATE;
+    SET CONSTRAINTS ALL DEFERRED;
+
     INSERT INTO dimension_tech.inventario_custodias
         (id, reserva_id, orden_id, intervencion_id, producto_id, deposito_id,
          ubicacion_origen_id, cantidad_retirada, cantidad_pendiente,
@@ -259,7 +297,7 @@ BEGIN
     BEGIN
         INSERT INTO dimension_tech.orden_repuestos_reservas
             (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
-        VALUES ('41000000-0000-4000-8000-000000000036', v_need, v_reservation_c, 0.75, now());
+        VALUES ('41000000-0000-4000-8000-000000000036', v_need, v_reservation_c, 0.25, now());
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
