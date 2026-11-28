@@ -584,6 +584,9 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                 },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             ) { Text(if (busy) "Guardando…" else "Agregar elemento recibido") }
+            receptionDetail?.receivedItems.orEmpty().forEach { savedItem ->
+                Text("Registrado: ${savedItem.description} · ${savedItem.quantity} · ${savedItem.condition}", color = Color(0xFF52647B))
+            }
 
             Text("Inspección física del equipo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
             DropdownField("Zona", listOf("PANTALLA" to "Pantalla", "TAPA" to "Tapa", "MARCO" to "Marco", "CAMARAS" to "Cámaras", "CONECTOR" to "Conector", "OTRA" to "Otra"), physicalZone) { physicalZone = it }
@@ -611,6 +614,9 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                 },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             ) { Text(if (busy) "Guardando…" else "Registrar condición física") }
+            receptionDetail?.physicalConditions.orEmpty().forEach { savedCondition ->
+                Text("Registrado: ${savedCondition.zone} · ${savedCondition.condition} ${savedCondition.detail.orEmpty()}", color = Color(0xFF52647B))
+            }
 
             Text("Evidencia de recepción", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
             DropdownField("Tipo de evidencia", listOf("FOTO" to "Fotografía", "DOCUMENTO" to "Documento", "FIRMA" to "Firma"), evidenceCategory) { evidenceCategory = it }
