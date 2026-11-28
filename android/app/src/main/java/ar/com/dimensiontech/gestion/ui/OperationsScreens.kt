@@ -70,6 +70,8 @@ import ar.com.dimensiontech.gestion.data.remote.CreateCustomerDto
 import ar.com.dimensiontech.gestion.data.remote.CreateEquipmentDto
 import ar.com.dimensiontech.gestion.data.remote.CreateOrderDto
 import ar.com.dimensiontech.gestion.data.remote.CreateQualityControlDto
+import ar.com.dimensiontech.gestion.data.remote.CreateReceptionReceivedItemDto
+import ar.com.dimensiontech.gestion.data.remote.CreateReceptionPhysicalConditionDto
 import ar.com.dimensiontech.gestion.data.remote.EquipmentDto
 import ar.com.dimensiontech.gestion.data.remote.OperationsApi
 import kotlinx.coroutines.launch
@@ -276,6 +278,14 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     var message by remember { mutableStateOf<String?>(null) }
     var busy by rememberSaveable { mutableStateOf(false) }
     var evidenceCategory by rememberSaveable { mutableStateOf("FOTO") }
+    var receivedItemType by rememberSaveable { mutableStateOf("ACCESORIO") }
+    var receivedItemDescription by rememberSaveable { mutableStateOf("") }
+    var receivedItemQuantity by rememberSaveable { mutableStateOf("1") }
+    var receivedItemCondition by rememberSaveable { mutableStateOf("BUENO") }
+    var receivedItemNotes by rememberSaveable { mutableStateOf("") }
+    var physicalZone by rememberSaveable { mutableStateOf("PANTALLA") }
+    var physicalCondition by rememberSaveable { mutableStateOf("SIN_DANOS") }
+    var physicalDetail by rememberSaveable { mutableStateOf("") }
     var uploadedEvidence by remember { mutableStateOf(emptyList<ar.com.dimensiontech.gestion.data.remote.ReceptionAttachmentDto>()) }
     var evidenceLoadError by remember { mutableStateOf<String?>(null) }
     var receptionDetail by remember { mutableStateOf<ar.com.dimensiontech.gestion.data.remote.ReceptionDetailDto?>(null) }
@@ -544,6 +554,60 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             }
         }
         if (permissions.contains("ordenes.crear") && selectedOrderForParts.isNotBlank()) {
+            Text("Elementos recibidos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+            DropdownField("Tipo de elemento", listOf("ACCESORIO" to "Accesorio", "SIM" to "Tarjeta SIM", "MEMORIA" to "Memoria", "OTRO" to "Otro"), receivedItemType) { receivedItemType = it }
+            Field("Descripción del elemento *", receivedItemDescription) { receivedItemDescription = it }
+            Field("Cantidad", receivedItemQuantity) { receivedItemQuantity = it }
+            DropdownField("Estado recibido", listOf("BUENO" to "Bueno", "USADO" to "Usado", "DAÑADO" to "Dañado", "NO_VERIFICADO" to "No verificado"), receivedItemCondition) { receivedItemCondition = it }
+            Field("Observaciones", receivedItemNotes) { receivedItemNotes = it }
+            Button(
+                enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData) && receivedItemDescription.isNotBlank()
+                    && (receivedItemQuantity.toDoubleOrNull()?.let { it > 0.0 && it.isFinite() } == true),
+                onClick = {
+                    busy = true; error = null; message = null
+                    scope.launch {
+                        try {
+                            api.addReceptionReceivedItem(selectedOrderForParts, CreateReceptionReceivedItemDto(
+                                receivedItemType, receivedItemDescription.trim(), receivedItemQuantity.toDouble(),
+                                receivedItemCondition, receivedItemNotes.ifBlank { null }
+                            ))
+                            if (permissions.contains("ordenes.ver")) {
+                                receptionDetail = api.receptionDetail(selectedOrderForParts)
+                            }
+                            receivedItemDescription = ""; receivedItemQuantity = "1"; receivedItemNotes = ""
+                            message = "Elemento recibido agregado a la ficha."
+                        } catch (e: Exception) { error = e.message ?: "No se pudo registrar el elemento recibido." }
+                        finally { busy = false }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) { Text(if (busy) "Guardando…" else "Agregar elemento recibido") }
+
+            Text("Inspección física del equipo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+            DropdownField("Zona", listOf("PANTALLA" to "Pantalla", "TAPA" to "Tapa", "MARCO" to "Marco", "CAMARAS" to "Cámaras", "CONECTOR" to "Conector", "OTRA" to "Otra"), physicalZone) { physicalZone = it }
+            DropdownField("Condición", listOf("SIN_DANOS" to "Sin daños", "RAYADO" to "Rayado", "GOLPEADO" to "Golpeado", "ROTO" to "Roto", "FALTANTE" to "Faltante", "NO_VERIFICADO" to "No verificado"), physicalCondition) { physicalCondition = it }
+            Field("Detalle", physicalDetail) { physicalDetail = it }
+            Button(
+                enabled = !busy && OfflinePolicy.canExecuteWrite(offlineData),
+                onClick = {
+                    busy = true; error = null; message = null
+                    scope.launch {
+                        try {
+                            api.addReceptionPhysicalCondition(selectedOrderForParts, CreateReceptionPhysicalConditionDto(
+                                physicalZone, physicalCondition, physicalDetail.ifBlank { null }
+                            ))
+                            if (permissions.contains("ordenes.ver")) {
+                                receptionDetail = api.receptionDetail(selectedOrderForParts)
+                            }
+                            physicalDetail = ""
+                            message = "Condición física registrada."
+                        } catch (e: Exception) { error = e.message ?: "No se pudo registrar la condición física." }
+                        finally { busy = false }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) { Text(if (busy) "Guardando…" else "Registrar condición física") }
+
             Text("Evidencia de recepción", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
             DropdownField("Tipo de evidencia", listOf("FOTO" to "Fotografía", "DOCUMENTO" to "Documento", "FIRMA" to "Firma"), evidenceCategory) { evidenceCategory = it }
             OutlinedButton(
