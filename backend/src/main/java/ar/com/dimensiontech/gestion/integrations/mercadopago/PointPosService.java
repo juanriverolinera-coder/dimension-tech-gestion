@@ -424,6 +424,11 @@ public class PointPosService {
             total = total.add(lineTotal);
         }
         if (total.signum() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El total debe ser mayor a cero");
+        if (command.expectedAmount() == null || command.expectedAmount().signum() <= 0
+                || command.expectedAmount().scale() > 2 || total.compareTo(command.expectedAmount()) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El precio del producto cambió. Actualizá la venta y confirmá nuevamente el importe antes de cobrar con Point");
+        }
 
         UUID saleId = UUID.randomUUID();
         String saleNumber = "V-" + saleId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
@@ -568,6 +573,8 @@ public class PointPosService {
     private void validate(StartCommand command) {
         if (command == null || command.cashSessionId() == null || command.warehouseId() == null
                 || command.customerId() == null || command.paymentMethodId() == null
+                || command.expectedAmount() == null || command.expectedAmount().signum() <= 0
+                || command.expectedAmount().scale() > 2
                 || command.lines() == null || command.lines().isEmpty()
                 || command.idempotencyKey() == null || command.idempotencyKey().isBlank()
                 || command.idempotencyKey().trim().length() > 128) {
@@ -584,7 +591,8 @@ public class PointPosService {
     private String payloadHash(StartCommand command) {
         StringBuilder raw = new StringBuilder().append(command.cashSessionId()).append('|')
                 .append(command.warehouseId()).append('|').append(command.customerId()).append('|')
-                .append(command.paymentMethodId());
+                .append(command.paymentMethodId()).append('|')
+                .append(command.expectedAmount().setScale(2, RoundingMode.UNNECESSARY).toPlainString());
         command.lines().forEach(line -> raw.append('|').append(line.productId()).append(':')
                 .append(line.quantity().stripTrailingZeros().toPlainString()));
         return digest(raw.toString());
@@ -650,7 +658,8 @@ public class PointPosService {
     public record CancelResult(UUID operationId, String providerOrderId, String state) {}
     public record LineInput(UUID productId, BigDecimal quantity) {}
     public record StartCommand(UUID cashSessionId, UUID warehouseId, UUID customerId,
-                               UUID paymentMethodId, String idempotencyKey, List<LineInput> lines) {}
+                               UUID paymentMethodId, BigDecimal expectedAmount,
+                               String idempotencyKey, List<LineInput> lines) {}
     public record StartResult(UUID saleId, UUID operationId, String externalReference,
                               String providerOrderId, BigDecimal amount, String currency, String state) {}
 }
