@@ -243,3 +243,26 @@ El commit `16528f551c8930c896943959aebc984c1f678f17` es el primer head con la co
 6. Continuar la revisión de constraints y reglas comerciales pendientes sin inferir vencimientos, excepciones de stock, anticipos, pagos mixtos ni reglas fiscales.
 
 No se fusionó ni desplegó ninguna PR y no se modificó producción. El Backend central sigue sujeto al cierre de integridad PostgreSQL.
+
+### Actualización de prueba de conciliación de custodia — 2026-11-28
+
+En el commit `453f6f3527794912eb64c5a285ce7e8b934c8833` se agregó un caso negativo específico para `ct_inventario_custodia_ledger_conciliado`: intenta cambiar el resumen de custodia manteniendo válida la ecuación interna de cantidades, pero sin modificar el movimiento de cuarentena. La prueba fuerza la restricción diferida dentro de un subbloque PL/pgSQL, exige el rechazo y conserva el rollback exterior.
+
+Verificación estática del archivo recuperado desde GitHub:
+- Un `BEGIN` exterior y un `ROLLBACK` final.
+- La prueba fuerza explícitamente `ct_inventario_ubicacion_saldos_conciliados` y `ct_inventario_custodia_ledger_conciliado` antes de capturar sus errores.
+- Casos append-only para DELETE/UPDATE/TRUNCATE de historiales y DELETE/TRUNCATE de asociaciones.
+
+### PR #40 y CI del head de código
+
+Se abrió [PR #40](https://github.com/juanriverolinera-coder/dimension-tech-gestion/pull/40), en borrador, desde `fix/postgres-spare-parts-integrity-20261126` hacia `feature/order-spare-parts-lifecycle`. El head de código probado por el intento de CI es `453f6f3527794912eb64c5a285ce7e8b934c8833`.
+
+- PostgreSQL push [46143825528](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46143825528) y pull_request [46143828928](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46143828928): FAILURE antes de ejecutar steps; ambos jobs informan `runner_id: 0`, `runner_name: ""`, `steps: []`.
+- Backend [46143829746](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46143829746): startup_failure, sin jobs.
+- Android [46143830572](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46143830572): startup_failure, sin jobs.
+
+No se ejecutaron migraciones, SQL 0041, Maven ni Android. No se considera aprobado el head `453f6f3`; tampoco se atribuye un fallo funcional a SQL que no llegó a ejecutarse.
+
+### Coordinación de numeración con PR #31
+
+PR #31 conserva `0046_budget_authorization_immutability.sql`, mientras que la secuencia de PR #38/PR #40 ya usa `0046_reception_attachments_integrity.sql` y continúa hasta 0068. La comparación actual de `audit/budget-version-immutability` con `main` indica 24 commits adelante y 1 detrás. Antes de integrar ambas líneas, la migración de presupuesto debe renumerarse después de la última migración consolidada y actualizar workflows/documentación. No se reescribió ni fusionó ninguna de las dos ramas.
