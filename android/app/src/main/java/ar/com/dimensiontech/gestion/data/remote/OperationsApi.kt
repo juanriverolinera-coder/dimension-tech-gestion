@@ -76,6 +76,13 @@ data class ReceptionReceivedItemDto(
 data class ReceptionPhysicalConditionDto(
     val id: String, val zone: String, val condition: String, val detail: String?, val recordedAt: String
 )
+data class CreateReceptionReceivedItemDto(
+    val type: String, val description: String, val quantity: Double,
+    val condition: String, val notes: String?
+)
+data class CreateReceptionPhysicalConditionDto(
+    val zone: String, val condition: String, val detail: String?
+)
 data class ReceptionHistoryDto(
     val statusCode: String, val statusName: String, val reason: String?, val occurredAt: String
 )
@@ -258,6 +265,18 @@ interface OperationsApi {
 
     @GET("api/v1/orders/{orderId}/reception")
     suspend fun receptionDetail(@Path("orderId") orderId: String): ReceptionDetailDto
+
+    @POST("api/v1/orders/{orderId}/received-items")
+    suspend fun addReceptionReceivedItem(
+        @Path("orderId") orderId: String,
+        @Body request: CreateReceptionReceivedItemDto
+    ): ReceptionReceivedItemDto
+
+    @POST("api/v1/orders/{orderId}/physical-conditions")
+    suspend fun addReceptionPhysicalCondition(
+        @Path("orderId") orderId: String,
+        @Body request: CreateReceptionPhysicalConditionDto
+    ): ReceptionPhysicalConditionDto
 
     @Multipart
     @POST("api/v1/orders/{orderId}/attachments")
