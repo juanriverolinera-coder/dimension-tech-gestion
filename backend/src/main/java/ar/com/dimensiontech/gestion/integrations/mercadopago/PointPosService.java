@@ -424,11 +424,7 @@ public class PointPosService {
             total = total.add(lineTotal);
         }
         if (total.signum() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El total debe ser mayor a cero");
-        if (command.expectedAmount() == null || command.expectedAmount().signum() <= 0
-                || command.expectedAmount().scale() > 2 || total.compareTo(command.expectedAmount()) != 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El precio del producto cambió. Actualizá la venta y confirmá nuevamente el importe antes de cobrar con Point");
-        }
+        validateExpectedAmount(command.expectedAmount(), total);
 
         UUID saleId = UUID.randomUUID();
         String saleNumber = "V-" + saleId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
@@ -567,6 +563,14 @@ public class PointPosService {
                 || properties.accountReference() == null || properties.accountReference().isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Mercado Pago Point no está habilitado en ambiente de prueba");
+        }
+    }
+
+    static void validateExpectedAmount(BigDecimal expectedAmount, BigDecimal actualAmount) {
+        if (expectedAmount == null || actualAmount == null || expectedAmount.signum() <= 0
+                || expectedAmount.scale() > 2 || actualAmount.compareTo(expectedAmount) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El precio del producto cambió. Actualizá la venta y confirmá nuevamente el importe antes de cobrar con Point");
         }
     }
 
