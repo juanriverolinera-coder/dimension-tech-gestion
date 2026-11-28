@@ -570,6 +570,50 @@ ON dimension_tech.inventario_ubicaciones
 FOR EACH ROW
 EXECUTE FUNCTION dimension_tech.fn_inventario_ubicacion_identidad_inmutable();
 
+-- No se puede inactivar una ubicación que todavía participa en una operación
+-- abierta, aunque su saldo proyectado sea cero.
+CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_inactivacion_ubicacion_inventario()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF NEW.estado = 'INACTIVA' AND OLD.estado IS DISTINCT FROM NEW.estado THEN
+        IF EXISTS (
+            SELECT 1
+              FROM dimension_tech.inventario_ubicacion_existencias
+             WHERE ubicacion_id = OLD.id
+               AND (cantidad_fisica <> 0 OR cantidad_reservada <> 0
+                    OR cantidad_bloqueada <> 0 OR cantidad_disponible <> 0)
+        ) OR EXISTS (
+            SELECT 1
+              FROM dimension_tech.inventario_reservas
+             WHERE ubicacion_id = OLD.id
+               AND lower(estado) = 'activa'
+        ) OR EXISTS (
+            SELECT 1
+              FROM dimension_tech.inventario_custodias
+             WHERE ubicacion_origen_id = OLD.id
+               AND cantidad_pendiente > 0
+        ) OR EXISTS (
+            SELECT 1
+              FROM dimension_tech.inventario_devoluciones
+             WHERE ubicacion_cuarentena_id = OLD.id
+               AND estado IN ('cuarentena', 'evaluacion')
+        ) THEN
+            RAISE EXCEPTION 'No se puede inactivar una ubicación con stock, reserva, custodia o devolución pendiente'
+                USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER trg_inventario_ubicacion_no_inactivar_con_referencias
+BEFORE UPDATE OF estado
+ON dimension_tech.inventario_ubicaciones
+FOR EACH ROW
+EXECUTE FUNCTION dimension_tech.fn_validar_inactivacion_ubicacion_inventario();
+
 -- Valida ambos lados de la proyección global/ubicaciones. El bloqueo del saldo
 -- global serializa las escrituras por SKU y depósito antes de comparar sumas.
 CREATE OR REPLACE FUNCTION dimension_tech.fn_assert_saldos_ubicacion_inventario(
