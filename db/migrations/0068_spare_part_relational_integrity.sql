@@ -32,7 +32,7 @@ BEGIN
             OR r.producto_id IS DISTINCT FROM n.producto_id
             OR r.deposito_id IS DISTINCT FROM n.deposito_id
             OR r.intervencion_id IS DISTINCT FROM n.intervencion_id
-            OR rr.cantidad > r.cantidad
+            OR rr.cantidad IS DISTINCT FROM r.cantidad
     ) THEN
         RAISE EXCEPTION 'Hay asociaciones de requerimiento/reserva con orden, SKU, depósito, intervención o cantidad incompatibles';
     END IF;
@@ -84,8 +84,13 @@ BEGIN
           FROM dimension_tech.orden_repuestos r
           JOIN dimension_tech.solicitudes_compra s ON s.id = r.solicitud_compra_id
          WHERE s.orden_repuesto_id IS DISTINCT FROM r.id
+    ) OR EXISTS (
+        SELECT 1
+          FROM dimension_tech.solicitudes_compra s
+          JOIN dimension_tech.orden_repuestos r ON r.id = s.orden_repuesto_id
+         WHERE r.solicitud_compra_id IS DISTINCT FROM s.id
     ) THEN
-        RAISE EXCEPTION 'Hay requerimientos vinculados a solicitudes de compra de otra necesidad';
+        RAISE EXCEPTION 'Hay vínculos no recíprocos entre requerimientos de repuestos y solicitudes de compra';
     END IF;
 
     IF EXISTS (
@@ -140,8 +145,10 @@ CREATE UNIQUE INDEX uq_orden_repuestos_scope_integridad
     ON dimension_tech.orden_repuestos (id, orden_id, producto_id, deposito_id);
 CREATE UNIQUE INDEX uq_orden_repuestos_id_sucursal_integridad
     ON dimension_tech.orden_repuestos (id, sucursal_id);
+CREATE UNIQUE INDEX uq_orden_repuestos_solicitud_scope_integridad
+    ON dimension_tech.orden_repuestos (id, solicitud_compra_id);
 CREATE UNIQUE INDEX uq_inventario_reservas_need_scope_integridad
-    ON dimension_tech.inventario_reservas (id, orden_id, producto_id, deposito_id);
+    ON dimension_tech.inventario_reservas (id, orden_id, producto_id, deposito_id, cantidad);
 CREATE UNIQUE INDEX uq_inventario_reservas_custodia_scope_integridad
     ON dimension_tech.inventario_reservas
        (id, orden_id, producto_id, deposito_id, ubicacion_id);
@@ -174,7 +181,13 @@ ALTER TABLE dimension_tech.orden_repuestos
     ADD CONSTRAINT fk_orden_repuestos_solicitud_misma_necesidad_integridad
     FOREIGN KEY (solicitud_compra_id, id)
     REFERENCES dimension_tech.solicitudes_compra (id, orden_repuesto_id)
-    ON UPDATE RESTRICT ON DELETE RESTRICT;
+    DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE dimension_tech.solicitudes_compra
+    ADD CONSTRAINT fk_solicitud_compra_necesidad_reciproca_integridad
+    FOREIGN KEY (orden_repuesto_id, id)
+    REFERENCES dimension_tech.orden_repuestos (id, solicitud_compra_id)
+    DEFERRABLE INITIALLY DEFERRED;
 
 -- Materializa el alcance de cada asociación para que dos FK compuestas puedan
 -- comprobar que la reserva pertenece exactamente al requerimiento asociado.
@@ -207,8 +220,8 @@ ALTER TABLE dimension_tech.orden_repuestos_reservas
 
 ALTER TABLE dimension_tech.orden_repuestos_reservas
     ADD CONSTRAINT fk_orden_repuestos_reservas_reserva_scope
-    FOREIGN KEY (reserva_inventario_id, orden_id, producto_id, deposito_id)
-    REFERENCES dimension_tech.inventario_reservas (id, orden_id, producto_id, deposito_id)
+    FOREIGN KEY (reserva_inventario_id, orden_id, producto_id, deposito_id, cantidad)
+    REFERENCES dimension_tech.inventario_reservas (id, orden_id, producto_id, deposito_id, cantidad)
     ON UPDATE RESTRICT ON DELETE RESTRICT;
 
 CREATE OR REPLACE FUNCTION dimension_tech.fn_validar_vinculo_orden_repuesto_reserva()
@@ -249,8 +262,8 @@ BEGIN
             USING ERRCODE = '23514';
     END IF;
 
-    IF NEW.cantidad > v_reservation.cantidad THEN
-        RAISE EXCEPTION 'La cantidad asociada supera la cantidad original de la reserva'
+    IF NEW.cantidad IS DISTINCT FROM v_reservation.cantidad THEN
+        RAISE EXCEPTION 'La cantidad asociada debe coincidir exactamente con la cantidad original de la reserva'
             USING ERRCODE = '23514';
     END IF;
 
