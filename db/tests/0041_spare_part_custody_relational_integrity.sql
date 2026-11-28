@@ -346,6 +346,21 @@ BEGIN
             'Defecto detectado en taller', 'cuarentena', NULL, v_depot,
             v_quarantine, v_user, now());
 
+    -- La ubicación de cuarentena no puede inactivarse mientras haya una
+    -- devolución pendiente, aun antes de registrar el movimiento de ingreso.
+    -- En este punto la ubicación tiene saldo cero, por lo que se aísla esta regla.
+    v_rejected := false;
+    BEGIN
+        UPDATE dimension_tech.inventario_ubicaciones
+           SET estado = 'INACTIVA'
+         WHERE id = v_quarantine;
+    EXCEPTION WHEN check_violation THEN
+        v_rejected := true;
+    END;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió inactivar una ubicación de cuarentena con una devolución pendiente y sin saldo';
+    END IF;
+
     UPDATE dimension_tech.inventario_custodias
        SET cantidad_pendiente = 0, cantidad_cuarentena = 1,
            estado = 'RESUELTA', resuelto_en = now(), version = version + 1
