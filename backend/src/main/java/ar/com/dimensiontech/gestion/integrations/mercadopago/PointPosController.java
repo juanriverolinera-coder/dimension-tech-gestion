@@ -38,7 +38,7 @@ public class PointPosController {
             @Valid @RequestBody StartPointPaymentRequest request) {
         return pointPos.start(auth.authenticate(bearer(authorization)),
                 new PointPosService.StartCommand(request.cashSessionId(), request.warehouseId(),
-                        request.customerId(), request.paymentMethodId(), request.idempotencyKey(),
+                        request.customerId(), request.paymentMethodId(), request.expectedAmount(), request.idempotencyKey(),
                         request.lines().stream().map(line ->
                                 new PointPosService.LineInput(line.productId(), line.quantity())).toList()));
     }
@@ -69,6 +69,7 @@ public class PointPosController {
             @NotNull UUID warehouseId,
             @NotNull UUID customerId,
             @NotNull UUID paymentMethodId,
+            @NotNull @DecimalMin("0.01") BigDecimal expectedAmount,
             @NotBlank @Size(max = 128) String idempotencyKey,
             @NotEmpty List<@Valid PointLineRequest> lines) {}
 
