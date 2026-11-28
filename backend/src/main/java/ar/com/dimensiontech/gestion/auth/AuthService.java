@@ -280,6 +280,24 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El empleado debe existir, pertenecer a la persona indicada y estar vigente");
         }
+        if (command.branchId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La sucursal del empleado es obligatoria");
+        }
+        List<UUID> activeBranchAssignments = jdbc.query("""
+                SELECT al.sucursal_id
+                  FROM dimension_tech.asignaciones_laborales al
+                  JOIN dimension_tech.sucursales s ON s.id = al.sucursal_id
+                 WHERE al.empleado_id = ?
+                   AND al.vigente_desde <= CURRENT_DATE
+                   AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
+                   AND upper(s.estado) IN ('ACTIVO', 'ACTIVA')
+                """, (rs, rowNum) -> rs.getObject("sucursal_id", UUID.class), command.employeeId());
+        if (activeBranchAssignments.size() != 1
+                || !command.branchId().equals(activeBranchAssignments.get(0))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El empleado debe tener exactamente una asignación laboral vigente en la sucursal activa indicada");
+        }
         String temporary = generateTemporaryCredential();
         UUID userId = UUID.randomUUID();
         Instant now = Instant.now();
