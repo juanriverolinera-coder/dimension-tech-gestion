@@ -48,6 +48,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
         }
     }
     var customerId by rememberSaveable { mutableStateOf("") }
+    var customerCredits by remember { mutableStateOf<List<CustomerCreditDto>>(emptyList()) }
+    var creditDocumentId by rememberSaveable { mutableStateOf("") }
+    var creditAmount by rememberSaveable { mutableStateOf("") }
     var sessionId by rememberSaveable { mutableStateOf("") }
     var warehouseId by rememberSaveable { mutableStateOf("") }
     var productId by rememberSaveable { mutableStateOf("") }
@@ -145,6 +148,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         additionalPaymentMethodId = ""
                         additionalPayments = emptyList()
                         customerOptions = operationsApi.customers(100)
+                        customerCredits = emptyList()
+                        creditDocumentId = ""
+                        creditAmount = ""
                         inventoryCatalog = operationsApi.inventoryCatalog(branchId)
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
@@ -154,7 +160,23 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to (it.boxCode + " · " + it.posCode + " · " + it.currency) }) { sessionId = it }
-                FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) { customerId = it }
+                FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) {
+                    customerId = it
+                    customerCredits = emptyList()
+                    creditDocumentId = ""
+                    creditAmount = ""
+                }
+                FinanceButton("Consultar saldos a favor", busy, customerId.isNotBlank() && sessionId.isNotBlank()) {
+                    report("Saldos a favor consultados.") {
+                        customerCredits = api.availableCustomerCredits(customerId, sessionId)
+                        creditDocumentId = customerCredits.firstOrNull()?.id.orEmpty()
+                        creditAmount = ""
+                    }
+                }
+                FinanceSelect("Saldo a favor", creditDocumentId,
+                    customerCredits.map { it.id to (it.documentNumber + " · disponible " + it.availableAmount + " " + it.currency) }
+                ) { creditDocumentId = it }
+                FinanceField("Importe a aplicar del saldo a favor", creditAmount) { creditAmount = it }
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
@@ -168,14 +190,36 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     additionalPaymentMethodId = ""
                 }
                 additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
-                FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
+                val selectedCredit = customerCredits.firstOrNull { it.id == creditDocumentId }
+                val creditToApply = creditAmount.toDoubleOrNull() ?: 0.0
+                val primaryPayment = saleAmount.toDoubleOrNull() ?: 0.0
+                val validPrimaryPayment = primaryPayment >= 0.0 &&
+                    (primaryPayment == 0.0 || paymentMethodId.isNotBlank())
+                val validCredit = creditToApply >= 0.0 &&
+                    (creditToApply == 0.0 || (selectedCredit != null && creditToApply <= selectedCredit.availableAmount))
+                val hasCoverage = creditToApply > 0.0 || primaryPayment > 0.0 || additionalPayments.isNotEmpty()
+                FinanceButton("Confirmar venta", busy,
+                    sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() &&
+                        productId.isNotBlank() && (saleQuantity.toDoubleOrNull() ?: 0.0) > 0.0 &&
+                        validPrimaryPayment && validCredit && hasCoverage
+                ) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
-                        val payments = listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble())) + additionalPayments
-                        val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId, payments.singleOrNull()?.paymentMethodId, key,
-                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments))
+                        val payments = buildList {
+                            if (primaryPayment > 0.0) add(PaymentAllocationInputDto(paymentMethodId, primaryPayment))
+                            addAll(additionalPayments)
+                        }
+                        val sale = api.createSale(CreateSaleRequestDto(
+                            sessionId, warehouseId, customerId, payments.singleOrNull()?.paymentMethodId, key,
+                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments,
+                            selectedCredit?.id?.takeIf { creditToApply > 0.0 },
+                            creditToApply.takeIf { it > 0.0 }
+                        ))
                         saleId = sale.id
                         sale.lines.firstOrNull()?.let { saleDetailId = it.id }
+                        customerCredits = api.availableCustomerCredits(customerId, sessionId)
+                        creditDocumentId = customerCredits.firstOrNull()?.id.orEmpty()
+                        creditAmount = ""
                         message = "Venta ${sale.number} · total ${sale.total} ${sale.currency}"
                     }
                 }
