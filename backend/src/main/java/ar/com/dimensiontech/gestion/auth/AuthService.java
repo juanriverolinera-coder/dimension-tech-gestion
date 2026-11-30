@@ -523,10 +523,17 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal de destino no existe o no está habilitada");
         }
-        UUID employeeId = jdbc.queryForObject("""
-                SELECT empleado_id FROM dimension_tech.usuarios
-                 WHERE id = ? AND empleado_id IS NOT NULL
-                """, UUID.class, targetUserId);
+        List<UUID> targetEmployeeIds = jdbc.query("""
+                SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
+        if (targetEmployeeIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
+        }
+        UUID employeeId = targetEmployeeIds.get(0);
+        if (employeeId == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cuenta no está vinculada a un empleado operativo");
+        }
         List<UUID> activeEmployeeRows = jdbc.query("""
                 SELECT id FROM dimension_tech.empleados
                  WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
@@ -695,10 +702,17 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El puesto no está activo o no tiene un perfil de permisos operativo");
         }
-        UUID employeeId = jdbc.queryForObject("""
-                SELECT empleado_id FROM dimension_tech.usuarios
-                 WHERE id = ? AND empleado_id IS NOT NULL
-                """, UUID.class, targetUserId);
+        List<UUID> targetEmployeeIds = jdbc.query("""
+                SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
+        if (targetEmployeeIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado");
+        }
+        UUID employeeId = targetEmployeeIds.get(0);
+        if (employeeId == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cuenta no está vinculada a un empleado operativo");
+        }
         List<UUID> activeEmployeeRows = jdbc.query("""
                 SELECT id FROM dimension_tech.empleados
                  WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
