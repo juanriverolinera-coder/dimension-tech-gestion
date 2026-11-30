@@ -1146,6 +1146,9 @@ class AuthServiceIntegrationTest {
                        (?, 'AUTH-INACTIVE', 'Sucursal inactiva', 'America/Argentina/Buenos_Aires', 'INACTIVA')
                 """, activeBranch, secondBranch, inactiveBranch);
 
+        java.time.LocalDate databaseToday = jdbc.queryForObject(
+                "SELECT CURRENT_DATE", (rs, rowNum) -> rs.getDate(1).toLocalDate());
+
         UUID missingPerson = UUID.randomUUID();
         UUID missingEmployee = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", missingPerson);
@@ -1161,7 +1164,7 @@ class AuthServiceIntegrationTest {
         jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
                 expiredEmployee, expiredPerson);
         insertEmploymentAssignment(expiredEmployee, activeBranch, position,
-                java.time.LocalDate.now().minusDays(10), java.time.LocalDate.now().minusDays(1));
+                databaseToday.minusDays(10), databaseToday.minusDays(1));
         assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(expiredPerson, expiredEmployee,
                         "auth-expired-assignment@dimension.test", position, activeBranch))).getStatusCode().value());
@@ -1172,7 +1175,7 @@ class AuthServiceIntegrationTest {
         jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
                 futureEmployee, futurePerson);
         insertEmploymentAssignment(futureEmployee, activeBranch, position,
-                java.time.LocalDate.now().plusDays(1), null);
+                databaseToday.plusDays(1), null);
         assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(futurePerson, futureEmployee,
                         "auth-future-assignment@dimension.test", position, activeBranch))).getStatusCode().value());
@@ -1183,7 +1186,7 @@ class AuthServiceIntegrationTest {
         jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
                 inactiveEmployee, inactivePerson);
         insertEmploymentAssignment(inactiveEmployee, inactiveBranch, position,
-                java.time.LocalDate.now(), null);
+                databaseToday, null);
         assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(inactivePerson, inactiveEmployee,
                         "auth-inactive-branch@dimension.test", position, inactiveBranch))).getStatusCode().value());
@@ -1194,9 +1197,9 @@ class AuthServiceIntegrationTest {
         jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
                 duplicateEmployee, duplicatePerson);
         insertEmploymentAssignment(duplicateEmployee, activeBranch, position,
-                java.time.LocalDate.now(), null);
+                databaseToday, null);
         insertEmploymentAssignment(duplicateEmployee, secondBranch, position,
-                java.time.LocalDate.now(), null);
+                databaseToday, null);
         assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(duplicatePerson, duplicateEmployee,
                         "auth-duplicate-assignment@dimension.test", position, activeBranch))).getStatusCode().value());
