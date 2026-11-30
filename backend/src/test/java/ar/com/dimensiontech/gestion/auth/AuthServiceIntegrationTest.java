@@ -12,6 +12,8 @@ import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.util.UUID;
 import java.util.List;
+import ar.com.dimensiontech.gestion.admin.AdministrationController;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
 class AuthServiceIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AuthService auth;
+    @Autowired private AdministrationController administrationController;
     @Autowired private CredentialEncoder encoder;
     @Autowired private SessionTokenGenerator sessionTokens;
     @Autowired private ar.com.dimensiontech.gestion.customers.CustomerService customers;
@@ -1312,6 +1315,38 @@ class AuthServiceIntegrationTest {
         Integer retainedUser = jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.usuarios WHERE id = ?", Integer.class, created.userId());
         assertEquals(1, retainedUser);
+    }
+
+    @Test
+    void branchCannotBeSuspendedWhileAnActiveEmployeeIsAssigned() {
+        UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID role = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                employee, person);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, nombre, activo) VALUES (?, 'TECNICO_SUSPENSION', 'Técnico suspensión', true)",
+                role);
+        UUID position = createPositionForRole(role, "Técnico suspensión");
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
+                VALUES (?, 'BRANCH-LOCK', 'Sucursal protegida', 'America/Argentina/Buenos_Aires', 'ACTIVO')
+                """, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, sucursal_id, area_id, puesto_id, jornada, vigente_desde)
+                VALUES (?, ?, ?, (SELECT area_id FROM dimension_tech.puestos WHERE id = ?), ?,
+                        'COMPLETA', CURRENT_DATE)
+                """, UUID.randomUUID(), employee, branch, position, position);
+
+        ResponseStatusException denied = assertThrows(ResponseStatusException.class,
+                () -> administrationController.setBranchStatus(
+                        "Bearer " + adminSession.accessToken(), branch,
+                        new AdministrationController.BranchStatusRequest("SUSPENDIDO")));
+        assertEquals(409, denied.getStatusCode().value());
+        assertEquals("ACTIVO", jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.sucursales WHERE id = ?", String.class, branch));
     }
 
     @Test
