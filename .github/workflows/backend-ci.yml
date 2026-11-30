@@ -211,6 +211,34 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
+      - name: Validate reception attachment integrity
+        env:
+          PGPASSWORD: dimension_test_password
+        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0033_reception_attachment_integrity.sql
+      - name: Validate reception idempotency
+        env:
+          PGPASSWORD: dimension_test_password
+        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0034_reception_idempotency.sql
+      - name: Validate inventory quarantine and supplier return integrity
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0037_inventory_quarantine_integrity.sql
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0038_supplier_returns_integrity.sql
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0039_supplier_credit_notes_integrity.sql
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0040_supplier_credit_note_reversals.sql
+      - name: Validate spare-part custody relational integrity
+        env:
+          PGPASSWORD: dimension_test_password
+        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0041_spare_part_custody_relational_integrity.sql
+      - name: Validate polymorphic references integrity
+        env:
+          PGPASSWORD: dimension_test_password
+        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0042_polymorphic_reference_integrity.sql
+      - name: Validate budget authorization immutability
+        env:
+          PGPASSWORD: dimension_test_password
+        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0043_budget_authorization_immutability.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
 
