@@ -208,11 +208,12 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 val creditScaleValid = creditAmount.toBigDecimalOrNull()?.scale()?.let { it <= 2 } ?: creditAmount.isBlank()
                 val validCredit = creditToApply >= 0.0 && creditScaleValid &&
                     (creditToApply == 0.0 || (selectedCredit != null && creditToApply <= selectedCredit.availableAmount))
+                val quantityScaleValid = saleQuantity.toBigDecimalOrNull()?.scale()?.let { it <= 4 } ?: false
                 val hasCoverage = creditToApply > 0.0 || primaryPayment > 0.0 || additionalPayments.isNotEmpty()
                 FinanceButton("Confirmar venta", busy,
                     sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() &&
                         productId.isNotBlank() && (saleQuantity.toDoubleOrNull() ?: 0.0) > 0.0 &&
-                        validPrimaryPayment && validCredit && hasCoverage
+                        quantityScaleValid && validPrimaryPayment && validCredit && hasCoverage
                 ) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
