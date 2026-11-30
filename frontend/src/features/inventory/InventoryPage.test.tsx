@@ -15,7 +15,7 @@ describe("módulo de inventario", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     render(<QueryClientProvider client={client}>
-      <InventoryPage permissions={["inventario.ver"]} onBack={() => undefined} />
+      <InventoryPage permissions={["inventario.ver"]} isAdministrator={false} onBack={() => undefined} />
     </QueryClientProvider>);
 
     expect(await screen.findByText("No se pudieron consultar las sucursales de inventario.")).toBeInTheDocument();
