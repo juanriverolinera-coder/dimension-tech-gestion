@@ -22,7 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
 @TestPropertySource(properties = {
-        "spring.datasource.url=${DB_URL:${SCHEMA_TEST_DB_URL:jdbc:postgresql://localhost:5432/dimension_tech_auth_test}}",
+        "spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/dimension_tech_auth_test}",
         "spring.datasource.username=${DB_USER:${SCHEMA_TEST_DB_USER:dimension_tech_test_runner}}",
         "spring.datasource.password=${DB_PASSWORD:${SCHEMA_TEST_DB_PASSWORD:}}",
         "integrations.mercado-pago.enabled=true",
