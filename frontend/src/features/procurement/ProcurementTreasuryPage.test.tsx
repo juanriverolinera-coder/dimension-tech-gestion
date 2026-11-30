@@ -15,7 +15,7 @@ describe("módulo de compras y tesorería", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     render(<QueryClientProvider client={client}>
-      <ProcurementTreasuryPage permissions={["compras.ver"]} onBack={() => undefined} initialSection="treasury" />
+      <ProcurementTreasuryPage permissions={["compras.ver"]} isAdministrator={false} onBack={() => undefined} initialSection="treasury" />
     </QueryClientProvider>);
 
     expect(await screen.findByText("No se pudieron consultar las sucursales para compras y proveedores.")).toHaveAttribute("role", "alert");
