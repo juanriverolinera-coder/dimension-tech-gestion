@@ -68,6 +68,35 @@ describe("inicio de sesión web", () => {
     expect(loginPayload.devicePlatform).toBe("WEB");
   });
 
+  it("habilita todos los módulos administrativos aunque el catálogo de permisos no incluya un comodín", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        accessToken: "token-admin",
+        sessionId: "session-admin",
+        expiresAt: "2026-11-20T12:00:00Z",
+        mustChangeCredential: false
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), {
+        status: 200, headers: { "Content-Type": "application/json" }
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        isAdministrator: true, branchId: null, branchName: "Todas las sucursales",
+        positionId: null, positionName: "Administrador",
+        roleCode: "ADMIN", roleName: "Administrador",
+        workstationTitle: "Administración y supervisión"
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+
+    expect(await screen.findByRole("button", { name: /Tesorería/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Inventario/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Compras/ })).toBeInTheDocument();
+  });
+
   it("no habilita módulos si el puesto asignado no coincide con un puesto operativo conocido", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({
