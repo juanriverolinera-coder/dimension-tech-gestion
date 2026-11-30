@@ -151,7 +151,7 @@ function Dashboard() {
     permissions.includes(module.permission) && (module.id !== "tesoreria" || workContext?.isAdministrator)
   );
   const availableWorkstations = workstations
-    .filter((station) => station.id !== "treasury" || workContext?.isAdministrator)
+    .filter((station) => !["management", "treasury"].includes(station.id) || workContext?.isAdministrator)
     .map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) }))
     .filter((station) => station.availableModules.length > 0);
   const currentWorkstation = workContext?.isAdministrator
