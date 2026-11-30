@@ -237,18 +237,16 @@ public class AuthService {
                     SELECT codigo FROM dimension_tech.permisos ORDER BY codigo
                     """, (rs, row) -> rs.getString(1));
         }
-        if (!hasAdministratorRole(actor.userId())) {
-            UUID assignedBranch = findActiveEmployeeBranch(actor.userId());
-            if (assignedBranch == null) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "El empleado no tiene una sucursal activa asignada por Administración");
-            }
-            if (branchId != null && !assignedBranch.equals(branchId)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "El empleado solo puede operar en su sucursal asignada");
-            }
-            branchId = assignedBranch;
+        UUID assignedBranch = findActiveEmployeeBranch(actor.userId());
+        if (assignedBranch == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "El empleado no tiene una sucursal activa asignada por Administración");
         }
+        if (branchId != null && !assignedBranch.equals(branchId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "El empleado solo puede operar en su sucursal asignada");
+        }
+        branchId = assignedBranch;
         if (branchId == null) {
             List<UUID> activeBranches = jdbc.query("""
                     SELECT id FROM dimension_tech.sucursales
