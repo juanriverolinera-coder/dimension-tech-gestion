@@ -284,19 +284,27 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal del empleado es obligatoria");
         }
-        List<UUID> activeBranchAssignments = jdbc.query("""
+        List<UUID> currentBranchAssignments = jdbc.query("""
                 SELECT al.sucursal_id
                   FROM dimension_tech.asignaciones_laborales al
-                  JOIN dimension_tech.sucursales s ON s.id = al.sucursal_id
                  WHERE al.empleado_id = ?
                    AND al.vigente_desde <= CURRENT_DATE
                    AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
-                   AND upper(s.estado) IN ('ACTIVO', 'ACTIVA')
+                 ORDER BY al.vigente_desde, al.sucursal_id
                 """, (rs, rowNum) -> rs.getObject("sucursal_id", UUID.class), command.employeeId());
-        if (activeBranchAssignments.size() != 1
-                || !command.branchId().equals(activeBranchAssignments.get(0))) {
+        if (currentBranchAssignments.size() != 1
+                || !command.branchId().equals(currentBranchAssignments.get(0))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "El empleado debe tener exactamente una asignación laboral vigente en la sucursal activa indicada");
+                    "El empleado debe tener exactamente una asignación laboral vigente en la sucursal indicada");
+        }
+        Integer activeBranch = jdbc.queryForObject("""
+                SELECT count(*)
+                  FROM dimension_tech.sucursales
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                """, Integer.class, command.branchId());
+        if (activeBranch == null || activeBranch != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La sucursal asignada al empleado debe existir y estar activa");
         }
         String temporary = generateTemporaryCredential();
         UUID userId = UUID.randomUUID();
