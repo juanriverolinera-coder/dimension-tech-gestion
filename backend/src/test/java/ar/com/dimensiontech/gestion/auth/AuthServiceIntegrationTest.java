@@ -22,6 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
 @TestPropertySource(properties = {
+        "spring.datasource.url=${SCHEMA_TEST_DB_URL}",
+        "spring.datasource.username=${SCHEMA_TEST_DB_USER}",
+        "spring.datasource.password=${SCHEMA_TEST_DB_PASSWORD}",
         "integrations.mercado-pago.enabled=true",
         "integrations.mercado-pago.environment=sandbox",
         "integrations.mercado-pago.account-reference=sandbox-account",
