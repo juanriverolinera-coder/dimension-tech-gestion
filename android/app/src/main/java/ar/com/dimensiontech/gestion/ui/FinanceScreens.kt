@@ -189,7 +189,11 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
                 FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.map { it.id to it.name }) { additionalPaymentMethodId = it }
                 FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
-                FinanceButton("Agregar otro medio de pago", busy, additionalPaymentMethodId.isNotBlank() && additionalPaymentMethodId != paymentMethodId && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) {
+                FinanceButton("Agregar otro medio de pago", busy,
+                    additionalPaymentMethodId.isNotBlank() && additionalPaymentMethodId != paymentMethodId &&
+                        (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0.0 &&
+                        (additionalPaymentAmount.toBigDecimalOrNull()?.scale()?.let { it <= 2 } ?: false)
+                ) {
                     additionalPayments = additionalPayments + PaymentAllocationInputDto(additionalPaymentMethodId, additionalPaymentAmount.toDouble())
                     additionalPaymentAmount = ""
                     additionalPaymentMethodId = ""
@@ -198,7 +202,8 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 val selectedCredit = customerCredits.firstOrNull { it.id == creditDocumentId }
                 val creditToApply = creditAmount.toDoubleOrNull() ?: 0.0
                 val primaryPayment = saleAmount.toDoubleOrNull() ?: 0.0
-                val validPrimaryPayment = primaryPayment >= 0.0 &&
+                val primaryPaymentScaleValid = saleAmount.toBigDecimalOrNull()?.scale()?.let { it <= 2 } ?: saleAmount.isBlank()
+                val validPrimaryPayment = primaryPaymentScaleValid && primaryPayment >= 0.0 &&
                     (primaryPayment == 0.0 || paymentMethodId.isNotBlank())
                 val creditScaleValid = creditAmount.toBigDecimalOrNull()?.scale()?.let { it <= 2 } ?: creditAmount.isBlank()
                 val validCredit = creditToApply >= 0.0 && creditScaleValid &&
