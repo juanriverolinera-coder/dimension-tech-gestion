@@ -350,9 +350,9 @@ La migración `0009_reception_catalog_views.sql` incorpora las vistas `vw_recepc
 - Los ciclos de `categorias_productos` requieren validación transaccional; no se resuelven con un CHECK de fila.
 
  
-## 21. Requerimientos de repuestos, custodia y ubicaciones internas (migraciones 0063–0068)
+## 21. Requerimientos de repuestos, custodia y ubicaciones internas (migraciones 0063–0071)
 
-La migración `0068_spare_part_relational_integrity.sql` materializa relaciones que ya utiliza el servicio de repuestos y el servicio de inventario:
+La migración `0071_spare_part_relational_integrity.sql` materializa relaciones que ya utiliza el servicio de repuestos y el servicio de inventario:
 
 - Un requerimiento de repuesto debe pertenecer a la misma sucursal de su orden y de su depósito operativo; las FK compuestas impiden cruzar sucursales.
 - Cada asociación `orden_repuestos_reservas` conserva el alcance de orden, producto y depósito y debe apuntar a una reserva de ese mismo alcance y de la misma intervención. La cantidad asociada no puede superar la cantidad original reservada.
