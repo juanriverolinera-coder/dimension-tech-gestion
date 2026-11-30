@@ -4,7 +4,7 @@ import { ApiError } from "../../api/client";
 import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock, linkWorkshopQuarantineToSupplierReceipt } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 
-export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+export function InventoryPage({ permissions, isAdministrator, onBack }: { permissions: string[]; isAdministrator: boolean; onBack(): void }) {
   const client = useQueryClient();
   const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const [branchId, setBranchId] = useState("");
@@ -36,7 +36,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const quarantine = useQuery({ queryKey: ["inventory-quarantine", activeBranch], queryFn: () => listQuarantine(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
   const locations = useQuery({ queryKey: ["inventory-locations", activeBranch], queryFn: () => inventoryLocations(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
   const qrLookup = useQuery({ queryKey: ["inventory-location-qr", qrLookupPayload], queryFn: () => resolveInventoryLocationQr(qrLookupPayload), enabled: Boolean(qrLookupPayload), retry: false });
-  const supplierOrigins = useQuery({ queryKey: ["inventory-supplier-receipt-origins", activeBranch], queryFn: () => supplierReceiptOrigins(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("*") });
+  const supplierOrigins = useQuery({ queryKey: ["inventory-supplier-receipt-origins", activeBranch], queryFn: () => supplierReceiptOrigins(activeBranch), enabled: Boolean(activeBranch) && isAdministrator });
   const selectedSupplierOrigin = supplierOrigins.data?.find((item) => item.receiptDetailId === supplierReceiptDetailId);
   const product = catalog.data?.products.find((p) => p.id === activeProduct);
   const warehouse = catalog.data?.warehouses.find((w) => w.id === activeWarehouse);
@@ -123,7 +123,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
         <button type="submit" disabled={!activeProduct || !activeWarehouse || !locationCode.trim() || !locationName.trim()}>Crear compartimiento</button>
       </form>}
     </div>}
-    {permissions.includes("*") && <div className="data-panel">
+    {isAdministrator && <div className="data-panel">
       <div className="data-panel-heading"><strong>Enviar stock aceptado a cuarentena de proveedor</strong><span>{supplierOrigins.data?.length ?? "—"} orígenes disponibles</span></div>
       <p className="muted">Para productos que fueron aceptados al recibirlos y después presentaron una falla. Seleccioná el renglón de compra que corresponde al producto y confirmá el depósito físico de origen. El servidor valida la recepción, la sucursal y el stock disponible.</p>
       {supplierOrigins.isError && <p className="form-error">No se pudieron consultar los orígenes de compra.</p>}
@@ -172,7 +172,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
           <p className="muted">Motivo: {item.reason}</p>
           <p className="muted">Recibido: {new Date(item.createdAt).toLocaleString("es-AR")}</p>
           {item.evaluationNotes && <p className="muted">Nota histórica: {item.evaluationNotes}</p>}
-          {permissions.includes("*") ? <>
+          {isAdministrator ? <>
             <p className="form-error">
               {item.returnType === "proveedor"
                 ? "Unidad defectuosa de proveedor: queda bloqueada y solo puede darse de baja o despacharse mediante la devolución al proveedor."
