@@ -147,3 +147,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
+
+      - name: Validate spare-part custody and location relational integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0041_spare_part_custody_relational_integrity.sql
