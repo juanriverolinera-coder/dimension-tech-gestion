@@ -181,3 +181,19 @@ La prueba de autenticación usa una base dedicada `dimension_tech_auth_test` com
 ### Estado de verificación
 
 Esta rama es una consolidación candidata revisada estáticamente. La numeración, rutas de workflow, nombres de archivos, contratos DTO de inventario y correspondencia de campos Web/Android/Backend fueron inspeccionados. La ejecución de PostgreSQL, Maven, TypeScript y Gradle queda pendiente de validación local; no se atribuye éxito a pruebas no ejecutadas.
+
+
+## Brechas de paridad de contratos Web/Android — 2026-11-30
+
+La comparación estática de rutas Backend con `FinanceApi.kt` y `OrderPaymentPanel.tsx` detectó operaciones que existen en Backend/Web pero no tienen una operación Android equivalente:
+
+- Cobros y consulta de la cuenta de una orden autorizada: `GET/POST /api/v1/orders/{orderId}/payments`.
+- Consulta y aplicación de créditos de clientes: `GET /api/v1/sales/customers/{customerId}/credits`.
+- Anulación de una venta: `POST /api/v1/sales/{saleId}/cancel`.
+- Transferencia de efectivo de caja a banco y reversión de transferencia bancaria: `POST /api/v1/treasury/cash-to-bank` y `POST /api/v1/treasury/bank-transfers/{transferId}/reverse`.
+
+Android ya tiene ventas, devoluciones/cambios, caja, compras, proveedores, pagos a proveedores, transferencias bancarias y conciliación; los cuatro grupos anteriores no aparecen en su interfaz Retrofit actual. Se clasifican como brechas de paridad móvil, no como incompatibilidades de serialización, y no se agregan pantallas parciales sin un flujo operativo definido.
+
+Además, el contrato de estado de cuenta integral del cliente permanece documentado pero no implementado: no hay endpoint unificado para deudas, cobros, créditos, compensaciones y reversiones. No se debe confundir con la consulta limitada de créditos disponibles.
+
+Estas brechas no bloquean la compilación de la rama candidata, pero sí impiden declarar paridad funcional completa entre Web y Android.
