@@ -339,7 +339,7 @@ export function ProcurementTreasuryPage({ permissions, onBack, initialSection }:
 
   return <section className="workspace-page">
     <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · ABASTECIMIENTO Y FINANZAS</p><h1>{isAdministrator ? "Compras y tesorería" : "Compras y proveedores"}</h1><p className="muted">Proveedores, órdenes de compra, recepciones, cuentas por pagar, transferencias y conciliación bancaria.</p>
-    {branches.isError && <p className="form-error" role="alert">No se pudieron consultar las sucursales para compras y tesorería.</p>}
+    {branches.isError && <p className="form-error" role="alert">No se pudieron consultar las sucursales para compras y {isAdministrator ? "tesorería" : "proveedores"}.</p>}
     {catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos y depósitos.</p>}
     {suppliers.isError && <p className="form-error" role="alert">No se pudieron consultar los proveedores.</p>}
     {accounts.isError && <p className="form-error" role="alert">No se pudieron consultar las cuentas de tesorería.</p>}
