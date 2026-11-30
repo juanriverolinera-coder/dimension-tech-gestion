@@ -13,16 +13,24 @@ BEGIN
 
     SELECT pg_get_functiondef('dimension_tech.fn_validar_origen_custodia_taller()'::regprocedure)
       INTO v_definition;
-    v_location_query := substring(v_definition FROM position(
-        'FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)));
+    v_location_query := CASE
+        WHEN position('FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)) > 0
+        THEN substring(v_definition FROM position(
+            'FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)))
+        ELSE NULL
+    END;
     IF v_location_query IS NULL OR position('FOR UPDATE' IN upper(v_location_query)) = 0 THEN
         RAISE EXCEPTION 'La validación de custodia no bloquea la ubicación de origen';
     END IF;
 
     SELECT pg_get_functiondef('dimension_tech.fn_validar_zona_movimiento_custodia()'::regprocedure)
       INTO v_definition;
-    v_location_query := substring(v_definition FROM position(
-        'FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)));
+    v_location_query := CASE
+        WHEN position('FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)) > 0
+        THEN substring(v_definition FROM position(
+            'FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)))
+        ELSE NULL
+    END;
     IF v_location_query IS NULL OR position('FOR UPDATE' IN upper(v_location_query)) = 0
        OR position('ACTIVA' IN upper(v_definition)) = 0 THEN
         RAISE EXCEPTION 'La validación de movimientos no bloquea ni exige una ubicación activa';
@@ -30,8 +38,12 @@ BEGIN
 
     SELECT pg_get_functiondef('dimension_tech.fn_validar_ubicacion_devolucion_cuarentena()'::regprocedure)
       INTO v_definition;
-    v_location_query := substring(v_definition FROM position(
-        'FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)));
+    v_location_query := CASE
+        WHEN position('FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)) > 0
+        THEN substring(v_definition FROM position(
+            'FROM DIMENSION_TECH.INVENTARIO_UBICACIONES' IN upper(v_definition)))
+        ELSE NULL
+    END;
     IF v_location_query IS NULL OR position('FOR UPDATE' IN upper(v_location_query)) = 0
        OR position('CUARENTENA' IN upper(v_definition)) = 0 THEN
         RAISE EXCEPTION 'La validación de devolución no bloquea su ubicación de cuarentena';
