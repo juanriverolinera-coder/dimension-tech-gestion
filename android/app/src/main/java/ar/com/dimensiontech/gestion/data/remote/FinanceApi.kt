@@ -45,6 +45,25 @@ data class CollectOrderPaymentDto(
 data class OrderPaymentResultDto(
     val operationId: String, val replayed: Boolean, val summary: OrderPaymentSummaryDto
 )
+data class PointLineInputDto(val productId: String, val quantity: Double)
+data class StartPointPaymentRequestDto(
+    val cashSessionId: String, val warehouseId: String, val customerId: String,
+    val paymentMethodId: String, val expectedAmount: Double, val idempotencyKey: String,
+    val lines: List<PointLineInputDto>
+)
+data class PointPaymentStartDto(
+    val saleId: String, val operationId: String, val externalReference: String,
+    val providerOrderId: String?, val amount: Double, val currency: String, val state: String
+)
+data class PointPaymentStatusDto(
+    val operationId: String, val saleId: String, val saleState: String, val state: String,
+    val providerOrderId: String?, val amount: Double, val currency: String,
+    val updatedAt: String, val branchId: String
+)
+data class CancelPointPaymentRequestDto(val idempotencyKey: String, val reason: String)
+data class PointPaymentCancelResultDto(
+    val operationId: String, val providerOrderId: String?, val state: String
+)
 data class SaleLineResultDto(
     val id: String, val productId: String, val description: String, val sku: String,
     val quantity: Double, val price: Double, val subtotal: Double
@@ -209,6 +228,15 @@ interface FinanceApi {
     suspend fun collectOrderPayment(
         @Path("orderId") orderId: String, @Body request: CollectOrderPaymentDto
     ): OrderPaymentResultDto
+
+    @POST("api/v1/point-payments")
+    suspend fun startPointPayment(@Body request: StartPointPaymentRequestDto): PointPaymentStartDto
+    @GET("api/v1/point-payments/{operationId}")
+    suspend fun pointPaymentStatus(@Path("operationId") operationId: String): PointPaymentStatusDto
+    @POST("api/v1/point-payments/{operationId}/cancel")
+    suspend fun cancelPointPayment(
+        @Path("operationId") operationId: String, @Body request: CancelPointPaymentRequestDto
+    ): PointPaymentCancelResultDto
 
     @POST("api/v1/cash/sessions")
     suspend fun openCashSession(@Body request: OpenCashSessionDto): CashSessionDto
