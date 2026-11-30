@@ -68,10 +68,14 @@ class AuthServiceIntegrationTest {
     @BeforeEach
     void createMinimalAuthSchemaAndAdmin() {
         String databaseName = jdbc.queryForObject("SELECT current_database()", String.class);
-        if (!"dimension_tech_test".equals(databaseName)
-                && !"dimension_tech_auth_test".equals(databaseName)) {
+        String databaseUser = jdbc.queryForObject("SELECT current_user", String.class);
+        boolean isolatedDatabase = "dimension_tech_test".equals(databaseName)
+                || "dimension_tech_auth_test".equals(databaseName);
+        boolean isolatedUser = "dimension_test".equals(databaseUser)
+                || "dimension_tech_test_runner".equals(databaseUser);
+        if (!isolatedDatabase || !isolatedUser) {
             throw new IllegalStateException(
-                    "AuthServiceIntegrationTest solo puede ejecutarse en una base aislada de pruebas");
+                    "AuthServiceIntegrationTest solo puede ejecutarse con una base y usuario aislados de pruebas");
         }
         jdbc.execute("DROP SCHEMA IF EXISTS dimension_tech CASCADE");
         jdbc.execute("CREATE SCHEMA dimension_tech");
@@ -1077,6 +1081,21 @@ class AuthServiceIntegrationTest {
                 adminSession, new AuthService.CreateUserCommand(person, employee,
                         "duplicado-sucursal@dimension.test", role, firstBranch)));
         assertEquals(400, denied.getStatusCode().value());
+
+        UUID mixedPerson = UUID.randomUUID();
+        UUID mixedEmployee = UUID.randomUUID();
+        UUID activeBranch = UUID.randomUUID();
+        UUID inactiveBranch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", mixedPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id) VALUES (?, ?)", mixedEmployee, mixedPerson);
+        createActiveBranchAssignment(mixedEmployee, activeBranch, "ACTIVO");
+        createActiveBranchAssignment(mixedEmployee, inactiveBranch, "INACTIVO");
+
+        ResponseStatusException mixedDenied = assertThrows(ResponseStatusException.class,
+                () -> auth.createEmployeeUser(adminSession,
+                        new AuthService.CreateUserCommand(mixedPerson, mixedEmployee,
+                                "asignacion-mixta@dimension.test", role, activeBranch)));
+        assertEquals(400, mixedDenied.getStatusCode().value());
     }
 
     @Test
