@@ -147,8 +147,10 @@ function Dashboard() {
     setVisitedModules((current) => current.includes(moduleId) ? current : [...current, moduleId]);
     setActiveModule(moduleId);
   }
+  const isAdministrator = Boolean(workContext?.isAdministrator);
   const visibleModules = modules.filter((module) =>
-    permissions.includes(module.permission) && (module.id !== "tesoreria" || workContext?.isAdministrator)
+    (isAdministrator || permissions.includes(module.permission)) &&
+    (module.id !== "tesoreria" || isAdministrator)
   );
   const availableWorkstations = workstations
     .filter((station) => !["management", "treasury"].includes(station.id) || workContext?.isAdministrator)
@@ -215,9 +217,9 @@ function Dashboard() {
         {visitedModules.includes("equipos") && <div hidden={activeModule !== "equipos"}><EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("ordenes") && <div hidden={activeModule !== "ordenes"}><OrdersPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("taller") && <div hidden={activeModule !== "taller"}><WorkshopPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
-        {visitedModules.includes("inventario") && <div hidden={activeModule !== "inventario"}><InventoryPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
+        {visitedModules.includes("inventario") && <div hidden={activeModule !== "inventario"}><InventoryPage permissions={permissions} isAdministrator={isAdministrator} onBack={() => setActiveModule(null)} /></div>}
         {(visitedModules.includes("ventas") || visitedModules.includes("caja")) && <div hidden={activeModule !== "ventas" && activeModule !== "caja"}><SalesCashPage permissions={permissions} onBack={() => setActiveModule(null)} initialSection={activeModule === "caja" ? "cash" : "sales"} /></div>}
-        {(visitedModules.includes("compras") || visitedModules.includes("tesoreria")) && <div hidden={activeModule !== "compras" && activeModule !== "tesoreria"}><ProcurementTreasuryPage permissions={permissions} onBack={() => setActiveModule(null)} initialSection={activeModule === "tesoreria" ? "treasury" : "purchases"} /></div>}
+        {(visitedModules.includes("compras") || visitedModules.includes("tesoreria")) && <div hidden={activeModule !== "compras" && activeModule !== "tesoreria"}><ProcurementTreasuryPage permissions={permissions} isAdministrator={isAdministrator} onBack={() => setActiveModule(null)} initialSection={activeModule === "tesoreria" ? "treasury" : "purchases"} /></div>}
 
       </main>
     </div>
