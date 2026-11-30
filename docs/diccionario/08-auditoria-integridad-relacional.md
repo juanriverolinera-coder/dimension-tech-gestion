@@ -168,7 +168,7 @@ Se preparó una rama de integración aislada a partir del cierre Web/Android de 
 - `0033_budget_authorization_immutability.sql`: prueba de versiones, renglones y respuestas inmutables.
 - `0034_polymorphic_reference_integrity.sql`: prueba de referencias tipadas y rollback.
 - `0041_spare_part_custody_relational_integrity.sql`: prueba de integridad de requerimientos, reservas, custodia, movimientos y ubicaciones; su referencia de migración se actualiza a 0071.
-- `0042_inventory_returns_and_projection_integrity.sql`: conserva los escenarios complementarios de FK de devoluciones y proyecciones de inventario de la línea PR #31, que no estaban todos presentes en la versión 0013 de PR #42.
+- La suite `0013_inventory_reservation_lifecycle.sql` integra también las comprobaciones adicionales de PR #31 sobre las dos FK tipadas de devoluciones de cliente/proveedor y los rechazos de referencias inexistentes; se evita mantener una segunda copia completa de la misma suite.
 
 El workflow PostgreSQL de la rama incluye la ejecución explícita de las suites 0033, 0034, 0041 y 0042, además de las suites ya configuradas. No se ejecutó GitHub Actions ni se afirma que las migraciones o pruebas hayan pasado.
 
