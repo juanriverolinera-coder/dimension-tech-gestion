@@ -10,7 +10,7 @@ BEGIN
       FROM dimension_tech.usuarios u
       JOIN dimension_tech.empleados e ON e.id = u.empleado_id
       JOIN dimension_tech.asignaciones_laborales al
-        ON al.empleado_id = e.id AND al.vigente_hasta IS NULL
+        ON al.empleado_id = e.id AND al.vigente_desde <= CURRENT_DATE AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
       JOIN dimension_tech.usuario_roles ur
         ON ur.usuario_id = u.id AND ur.revocado_en IS NULL AND ur.es_puesto = true
      WHERE upper(u.estado) = 'ACTIVO'
@@ -48,7 +48,7 @@ BEGIN
        )
        AND (
          (SELECT count(*) FROM dimension_tech.asignaciones_laborales al
-           WHERE al.empleado_id = e.id AND al.vigente_hasta IS NULL) <> 1
+           WHERE al.empleado_id = e.id AND al.vigente_desde <= CURRENT_DATE AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)) <> 1
          OR (SELECT count(*) FROM dimension_tech.usuario_roles ur
            WHERE ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL) <> 1
          OR NOT EXISTS (
@@ -62,7 +62,7 @@ BEGIN
               AND ur.revocado_en IS NULL AND ur.sucursal_id = al.sucursal_id
              JOIN dimension_tech.puestos p ON p.id = al.puesto_id AND p.activo = true
              JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
-            WHERE al.empleado_id = e.id AND al.vigente_hasta IS NULL
+            WHERE al.empleado_id = e.id AND al.vigente_desde <= CURRENT_DATE AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
          )
        )
   ) THEN
@@ -77,7 +77,7 @@ BEGIN
           FROM dimension_tech.usuarios u
           JOIN dimension_tech.empleados e ON e.id = u.empleado_id
           JOIN dimension_tech.asignaciones_laborales al
-            ON al.empleado_id = e.id AND al.vigente_hasta IS NULL
+            ON al.empleado_id = e.id AND al.vigente_desde <= CURRENT_DATE AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
           JOIN dimension_tech.usuario_roles ur
             ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
            AND ur.sucursal_id = al.sucursal_id
@@ -104,7 +104,7 @@ UPDATE dimension_tech.usuario_roles ur
   FROM dimension_tech.usuarios u
   JOIN dimension_tech.empleados e ON e.id = u.empleado_id
   JOIN dimension_tech.asignaciones_laborales al
-    ON al.empleado_id = e.id AND al.vigente_hasta IS NULL
+    ON al.empleado_id = e.id AND al.vigente_desde <= CURRENT_DATE AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
  WHERE ur.usuario_id = u.id
    AND ur.es_puesto = true AND ur.revocado_en IS NULL
    AND ur.sucursal_id = al.sucursal_id
@@ -131,7 +131,7 @@ SELECT gen_random_uuid(), source.puesto_id, source.rol_id, true,
       FROM dimension_tech.usuarios u
       JOIN dimension_tech.empleados e ON e.id = u.empleado_id
       JOIN dimension_tech.asignaciones_laborales al
-        ON al.empleado_id = e.id AND al.vigente_hasta IS NULL
+        ON al.empleado_id = e.id AND al.vigente_desde <= CURRENT_DATE AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
       JOIN dimension_tech.usuario_roles ur
         ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
        AND ur.sucursal_id = al.sucursal_id AND ur.puesto_id = al.puesto_id
@@ -175,7 +175,7 @@ BEGIN
          SELECT 1
            FROM dimension_tech.usuario_roles ur
            JOIN dimension_tech.asignaciones_laborales al
-             ON al.empleado_id = e.id AND al.vigente_hasta IS NULL
+             ON al.empleado_id = e.id AND al.vigente_desde <= CURRENT_DATE AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
             AND al.puesto_id = ur.puesto_id AND al.sucursal_id = ur.sucursal_id
            JOIN dimension_tech.puesto_roles pr
              ON pr.puesto_id = ur.puesto_id AND pr.rol_id = ur.rol_id AND pr.activo = true
