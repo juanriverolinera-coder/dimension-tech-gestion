@@ -147,8 +147,13 @@ function Dashboard() {
     setVisitedModules((current) => current.includes(moduleId) ? current : [...current, moduleId]);
     setActiveModule(moduleId);
   }
-  const visibleModules = modules.filter((module) => permissions.includes(module.permission));
-  const availableWorkstations = workstations.map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) })).filter((station) => station.availableModules.length > 0);
+  const visibleModules = modules.filter((module) =>
+    permissions.includes(module.permission) && (module.id !== "tesoreria" || workContext?.isAdministrator)
+  );
+  const availableWorkstations = workstations
+    .filter((station) => station.id !== "treasury" || workContext?.isAdministrator)
+    .map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) }))
+    .filter((station) => station.availableModules.length > 0);
   const currentWorkstation = workContext?.isAdministrator
     ? { id: "management", title: "Administración y supervisión", description: "Control central de sucursales, empleados, dispositivos y puestos.", availableModules: visibleModules }
     : availableWorkstations.find((station) => station.title === workContext?.workstationTitle);
