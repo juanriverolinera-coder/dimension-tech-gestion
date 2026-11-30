@@ -151,16 +151,17 @@ La migración 0022 exige que una reserva nueva se inserte únicamente como `acti
 
 - `main` permanece en `dd555105c73275b7b278d821054e5e3813e29891`; no se modificó.
 - PR #2 está cerrada y fusionada en `research/integraciones-arca-mercadopago`. No se reabrió.
-- La rama `audit/integridad-relacional` continúa en PR #9, abierta/en borrador. Su HEAD histórico está 30 commits adelante y 734 detrás de `main`; no debe fusionarse directamente.
+- La rama `audit/integridad-relacional` continúa en PR #9, abierta/en borrador. Su HEAD histórico está 31 commits adelante y 734 detrás de `main`; no debe fusionarse directamente.
 - La secuencia de migraciones de PR #9 ya está representada en `main` con numeración consolidada: 0017–0019 de auditoría corresponden a 0020–0022 en `main`; la jerarquía 0020 corresponde a 0023; los checks financieros 0021 corresponden a 0045. Evitar duplicar esas migraciones.
-- PR #42, basada directamente en `main`, concentra la cobertura SQL que faltaba en la secuencia vigente: endurecimiento de `0013_inventory_reservation_lifecycle.sql` y nueva `0033_polymorphic_reference_integrity.sql`. No agrega migraciones.
+- PR #42, basada directamente en `main`, HEAD `68efc1f07e47de635f3b19abc7c7ac173bdd8d89`, concentra la cobertura SQL que faltaba en la secuencia vigente: endurecimiento de `0013_inventory_reservation_lifecycle.sql` y nueva `0033_polymorphic_reference_integrity.sql`. No agrega migraciones.
+- PR #31 agrega `0046_budget_authorization_immutability.sql`, mientras la rama de PR #38 agrega `0046_reception_attachments_integrity.sql`; la numeración debe reconciliarse antes de integrar PR #31, #38 o la dependiente #40.
 - La prueba de referencias tipadas comprueba las ocho FK de negocio de alertas/notificaciones, las tres FK de origen del outbox, los CHECK de cardinalidad, referencias válidas, rechazo de múltiples/sin referencias y rechazo de IDs inexistentes; los fixtures terminan en ROLLBACK y se verifica su ausencia posterior.
 - Se incorporó la ejecución de estas suites tanto en PostgreSQL CI como en Backend CI contra el esquema completo.
 
 ### Evidencia de CI — estado pendiente
 
 - PR #9, run [46423619328](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423619328): dos intentos terminaron en `failure` antes de iniciar el runner; el job devolvió `steps: null` y `logs_url: null`. No se ejecutó PostgreSQL.
-- PR #42, runs [46423927525](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423927525) y [46423927547](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423927547): ambos workflows y sus reintentos terminaron antes de ejecutar steps; no se ejecutó SQL ni Maven.
+- PR #42, runs iniciales [46423927525](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423927525) y [46423927547](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423927547), y runs del HEAD actual [46424532107](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46424532107) y [46424532139](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46424532139): terminaron antes de ejecutar steps; no se ejecutó SQL ni Maven.
 - Por tanto, la nueva cobertura está escrita y registrada, pero no está validada por CI todavía. No contabilizar estos fallos de inicialización como fallos funcionales ni como pruebas aprobadas.
 
 ### Pendientes que siguen abiertos
