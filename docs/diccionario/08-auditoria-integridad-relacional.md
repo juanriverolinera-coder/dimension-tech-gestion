@@ -167,3 +167,16 @@ La prueba 0013_inventory_reservation_lifecycle.sql combina la cobertura de ambas
 Los workflows Backend y PostgreSQL se actualizaron para incluir las suites 0033, 0034 y 0037–0043. Las pruebas especiales 0035/0036 siguen ligadas al escenario de migración histórica, no al lote genérico.
 
 **Alcance de esta actualización:** consolidación estática de archivos, numeración, referencias y pasos de validación. No se ejecutaron migraciones, PostgreSQL, Maven, Web ni Android; tampoco se ejecutaron GitHub Actions. La rama no se fusionó ni desplegó.
+## Consistencia temporal de asignaciones y bloqueo de ubicaciones — 2026-11-30
+
+Se alineó AuthService y AdministrationController con la regla del diccionario: una asignación laboral está vigente cuando su fecha de inicio ya llegó y su fecha de fin es nula o no anterior al día actual. Se actualizaron autenticación de sesión, permisos efectivos, contexto de trabajo, listados administrativos, altas, transferencias, cambios de puesto y bajas.
+
+Las operaciones que crean o cambian asignaciones bloquean primero el legajo del empleado. Transferencia y cambio de puesto respetan el orden de bloqueo legajo → cuenta, compatible con la baja administrativa, y rechazan asignaciones futuras que se superpondrían con una nueva vigencia abierta.
+
+El backfill 0055 y su assertion 0036 también usan el rango temporal, evitando convertir una asignación futura en el puesto vigente del empleado.
+
+Se agregó 0073_inventory_location_reference_locking.sql: los triggers de reserva, custodia, movimientos y devoluciones bloquean la fila de ubicación antes de validar su estado; el backend también bloquea la ubicación activa antes de modificar su saldo. Así, una inactivación concurrente se serializa con las operaciones que crean referencias físicas.
+
+Se agregó 0044_inventory_location_reference_locking.sql para verificar la presencia de esos bloqueos y triggers. Esta prueba es estructural: no sustituye una prueba concurrente con dos sesiones PostgreSQL.
+
+El alcance sigue siendo revisión y cambios estáticos en la rama de consolidación. No se ejecutaron PostgreSQL, Maven, TypeScript, Gradle ni GitHub Actions.
