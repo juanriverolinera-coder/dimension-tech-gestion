@@ -159,7 +159,12 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
                 cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
-                FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to (it.boxCode + " · " + it.posCode + " · " + it.currency) }) { sessionId = it }
+                FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to (it.boxCode + " · " + it.posCode + " · " + it.currency) }) {
+                    sessionId = it
+                    customerCredits = emptyList()
+                    creditDocumentId = ""
+                    creditAmount = ""
+                }
                 FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) {
                     customerId = it
                     customerCredits = emptyList()
@@ -195,7 +200,8 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 val primaryPayment = saleAmount.toDoubleOrNull() ?: 0.0
                 val validPrimaryPayment = primaryPayment >= 0.0 &&
                     (primaryPayment == 0.0 || paymentMethodId.isNotBlank())
-                val validCredit = creditToApply >= 0.0 &&
+                val creditScaleValid = creditAmount.toBigDecimalOrNull()?.scale()?.let { it <= 2 } ?: creditAmount.isBlank()
+                val validCredit = creditToApply >= 0.0 && creditScaleValid &&
                     (creditToApply == 0.0 || (selectedCredit != null && creditToApply <= selectedCredit.availableAmount))
                 val hasCoverage = creditToApply > 0.0 || primaryPayment > 0.0 || additionalPayments.isNotEmpty()
                 FinanceButton("Confirmar venta", busy,
