@@ -125,6 +125,22 @@ public class AdministrationController {
         if (lockedBranch.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sucursal inexistente");
         }
+        if ("SUSPENDIDO".equals(status)) {
+            Integer activeEmployees = jdbc.queryForObject("""
+                    SELECT count(DISTINCT e.id)
+                      FROM dimension_tech.asignaciones_laborales al
+                      JOIN dimension_tech.empleados e ON e.id = al.empleado_id
+                     WHERE al.sucursal_id = ?
+                       AND al.vigente_desde <= CURRENT_DATE
+                       AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
+                       AND upper(e.estado_laboral) = 'ACTIVO'
+                       AND e.fecha_egreso IS NULL
+                    """, Integer.class, branchId);
+            if (activeEmployees != null && activeEmployees > 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "No se puede suspender una sucursal con empleados activos asignados; transferilos o cerrá sus asignaciones primero");
+            }
+        }
         jdbc.update("UPDATE dimension_tech.sucursales SET estado = ?, actualizada_en = now() WHERE id = ?",
                 status, branchId);
         if ("SUSPENDIDO".equals(status)) {
