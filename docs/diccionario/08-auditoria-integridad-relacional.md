@@ -187,3 +187,6 @@ Se alineó Android con el contrato de ventas del backend para consultar crédito
 Se verificaron estáticamente las rutas Retrofit de OperationsApi y FinanceApi contra los controladores backend correspondientes: las 97 rutas móviles tienen correspondencia en backend, incluidas las rutas de créditos a favor añadidas. Los flujos de ARCA, Mercado Pago Point y pagos de órdenes permanecen en Web/Admin según la superficie actual del producto; no se inventaron endpoints móviles equivalentes.
 
 AuthServiceIntegrationTest usa DB_URL en CI o una base local separada dimension_tech_auth_test. Antes de ejecutar DROP SCHEMA dimension_tech CASCADE verifica tanto current_database como current_user; solo admite dimension_tech_test/dimension_test y dimension_tech_auth_test/dimension_tech_test_runner. La URL del esquema completo no se reutiliza para esta prueba destructiva.
+## Protección de sucursales activas y asignaciones de empleados
+
+Las altas, asignaciones laborales y transferencias ahora bloquean el legajo y luego la sucursal de destino antes de confirmar que siga activa. La suspensión administrativa bloquea primero la sucursal y rechaza la operación si conserva empleados activos con asignación laboral vigente. Se evita así que una suspensión concurrente deje empleados sin una sucursal operativa o que un alta se confirme contra una sucursal recién suspendida.
