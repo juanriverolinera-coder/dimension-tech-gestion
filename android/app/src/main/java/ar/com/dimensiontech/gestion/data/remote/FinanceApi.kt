@@ -18,7 +18,32 @@ data class PaymentAllocationInputDto(val paymentMethodId: String, val amount: Do
 data class CreateSaleRequestDto(
     val cashSessionId: String, val warehouseId: String, val customerId: String,
     val paymentMethodId: String?, val idempotencyKey: String,
-    val lines: List<SaleLineInputDto>, val payments: List<PaymentAllocationInputDto>
+    val lines: List<SaleLineInputDto>, val payments: List<PaymentAllocationInputDto>,
+    val creditDocumentId: String? = null, val creditAmount: Double? = null
+)
+data class CustomerCreditDto(
+    val id: String, val documentNumber: String, val issueDate: String,
+    val originalAmount: Double, val netApplied: Double, val availableAmount: Double, val currency: String
+)
+data class CancelLineConditionDto(val saleDetailId: String, val productCondition: String)
+data class CancelSaleRequestDto(
+    val refundType: String, val reason: String, val idempotencyKey: String,
+    val cashSessionId: String?, val lines: List<CancelLineConditionDto>
+)
+data class OrderPaymentLineDto(
+    val id: String, val amount: Double, val currency: String, val reference: String,
+    val confirmedAt: String?, val paymentMethod: String
+)
+data class OrderPaymentSummaryDto(
+    val orderId: String, val documentId: String?, val documentNumber: String?,
+    val currency: String?, val total: Double, val paid: Double, val outstanding: Double,
+    val state: String, val payments: List<OrderPaymentLineDto>
+)
+data class CollectOrderPaymentDto(
+    val cashSessionId: String, val paymentMethodId: String, val amount: Double, val idempotencyKey: String
+)
+data class OrderPaymentResultDto(
+    val operationId: String, val replayed: Boolean, val summary: OrderPaymentSummaryDto
 )
 data class SaleLineResultDto(
     val id: String, val productId: String, val description: String, val sku: String,
@@ -135,6 +160,10 @@ data class BankTransferRequestDto(
     val sourceAccountId: String, val destinationAccountId: String, val amount: Double,
     val currency: String, val reference: String?, val idempotencyKey: String
 )
+data class CashToBankRequestDto(
+    val cashSessionId: String, val bankAccountId: String, val amount: Double,
+    val currency: String, val idempotencyKey: String
+)
 data class BankStatementLineDto(
     val externalKey: String, val date: String, val description: String?,
     val amount: Double, val direction: String
@@ -167,6 +196,19 @@ interface FinanceApi {
     suspend fun refund(@Path("saleId") saleId: String, @Body request: RefundRequestDto): Any
     @POST("api/v1/sales/{saleId}/exchanges")
     suspend fun exchange(@Path("saleId") saleId: String, @Body request: ExchangeRequestDto): Any
+    @POST("api/v1/sales/{saleId}/cancel")
+    suspend fun cancelSale(@Path("saleId") saleId: String, @Body request: CancelSaleRequestDto): Any
+    @GET("api/v1/sales/customers/{customerId}/credits")
+    suspend fun customerCredits(
+        @Path("customerId") customerId: String, @Query("cashSessionId") cashSessionId: String
+    ): List<CustomerCreditDto>
+
+    @GET("api/v1/orders/{orderId}/payments")
+    suspend fun orderPaymentSummary(@Path("orderId") orderId: String): OrderPaymentSummaryDto
+    @POST("api/v1/orders/{orderId}/payments")
+    suspend fun collectOrderPayment(
+        @Path("orderId") orderId: String, @Body request: CollectOrderPaymentDto
+    ): OrderPaymentResultDto
 
     @POST("api/v1/cash/sessions")
     suspend fun openCashSession(@Body request: OpenCashSessionDto): CashSessionDto
@@ -249,6 +291,12 @@ interface FinanceApi {
     suspend fun treasuryAccounts(@Query("branchId") branchId: String): List<TreasuryAccountDto>
     @POST("api/v1/treasury/bank-transfers")
     suspend fun bankTransfer(@Body request: BankTransferRequestDto): Any
+    @POST("api/v1/treasury/cash-to-bank")
+    suspend fun transferCashToBank(@Body request: CashToBankRequestDto): Any
+    @POST("api/v1/treasury/bank-transfers/{transferId}/reverse")
+    suspend fun reverseBankTransfer(
+        @Path("transferId") transferId: String, @Header("Idempotency-Key") idempotencyKey: String
+    ): Any
     @POST("api/v1/treasury/reconciliations")
     suspend fun createReconciliation(@Body request: ReconciliationRequestDto): ReconciliationDto
     @GET("api/v1/treasury/reconciliations/{reconciliationId}")
