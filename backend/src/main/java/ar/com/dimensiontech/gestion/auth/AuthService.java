@@ -434,10 +434,14 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
         }
-        Integer employeeMatches = jdbc.queryForObject(
-                "SELECT count(*) FROM dimension_tech.empleados WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL AND upper(estado_laboral) = 'ACTIVO'",
-                Integer.class, command.employeeId(), command.personId());
-        if (employeeMatches == null || employeeMatches == 0) {
+        List<UUID> employeeRows = jdbc.query("""
+                SELECT id FROM dimension_tech.empleados
+                 WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL
+                   AND upper(estado_laboral) = 'ACTIVO'
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class),
+                command.employeeId(), command.personId());
+        if (employeeRows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El empleado debe existir, pertenecer a la persona indicada y estar vigente");
         }
@@ -533,6 +537,8 @@ public class AuthService {
         UUID employeeId = jdbc.queryForObject("""
                 SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
                 """, UUID.class, targetUserId);
+        jdbc.queryForObject("SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE",
+                UUID.class, employeeId);
         if (hasAdministratorRole(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Las cuentas de Administración no se transfieren como puestos operativos");
@@ -696,6 +702,8 @@ public class AuthService {
                 SELECT empleado_id FROM dimension_tech.usuarios
                  WHERE id = ? AND empleado_id IS NOT NULL
                 """, UUID.class, targetUserId);
+        jdbc.queryForObject("SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE",
+                UUID.class, employeeId);
         Integer activeEmployee = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.empleados
                  WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
