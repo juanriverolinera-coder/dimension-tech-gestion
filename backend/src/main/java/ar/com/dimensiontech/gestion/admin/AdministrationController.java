@@ -61,7 +61,8 @@ public class AdministrationController {
                        count(DISTINCT d.id) FILTER (WHERE d.revocado_en IS NULL) AS dispositivos
                   FROM dimension_tech.sucursales b
                   LEFT JOIN dimension_tech.asignaciones_laborales la
-                    ON la.sucursal_id = b.id AND la.vigente_hasta IS NULL
+                    ON la.sucursal_id = b.id AND la.vigente_desde <= CURRENT_DATE
+               AND (la.vigente_hasta IS NULL OR la.vigente_hasta >= CURRENT_DATE)
                   LEFT JOIN dimension_tech.dispositivos_terminales d ON d.sucursal_id = b.id
                  GROUP BY b.id
                  ORDER BY b.nombre
@@ -204,7 +205,8 @@ public class AdministrationController {
                   LEFT JOIN dimension_tech.usuario_sucursal_asignaciones usa
                     ON usa.usuario_id = u.id AND usa.revocado_en IS NULL
                   LEFT JOIN dimension_tech.asignaciones_laborales la
-                    ON la.empleado_id = e.id AND la.vigente_hasta IS NULL
+                    ON la.empleado_id = e.id AND la.vigente_desde <= CURRENT_DATE
+               AND (la.vigente_hasta IS NULL OR la.vigente_hasta >= CURRENT_DATE)
                   LEFT JOIN dimension_tech.sucursales b
                     ON b.id = la.sucursal_id
                   LEFT JOIN dimension_tech.puestos puesto ON puesto.id = la.puesto_id
@@ -310,7 +312,8 @@ public class AdministrationController {
         jdbc.update("""
                 UPDATE dimension_tech.asignaciones_laborales
                    SET vigente_hasta = ?, motivo_cambio = 'BAJA ADMINISTRATIVA'
-                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                 WHERE empleado_id = ? AND vigente_desde <= CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= CURRENT_DATE)
                 """, java.sql.Date.valueOf(LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"))), employeeId);
         for (UUID userId : users) {
             jdbc.update("UPDATE dimension_tech.usuarios SET estado = 'INACTIVO' WHERE id = ?", userId);
@@ -433,7 +436,8 @@ public class AdministrationController {
         if (locked.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Puesto inexistente");
         Integer assigned = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.asignaciones_laborales
-                 WHERE puesto_id = ? AND vigente_hasta IS NULL
+                 WHERE puesto_id = ? AND vigente_desde <= CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= CURRENT_DATE)
                 """, Integer.class, positionId);
         if (assigned != null && assigned > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
