@@ -428,20 +428,26 @@ public class AuthService {
                     "El empleado debe existir, pertenecer a la persona indicada y estar vigente");
         }
         List<EmploymentAssignment> existingAssignments = jdbc.query("""
-                SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id
-                  FROM dimension_tech.asignaciones_laborales
-                 WHERE empleado_id = ? AND vigente_hasta IS NULL
-                 FOR UPDATE
+                SELECT al.id, al.sucursal_id, al.area_id, al.puesto_id,
+                       al.jornada, al.supervisor_empleado_id
+                  FROM dimension_tech.asignaciones_laborales al
+                  JOIN dimension_tech.sucursales s ON s.id = al.sucursal_id
+                 WHERE al.empleado_id = ?
+                   AND al.vigente_desde <= CURRENT_DATE
+                   AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
+                   AND upper(s.estado) IN ('ACTIVO', 'ACTIVA')
+                 ORDER BY al.vigente_desde, al.id
+                 FOR UPDATE OF al
                 """, (rs, row) -> new EmploymentAssignment(
                     rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
                     rs.getObject("area_id", UUID.class), rs.getObject("puesto_id", UUID.class),
                     rs.getString("jornada"), rs.getObject("supervisor_empleado_id", UUID.class)),
                 command.employeeId());
-        if (existingAssignments.size() > 1 || (!existingAssignments.isEmpty()
-                && (!existingAssignments.get(0).branchId().equals(command.branchId())
-                    || !existingAssignments.get(0).positionId().equals(command.positionId())))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El empleado ya tiene una asignación laboral vigente diferente. Corregila desde Administración antes de crear el acceso.");
+        if (existingAssignments.size() != 1
+                || !existingAssignments.get(0).branchId().equals(command.branchId())
+                || !existingAssignments.get(0).positionId().equals(command.positionId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El empleado debe tener exactamente una asignación laboral vigente en la sucursal y puesto indicados");
         }
         String temporary = generateTemporaryCredential();
         UUID userId = UUID.randomUUID();
@@ -465,15 +471,6 @@ public class AuthService {
                 VALUES (?, ?, ?, ?, ?, ?, true, ?)
                 """, UUID.randomUUID(), userId, mapping.roleId(), command.branchId(),
                 actor.userId(), timestamp(now), command.positionId());
-        if (existingAssignments.isEmpty()) {
-            jdbc.update("""
-                    INSERT INTO dimension_tech.asignaciones_laborales
-                        (id, empleado_id, sucursal_id, area_id, puesto_id, jornada, vigente_desde, motivo_cambio)
-                    VALUES (?, ?, ?, ?, ?, 'COMPLETA', ?, 'ALTA DE ACCESO')
-                    """, UUID.randomUUID(), command.employeeId(), command.branchId(),
-                    mapping.areaId(), command.positionId(),
-                    java.sql.Date.valueOf(java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires"))));
-        }
         jdbc.update("""
                 INSERT INTO dimension_tech.usuario_sucursal_asignaciones
                     (id, usuario_id, sucursal_id, asignado_por, asignado_en)
