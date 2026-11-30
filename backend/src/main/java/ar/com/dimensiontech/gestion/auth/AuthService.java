@@ -366,11 +366,12 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El empleado debe estar activo para asignarle sucursal y puesto");
         }
-        Integer activeBranch = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.sucursales
+        List<UUID> activeBranches = jdbc.query("""
+                SELECT id FROM dimension_tech.sucursales
                  WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
-                """, Integer.class, branchId);
-        if (activeBranch == null || activeBranch == 0) {
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), branchId);
+        if (activeBranches.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal no existe o no está habilitada");
         }
@@ -421,14 +422,6 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Persona, empleado, puesto laboral y sucursal son obligatorios");
         }
-        Integer activeBranch = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.sucursales
-                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
-                """, Integer.class, command.branchId());
-        if (activeBranch == null || activeBranch == 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "La sucursal no existe o no está habilitada");
-        }
         PositionMapping mapping = findActivePositionMapping(command.positionId());
         if (mapping == null || isAdministratorRole(mapping.roleId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -444,6 +437,15 @@ public class AuthService {
         if (employeeRows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El empleado debe existir, pertenecer a la persona indicada y estar vigente");
+        }
+        List<UUID> activeBranches = jdbc.query("""
+                SELECT id FROM dimension_tech.sucursales
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), command.branchId());
+        if (activeBranches.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La sucursal no existe o no está habilitada");
         }
         List<EmploymentAssignment> existingAssignments = jdbc.query("""
                 SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id
@@ -515,14 +517,6 @@ public class AuthService {
         if (newBranchId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La sucursal de destino es obligatoria");
         }
-        Integer targetBranchActive = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.sucursales
-                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
-                """, Integer.class, newBranchId);
-        if (targetBranchActive == null || targetBranchActive == 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "La sucursal de destino no existe o no está habilitada");
-        }
         List<UUID> targetEmployeeIds = jdbc.query("""
                 SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ?
                 """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
@@ -539,6 +533,15 @@ public class AuthService {
                  WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
                  FOR UPDATE
                 """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
+        List<UUID> targetBranchRows = jdbc.query("""
+                SELECT id FROM dimension_tech.sucursales
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), newBranchId);
+        if (targetBranchRows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La sucursal de destino no existe o no está habilitada");
+        }
         UserRow target = loadUserForUpdate(targetUserId);
         if (!employeeId.equals(target.employeeId()) || activeEmployeeRows.isEmpty()
                 || !"ACTIVO".equalsIgnoreCase(target.status())) {
