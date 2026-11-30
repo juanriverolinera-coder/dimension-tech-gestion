@@ -146,3 +146,38 @@ No se define la transición automática a `vencida`; la política de expiración
 ## Hallazgo H-11 — Estado inicial de las reservas
 
 La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 verifica explícitamente el rechazo de los tres estados iniciales no activos. La política de vencimiento y su transición automática siguen pendientes.
+
+
+## Consolidación transversal de integración — 2026-11-30
+
+Se preparó una rama de integración aislada a partir del cierre Web/Android de PR #39, incorporando los cambios estructurales de PR #40, PR #31 y la cobertura SQL de PR #42 sin modificar `main`.
+
+### Secuencia de migraciones resultante
+
+- `0063_order_spare_parts_lifecycle.sql`: conserva la revisión de PR #40 que reutiliza la clave compuesta ya creada por `0048`, evitando un índice único duplicado.
+- `0064`–`0067`: ubicaciones QR, cancelación de necesidades, depósito único con zonas internas y custodia física.
+- `0068_inventory_custody_movement_direction.sql`: admite el sentido `consumo` para el movimiento específico de custodia.
+- `0069_inventory_workshop_quarantine_origin.sql`: permite el origen múltiple exclusivamente para cuarentena de taller con sus referencias obligatorias.
+- `0070_order_budget_receivables.sql`: genera la deuda activa de la orden desde el presupuesto autorizado, evitando duplicar una deuda activa existente.
+- `0071_spare_part_relational_integrity.sql`: renumera el cierre relacional de PR #40 para eliminar la colisión con 0068.
+- `0072_budget_authorization_immutability.sql`: renumera la inmutabilidad de presupuestos de PR #31 para ubicarla después de la secuencia de cierre técnico.
+
+### Suites SQL preservadas
+
+- `0013_inventory_reservation_lifecycle.sql`: versión ampliada de PR #42 con replay idempotente, consumo terminal, saldos no negativos, proyección y rollback.
+- `0033_budget_authorization_immutability.sql`: prueba de versiones, renglones y respuestas inmutables.
+- `0034_polymorphic_reference_integrity.sql`: prueba de referencias tipadas y rollback.
+- `0041_spare_part_custody_relational_integrity.sql`: prueba de integridad de requerimientos, reservas, custodia, movimientos y ubicaciones; su referencia de migración se actualiza a 0071.
+- `0042_inventory_returns_and_projection_integrity.sql`: conserva los escenarios complementarios de FK de devoluciones y proyecciones de inventario de la línea PR #31, que no estaban todos presentes en la versión 0013 de PR #42.
+
+El workflow PostgreSQL de la rama incluye la ejecución explícita de las suites 0033, 0034, 0041 y 0042, además de las suites ya configuradas. No se ejecutó GitHub Actions ni se afirma que las migraciones o pruebas hayan pasado.
+
+### Contrato de autenticación y asignación laboral
+
+La provisión de cuentas de empleados exige exactamente una asignación laboral vigente a la fecha actual, cuya sucursal esté activa y coincida con la sucursal y puesto solicitados. Se bloquea la fila de asignación durante la validación y se rechaza el alta si falta, venció, está duplicada, corresponde a una sucursal inactiva o no coincide con el puesto. La asignación laboral debe registrarse antes de crear el acceso.
+
+La prueba de autenticación usa una base dedicada `dimension_tech_auth_test` como fallback local, `DB_URL` en CI y una barrera por nombre de base antes de ejecutar `DROP SCHEMA ... CASCADE`.
+
+### Estado de verificación
+
+Esta rama es una consolidación candidata revisada estáticamente. La numeración, rutas de workflow, nombres de archivos, contratos DTO de inventario y correspondencia de campos Web/Android/Backend fueron inspeccionados. La ejecución de PostgreSQL, Maven, TypeScript y Gradle queda pendiente de validación local; no se atribuye éxito a pruebas no ejecutadas.
