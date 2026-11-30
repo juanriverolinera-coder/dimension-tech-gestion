@@ -1166,6 +1166,17 @@ class AuthServiceIntegrationTest {
                 new AuthService.CreateUserCommand(expiredPerson, expiredEmployee,
                         "auth-expired-assignment@dimension.test", position, activeBranch))).getStatusCode().value());
 
+        UUID futurePerson = UUID.randomUUID();
+        UUID futureEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", futurePerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                futureEmployee, futurePerson);
+        insertEmploymentAssignment(futureEmployee, activeBranch, position,
+                java.time.LocalDate.now().plusDays(1), null);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(futurePerson, futureEmployee,
+                        "auth-future-assignment@dimension.test", position, activeBranch))).getStatusCode().value());
+
         UUID inactivePerson = UUID.randomUUID();
         UUID inactiveEmployee = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", inactivePerson);
