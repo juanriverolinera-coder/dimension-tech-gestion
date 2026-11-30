@@ -523,18 +523,18 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal de destino no existe o no está habilitada");
         }
-        UserRow target = loadUserForUpdate(targetUserId);
-        UUID employeeId = target.employeeId();
-        if (employeeId == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "La cuenta no está vinculada a un empleado");
-        }
+        UUID employeeId = jdbc.queryForObject("""
+                SELECT empleado_id FROM dimension_tech.usuarios
+                 WHERE id = ? AND empleado_id IS NOT NULL
+                """, UUID.class, targetUserId);
         List<UUID> activeEmployeeRows = jdbc.query("""
                 SELECT id FROM dimension_tech.empleados
                  WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
                  FOR UPDATE
                 """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
-        if (activeEmployeeRows.isEmpty() || !"ACTIVO".equalsIgnoreCase(target.status())) {
+        UserRow target = loadUserForUpdate(targetUserId);
+        if (!employeeId.equals(target.employeeId()) || activeEmployeeRows.isEmpty()
+                || !"ACTIVO".equalsIgnoreCase(target.status())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La cuenta no está vinculada a un empleado activo");
         }
@@ -695,18 +695,18 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El puesto no está activo o no tiene un perfil de permisos operativo");
         }
-        UserRow target = loadUserForUpdate(targetUserId);
-        UUID employeeId = target.employeeId();
-        if (employeeId == null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "La cuenta no está vinculada a un empleado operativo");
-        }
+        UUID employeeId = jdbc.queryForObject("""
+                SELECT empleado_id FROM dimension_tech.usuarios
+                 WHERE id = ? AND empleado_id IS NOT NULL
+                """, UUID.class, targetUserId);
         List<UUID> activeEmployeeRows = jdbc.query("""
                 SELECT id FROM dimension_tech.empleados
                  WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
                  FOR UPDATE
                 """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
-        if (activeEmployeeRows.isEmpty() || hasAdministratorRole(targetUserId)) {
+        UserRow target = loadUserForUpdate(targetUserId);
+        if (!employeeId.equals(target.employeeId()) || activeEmployeeRows.isEmpty()
+                || !"ACTIVO".equalsIgnoreCase(target.status()) || hasAdministratorRole(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El cambio de puesto solo se aplica a empleados operativos activos");
         }
