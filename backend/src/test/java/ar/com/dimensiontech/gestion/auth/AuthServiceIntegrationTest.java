@@ -1136,6 +1136,7 @@ class AuthServiceIntegrationTest {
         UUID role = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, nombre, activo) VALUES (?, 'TECNICO', 'Técnico', true)", role);
         UUID position = createPositionForRole(role, "Técnico");
+        UUID otherPosition = createPositionForRole(role, "Técnico alternativo");
         UUID activeBranch = UUID.randomUUID();
         UUID secondBranch = UUID.randomUUID();
         UUID inactiveBranch = UUID.randomUUID();
@@ -1190,6 +1191,26 @@ class AuthServiceIntegrationTest {
         assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(inactivePerson, inactiveEmployee,
                         "auth-inactive-branch@dimension.test", position, inactiveBranch))).getStatusCode().value());
+
+        UUID mismatchBranchPerson = UUID.randomUUID();
+        UUID mismatchBranchEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", mismatchBranchPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                mismatchBranchEmployee, mismatchBranchPerson);
+        insertEmploymentAssignment(mismatchBranchEmployee, activeBranch, position, databaseToday, null);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(mismatchBranchPerson, mismatchBranchEmployee,
+                        "auth-mismatch-branch@dimension.test", position, secondBranch))).getStatusCode().value());
+
+        UUID mismatchPositionPerson = UUID.randomUUID();
+        UUID mismatchPositionEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", mismatchPositionPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                mismatchPositionEmployee, mismatchPositionPerson);
+        insertEmploymentAssignment(mismatchPositionEmployee, activeBranch, position, databaseToday, null);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(mismatchPositionPerson, mismatchPositionEmployee,
+                        "auth-mismatch-position@dimension.test", otherPosition, activeBranch))).getStatusCode().value());
 
         UUID duplicatePerson = UUID.randomUUID();
         UUID duplicateEmployee = UUID.randomUUID();
