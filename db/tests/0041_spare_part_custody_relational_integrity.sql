@@ -1,4 +1,4 @@
--- DIMENSIÓN TECH — integridad relacional de repuestos, custodia y ubicaciones (0068).
+-- DIMENSIÓN TECH — integridad relacional de repuestos, custodia y ubicaciones (0071).
 -- Fixtures sintéticos; los intentos inválidos se aíslan en subtransacciones.
 -- Las proyecciones globales y por ubicación se fuerzan a IMMEDIATE para probar el COMMIT lógico.
 BEGIN;
@@ -41,46 +41,46 @@ DECLARE
 BEGIN
     INSERT INTO dimension_tech.organizaciones
         (id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en)
-    VALUES (v_org, 'Organización sintética 0068', 'empresa', 'AR', 'activa', now(), now());
+    VALUES (v_org, 'Organización sintética 0071', 'empresa', 'AR', 'activa', now(), now());
 
     INSERT INTO dimension_tech.sucursales
         (id, organizacion_id, codigo, nombre, tipo, pais, zona_horaria, estado, creada_en, actualizada_en)
     VALUES
-        (v_branch, v_org, 'CI-0068-A', 'Sucursal sintética A', 'principal', 'AR',
+        (v_branch, v_org, 'CI-0071-A', 'Sucursal sintética A', 'principal', 'AR',
          'America/Argentina/Buenos_Aires', 'activa', now(), now()),
-        (v_other_branch, v_org, 'CI-0068-B', 'Sucursal sintética B', 'principal', 'AR',
+        (v_other_branch, v_org, 'CI-0071-B', 'Sucursal sintética B', 'principal', 'AR',
          'America/Argentina/Buenos_Aires', 'activa', now(), now());
 
     INSERT INTO dimension_tech.personas
         (id, nombres, apellidos, tipo_documento, numero_documento, pais_documento,
          estado, creado_en, actualizado_en)
     VALUES
-        (v_person_user, 'Usuario', 'Sintético 0068', 'OTRO', 'CI-0068-USER', 'AR',
+        (v_person_user, 'Usuario', 'Sintético 0071', 'OTRO', 'CI-0071-USER', 'AR',
          'activo', now(), now()),
-        (v_person_client, 'Cliente', 'Sintético 0068', 'OTRO', 'CI-0068-CLIENT', 'AR',
+        (v_person_client, 'Cliente', 'Sintético 0071', 'OTRO', 'CI-0071-CLIENT', 'AR',
          'activo', now(), now());
 
     INSERT INTO dimension_tech.usuarios
         (id, persona_id, email_login, hash_credencial, estado,
          mfa_obligatorio, credencial_actualizada_en, creado_en)
-    VALUES (v_user, v_person_user, 'ci-0068@example.invalid',
+    VALUES (v_user, v_person_user, 'ci-0071@example.invalid',
             'HASH-SINTETICO-NO-ES-UNA-CREDENCIAL', 'activo', false, now(), now());
 
     INSERT INTO dimension_tech.clientes
         (id, persona_id, codigo_cliente, origen_alta, categoria, limite_credito,
          moneda_credito, plazo_credito_dias, requiere_aprobacion_credito, estado,
          creado_en, actualizado_en)
-    VALUES (v_client, v_person_client, 'CI-0068-CLIENT', 'manual', 'particular',
+    VALUES (v_client, v_person_client, 'CI-0071-CLIENT', 'manual', 'particular',
             0, 'ARS', 0, false, 'activo', now(), now());
 
     INSERT INTO dimension_tech.tipos_equipo (id, codigo, nombre, requiere_imei, estado)
-    VALUES (v_device_type, 'CI-0068-CEL', 'Teléfono sintético', false, 'activo');
+    VALUES (v_device_type, 'CI-0071-CEL', 'Teléfono sintético', false, 'activo');
 
     INSERT INTO dimension_tech.marcas (id, nombre, estado, creado_en)
-    VALUES (v_brand, 'Marca sintética 0068', 'activa', now());
+    VALUES (v_brand, 'Marca sintética 0071', 'activa', now());
 
     INSERT INTO dimension_tech.modelos (id, marca_id, nombre, estado, creado_en)
-    VALUES (v_model, v_brand, 'Modelo sintético 0068', 'activo', now());
+    VALUES (v_model, v_brand, 'Modelo sintético 0071', 'activo', now());
 
     INSERT INTO dimension_tech.equipos
         (id, tipo_equipo_id, marca_id, modelo_id, creado_en, actualizado_en)
@@ -88,31 +88,31 @@ BEGIN
 
     INSERT INTO dimension_tech.estados_orden
         (id, codigo, nombre, orden_visual, es_final, activo)
-    VALUES (v_order_state, 'CI-0068-RECIBIDA', 'Recibida sintética', 1, false, true);
+    VALUES (v_order_state, 'CI-0071-RECIBIDA', 'Recibida sintética', 1, false, true);
 
     INSERT INTO dimension_tech.ordenes
         (id, numero_orden, secuencia_anual, anio, sucursal_id, cliente_id, equipo_id,
          estado_orden_id, prioridad, canal_ingreso, fecha_recepcion, creado_por,
          creado_en, actualizado_en)
-    VALUES (v_order, 'CI-0068-0001', 986801, 2099, v_branch, v_client, v_device,
+    VALUES (v_order, 'CI-0071-0001', 986801, 2099, v_branch, v_client, v_device,
             v_order_state, 'normal', 'mostrador', now(), v_user, now(), now());
 
     INSERT INTO dimension_tech.categorias_productos
         (id, codigo, nombre, orden_visual, activa, creado_en)
-    VALUES (v_category, 'CI-0068-CAT', 'Repuestos sintéticos 0068', 1, true, now());
+    VALUES (v_category, 'CI-0071-CAT', 'Repuestos sintéticos 0071', 1, true, now());
 
     INSERT INTO dimension_tech.productos
         (id, sku, nombre, categoria_id, tipo_producto, unidad_medida,
          controla_stock, permite_stock_negativo, requiere_numero_serie,
          stock_minimo, stock_objetivo, estado, creado_en, actualizado_en)
-    VALUES (v_product, 'CI-0068-SKU', 'Módulo sintético 0068', v_category,
+    VALUES (v_product, 'CI-0071-SKU', 'Módulo sintético 0071', v_category,
             'repuesto', 'unidad', true, false, false, 0, 5, 'activo', now(), now());
 
     INSERT INTO dimension_tech.depositos
         (id, sucursal_id, codigo, nombre, tipo, permite_venta, activo)
     VALUES
-        (v_depot, v_branch, 'CI-0068-DEP-A', 'Depósito A', 'principal', true, true),
-        (v_other_depot, v_other_branch, 'CI-0068-DEP-B', 'Depósito B', 'principal', true, true);
+        (v_depot, v_branch, 'CI-0071-DEP-A', 'Depósito A', 'principal', true, true),
+        (v_other_depot, v_other_branch, 'CI-0071-DEP-B', 'Depósito B', 'principal', true, true);
 
     INSERT INTO dimension_tech.inventario_existencias
         (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
@@ -123,9 +123,9 @@ BEGIN
         (id, deposito_id, codigo, nombre, producto_id, qr_token, estado,
          creada_por, creada_en, actualizada_en, zona)
     VALUES
-        (v_storage, v_depot, 'CI-0068-ST', 'Almacenamiento sintético', v_product,
+        (v_storage, v_depot, 'CI-0071-ST', 'Almacenamiento sintético', v_product,
          '41000000-0000-4000-8000-000000000029', 'ACTIVA', v_user, now(), now(), 'ALMACENAMIENTO'),
-        (v_quarantine, v_depot, 'CI-0068-Q', 'Cuarentena sintética', v_product,
+        (v_quarantine, v_depot, 'CI-0071-Q', 'Cuarentena sintética', v_product,
          '41000000-0000-4000-8000-000000000030', 'ACTIVA', v_user, now(), now(), 'CUARENTENA');
 
     INSERT INTO dimension_tech.inventario_ubicacion_existencias
@@ -148,11 +148,11 @@ BEGIN
          estado, reservada_por, reservada_en, idempotencia)
     VALUES
         (v_reservation_a, v_product, v_depot, v_storage, 1, v_order, v_intervention_a,
-         'activa', v_user, now(), 'ci-0068-reserva-a'),
+         'activa', v_user, now(), 'ci-0071-reserva-a'),
         (v_reservation_b, v_product, v_depot, v_storage, 0.5, v_order, v_intervention_b,
-         'activa', v_user, now(), 'ci-0068-reserva-b'),
+         'activa', v_user, now(), 'ci-0071-reserva-b'),
         (v_reservation_c, v_product, v_depot, v_storage, 0.5, v_order, v_intervention_a,
-         'activa', v_user, now(), 'ci-0068-reserva-c');
+         'activa', v_user, now(), 'ci-0071-reserva-c');
 
     INSERT INTO dimension_tech.orden_repuestos
         (id, orden_id, sucursal_id, producto_id, deposito_id, intervencion_id,
@@ -162,7 +162,7 @@ BEGIN
          creado_en, actualizado_en)
     VALUES (v_need, v_order, v_branch, v_product, v_depot, v_intervention_a,
             2, 5, 1, 0, 1, 0, 0, 'TALLER', 'COMPRA_PENDIENTE',
-            'ci-0068-need-a', v_user, now(), now());
+            'ci-0071-need-a', v_user, now(), now());
 
     INSERT INTO dimension_tech.orden_repuestos_reservas
         (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
@@ -186,7 +186,7 @@ BEGIN
             (id, numero_solicitud, sucursal_id, solicitante_id, estado, prioridad,
              motivo, fecha_necesidad, orden_repuesto_id, creado_en)
         VALUES
-            (v_purchase_bad, 'CI-0068-SC-BAD', v_branch, v_user, 'PENDIENTE',
+            (v_purchase_bad, 'CI-0071-SC-BAD', v_branch, v_user, 'PENDIENTE',
              'NORMAL', 'Fixture de vínculo no recíproco', CURRENT_DATE, v_need, now());
         SET CONSTRAINTS fk_solicitud_compra_necesidad_reciproca_integridad,
                         fk_orden_repuestos_solicitud_misma_necesidad_integridad IMMEDIATE;
@@ -202,7 +202,7 @@ BEGIN
         (id, numero_solicitud, sucursal_id, solicitante_id, estado, prioridad,
          motivo, fecha_necesidad, orden_repuesto_id, creado_en)
     VALUES
-        (v_purchase, 'CI-0068-SC-OK', v_branch, v_user, 'PENDIENTE',
+        (v_purchase, 'CI-0071-SC-OK', v_branch, v_user, 'PENDIENTE',
          'NORMAL', 'Fixture de vínculo recíproco válido', CURRENT_DATE, v_need, now());
 
     UPDATE dimension_tech.orden_repuestos
@@ -219,7 +219,7 @@ BEGIN
          cantidad_consumida, cantidad_devuelta, cantidad_cuarentena,
          estado, idempotencia, motivo_retiro, retirado_por, retirado_en, version)
     VALUES (v_custody, v_reservation_a, v_order, v_intervention_a, v_product, v_depot,
-            v_storage, 1, 1, 0, 0, 0, 'PENDIENTE', 'ci-0068-custody-a',
+            v_storage, 1, 1, 0, 0, 0, 'PENDIENTE', 'ci-0071-custody-a',
             'Fixture sintético', v_user, now(), 0);
 
     INSERT INTO dimension_tech.inventario_movimientos
@@ -228,7 +228,7 @@ BEGIN
          confirmado_por, confirmado_en, idempotencia)
     VALUES (v_movement, v_product, v_depot, v_storage, v_custody, 'retiro_taller',
             1, 'salida', v_order, v_intervention_a, 'Retiro sintético',
-            v_custody::text, v_user, now(), 'ci-0068-movement-a');
+            v_custody::text, v_user, now(), 'ci-0071-movement-a');
 
     INSERT INTO dimension_tech.orden_repuestos_historial
         (id, orden_repuesto_id, actor_usuario_id, accion, estado_nuevo, ocurrido_en)
@@ -253,7 +253,7 @@ BEGIN
              creado_por, creado_en, actualizado_en)
         VALUES ('41000000-0000-4000-8000-000000000033', v_order, v_other_branch,
                 v_product, v_depot, 1, 0, 0, 0, 0, 1, 'TALLER', 'CANCELADO',
-                'ci-0068-wrong-branch', v_user, now(), now());
+                'ci-0071-wrong-branch', v_user, now(), now());
     EXCEPTION WHEN foreign_key_violation THEN
         v_rejected := true;
     END;
@@ -271,7 +271,7 @@ BEGIN
              creado_por, creado_en, actualizado_en)
         VALUES ('41000000-0000-4000-8000-000000000034', v_order, v_branch,
                 v_product, v_other_depot, 1, 0, 0, 0, 0, 1, 'TALLER', 'CANCELADO',
-                'ci-0068-wrong-depot', v_user, now(), now());
+                'ci-0071-wrong-depot', v_user, now(), now());
     EXCEPTION WHEN foreign_key_violation THEN
         v_rejected := true;
     END;
@@ -328,7 +328,7 @@ BEGIN
              estado, idempotencia, motivo_retiro, retirado_por, retirado_en, version)
         VALUES ('41000000-0000-4000-8000-000000000037', v_reservation_a, v_order,
                 v_intervention_a, v_product, v_depot, v_storage, 0.25, 0.25,
-                0, 0, 0, 'PENDIENTE', 'ci-0068-overdraw-custody',
+                0, 0, 0, 'PENDIENTE', 'ci-0071-overdraw-custody',
                 'Retiro excedido sintético', v_user, now(), 0);
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
@@ -373,11 +373,11 @@ BEGIN
     VALUES (v_product, v_depot, v_quarantine, v_custody, v_return,
             'cuarentena_taller', 1, 'entrada', v_order, v_intervention_a,
             'Ingreso a cuarentena sintético', v_custody::text, v_user, now(),
-            'ci-0068-quarantine-valid');
+            'ci-0071-quarantine-valid');
     UPDATE dimension_tech.inventario_devoluciones
        SET movimiento_stock_id = (
            SELECT id FROM dimension_tech.inventario_movimientos
-            WHERE idempotencia = 'ci-0068-quarantine-valid'
+            WHERE idempotencia = 'ci-0071-quarantine-valid'
        )
      WHERE id = v_return;
 
@@ -419,7 +419,7 @@ BEGIN
         VALUES (v_product, v_depot, v_quarantine, v_custody, v_return_bad,
                 'cuarentena_taller', 0.1, 'entrada', v_order, v_intervention_a,
                 'Vínculo de cuarentena incorrecto', v_custody::text, v_user, now(),
-                'ci-0068-quarantine-invalid');
+                'ci-0071-quarantine-invalid');
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
@@ -436,7 +436,7 @@ BEGIN
              confirmado_por, confirmado_en, idempotencia)
         VALUES (v_product, v_depot, v_storage, v_custody, 'retiro_taller',
                 0.25, 'salida', v_order, v_intervention_b, 'Movimiento cruzado',
-                v_custody::text, v_user, now(), 'ci-0068-cross-custody-movement');
+                v_custody::text, v_user, now(), 'ci-0071-cross-custody-movement');
     EXCEPTION WHEN check_violation OR foreign_key_violation THEN
         v_rejected := true;
     END;
