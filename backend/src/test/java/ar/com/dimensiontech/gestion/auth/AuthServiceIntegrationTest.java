@@ -69,6 +69,7 @@ class AuthServiceIntegrationTest {
     private UUID adminEmployee;
     private UUID adminRole;
     private AuthService.SessionUser adminSession;
+    private String adminAccessToken;
 
     @BeforeEach
     void createMinimalAuthSchemaAndAdmin() {
@@ -903,7 +904,8 @@ class AuthServiceIntegrationTest {
                 VALUES (?, ?, ?, ?, now())
                 """, UUID.randomUUID(), adminUser, adminRole, adminUser);
         AuthService.LoginResult login = auth.login("admin@dimension.test", "AdminInicial-2026");
-        adminSession = auth.authenticate(login.accessToken());
+        adminAccessToken = login.accessToken();
+        adminSession = auth.authenticate(adminAccessToken);
     }
 
     @Test
@@ -1342,7 +1344,7 @@ class AuthServiceIntegrationTest {
 
         ResponseStatusException denied = assertThrows(ResponseStatusException.class,
                 () -> administrationController.setBranchStatus(
-                        "Bearer " + adminSession.accessToken(), branch,
+                        "Bearer " + adminAccessToken, branch,
                         new AdministrationController.BranchStatusRequest("SUSPENDIDO")));
         assertEquals(409, denied.getStatusCode().value());
         assertEquals("ACTIVO", jdbc.queryForObject(
