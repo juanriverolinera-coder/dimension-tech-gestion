@@ -392,6 +392,15 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El empleado ya tiene una asignación laboral vigente en la fecha indicada");
         }
+        Integer futureHireAssignments = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde > ?
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= vigente_desde)
+                """, Integer.class, employeeId, java.sql.Date.valueOf(effectiveDate));
+        if (futureHireAssignments != null && futureHireAssignments > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El empleado tiene una asignación futura que se superpondría con la nueva vigencia");
+        }
         jdbc.update("""
                 INSERT INTO dimension_tech.asignaciones_laborales
                     (id, empleado_id, sucursal_id, area_id, puesto_id, jornada, vigente_desde, motivo_cambio)
@@ -555,6 +564,15 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El empleado debe tener exactamente un puesto laboral vigente antes de transferirlo");
         }
+        Integer futureEmployment = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde > CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= vigente_desde)
+                """, Integer.class, employeeId);
+        if (futureEmployment != null && futureEmployment > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El empleado tiene una asignación futura programada; corregirla antes de transferirlo");
+        }
         EmploymentAssignment currentEmployment = employment.get(0);
         if (previousBranchId != null && !previousBranchId.equals(currentEmployment.branchId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -709,6 +727,15 @@ public class AuthService {
         if (currentAssignments.size() > 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El empleado tiene más de un puesto laboral vigente");
+        }
+        Integer futurePositionAssignments = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde > CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= vigente_desde)
+                """, Integer.class, employeeId);
+        if (futurePositionAssignments != null && futurePositionAssignments > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El empleado tiene un cambio de puesto futuro programado; corregirlo antes de modificar el puesto actual");
         }
         EmploymentAssignment current = currentAssignments.isEmpty() ? null : currentAssignments.get(0);
         if (current != null && !branchId.equals(current.branchId())) {
