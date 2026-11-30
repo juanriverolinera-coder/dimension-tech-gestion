@@ -180,3 +180,10 @@ Se agregó 0073_inventory_location_reference_locking.sql: los triggers de reserv
 Se agregó 0044_inventory_location_reference_locking.sql para verificar la presencia de esos bloqueos y triggers. Esta prueba es estructural: no sustituye una prueba concurrente con dos sesiones PostgreSQL.
 
 El alcance sigue siendo revisión y cambios estáticos en la rama de consolidación. No se ejecutaron PostgreSQL, Maven, TypeScript, Gradle ni GitHub Actions.
+## Contratos Web/Android y aislamiento de pruebas
+
+Se alineó Android con el contrato de ventas del backend para consultar créditos disponibles por cliente y sesión de caja, y aplicarlos total o parcialmente en una venta junto con otros medios de pago. La pantalla valida importe positivo, saldo disponible y precisión de dos decimales; la cantidad respeta hasta cuatro decimales.
+
+Se verificaron estáticamente las rutas Retrofit de OperationsApi y FinanceApi contra los controladores backend correspondientes: las 97 rutas móviles tienen correspondencia en backend, incluidas las rutas de créditos a favor añadidas. Los flujos de ARCA, Mercado Pago Point y pagos de órdenes permanecen en Web/Admin según la superficie actual del producto; no se inventaron endpoints móviles equivalentes.
+
+AuthServiceIntegrationTest usa DB_URL en CI o una base local separada dimension_tech_auth_test. Antes de ejecutar DROP SCHEMA dimension_tech CASCADE verifica tanto current_database como current_user; solo admite dimension_tech_test/dimension_test y dimension_tech_auth_test/dimension_tech_test_runner. La URL del esquema completo no se reutiliza para esta prueba destructiva.
