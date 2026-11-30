@@ -29,6 +29,22 @@ SELECT gen_random_uuid(),
           AND lower(d.estado) <> 'anulado'
    );
 
+DO $preflight$
+BEGIN
+    IF EXISTS (
+        SELECT orden_id
+          FROM dimension_tech.documentos_cuenta_corriente
+         WHERE tipo = 'deuda_cliente'
+           AND orden_id IS NOT NULL
+           AND lower(estado) <> 'anulado'
+         GROUP BY orden_id
+        HAVING count(*) > 1
+    ) THEN
+        RAISE EXCEPTION 'Hay órdenes con más de una deuda activa; reconciliar los documentos antes de aplicar 0070';
+    END IF;
+END;
+$preflight$;
+
 CREATE UNIQUE INDEX uq_documentos_cc_deuda_activa_por_orden
     ON dimension_tech.documentos_cuenta_corriente (orden_id)
     WHERE tipo = 'deuda_cliente'
