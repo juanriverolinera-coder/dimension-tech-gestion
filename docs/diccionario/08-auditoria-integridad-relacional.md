@@ -146,3 +146,31 @@ No se define la transición automática a `vencida`; la política de expiración
 ## Hallazgo H-11 — Estado inicial de las reservas
 
 La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 verifica explícitamente el rechazo de los tres estados iniciales no activos. La política de vencimiento y su transición automática siguen pendientes.
+
+## Continuidad verificada — 2026-11-30
+
+- `main` permanece en `dd555105c73275b7b278d821054e5e3813e29891`; no se modificó.
+- PR #2 está cerrada y fusionada en `research/integraciones-arca-mercadopago`. No se reabrió.
+- La rama `audit/integridad-relacional` continúa en PR #9, abierta/en borrador. Su HEAD histórico está 30 commits adelante y 734 detrás de `main`; no debe fusionarse directamente.
+- La secuencia de migraciones de PR #9 ya está representada en `main` con numeración consolidada: 0017–0019 de auditoría corresponden a 0020–0022 en `main`; la jerarquía 0020 corresponde a 0023; los checks financieros 0021 corresponden a 0045. Evitar duplicar esas migraciones.
+- PR #42, basada directamente en `main`, concentra la cobertura SQL que faltaba en la secuencia vigente: endurecimiento de `0013_inventory_reservation_lifecycle.sql` y nueva `0033_polymorphic_reference_integrity.sql`. No agrega migraciones.
+- La prueba de referencias tipadas comprueba las ocho FK de negocio de alertas/notificaciones, las tres FK de origen del outbox, los CHECK de cardinalidad, referencias válidas, rechazo de múltiples/sin referencias y rechazo de IDs inexistentes; los fixtures terminan en ROLLBACK y se verifica su ausencia posterior.
+- Se incorporó la ejecución de estas suites tanto en PostgreSQL CI como en Backend CI contra el esquema completo.
+
+### Evidencia de CI — estado pendiente
+
+- PR #9, run [46423619328](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423619328): dos intentos terminaron en `failure` antes de iniciar el runner; el job devolvió `steps: null` y `logs_url: null`. No se ejecutó PostgreSQL.
+- PR #42, runs [46423927525](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423927525) y [46423927547](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423927547): ambos workflows y sus reintentos terminaron antes de ejecutar steps; no se ejecutó SQL ni Maven.
+- Por tanto, la nueva cobertura está escrita y registrada, pero no está validada por CI todavía. No contabilizar estos fallos de inicialización como fallos funcionales ni como pruebas aprobadas.
+
+### Pendientes que siguen abiertos
+
+1. Ejecutar migraciones 0001–0045 desde PostgreSQL 16 vacío y todas las pruebas SQL en el HEAD consolidado.
+2. Validar en servicios las operaciones de reserva/consumo/liberación con bloqueo de existencia, atomicidad, concurrencia e idempotencia de replay que devuelva el resultado original.
+3. Implementar reconciliación periódica de existencias contra el ledger.
+4. Definir vencimiento/liberación automática de reservas y el tratamiento de `controla_stock=false` y de cualquier excepción de stock negativo.
+5. Definir unicidad temporal de cajas abiertas y puntos de venta/comprobantes fiscales por emisor/ambiente.
+6. Completar secuencias de documentos por sucursal/año y revisar relaciones polimórficas restantes.
+7. Mantener sin inferir las decisiones comerciales/contables enumeradas arriba: anticipos, saldos a favor, notas de crédito, devoluciones parciales, pagos mixtos, tarifas, redondeos y catálogo definitivo de medios de pago.
+
+No se fusionó ninguna PR, no se desplegó y no se alteró producción.

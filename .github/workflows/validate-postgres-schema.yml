@@ -147,3 +147,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
+
+      - name: Validate typed references for alerts, notifications and offline outbox
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0033_polymorphic_reference_integrity.sql
