@@ -517,6 +517,8 @@ public class AuthService {
         UUID employeeId = jdbc.queryForObject("""
                 SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
                 """, UUID.class, targetUserId);
+        jdbc.queryForObject("SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE",
+                UUID.class, employeeId);
         if (hasAdministratorRole(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Las cuentas de Administración no se transfieren como puestos operativos");
@@ -669,6 +671,8 @@ public class AuthService {
                 SELECT empleado_id FROM dimension_tech.usuarios
                  WHERE id = ? AND empleado_id IS NOT NULL
                 """, UUID.class, targetUserId);
+        jdbc.queryForObject("SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE",
+                UUID.class, employeeId);
         Integer activeEmployee = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.empleados
                  WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
