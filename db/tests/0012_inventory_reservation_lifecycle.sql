@@ -247,6 +247,23 @@ BEGIN
     RAISE EXCEPTION 'La tabla real aceptó una clave de reserva duplicada';
   END IF;
 
+  IF (
+    SELECT count(*)
+      FROM dimension_tech.inventario_reservas
+     WHERE idempotencia = 'ci-reserva-001'
+  ) <> 1
+     OR NOT EXISTS (
+       SELECT 1
+         FROM dimension_tech.inventario_reservas
+        WHERE id = v_reservation
+          AND producto_id = v_product
+          AND deposito_id = v_depot
+          AND cantidad = 3
+          AND estado = 'activa'
+     ) THEN
+    RAISE EXCEPTION 'El replay de reserva alteró o duplicó la reserva original';
+  END IF;
+
   -- El consumo de reparación no puede quedar huérfano de su reserva concreta.
   BEGIN
     INSERT INTO dimension_tech.inventario_movimientos (
@@ -323,6 +340,22 @@ BEGIN
 
   IF NOT v_duplicate_movement_rejected THEN
     RAISE EXCEPTION 'La tabla real aceptó un movimiento idempotente duplicado';
+  END IF;
+
+  IF (
+    SELECT count(*)
+      FROM dimension_tech.inventario_movimientos
+     WHERE idempotencia = 'ci-consumo-001'
+  ) <> 1
+     OR NOT EXISTS (
+       SELECT 1
+         FROM dimension_tech.inventario_movimientos
+        WHERE id = v_movement
+          AND reserva_id = v_reservation
+          AND cantidad = 1
+          AND referencia = 'Consumo parcial sintético CI'
+     ) THEN
+    RAISE EXCEPTION 'El replay de consumo alteró o duplicó el movimiento original';
   END IF;
 
   BEGIN
@@ -477,6 +510,20 @@ BEGIN
      WHERE id = v_full_reservation AND estado = 'consumida'
   ) THEN
     RAISE EXCEPTION 'No se pudo cerrar como consumida una reserva totalmente consumida';
+  END IF;
+
+  SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada, cantidad_disponible
+    INTO v_stock_row
+    FROM dimension_tech.inventario_existencias
+   WHERE id = v_stock;
+
+  IF v_stock_row.cantidad_fisica <> 3
+     OR v_stock_row.cantidad_reservada <> 0
+     OR v_stock_row.cantidad_bloqueada <> 0
+     OR v_stock_row.cantidad_disponible <> 3
+     OR v_stock_row.cantidad_disponible <>
+        v_stock_row.cantidad_fisica - v_stock_row.cantidad_reservada - v_stock_row.cantidad_bloqueada THEN
+    RAISE EXCEPTION 'Saldo o disponibilidad incorrectos después del consumo total';
   END IF;
 
   BEGIN
@@ -727,6 +774,65 @@ BEGIN
   IF NOT v_truncate_rejected THEN
     RAISE EXCEPTION 'Se permitió truncar el ledger de inventario';
   END IF;
-END $$;
+END $;
 
 ROLLBACK;
+
+-- Verifica que el ROLLBACK haya eliminado todos los fixtures del escenario.
+DO $
+BEGIN
+  IF EXISTS (SELECT 1 FROM dimension_tech.organizaciones
+              WHERE id = '20000000-0000-4000-8000-000000000001') THEN
+    RAISE EXCEPTION 'El fixture de organización sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.sucursales
+              WHERE id = '20000000-0000-4000-8000-000000000002') THEN
+    RAISE EXCEPTION 'El fixture de sucursal sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.usuarios
+              WHERE id = '20000000-0000-4000-8000-000000000004') THEN
+    RAISE EXCEPTION 'El fixture de usuario sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.clientes
+              WHERE id = '20000000-0000-4000-8000-000000000006') THEN
+    RAISE EXCEPTION 'El fixture de cliente sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.equipos
+              WHERE id = '20000000-0000-4000-8000-000000000010') THEN
+    RAISE EXCEPTION 'El fixture de equipo sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.ordenes
+              WHERE id = '20000000-0000-4000-8000-000000000012') THEN
+    RAISE EXCEPTION 'El fixture de orden sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.categorias_productos
+              WHERE id = '20000000-0000-4000-8000-000000000013') THEN
+    RAISE EXCEPTION 'El fixture de categoría sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.productos
+              WHERE id = '20000000-0000-4000-8000-000000000014') THEN
+    RAISE EXCEPTION 'El fixture de producto sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.depositos
+              WHERE id = '20000000-0000-4000-8000-000000000015') THEN
+    RAISE EXCEPTION 'El fixture de depósito sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.inventario_existencias
+              WHERE id = '20000000-0000-4000-8000-000000000016') THEN
+    RAISE EXCEPTION 'El fixture de existencia sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.inventario_reservas
+              WHERE id IN (
+                '20000000-0000-4000-8000-000000000017',
+                '20000000-0000-4000-8000-000000000020'
+              )) THEN
+    RAISE EXCEPTION 'Un fixture de reserva sobrevivió al ROLLBACK';
+  END IF;
+  IF EXISTS (SELECT 1 FROM dimension_tech.inventario_movimientos
+              WHERE id IN (
+                '20000000-0000-4000-8000-000000000018',
+                '20000000-0000-4000-8000-000000000021'
+              )) THEN
+    RAISE EXCEPTION 'Un fixture de movimiento sobrevivió al ROLLBACK';
+  END IF;
+END $;
