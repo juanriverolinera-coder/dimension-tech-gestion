@@ -523,22 +523,21 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal de destino no existe o no está habilitada");
         }
-        Integer activeEmployee = jdbc.queryForObject("""
-                SELECT count(*)
-                  FROM dimension_tech.usuarios u
-                  JOIN dimension_tech.empleados e ON e.id = u.empleado_id
-                 WHERE u.id = ? AND upper(u.estado) = 'ACTIVO'
-                   AND upper(e.estado_laboral) = 'ACTIVO' AND e.fecha_egreso IS NULL
-                """, Integer.class, targetUserId);
-        if (activeEmployee == null || activeEmployee == 0) {
+        UserRow target = loadUserForUpdate(targetUserId);
+        UUID employeeId = target.employeeId();
+        if (employeeId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La cuenta no está vinculada a un empleado");
+        }
+        List<UUID> activeEmployeeRows = jdbc.query("""
+                SELECT id FROM dimension_tech.empleados
+                 WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
+        if (activeEmployeeRows.isEmpty() || !"ACTIVO".equalsIgnoreCase(target.status())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La cuenta no está vinculada a un empleado activo");
         }
-        UUID employeeId = jdbc.queryForObject("""
-                SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE
-                """, UUID.class, targetUserId);
-        jdbc.queryForObject("SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE",
-                UUID.class, employeeId);
         if (hasAdministratorRole(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Las cuentas de Administración no se transfieren como puestos operativos");
@@ -696,19 +695,18 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El puesto no está activo o no tiene un perfil de permisos operativo");
         }
-        jdbc.queryForObject("SELECT id FROM dimension_tech.usuarios WHERE id = ? FOR UPDATE",
-                UUID.class, targetUserId);
-        UUID employeeId = jdbc.queryForObject("""
-                SELECT empleado_id FROM dimension_tech.usuarios
-                 WHERE id = ? AND empleado_id IS NOT NULL
-                """, UUID.class, targetUserId);
-        jdbc.queryForObject("SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE",
-                UUID.class, employeeId);
-        Integer activeEmployee = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.empleados
+        UserRow target = loadUserForUpdate(targetUserId);
+        UUID employeeId = target.employeeId();
+        if (employeeId == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cuenta no está vinculada a un empleado operativo");
+        }
+        List<UUID> activeEmployeeRows = jdbc.query("""
+                SELECT id FROM dimension_tech.empleados
                  WHERE id = ? AND upper(estado_laboral) = 'ACTIVO' AND fecha_egreso IS NULL
-                """, Integer.class, employeeId);
-        if (activeEmployee == null || activeEmployee == 0 || hasAdministratorRole(targetUserId)) {
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), employeeId);
+        if (activeEmployeeRows.isEmpty() || hasAdministratorRole(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El cambio de puesto solo se aplica a empleados operativos activos");
         }
