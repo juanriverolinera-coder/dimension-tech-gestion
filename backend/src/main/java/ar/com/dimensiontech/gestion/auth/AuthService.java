@@ -363,11 +363,12 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El empleado debe estar activo para asignarle sucursal y puesto");
         }
-        Integer activeBranch = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.sucursales
+        List<UUID> activeBranches = jdbc.query("""
+                SELECT id FROM dimension_tech.sucursales
                  WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
-                """, Integer.class, branchId);
-        if (activeBranch == null || activeBranch == 0) {
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), branchId);
+        if (activeBranches.size() != 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal no existe o no está habilitada");
         }
@@ -407,6 +408,18 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Persona, empleado, puesto laboral y sucursal son obligatorios");
         }
+        List<UUID> activeEmployees = jdbc.query("""
+                SELECT id
+                  FROM dimension_tech.empleados
+                 WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL
+                   AND upper(estado_laboral) = 'ACTIVO'
+                 FOR UPDATE
+                """, (rs, rowNum) -> rs.getObject("id", UUID.class),
+                command.employeeId(), command.personId());
+        if (activeEmployees.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El empleado debe existir, pertenecer a la persona indicada y estar vigente");
+        }
         List<UUID> activeBranches = jdbc.query("""
                 SELECT id
                   FROM dimension_tech.sucursales
@@ -421,18 +434,6 @@ public class AuthService {
         if (mapping == null || isAdministratorRole(mapping.roleId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
-        }
-        List<UUID> activeEmployees = jdbc.query("""
-                SELECT id
-                  FROM dimension_tech.empleados
-                 WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL
-                   AND upper(estado_laboral) = 'ACTIVO'
-                 FOR UPDATE
-                """, (rs, rowNum) -> rs.getObject("id", UUID.class),
-                command.employeeId(), command.personId());
-        if (activeEmployees.size() != 1) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "El empleado debe existir, pertenecer a la persona indicada y estar vigente");
         }
         List<EmploymentAssignment> existingAssignments = jdbc.query("""
                 SELECT al.id, al.sucursal_id, al.area_id, al.puesto_id,
