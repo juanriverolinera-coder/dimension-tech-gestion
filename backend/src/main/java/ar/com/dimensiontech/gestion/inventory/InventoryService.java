@@ -1243,6 +1243,15 @@ public class InventoryService {
     private void updateLocationBalance(UUID locationId, BigDecimal physicalDelta,
                                        BigDecimal reservedDelta, BigDecimal blockedDelta,
                                        BigDecimal availableDelta) {
+        List<UUID> activeLocations = jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_ubicaciones
+                 WHERE id = ? AND estado = 'ACTIVA'
+                 FOR UPDATE
+                """, (rs, row) -> rs.getObject(1, UUID.class), locationId);
+        if (activeLocations.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La ubicación está inactiva o fue modificada; no se puede actualizar su saldo");
+        }
         List<Stock> rows = jdbc.query("""
                 SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
                        cantidad_disponible, version
