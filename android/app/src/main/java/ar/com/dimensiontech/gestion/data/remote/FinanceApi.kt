@@ -94,15 +94,17 @@ data class CloseCashSessionDto(val countedCash: Double?, val differenceReason: S
 data class PurchaseLineInputDto(val productId: String, val quantity: Double, val unitCost: Double)
 data class CreatePurchaseRequestDto(
     val supplierId: String, val branchId: String, val currency: String, val shipping: Double,
-    val expectedDelivery: String?, val notes: String?, val lines: List<PurchaseLineInputDto>
+    val expectedDelivery: String?, val notes: String?, val lines: List<PurchaseLineInputDto>,
+    val purchaseRequestId: String? = null
 )
 data class PurchaseLineResultDto(
     val id: String, val productId: String, val description: String, val ordered: Double,
-    val received: Double, val accepted: Double, val rejected: Double, val unitCost: Double
+    val cancelled: Double, val unitCost: Double, val subtotal: Double
 )
 data class PurchaseResultDto(
     val id: String, val number: String, val supplierId: String, val branchId: String,
-    val state: String, val currency: String, val total: Double, val lines: List<PurchaseLineResultDto>
+    val state: String, val currency: String, val subtotal: Double, val taxes: Double,
+    val shipping: Double, val total: Double, val lines: List<PurchaseLineResultDto>
 )
 data class PurchaseReceiptLineDto(
     val purchaseLineId: String, val receivedQuantity: Double, val acceptedQuantity: Double,
@@ -198,7 +200,7 @@ data class ReconciliationDto(
     val currency: String, val openingBalance: Double, val closingBalance: Double,
     val bookBalance: Double, val difference: Double, val statementReference: String?,
     val state: String, val lines: List<ReconciliationLineDto>,
-    val matchedCount: Int, val unmatchedCount: Int
+    val matchedCount: Long, val unmatchedCount: Long
 )
 data class MatchMovementDto(val movementId: String)
 data class TreasuryMovementCandidateDto(val id: String, val reference: String?, val date: String, val amount: Double, val direction: String, val type: String)
