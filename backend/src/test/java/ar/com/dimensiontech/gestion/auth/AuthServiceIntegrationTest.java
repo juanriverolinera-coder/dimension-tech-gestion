@@ -23,6 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
 @TestPropertySource(properties = {
+        "spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/dimension_tech_auth_test}",
+        "spring.datasource.username=${DB_USER:${SCHEMA_TEST_DB_USER:dimension_tech_test_runner}}",
+        "spring.datasource.password=${DB_PASSWORD:${SCHEMA_TEST_DB_PASSWORD:}}",
         "integrations.mercado-pago.enabled=true",
         "integrations.mercado-pago.environment=sandbox",
         "integrations.mercado-pago.account-reference=sandbox-account",
@@ -66,6 +69,16 @@ class AuthServiceIntegrationTest {
 
     @BeforeEach
     void createMinimalAuthSchemaAndAdmin() {
+        String databaseName = jdbc.queryForObject("SELECT current_database()", String.class);
+        String databaseUser = jdbc.queryForObject("SELECT current_user", String.class);
+        boolean isolatedDatabase = "dimension_tech_test".equals(databaseName)
+                || "dimension_tech_auth_test".equals(databaseName);
+        boolean isolatedUser = "dimension_test".equals(databaseUser)
+                || "dimension_tech_test_runner".equals(databaseUser);
+        if (!isolatedDatabase || !isolatedUser) {
+            throw new IllegalStateException(
+                    "AuthServiceIntegrationTest solo puede ejecutarse con una base y usuario aislados de pruebas");
+        }
         jdbc.execute("DROP SCHEMA IF EXISTS dimension_tech CASCADE");
         jdbc.execute("CREATE SCHEMA dimension_tech");
         jdbc.execute("""
@@ -1299,6 +1312,56 @@ class AuthServiceIntegrationTest {
         Integer retainedUser = jdbc.queryForObject(
                 "SELECT count(*) FROM dimension_tech.usuarios WHERE id = ?", Integer.class, created.userId());
         assertEquals(1, retainedUser);
+    }
+
+    @Test
+    void employeeAccountUsesDateRangeForCurrentLaborAssignment() {
+        UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID role = UUID.randomUUID();
+        UUID branch = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                employee, person);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, nombre, activo) VALUES (?, 'TECNICO_FECHAS', 'Técnico fechas', true)",
+                role);
+        UUID position = createPositionForRole(role, "Técnico fechas");
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
+                VALUES (?, 'DATE-01', 'Sucursal fechas', 'America/Argentina/Buenos_Aires', 'ACTIVO')
+                """, branch);
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, sucursal_id, area_id, puesto_id, jornada, vigente_desde, vigente_hasta)
+                VALUES (?, ?, ?, (SELECT area_id FROM dimension_tech.puestos WHERE id = ?), ?,
+                        'COMPLETA', CURRENT_DATE - 10, CURRENT_DATE + 10)
+                """, UUID.randomUUID(), employee, branch, position, position);
+
+        AuthService.CreatedUser created = auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(person, employee, "vigencia-fechas@dimension.test", position, branch));
+        assertNotNull(created.temporaryCredential());
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde <= CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= CURRENT_DATE)
+                """, Integer.class, employee));
+
+        UUID futurePerson = UUID.randomUUID();
+        UUID futureEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", futurePerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                futureEmployee, futurePerson);
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, sucursal_id, area_id, puesto_id, jornada, vigente_desde)
+                VALUES (?, ?, ?, (SELECT area_id FROM dimension_tech.puestos WHERE id = ?), ?,
+                        'COMPLETA', CURRENT_DATE + 10)
+                """, UUID.randomUUID(), futureEmployee, branch, position, position);
+        ResponseStatusException futureDenied = assertThrows(ResponseStatusException.class,
+                () -> auth.createEmployeeUser(adminSession,
+                        new AuthService.CreateUserCommand(futurePerson, futureEmployee,
+                                "vigencia-futura@dimension.test", position, branch)));
+        assertEquals(409, futureDenied.getStatusCode().value());
     }
 
     @Test
