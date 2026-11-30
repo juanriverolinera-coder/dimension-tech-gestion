@@ -23,6 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
 @TestPropertySource(properties = {
+        "spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/dimension_tech_auth_test}",
+        "spring.datasource.username=${DB_USER:${SCHEMA_TEST_DB_USER:dimension_tech_test_runner}}",
+        "spring.datasource.password=${DB_PASSWORD:${SCHEMA_TEST_DB_PASSWORD:}}",
         "integrations.mercado-pago.enabled=true",
         "integrations.mercado-pago.environment=sandbox",
         "integrations.mercado-pago.account-reference=sandbox-account",
@@ -66,6 +69,12 @@ class AuthServiceIntegrationTest {
 
     @BeforeEach
     void createMinimalAuthSchemaAndAdmin() {
+        String databaseName = jdbc.queryForObject("SELECT current_database()", String.class);
+        if (!"dimension_tech_test".equals(databaseName)
+                && !"dimension_tech_auth_test".equals(databaseName)) {
+            throw new IllegalStateException(
+                    "AuthServiceIntegrationTest solo puede ejecutarse en una base aislada de pruebas");
+        }
         jdbc.execute("DROP SCHEMA IF EXISTS dimension_tech CASCADE");
         jdbc.execute("CREATE SCHEMA dimension_tech");
         jdbc.execute("""
@@ -1107,6 +1116,79 @@ class AuthServiceIntegrationTest {
                 VALUES (?, ?, ?, true, ?, now())
                 """, UUID.randomUUID(), positionId, roleId, adminUser);
         return positionId;
+    }
+
+    private void insertEmploymentAssignment(UUID employeeId, UUID branchId, UUID positionId,
+                                             java.time.LocalDate start, java.time.LocalDate end) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, sucursal_id, area_id, puesto_id, jornada,
+                     vigente_desde, vigente_hasta, motivo_cambio)
+                SELECT ?, ?, ?, p.area_id, ?, 'COMPLETA', ?, ?, 'PRUEBA DE INTEGRIDAD'
+                  FROM dimension_tech.puestos p
+                 WHERE p.id = ?
+                """, UUID.randomUUID(), employeeId, branchId, positionId,
+                java.sql.Date.valueOf(start), end == null ? null : java.sql.Date.valueOf(end), positionId);
+    }
+
+    @Test
+    void employeeAccountRequiresExactlyOneCurrentAssignmentInActiveBranch() {
+        UUID role = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, nombre, activo) VALUES (?, 'TECNICO', 'Técnico', true)", role);
+        UUID position = createPositionForRole(role, "Técnico");
+        UUID activeBranch = UUID.randomUUID();
+        UUID secondBranch = UUID.randomUUID();
+        UUID inactiveBranch = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
+                VALUES (?, 'AUTH-ACTIVE', 'Sucursal activa', 'America/Argentina/Buenos_Aires', 'ACTIVO'),
+                       (?, 'AUTH-SECOND', 'Sucursal secundaria', 'America/Argentina/Buenos_Aires', 'ACTIVA'),
+                       (?, 'AUTH-INACTIVE', 'Sucursal inactiva', 'America/Argentina/Buenos_Aires', 'INACTIVA')
+                """, activeBranch, secondBranch, inactiveBranch);
+
+        UUID missingPerson = UUID.randomUUID();
+        UUID missingEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", missingPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                missingEmployee, missingPerson);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(missingPerson, missingEmployee,
+                        "auth-missing-assignment@dimension.test", position, activeBranch))).getStatusCode().value());
+
+        UUID expiredPerson = UUID.randomUUID();
+        UUID expiredEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", expiredPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                expiredEmployee, expiredPerson);
+        insertEmploymentAssignment(expiredEmployee, activeBranch, position,
+                java.time.LocalDate.now().minusDays(10), java.time.LocalDate.now().minusDays(1));
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(expiredPerson, expiredEmployee,
+                        "auth-expired-assignment@dimension.test", position, activeBranch))).getStatusCode().value());
+
+        UUID inactivePerson = UUID.randomUUID();
+        UUID inactiveEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", inactivePerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                inactiveEmployee, inactivePerson);
+        insertEmploymentAssignment(inactiveEmployee, inactiveBranch, position,
+                java.time.LocalDate.now(), null);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(inactivePerson, inactiveEmployee,
+                        "auth-inactive-branch@dimension.test", position, inactiveBranch))).getStatusCode().value());
+
+        UUID duplicatePerson = UUID.randomUUID();
+        UUID duplicateEmployee = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", duplicatePerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                duplicateEmployee, duplicatePerson);
+        insertEmploymentAssignment(duplicateEmployee, activeBranch, position,
+                java.time.LocalDate.now(), null);
+        insertEmploymentAssignment(duplicateEmployee, secondBranch, position,
+                java.time.LocalDate.now(), null);
+        assertEquals(400, assertThrows(ResponseStatusException.class, () -> auth.createEmployeeUser(adminSession,
+                new AuthService.CreateUserCommand(duplicatePerson, duplicateEmployee,
+                        "auth-duplicate-assignment@dimension.test", position, activeBranch))).getStatusCode().value());
     }
 
     @Test
