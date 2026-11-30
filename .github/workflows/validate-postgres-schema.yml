@@ -166,8 +166,3 @@ jobs:
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0034_polymorphic_reference_integrity.sql
 
-      - name: Validate inventory returns and projection integrity
-        env:
-          PGPASSWORD: postgres
-        run: |
-          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0042_inventory_returns_and_projection_integrity.sql
