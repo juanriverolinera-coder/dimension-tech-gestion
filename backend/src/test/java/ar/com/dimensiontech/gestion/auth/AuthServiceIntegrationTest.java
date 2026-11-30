@@ -1349,6 +1349,12 @@ class AuthServiceIntegrationTest {
         assertEquals(409, denied.getStatusCode().value());
         assertEquals("ACTIVO", jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.sucursales WHERE id = ?", String.class, branch));
+
+        ResponseStatusException positionDenied = assertThrows(ResponseStatusException.class,
+                () -> administrationController.deactivatePosition("Bearer " + adminAccessToken, position));
+        assertEquals(409, positionDenied.getStatusCode().value());
+        assertTrue(jdbc.queryForObject(
+                "SELECT activo FROM dimension_tech.puestos WHERE id = ?", Boolean.class, position));
     }
 
     @Test
