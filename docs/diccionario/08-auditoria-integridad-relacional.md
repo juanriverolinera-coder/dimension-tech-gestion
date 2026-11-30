@@ -190,3 +190,4 @@ AuthServiceIntegrationTest usa DB_URL en CI o una base local separada dimension_
 ## Protección de sucursales activas y asignaciones de empleados
 
 Las altas, asignaciones laborales y transferencias ahora bloquean el legajo y luego la sucursal de destino antes de confirmar que siga activa. La suspensión administrativa bloquea primero la sucursal y rechaza la operación si conserva empleados activos con asignación laboral vigente. Se evita así que una suspensión concurrente deje empleados sin una sucursal operativa o que un alta se confirme contra una sucursal recién suspendida.
+Las asignaciones también bloquean la fila del puesto al validar el perfil activo. Esto se coordina con la baja administrativa del puesto: si la asignación gana el bloqueo, la baja ve al empleado y se rechaza; si la baja gana, la asignación ve el puesto inactivo y se rechaza. Se agregaron pruebas de integración para suspensión de sucursal y desactivación de puesto con empleados vigentes.
