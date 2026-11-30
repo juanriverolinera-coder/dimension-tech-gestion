@@ -166,7 +166,7 @@ data class SupplierCreditNoteDto(
     val id: String, val supplierId: String, val supplierReturnId: String, val invoiceId: String,
     val type: String, val pointOfSale: Int?, val number: String, val issueDate: String,
     val currency: String, val amount: Double, val state: String, val accountDocumentId: String?,
-    val reversalDocumentId: String?
+    val reversalDocumentId: String?, val payloadHash: String
 )
 data class SupplierReturnDispatchDto(val dispatchNote: String)
 data class SupplierReturnConfirmDto(val supplierReference: String)
