@@ -422,11 +422,6 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Persona, empleado, puesto laboral y sucursal son obligatorios");
         }
-        PositionMapping mapping = findActivePositionMapping(command.positionId());
-        if (mapping == null || isAdministratorRole(mapping.roleId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
-        }
         List<UUID> employeeRows = jdbc.query("""
                 SELECT id FROM dimension_tech.empleados
                  WHERE id = ? AND persona_id = ? AND fecha_egreso IS NULL
@@ -446,6 +441,11 @@ public class AuthService {
         if (activeBranches.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal no existe o no está habilitada");
+        }
+        PositionMapping mapping = findActivePositionMapping(command.positionId());
+        if (mapping == null || isAdministratorRole(mapping.roleId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
         }
         List<EmploymentAssignment> existingAssignments = jdbc.query("""
                 SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id
@@ -666,6 +666,7 @@ public class AuthService {
                   JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
                   JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo = true
                  WHERE p.id = ? AND p.activo = true
+                 FOR UPDATE OF p
                 """, (rs, row) -> new PositionMapping(
                     rs.getObject("puesto_id", UUID.class), rs.getObject("area_id", UUID.class),
                     rs.getObject("rol_id", UUID.class), rs.getString("puesto_nombre"),
@@ -700,11 +701,6 @@ public class AuthService {
         if (newPositionId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nuevo puesto laboral es obligatorio");
         }
-        PositionMapping mapping = findActivePositionMapping(newPositionId);
-        if (mapping == null || isAdministratorRole(mapping.roleId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "El puesto no está activo o no tiene un perfil de permisos operativo");
-        }
         List<UUID> targetEmployeeIds = jdbc.query("""
                 SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ?
                 """, (rs, row) -> rs.getObject(1, UUID.class), targetUserId);
@@ -726,6 +722,11 @@ public class AuthService {
                 || !"ACTIVO".equalsIgnoreCase(target.status()) || hasAdministratorRole(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El cambio de puesto solo se aplica a empleados operativos activos");
+        }
+        PositionMapping mapping = findActivePositionMapping(newPositionId);
+        if (mapping == null || isAdministratorRole(mapping.roleId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El puesto no está activo o no tiene un perfil de permisos operativo");
         }
         List<UUID> branches = jdbc.query("""
                 SELECT sucursal_id FROM dimension_tech.usuario_sucursal_asignaciones
