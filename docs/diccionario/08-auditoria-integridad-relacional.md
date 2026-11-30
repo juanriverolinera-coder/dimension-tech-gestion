@@ -192,7 +192,7 @@ La comparación estática de rutas Backend con `FinanceApi.kt` y `OrderPaymentPa
 - Anulación de una venta: `POST /api/v1/sales/{saleId}/cancel`.
 - Transferencia de efectivo de caja a banco y reversión de transferencia bancaria: `POST /api/v1/treasury/cash-to-bank` y `POST /api/v1/treasury/bank-transfers/{transferId}/reverse`.
 
-Android ya tiene ventas, devoluciones/cambios, caja, compras, proveedores, pagos a proveedores, transferencias bancarias y conciliación; los cuatro grupos anteriores no aparecen en su interfaz Retrofit actual. Se clasifican como brechas de paridad móvil, no como incompatibilidades de serialización, y no se agregan pantallas parciales sin un flujo operativo definido.
+Se alineó `FinanceApi.kt` con esos contratos: la solicitud de venta ahora incluye `creditDocumentId`/`creditAmount`; se agregaron DTO y métodos Retrofit para créditos disponibles, cancelación de venta, cobro/consulta de cuenta de orden, transferencia caja-banco y reversión bancaria. Los paths, query parameters, body fields y header de idempotencia se contrastaron con los controladores Backend. No se agregaron pantallas incompletas: los flujos visuales Android de cobro de orden, aplicación de crédito, cancelación y transferencias especiales siguen pendientes de integración en sus pantallas.
 
 Además, el contrato de estado de cuenta integral del cliente permanece documentado pero no implementado: no hay endpoint unificado para deudas, cobros, créditos, compensaciones y reversiones. No se debe confundir con la consulta limitada de créditos disponibles.
 
