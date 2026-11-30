@@ -348,3 +348,20 @@ La migración `0009_reception_catalog_views.sql` incorpora las vistas `vw_recepc
 - La autorización administrativa de ajustes/aperturas/bajas se valida por permisos y se registra en auditoría; la base conserva motivo y actor.
 - La cuarentena y la aprobación de devoluciones deben controlar el depósito y el momento en que la unidad vuelve a estar disponible.
 - Los ciclos de `categorias_productos` requieren validación transaccional; no se resuelven con un CHECK de fila.
+
+ 
+## 21. Requerimientos de repuestos, custodia y ubicaciones internas (migraciones 0063–0068)
+
+La migración `0068_spare_part_relational_integrity.sql` materializa relaciones que ya utiliza el servicio de repuestos y el servicio de inventario:
+
+- Un requerimiento de repuesto debe pertenecer a la misma sucursal de su orden y de su depósito operativo; las FK compuestas impiden cruzar sucursales.
+- Cada asociación `orden_repuestos_reservas` conserva el alcance de orden, producto y depósito y debe apuntar a una reserva de ese mismo alcance y de la misma intervención. La cantidad asociada no puede superar la cantidad original reservada.
+- La solicitud de compra vinculada a una necesidad debe conservar la misma sucursal y el mismo requerimiento en ambos sentidos.
+- La custodia conserva inmutables reserva, orden, intervención, producto, depósito, ubicación de origen, cantidad retirada, clave idempotente y datos de retiro.
+- Los movimientos asociados a una custodia deben conservar exactamente su orden, intervención, SKU y depósito. Retiro, consumo y devolución de taller usan la ubicación original de almacenamiento; la cuarentena usa una ubicación activa de cuarentena y una devolución de tipo taller del mismo producto, depósito y ubicación.
+- La identidad QR (producto, depósito y token) no se reasigna. Para otro SKU o depósito se crea una ubicación nueva.
+- La suma de saldos por ubicación no puede superar el saldo global en físico, reservado, bloqueado o disponible. La comprobación diferida se ejecuta tanto al modificar saldos globales como saldos por ubicación y al cambiar zona/estado de una ubicación.
+- Una ubicación de cuarentena mantiene todo su físico bloqueado y disponibilidad cero. Una ubicación inactiva no puede conservar saldo.
+- `orden_repuestos_historial`, `inventario_ubicaciones_historial` y `orden_repuestos_reservas` son append-only. Las correcciones se registran como nuevos eventos o movimientos, no editando asociaciones ya confirmadas.
+
+La prueba `0041_spare_part_custody_relational_integrity.sql` usa fixtures sintéticos, casos de rechazo y `ROLLBACK`. La prueba valida las FK compuestas, el vínculo entre custodia y movimiento, la conciliación global/ubicaciones, las reglas de cuarentena y la inmutabilidad de historiales. No sustituye las pruebas de concurrencia del servicio.
