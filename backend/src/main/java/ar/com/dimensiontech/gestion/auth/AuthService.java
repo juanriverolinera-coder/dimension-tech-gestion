@@ -232,6 +232,11 @@ public class AuthService {
     @Transactional(readOnly = true)
     public List<String> effectivePermissions(SessionUser actor, UUID branchId) {
         ensureCredentialChanged(actor);
+        if (hasAdministratorRole(actor.userId())) {
+            return jdbc.query("""
+                    SELECT codigo FROM dimension_tech.permisos ORDER BY codigo
+                    """, (rs, row) -> rs.getString(1));
+        }
         if (!hasAdministratorRole(actor.userId())) {
             UUID assignedBranch = findActiveEmployeeBranch(actor.userId());
             if (assignedBranch == null) {
