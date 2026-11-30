@@ -22,9 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
 @TestPropertySource(properties = {
-        "spring.datasource.url=${DB_URL}",
-        "spring.datasource.username=${DB_USER}",
-        "spring.datasource.password=${DB_PASSWORD}",
+        "spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/dimension_tech_auth_test}",
+        "spring.datasource.username=${DB_USER:${SCHEMA_TEST_DB_USER:dimension_tech_test_runner}}",
+        "spring.datasource.password=${DB_PASSWORD:${SCHEMA_TEST_DB_PASSWORD:}}",
         "integrations.mercado-pago.enabled=true",
         "integrations.mercado-pago.environment=sandbox",
         "integrations.mercado-pago.account-reference=sandbox-account",
@@ -67,6 +67,12 @@ class AuthServiceIntegrationTest {
 
     @BeforeEach
     void createMinimalAuthSchemaAndAdmin() {
+        String databaseName = jdbc.queryForObject("SELECT current_database()", String.class);
+        if (!"dimension_tech_test".equals(databaseName)
+                && !"dimension_tech_auth_test".equals(databaseName)) {
+            throw new IllegalStateException(
+                    "AuthServiceIntegrationTest solo puede ejecutarse en una base aislada de pruebas");
+        }
         jdbc.execute("DROP SCHEMA IF EXISTS dimension_tech CASCADE");
         jdbc.execute("CREATE SCHEMA dimension_tech");
         jdbc.execute("""
