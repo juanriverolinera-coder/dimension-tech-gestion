@@ -169,7 +169,8 @@ public class AuthService {
                            ON ur.usuario_id = u.id AND ur.es_puesto = true AND ur.revocado_en IS NULL
                          JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
                          JOIN dimension_tech.asignaciones_laborales la
-                           ON la.empleado_id = u.empleado_id AND la.vigente_hasta IS NULL
+                           ON la.empleado_id = u.empleado_id AND la.vigente_desde <= CURRENT_DATE
+                           AND (la.vigente_hasta IS NULL OR la.vigente_hasta >= CURRENT_DATE)
                           AND la.sucursal_id = a.sucursal_id AND la.puesto_id = ur.puesto_id
                          JOIN dimension_tech.puesto_roles pr
                            ON pr.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id AND pr.activo = true
@@ -273,7 +274,9 @@ public class AuthService {
                         JOIN dimension_tech.roles r ON r.id = ur.rol_id
                         LEFT JOIN dimension_tech.asignaciones_laborales la
                           ON la.empleado_id = (SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ur.usuario_id)
-                         AND la.vigente_hasta IS NULL AND la.sucursal_id = ur.sucursal_id
+                         AND la.vigente_desde <= CURRENT_DATE
+                          AND (la.vigente_hasta IS NULL OR la.vigente_hasta >= CURRENT_DATE)
+                          AND la.sucursal_id = ur.sucursal_id
                        LEFT JOIN dimension_tech.puesto_roles pr
                           ON pr.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id AND pr.activo = true
                        JOIN dimension_tech.rol_permisos rp ON rp.rol_id = r.id
@@ -376,17 +379,19 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
         }
-        Integer existing = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.asignaciones_laborales
-                 WHERE empleado_id = ? AND vigente_hasta IS NULL
-                """, Integer.class, employeeId);
-        if (existing != null && existing > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El empleado ya tiene un puesto laboral vigente; no se puede duplicar la asignación");
-        }
         java.time.LocalDate effectiveDate = hireDate == null
                 ? java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires"))
                 : hireDate;
+        Integer existing = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde <= ?
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= ?)
+                """, Integer.class, employeeId, java.sql.Date.valueOf(effectiveDate),
+                java.sql.Date.valueOf(effectiveDate));
+        if (existing != null && existing > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El empleado ya tiene una asignación laboral vigente en la fecha indicada");
+        }
         jdbc.update("""
                 INSERT INTO dimension_tech.asignaciones_laborales
                     (id, empleado_id, sucursal_id, area_id, puesto_id, jornada, vigente_desde, motivo_cambio)
@@ -430,18 +435,25 @@ public class AuthService {
         List<EmploymentAssignment> existingAssignments = jdbc.query("""
                 SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id
                   FROM dimension_tech.asignaciones_laborales
-                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                 WHERE empleado_id = ? AND vigente_desde <= CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= CURRENT_DATE)
                  FOR UPDATE
                 """, (rs, row) -> new EmploymentAssignment(
                     rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
                     rs.getObject("area_id", UUID.class), rs.getObject("puesto_id", UUID.class),
                     rs.getString("jornada"), rs.getObject("supervisor_empleado_id", UUID.class)),
                 command.employeeId());
-        if (existingAssignments.size() > 1 || (!existingAssignments.isEmpty()
-                && (!existingAssignments.get(0).branchId().equals(command.branchId())
-                    || !existingAssignments.get(0).positionId().equals(command.positionId())))) {
+        Integer futureAssignments = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde > CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= vigente_desde)
+                """, Integer.class, command.employeeId());
+        if (existingAssignments.size() > 1 || (futureAssignments != null && futureAssignments > 0)
+                || (!existingAssignments.isEmpty()
+                    && (!existingAssignments.get(0).branchId().equals(command.branchId())
+                        || !existingAssignments.get(0).positionId().equals(command.positionId())))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El empleado ya tiene una asignación laboral vigente diferente. Corregila desde Administración antes de crear el acceso.");
+                    "El empleado tiene una asignación laboral vigente, duplicada o futura incompatible. Corregila desde Administración antes de crear el acceso.");
         }
         String temporary = generateTemporaryCredential();
         UUID userId = UUID.randomUUID();
@@ -531,7 +543,8 @@ public class AuthService {
         List<EmploymentAssignment> employment = jdbc.query("""
                 SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id
                   FROM dimension_tech.asignaciones_laborales
-                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                 WHERE empleado_id = ? AND vigente_desde <= CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= CURRENT_DATE)
                  FOR UPDATE
                 """, (rs, row) -> new EmploymentAssignment(
                     rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
@@ -576,7 +589,8 @@ public class AuthService {
         jdbc.update("""
                 UPDATE dimension_tech.asignaciones_laborales
                    SET vigente_hasta = ?, motivo_cambio = ?
-                 WHERE id = ? AND vigente_hasta IS NULL
+                 WHERE id = ? AND vigente_desde <= CURRENT_DATE
+                    AND (vigente_hasta IS NULL OR vigente_hasta >= CURRENT_DATE)
                 """, today, reason == null ? "TRANSFERENCIA DE SUCURSAL" : reason, currentEmployment.id());
         jdbc.update("""
                 INSERT INTO dimension_tech.asignaciones_laborales
@@ -684,7 +698,8 @@ public class AuthService {
         List<EmploymentAssignment> currentAssignments = jdbc.query("""
                 SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id
                   FROM dimension_tech.asignaciones_laborales
-                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                 WHERE empleado_id = ? AND vigente_desde <= CURRENT_DATE
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= CURRENT_DATE)
                  FOR UPDATE
                 """, (rs, row) -> new EmploymentAssignment(
                     rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
@@ -727,7 +742,8 @@ public class AuthService {
             jdbc.update("""
                     UPDATE dimension_tech.asignaciones_laborales
                        SET vigente_hasta = ?, motivo_cambio = ?
-                     WHERE id = ? AND vigente_hasta IS NULL
+                     WHERE id = ? AND vigente_desde <= CURRENT_DATE
+                    AND (vigente_hasta IS NULL OR vigente_hasta >= CURRENT_DATE)
                     """, today, reason == null ? "CAMBIO DE PUESTO" : reason, current.id());
         }
         jdbc.update("""
@@ -768,7 +784,8 @@ public class AuthService {
                   FROM dimension_tech.usuario_sucursal_asignaciones a
                   JOIN dimension_tech.usuarios u ON u.id = a.usuario_id
                   JOIN dimension_tech.asignaciones_laborales la
-                    ON la.empleado_id = u.empleado_id AND la.vigente_hasta IS NULL
+                    ON la.empleado_id = u.empleado_id AND la.vigente_desde <= CURRENT_DATE
+                           AND (la.vigente_hasta IS NULL OR la.vigente_hasta >= CURRENT_DATE)
                    AND la.sucursal_id = a.sucursal_id
                   JOIN dimension_tech.sucursales b ON b.id = a.sucursal_id
                  WHERE a.usuario_id = ? AND a.revocado_en IS NULL
@@ -793,7 +810,8 @@ public class AuthService {
                   FROM dimension_tech.usuario_roles ur
                   JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo = true
                   JOIN dimension_tech.asignaciones_laborales la
-                    ON la.empleado_id = ? AND la.vigente_hasta IS NULL
+                    ON la.empleado_id = ? AND la.vigente_desde <= CURRENT_DATE
+                    AND (la.vigente_hasta IS NULL OR la.vigente_hasta >= CURRENT_DATE)
                    AND la.puesto_id = ur.puesto_id AND la.sucursal_id = ur.sucursal_id
                   JOIN dimension_tech.puesto_roles pr
                     ON pr.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id AND pr.activo = true
@@ -935,7 +953,8 @@ public class AuthService {
                        r.codigo AS rol_codigo, r.nombre AS rol_nombre
                   FROM dimension_tech.usuarios u
                   JOIN dimension_tech.asignaciones_laborales al
-                    ON al.empleado_id = u.empleado_id AND al.vigente_hasta IS NULL
+                    ON al.empleado_id = u.empleado_id AND al.vigente_desde <= CURRENT_DATE
+                    AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
                   JOIN dimension_tech.puestos p ON p.id = al.puesto_id AND p.activo = true
                   JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa = true
                   JOIN dimension_tech.puesto_roles pr
