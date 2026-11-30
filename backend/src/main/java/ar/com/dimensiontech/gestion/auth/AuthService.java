@@ -441,7 +441,7 @@ public class AuthService {
                   JOIN dimension_tech.sucursales s ON s.id = al.sucursal_id
                  WHERE al.empleado_id = ?
                    AND al.vigente_desde <= CURRENT_DATE
-                   AND (al.vigente_desde <= CURRENT_DATE AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE) OR al.vigente_hasta >= CURRENT_DATE)
+                   AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= CURRENT_DATE)
                    AND upper(s.estado) IN ('ACTIVO', 'ACTIVA')
                  ORDER BY al.vigente_desde, al.id
                  FOR UPDATE OF al
