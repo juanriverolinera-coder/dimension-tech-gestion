@@ -5,7 +5,7 @@
 
 BEGIN;
 
-DO $$
+DO $inventory_lifecycle$
 DECLARE
   v_org UUID := '20000000-0000-4000-8000-000000000001';
   v_branch UUID := '20000000-0000-4000-8000-000000000002';
@@ -774,12 +774,12 @@ BEGIN
   IF NOT v_truncate_rejected THEN
     RAISE EXCEPTION 'Se permitió truncar el ledger de inventario';
   END IF;
-END $;
+END $inventory_lifecycle$;
 
 ROLLBACK;
 
 -- Verifica que el ROLLBACK haya eliminado todos los fixtures del escenario.
-DO $
+DO $rollback_check$
 BEGIN
   IF EXISTS (SELECT 1 FROM dimension_tech.organizaciones
               WHERE id = '20000000-0000-4000-8000-000000000001') THEN
@@ -835,4 +835,4 @@ BEGIN
               )) THEN
     RAISE EXCEPTION 'Un fixture de movimiento sobrevivió al ROLLBACK';
   END IF;
-END $;
+END $rollback_check$;
