@@ -232,6 +232,10 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         customerCredits = api.availableCustomerCredits(customerId, sessionId)
                         creditDocumentId = customerCredits.firstOrNull()?.id.orEmpty()
                         creditAmount = ""
+                        saleAmount = ""
+                        additionalPayments = emptyList()
+                        additionalPaymentAmount = ""
+                        additionalPaymentMethodId = ""
                         message = "Venta ${sale.number} · total ${sale.total} ${sale.currency}"
                     }
                 }
