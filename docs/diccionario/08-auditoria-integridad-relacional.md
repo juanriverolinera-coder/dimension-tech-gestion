@@ -146,3 +146,24 @@ No se define la transición automática a `vencida`; la política de expiración
 ## Hallazgo H-11 — Estado inicial de las reservas
 
 La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 verifica explícitamente el rechazo de los tres estados iniciales no activos. La política de vencimiento y su transición automática siguen pendientes.
+
+## Consolidación transversal de migraciones y suites SQL — 2026-11-30
+
+La rama de auditoría consolidada parte del cierre técnico Web/Android y mantiene main sin modificaciones. Se normalizaron las secuencias que estaban en ramas paralelas:
+
+- 0063_order_spare_parts_lifecycle.sql: conserva la definición de PR #40, reutilizando la clave compuesta creada por 0048 en lugar de crear un índice duplicado sobre orden_intervenciones(id, orden_id).
+- 0068_inventory_custody_movement_direction.sql, 0069_inventory_workshop_quarantine_origin.sql y 0070_order_budget_receivables.sql: se conservan en ese orden desde el cierre técnico.
+- 0071_spare_part_relational_integrity.sql: incorpora el cierre relacional de PR #40 después del ciclo de custodia.
+- 0072_budget_authorization_immutability.sql: incorpora la inmutabilidad de versiones y renglones de presupuesto después de la secuencia de repuestos.
+
+Las suites SQL quedaron con identificadores únicos:
+- 0033_reception_attachment_integrity.sql y 0034_reception_idempotency.sql permanecen en la secuencia de recepción.
+- 0041_spare_part_custody_relational_integrity.sql.
+- 0042_polymorphic_reference_integrity.sql.
+- 0043_budget_authorization_immutability.sql.
+
+La prueba 0013_inventory_reservation_lifecycle.sql combina la cobertura de ambas ramas de auditoría: replay idempotente de reserva y consumo, consumo terminal, saldos y proyección, restricciones de cantidades, FK tipadas de devoluciones, append-only del ledger, TRUNCATE CASCADE y verificación posterior del rollback.
+
+Los workflows Backend y PostgreSQL se actualizaron para incluir las suites 0033, 0034 y 0037–0043. Las pruebas especiales 0035/0036 siguen ligadas al escenario de migración histórica, no al lote genérico.
+
+**Alcance de esta actualización:** consolidación estática de archivos, numeración, referencias y pasos de validación. No se ejecutaron migraciones, PostgreSQL, Maven, Web ni Android; tampoco se ejecutaron GitHub Actions. La rama no se fusionó ni desplegó.
