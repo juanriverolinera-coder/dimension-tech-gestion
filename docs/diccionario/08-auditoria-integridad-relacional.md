@@ -197,3 +197,15 @@ Se alineó `FinanceApi.kt` con esos contratos: la solicitud de venta ahora inclu
 Además, el contrato de estado de cuenta integral del cliente permanece documentado pero no implementado: no hay endpoint unificado para deudas, cobros, créditos, compensaciones y reversiones. No se debe confundir con la consulta limitada de créditos disponibles.
 
 Estas brechas no bloquean la compilación de la rama candidata, pero sí impiden declarar paridad funcional completa entre Web y Android.
+
+
+### Correcciones adicionales de DTO financiero
+
+La comparación de records Backend con DTO Retrofit detectó desajustes que no eran errores de ruta:
+
+- Compras: Android esperaba `received/accepted/rejected` en el detalle de la orden, mientras Backend devuelve `ordered/cancelled/unitCost/subtotal`. También faltaban `subtotal/taxes/shipping` en la cabecera y `purchaseRequestId` en la solicitud. Se alinearon los DTO.
+- Conciliación: los contadores Backend son `long`; Android ahora usa `Long` y no `Int`.
+- Candidatos de conciliación: se retiró `description` del DTO Android porque el record Backend no lo devuelve.
+- Nota de crédito de proveedor: se incorporó `payloadHash` que forma parte del record Backend.
+
+La revisión de los campos principales de caja, ventas, compras, proveedores, tesorería, conciliación, Point y cobros de orden se hizo contra los records del Backend. La compilación Kotlin/serialización real sigue pendiente de ejecutar localmente.
