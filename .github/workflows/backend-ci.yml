@@ -83,7 +83,7 @@ jobs:
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0013_inventory_reservation_lifecycle.sql
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0014_product_category_hierarchy_integrity.sql
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0033_polymorphic_reference_integrity.sql
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0034_polymorphic_reference_integrity.sql
       - name: Validate versioned tariff integrity and temporal rules
         env:
           PGPASSWORD: dimension_test_password
