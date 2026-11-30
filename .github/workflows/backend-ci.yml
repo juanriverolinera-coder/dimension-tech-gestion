@@ -239,6 +239,10 @@ jobs:
         env:
           PGPASSWORD: dimension_test_password
         run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0043_budget_authorization_immutability.sql
+      - name: Validate inventory location reference locking
+        env:
+          PGPASSWORD: dimension_test_password
+        run: psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0044_inventory_location_reference_locking.sql
       - name: Run backend unit and PostgreSQL integration tests
         run: mvn -B -f backend/pom.xml test
 
