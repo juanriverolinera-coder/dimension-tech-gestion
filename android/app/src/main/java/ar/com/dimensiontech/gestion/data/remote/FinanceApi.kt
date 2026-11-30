@@ -15,10 +15,16 @@ data class CashCatalogDto(val branchId: String, val boxes: List<CashBoxOptionDto
 
 data class SaleLineInputDto(val productId: String, val quantity: Double)
 data class PaymentAllocationInputDto(val paymentMethodId: String, val amount: Double)
+data class CustomerCreditDto(
+    val id: String, val documentNumber: String, val issueDate: String,
+    val originalAmount: Double, val netApplied: Double, val availableAmount: Double,
+    val currency: String
+)
 data class CreateSaleRequestDto(
     val cashSessionId: String, val warehouseId: String, val customerId: String,
     val paymentMethodId: String?, val idempotencyKey: String,
-    val lines: List<SaleLineInputDto>, val payments: List<PaymentAllocationInputDto>
+    val lines: List<SaleLineInputDto>, val payments: List<PaymentAllocationInputDto>,
+    val creditDocumentId: String? = null, val creditAmount: Double? = null
 )
 data class SaleLineResultDto(
     val id: String, val productId: String, val description: String, val sku: String,
@@ -159,6 +165,11 @@ interface FinanceApi {
     @GET("api/v1/cash/catalog")
     suspend fun cashCatalog(@Query("branchId") branchId: String): CashCatalogDto
 
+    @GET("api/v1/sales/customers/{customerId}/credits")
+    suspend fun availableCustomerCredits(
+        @Path("customerId") customerId: String,
+        @Query("cashSessionId") cashSessionId: String
+    ): List<CustomerCreditDto>
     @POST("api/v1/sales")
     suspend fun createSale(@Body request: CreateSaleRequestDto): SaleResultDto
     @GET("api/v1/sales/{saleId}")
