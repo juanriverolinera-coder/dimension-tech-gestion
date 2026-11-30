@@ -160,6 +160,10 @@ La migración 0022 exige que una reserva nueva se inserte únicamente como `acti
 
 ### Evidencia de CI — estado pendiente
 
+- La secuencia SQL vigente de `main` (migraciones 0001–0045 y suites SQL entonces configuradas) pasó PostgreSQL CI en [run 44504892153](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44504892153), commit `314a29f0d0a09bdfd81aefd29765614994731009`; se aplicó desde base vacía y todos los pasos, incluidas las pruebas 0013, 0014 y 0032, terminaron SUCCESS.
+- Backend CI también terminó SUCCESS en [run 44504892071](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/44504892071) sobre el mismo commit; ejecutó las validaciones de esquema, Maven y pruebas de integración PostgreSQL.
+- `main` actual `dd555105c73275b7b278d821054e5e3813e29891) solo añade una línea a `.github/workflows/backend-ci.yml` respecto de ese commit; no modifica migraciones ni pruebas SQL. Los runs posteriores sobre `dd555` fallaron antes de iniciar runner, por lo que el éxito anterior es evidencia del mismo contenido SQL, no una aprobación del HEAD exacto.
+
 - PR #9, run [46423619328](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423619328): dos intentos terminaron en `failure` antes de iniciar el runner; el job devolvió `steps: null` y `logs_url: null`. No se ejecutó PostgreSQL.
 - PR #42, runs iniciales [46423927525](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423927525) y [46423927547](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46423927547), y runs del HEAD actual [46424532107](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46424532107) y [46424532139](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/46424532139): terminaron antes de ejecutar steps; no se ejecutó SQL ni Maven.
 - Por tanto, la nueva cobertura está escrita y registrada, pero no está validada por CI todavía. No contabilizar estos fallos de inicialización como fallos funcionales ni como pruebas aprobadas.
