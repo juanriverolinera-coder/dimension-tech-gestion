@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 describe("módulo de compras y tesorería", () => {
-  it("presenta el error de sucursales al fallar la consulta inicial", async () => {
+  it("oculta tesorería y cuentas bancarias a usuarios sin privilegios administrativos", async () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("network unavailable"));
     vi.stubGlobal("fetch", fetchMock);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -18,8 +18,10 @@ describe("módulo de compras y tesorería", () => {
       <ProcurementTreasuryPage permissions={["compras.ver"]} onBack={() => undefined} initialSection="treasury" />
     </QueryClientProvider>);
 
-    expect(await screen.findByText("No se pudieron consultar las sucursales para compras y tesorería.")).toHaveAttribute("role", "alert");
-    expect(screen.getByRole("heading", { name: "Compras y tesorería" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Tesorería y conciliación" })).toHaveClass("active");
+    expect(await screen.findByText("No se pudieron consultar las sucursales para compras y proveedores.")).toHaveAttribute("role", "alert");
+    expect(screen.getByRole("heading", { name: "Compras y proveedores" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tesorería y conciliación" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Registrar cuenta bancaria")).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/treasury/accounts"))).toBe(false);
   });
 });
