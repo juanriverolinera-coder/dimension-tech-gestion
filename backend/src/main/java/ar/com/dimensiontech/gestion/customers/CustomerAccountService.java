@@ -29,9 +29,16 @@ public class CustomerAccountService {
 
     @Transactional(readOnly = true)
     public CustomerAccount statement(SessionUser actor, UUID customerId) {
-        List<String> globalPermissions = auth.effectivePermissions(actor, null);
-        if (!globalPermissions.contains("clientes.ver") && !globalPermissions.contains("ventas.ver")
-                && !globalPermissions.contains("*")) {
+        boolean administrator;
+        try {
+            auth.requireAdministrator(actor);
+            administrator = true;
+        } catch (ResponseStatusException notAdministrator) {
+            administrator = false;
+        }
+        List<String> globalPermissions = administrator ? List.of() : auth.effectivePermissions(actor, null);
+        if (!administrator && !globalPermissions.contains("clientes.ver")
+                && !globalPermissions.contains("ventas.ver") && !globalPermissions.contains("*")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Se requiere permiso de consulta de clientes o ventas");
         }
@@ -85,7 +92,11 @@ public class CustomerAccountService {
         Map<String, CurrencyAccumulator> totals = new LinkedHashMap<>();
         boolean complete = true;
         for (DocumentRow row : source) {
-            if (row.branchId() != null) {
+            if (row.branchId() == null && !administrator) {
+                complete = false;
+                continue;
+            }
+            if (row.branchId() != null && !administrator) {
                 List<String> permissions;
                 try {
                     permissions = auth.effectivePermissions(actor, row.branchId());
