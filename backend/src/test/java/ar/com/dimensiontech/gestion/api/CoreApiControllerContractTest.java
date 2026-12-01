@@ -28,6 +28,7 @@ import ar.com.dimensiontech.gestion.orders.ReceptionEvidenceService;
 import ar.com.dimensiontech.gestion.purchases.PurchaseService;
 import ar.com.dimensiontech.gestion.quality.QualityService;
 import ar.com.dimensiontech.gestion.sales.SalesService;
+import ar.com.dimensiontech.gestion.sales.SalesReturnsService;
 import ar.com.dimensiontech.gestion.suppliers.SupplierService;
 import ar.com.dimensiontech.gestion.treasury.BankReconciliationService;
 import ar.com.dimensiontech.gestion.treasury.TreasuryService;
