@@ -60,7 +60,26 @@ DECLARE
   v_full_movement UUID := '20000000-0000-4000-8000-000000000021';
   v_remaining NUMERIC(18,4);
   v_stock_row RECORD;
+  v_stock_constraint_definition TEXT;
 BEGIN
+  -- Comprueba la definición efectiva del CHECK y sus cuatro límites no negativos.
+  SELECT pg_get_constraintdef(c.oid)
+    INTO v_stock_constraint_definition
+    FROM pg_constraint c
+   WHERE c.conrelid = 'dimension_tech.inventario_existencias'::regclass
+     AND c.conname = 'ck_existencias_no_negativas'
+     AND c.contype = 'c'
+     AND c.convalidated;
+
+  IF v_stock_constraint_definition IS NULL
+     OR v_stock_constraint_definition !~* 'cantidad_fisica\s*>=\s*\(?0'
+     OR v_stock_constraint_definition !~* 'cantidad_reservada\s*>=\s*\(?0'
+     OR v_stock_constraint_definition !~* 'cantidad_bloqueada\s*>=\s*\(?0'
+     OR v_stock_constraint_definition !~* 'cantidad_disponible\s*>=\s*\(?0' THEN
+    RAISE EXCEPTION
+      'ck_existencias_no_negativas debe estar validado y limitar explícitamente físico, reservado, bloqueado y disponible';
+  END IF;
+
   -- Organización, sucursal y usuario técnico de prueba.
   INSERT INTO dimension_tech.organizaciones (
     id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en
