@@ -198,7 +198,7 @@ La rama candidata `integration/stage4-final-audit-20261130` se mantiene en la PR
 
 ### Estado de cuenta integral del cliente
 
-Se agregó `GET /api/v1/customers/{customerId}/account`. Devuelve documentos de deuda y crédito, pagos y compensaciones netas, y saldos agrupados por moneda. Los documentos anulados no generan saldo. La consulta respeta permisos de clientes/ventas por sucursal; los documentos sin sucursal se excluyen de la vista de usuarios no administradores y la respuesta informa si la vista es parcial. La pantalla Android muestra el detalle documental y los saldos por moneda.
+Se agregó `GET /api/v1/customers/{customerId}/account`. Devuelve documentos de deuda y crédito, pagos y compensaciones netas, y saldos agrupados por moneda. Los documentos anulados no generan saldo. La consulta respeta permisos de clientes/ventas por sucursal; las notas de crédito heredan la sucursal del documento original relacionado. Los documentos sin sucursal se excluyen de la vista de usuarios no administradores y la respuesta informa si la vista es parcial. La pantalla Android muestra el detalle documental y los saldos por moneda.
 
 ### Identidad inmutable de ubicaciones QR
 
