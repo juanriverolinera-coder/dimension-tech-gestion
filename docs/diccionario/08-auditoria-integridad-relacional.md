@@ -228,3 +228,11 @@ La comparación de records Backend con DTO Retrofit detectó desajustes que no e
 - Nota de crédito de proveedor: se incorporó `payloadHash` que forma parte del record Backend.
 
 La revisión de los campos principales de caja, ventas, compras, proveedores, tesorería, conciliación, Point y cobros de orden se hizo contra los records del Backend. La compilación Kotlin/serialización real sigue pendiente de ejecutar localmente.
+
+## Cobertura adicional de constraints — 2026-12-01
+
+- En la suite `0013_inventory_reservation_lifecycle.sql` se agregó una inspección de `pg_constraint`: exige que `ck_existencias_no_negativas` esté validado y contenga los cuatro límites explícitos `>= 0` (físico, reservado, bloqueado y disponible). Esto complementa los intentos de actualización negativa, que por sí solos podían fallar por otra parte del CHECK combinado.
+- En `0034_polymorphic_reference_integrity.sql` se reemplazó el conteo por nombre por una comprobación de las 19 FK tipadas: tabla/columna de origen, tabla/columna destino, esquema y estado validado. La lista se contrastó estáticamente con las definiciones de `0001_initial_schema_draft.sql`; los 19 mapeos coinciden.
+- Commits de código: `e2be14bafcae7a3b40ba0e4a2917b35a15794883` y `60b473d3edcb72d3047242d2c9a35242e0a6cb84`. No se modificaron migraciones ni reglas comerciales.
+- No se ejecutaron PostgreSQL ni Maven. Los workflows de esta rama están filtrados para no dispararse por push en `integration/stage4-final-audit-20261130` ni por pull request cuya base sea `work/finalization-web-android`; no se solicitó ni inició CI.
+- La PR #43 sigue en borrador. La revisión estática no equivale a ejecución SQL, compilación ni validación funcional.
