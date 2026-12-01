@@ -78,7 +78,7 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 - `auditoria_eventos(entidad, entidad_id)` puede mantenerse como puntero histórico deliberadamente no FK: el log debe sobrevivir a cambios de módulos. Debe quedar explícito que no es una relación operacional.
 - Se omite `archivos_relaciones` genérica; se conservan vínculos tipados como `orden_documentos`, `tarea_adjuntos` y `documentos_empleados`.
 
-## Reglas estructurales materializadas en SQL y cubiertas por CI
+## Reglas estructurales materializadas en SQL (CI histórica; HEAD consolidado pendiente de validar)
 
 - XOR persona/organización en clientes y proveedores; XOR de titular en autorizaciones/personas vinculadas; coherencia de tercero y origen en cuenta corriente (migración 0002).
 - Consistencia entre modelo y marca del equipo mediante FK compuesta (0002).
@@ -88,6 +88,7 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 - Importes positivos, coherencia de monedas y tipos/sentidos en varias entidades de pagos/tesorería (0002 y migraciones posteriores). Los índices de idempotencia para pagos, inventario, recepciones, tesorería, ventas y conciliación tienen pruebas SQL específicas.
 - Conciliación bancaria con idempotencia, claves externas únicas por conciliación y vínculo único de movimiento conciliado (0018).
 - Movimientos de inventario confirmados inmutables; las correcciones deben registrarse como movimientos compensatorios (0020).
+- Versiones de presupuesto y sus renglones inmutables después de una respuesta, con serialización entre edición y respuesta y respuestas append-only (0072; prueba SQL 0033).
 - Jerarquía de categorías acíclica, protegida por trigger recursivo y advisory lock transaccional (0023).
 - Vínculo caja/tesorería sin duplicación mediante índice UNIQUE sobre caja_movimientos.tesoreria_movimiento_id (DDL 0001).
 
@@ -95,13 +96,12 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 
 1. Bloqueo transaccional para impedir sobreaplicación concurrente de pagos contra saldo del pago/documento.
 2. Un único movimiento financiero principal por cobro/cuenta de fondos, con comisiones, retenciones y devoluciones separados; la relación caja/tesorería ya está protegida por UNIQUE en SQL.
-3. Impedir modificaciones de una versión de presupuesto una vez vinculada a una autorización/aceptación; la FK a presupuesto_versiones ya identifica la versión exacta.
-4. Asignación de secuencias por sucursal/año mediante contador/bloqueo, además del índice único ya existente.
-5. Bloqueo de entrega ante pruebas obligatorias de calidad fallidas y auditoría de excepciones.
-6. Rechazo de confirmaciones de caja, pagos, stock definitivo y fiscalidad desde sincronización offline.
-7. Replay idempotente desde el servicio: devolver la operación original, no limitarse a rechazar una clave UNIQUE duplicada.
-8. Matriz efectiva de permisos por acción, sucursal y dato sensible; alcance global o limitado de administradores secundarios.
-9. Reconciliación periódica de existencias contra el ledger y pruebas concurrentes reales de reserva/consumo/liberación.
+3. Asignación de secuencias por sucursal/año mediante contador/bloqueo, además del índice único ya existente.
+4. Bloqueo de entrega ante pruebas obligatorias de calidad fallidas y auditoría de excepciones.
+5. Rechazo de confirmaciones de caja, pagos, stock definitivo y fiscalidad desde sincronización offline.
+6. Replay idempotente desde el servicio: devolver la operación original, no limitarse a rechazar una clave UNIQUE duplicada; la prueba SQL solo verifica unicidad y conservación del movimiento original.
+7. Matriz efectiva de permisos por acción, sucursal y dato sensible; alcance global o limitado de administradores secundarios.
+8. Reconciliación periódica de existencias contra el ledger y pruebas concurrentes reales de reserva/consumo/liberación.
 
 ## Decisiones comerciales/contables y de operación todavía abiertas
 
