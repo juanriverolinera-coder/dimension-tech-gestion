@@ -140,6 +140,41 @@ public class SalesReturnsService {
         return new ReturnResult(returnId, number, "EJECUTADA", amount, command.refundType());
     }
 
+    @Transactional(readOnly = true)
+    public List<SaleCancellationLine> cancellationLines(SessionUser actor, UUID saleId) {
+        List<SaleStateRow> saleRows = jdbc.query("""
+                SELECT sucursal_id, estado
+                  FROM dimension_tech.ventas
+                 WHERE id = ?
+                """, (rs, row) -> new SaleStateRow(
+                rs.getObject("sucursal_id", UUID.class), rs.getString("estado")), saleId);
+        if (saleRows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Venta no encontrada");
+        }
+        SaleStateRow sale = saleRows.get(0);
+        auth.requirePermission(actor, "ventas.crear", sale.branchId());
+        if (!"CONFIRMADA".equalsIgnoreCase(sale.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La venta no está en estado anulable");
+        }
+        return jdbc.query("""
+                SELECT vd.id, p.sku, vd.descripcion,
+                       vd.cantidad - COALESCE((
+                           SELECT SUM(vdd.cantidad)
+                             FROM dimension_tech.ventas_devoluciones_detalles vdd
+                             JOIN dimension_tech.ventas_devoluciones vdr ON vdr.id = vdd.devolucion_id
+                            WHERE vdd.venta_detalle_id = vd.id AND vdr.estado = 'EJECUTADA'
+                       ), 0) AS cantidad_pendiente
+                  FROM dimension_tech.ventas_detalles vd
+                  JOIN dimension_tech.productos p ON p.id = vd.producto_id
+                 WHERE vd.venta_id = ?
+                 ORDER BY vd.id
+                """, (rs, row) -> new SaleCancellationLine(
+                rs.getObject("id", UUID.class), rs.getString("sku"), rs.getString("descripcion"),
+                rs.getBigDecimal("cantidad_pendiente")), saleId).stream()
+                .filter(line -> line.remainingQuantity() != null && line.remainingQuantity().signum() > 0)
+                .toList();
+    }
+
     @Transactional
     public ReturnResult cancel(SessionUser actor, UUID saleId, CancelCommand command) {
         if (command == null || !validRefundType(command.refundType())
@@ -711,6 +746,9 @@ public class SalesReturnsService {
                                 UUID cashSessionId, List<RefundLineInput> lines) {}
     public record CancelCommand(String refundType, String reason, String idempotencyKey, UUID cashSessionId, List<CancelLineCondition> lines) {}
     public record CancelLineCondition(UUID saleDetailId, String productCondition) {}
+    public record SaleCancellationLine(UUID saleDetailId, String sku, String description,
+                                       BigDecimal remainingQuantity) {}
+    private record SaleStateRow(UUID branchId, String state) {}
     public record ReturnResult(UUID id, String number, String state, BigDecimal amount, String refundType) {}
     private record Sale(UUID id, UUID branchId, UUID boxId, UUID originalSessionId, UUID customerId,
                         String state, BigDecimal total, String currency) {}

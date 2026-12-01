@@ -86,6 +86,9 @@ data class SaleResultDto(
     val id: String, val number: String, val state: String, val total: Double,
     val currency: String, val lines: List<SaleLineResultDto>
 )
+data class SaleCancellationLineDto(
+    val saleDetailId: String, val sku: String, val description: String, val remainingQuantity: Double
+)
 data class RefundLineInputDto(val saleDetailId: String, val quantity: Double, val productCondition: String = "BUENO")
 data class RefundRequestDto(
     val refundType: String, val reason: String, val idempotencyKey: String,
@@ -227,6 +230,8 @@ interface FinanceApi {
     suspend fun createSale(@Body request: CreateSaleRequestDto): SaleResultDto
     @GET("api/v1/sales/{saleId}")
     suspend fun sale(@Path("saleId") saleId: String): SaleResultDto
+    @GET("api/v1/sales/{saleId}/cancellation-lines")
+    suspend fun saleCancellationLines(@Path("saleId") saleId: String): List<SaleCancellationLineDto>
     @POST("api/v1/sales/{saleId}/returns")
     suspend fun refund(@Path("saleId") saleId: String, @Body request: RefundRequestDto): Any
     @POST("api/v1/sales/{saleId}/exchanges")

@@ -91,6 +91,13 @@ public class SalesController {
                 customerId, cashSessionId);
     }
 
+    @GetMapping("/{saleId}/cancellation-lines")
+    public List<SalesReturnsService.SaleCancellationLine> cancellationLines(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID saleId) {
+        return returns.cancellationLines(auth.authenticate(bearer(authorization)), saleId);
+    }
+
     @GetMapping("/{saleId}")
     public SalesService.Sale get(
             @RequestHeader(value = "Authorization", required = false) String authorization,

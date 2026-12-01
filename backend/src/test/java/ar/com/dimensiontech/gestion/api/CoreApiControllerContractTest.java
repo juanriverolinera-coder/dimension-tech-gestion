@@ -905,6 +905,23 @@ class CoreApiControllerContractTest {
 
 
     @Test
+    void saleCancellationLinesReturnOnlyUnreturnedQuantities() throws Exception {
+        UUID saleId = UUID.fromString("73000000-0000-4000-8000-000000000010");
+        UUID detailId = UUID.fromString("73000000-0000-4000-8000-000000000011");
+        when(salesReturns.cancellationLines(eq(actor), eq(saleId))).thenReturn(List.of(
+                new SalesReturnsService.SaleCancellationLine(detailId, "SKU-CI",
+                        "Módulo sintético", new BigDecimal("1.5000"))));
+
+        mvc.perform(get("/api/v1/sales/" + saleId + "/cancellation-lines")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].saleDetailId").value(detailId.toString()))
+                .andExpect(jsonPath("$[0].remainingQuantity").value(1.5));
+
+        verify(salesReturns).cancellationLines(eq(actor), eq(saleId));
+    }
+
+    @Test
     void customerAccountEndpointReturnsCurrencyScopedBalances() throws Exception {
         UUID customerId = UUID.fromString("72000000-0000-4000-8000-000000000010");
         var account = new CustomerAccountService.CustomerAccount(customerId, List.of(),
