@@ -692,10 +692,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     bankAccounts.map { it.id to "${it.code} · ${it.name} · ${it.currency}" }) { cashToBankAccountId = it }
                 FinanceButton("Cargar cuentas y cajas abiertas", busy, branchId.isNotBlank()) {
                     report("Cuentas y cajas cargadas.") {
-                        treasuryAccounts = api.treasuryAccounts(branchId)
+                        val accounts = api.treasuryAccounts(branchId)
+                        treasuryAccounts = accounts
                         cashCatalog = api.cashCatalog(branchId)
                         cashToBankSessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
-                        cashToBankAccountId = bankAccounts.firstOrNull()?.id.orEmpty()
+                        cashToBankAccountId = accounts.firstOrNull {
+                            it.type.equals("BANCO", true) || it.type.equals("BANK", true)
+                        }?.id.orEmpty()
                     }
                 }
                 FinanceButton("Registrar depósito Caja → Banco", busy, cashToBankSessionId.isNotBlank()
