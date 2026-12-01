@@ -208,7 +208,7 @@ La migración 0071 protege la identidad de producto, depósito y token QR de una
 
 Se agregaron pruebas de contrato para el endpoint de estado de cuenta y las líneas pendientes de cancelación, además de una prueba de integración de reemplazo de ubicación QR con rechazo de stock y manipulación de payload. Las suites SQL 0033, 0034 y 0041 siguen incluidas. Se añadió `.github/workflows/frontend-ci.yml` para typecheck, Vitest y build cuando una PR apunte a `main`; no se ejecutó. El repositorio aún no contiene `frontend/package-lock.json`, por lo que el workflow usa `npm install` y la fijación reproducible de dependencias sigue pendiente.
 
-**No se ejecutaron** Maven, TypeScript, Gradle ni las suites SQL para el HEAD actual. Tampoco se ejecutaron workflows de GitHub Actions. Los cambios fueron revisados estáticamente y no deben presentarse como compilación o validación funcional aprobada. La validación pendiente debe ejecutarse en la copia local existente de Ubuntu/WSL antes de declarar la candidata lista.
+**No se ejecutaron** Maven, TypeScript, Gradle ni las suites SQL para el HEAD actual. No se ejecutaron jobs de GitHub Actions. GitHub registró 107 intentos automáticos de Backend/Android con `startup_failure` y cero jobs; después se restringieron los disparadores de PR de esos workflows a base `main`, evitando que esta rama de integración vuelva a iniciarlos antes de la validación local. Los cambios fueron revisados estáticamente y no deben presentarse como compilación o validación funcional aprobada. La validación pendiente debe ejecutarse en la copia local existente de Ubuntu/WSL antes de declarar la candidata lista.
 
 ### Correcciones adicionales de DTO financiero
 
