@@ -687,17 +687,24 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 Text("Depósito de efectivo de caja a banco", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
                 FinanceSelect("Sesión de caja origen", cashToBankSessionId,
-                    cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { cashToBankSessionId = it }
+                    cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) {
+                    cashToBankSessionId = it
+                    val currency = cashCatalog?.openSessions?.firstOrNull { session -> session.id == it }?.currency
+                    cashToBankAccountId = bankAccounts.firstOrNull { it.currency == currency }?.id.orEmpty()
+                }
                 FinanceSelect("Cuenta bancaria destino", cashToBankAccountId,
-                    bankAccounts.map { it.id to "${it.code} · ${it.name} · ${it.currency}" }) { cashToBankAccountId = it }
+                    bankAccounts.filter { bank -> bank.currency == cashCatalog?.openSessions?.firstOrNull { session -> session.id == cashToBankSessionId }?.currency }
+                        .map { it.id to "${it.code} · ${it.name} · ${it.currency}" }) { cashToBankAccountId = it }
                 FinanceButton("Cargar cuentas y cajas abiertas", busy, branchId.isNotBlank()) {
                     report("Cuentas y cajas cargadas.") {
                         val accounts = api.treasuryAccounts(branchId)
                         treasuryAccounts = accounts
                         cashCatalog = api.cashCatalog(branchId)
                         cashToBankSessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
+                        val sessionCurrency = cashCatalog?.openSessions?.firstOrNull()?.currency
                         cashToBankAccountId = accounts.firstOrNull {
-                            it.type.equals("BANCO", true) || it.type.equals("BANK", true)
+                            (it.type.equals("BANCO", true) || it.type.equals("BANK", true))
+                                    && it.currency == sessionCurrency
                         }?.id.orEmpty()
                     }
                 }
