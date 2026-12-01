@@ -191,7 +191,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 customerAccount?.let { account ->
                     Text("Cuenta del cliente", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                    Text("Deuda pendiente: ${account.receivableOutstanding} · Saldo a favor: ${account.availableCredit} · Neto: ${account.netBalance}", color = Color(0xFF475569))
+                    account.balances.forEach { balance ->
+                        Text("${balance.currency} · Deuda: ${balance.receivableOutstanding} · Crédito disponible: ${balance.availableCredit} · Neto: ${balance.netBalance}", color = Color(0xFF475569))
+                    }
                     if (!account.complete) Text("Vista parcial: algunos documentos pertenecen a sucursales sin permiso de consulta.", color = Color(0xFFB45309))
                     account.documents.forEach { doc ->
                         Text("${doc.type} · ${doc.number} · ${doc.balance} ${doc.currency} · ${doc.status}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)

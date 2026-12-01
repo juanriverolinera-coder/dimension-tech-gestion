@@ -6,7 +6,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -75,9 +77,8 @@ public class CustomerAccountService {
                 customerId);
 
         List<CustomerAccountDocument> visible = new ArrayList<>();
+        Map<String, CurrencyAccumulator> totals = new LinkedHashMap<>();
         boolean complete = true;
-        BigDecimal receivable = ZERO;
-        BigDecimal availableCredit = ZERO;
         for (DocumentRow row : source) {
             if (row.branchId() != null) {
                 List<String> permissions;
@@ -94,28 +95,42 @@ public class CustomerAccountService {
                 }
             }
             BigDecimal original = money(row.originalAmount());
-            BigDecimal paid = money(row.paymentsApplied());
-            BigDecimal compensated = money(row.compensationsApplied());
-            BigDecimal balance;
+            BigDecimal paid = money(row.paymentsApplied()).max(ZERO);
+            BigDecimal compensated = money(row.compensationsApplied()).max(ZERO);
+            boolean voided = List.of("ANULADO", "ANULADA", "CANCELADO", "CANCELADA")
+                    .contains(row.status().toUpperCase(java.util.Locale.ROOT));
             String kind = row.type().equalsIgnoreCase("deuda_cliente") ? "DEUDA" : "CREDITO";
-            if ("DEUDA".equals(kind)) {
-                balance = original.subtract(paid).subtract(compensated);
-                receivable = receivable.add(balance.max(ZERO));
-            } else {
-                balance = original.subtract(compensated);
-                availableCredit = availableCredit.add(balance.max(ZERO));
+            BigDecimal balance = ZERO;
+            if (!voided) {
+                balance = "DEUDA".equals(kind)
+                        ? original.subtract(paid).subtract(compensated)
+                        : original.subtract(compensated);
             }
             balance = balance.max(ZERO).setScale(2, RoundingMode.HALF_UP);
+            String currency = row.currency().toUpperCase(java.util.Locale.ROOT);
+            CurrencyAccumulator total = totals.computeIfAbsent(currency, ignored -> new CurrencyAccumulator());
+            if ("DEUDA".equals(kind)) total.receivable = total.receivable.add(balance);
+            else total.credit = total.credit.add(balance);
+
             visible.add(new CustomerAccountDocument(row.id(), kind, row.number(), row.issueDate(),
-                    row.dueDate(), original, paid, compensated, balance, row.currency(),
+                    row.dueDate(), original, paid, compensated, balance, currency,
                     row.status(), row.branchId()));
         }
-        return new CustomerAccount(customerId, visible, money(receivable), money(availableCredit),
-                money(receivable.subtract(availableCredit)), complete);
+        List<CustomerAccountCurrencyBalance> balances = totals.entrySet().stream()
+                .map(entry -> new CustomerAccountCurrencyBalance(entry.getKey(),
+                        money(entry.getValue().receivable), money(entry.getValue().credit),
+                        money(entry.getValue().receivable.subtract(entry.getValue().credit))))
+                .toList();
+        return new CustomerAccount(customerId, visible, balances, complete);
     }
 
     private BigDecimal money(BigDecimal value) {
         return value == null ? ZERO : value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static final class CurrencyAccumulator {
+        private BigDecimal receivable = ZERO;
+        private BigDecimal credit = ZERO;
     }
 
     private record DocumentRow(UUID id, String type, String number, LocalDate issueDate,
@@ -124,8 +139,9 @@ public class CustomerAccountService {
                                BigDecimal compensationsApplied) {}
 
     public record CustomerAccount(UUID customerId, List<CustomerAccountDocument> documents,
-                                  BigDecimal receivableOutstanding, BigDecimal availableCredit,
-                                  BigDecimal netBalance, boolean complete) {}
+                                  List<CustomerAccountCurrencyBalance> balances, boolean complete) {}
+    public record CustomerAccountCurrencyBalance(String currency, BigDecimal receivableOutstanding,
+                                                  BigDecimal availableCredit, BigDecimal netBalance) {}
     public record CustomerAccountDocument(UUID id, String type, String number, LocalDate issueDate,
                                            LocalDate dueDate, BigDecimal originalAmount,
                                            BigDecimal paymentsApplied, BigDecimal compensationsApplied,
