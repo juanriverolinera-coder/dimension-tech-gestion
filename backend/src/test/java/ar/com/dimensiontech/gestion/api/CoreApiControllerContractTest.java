@@ -13,11 +13,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.budgets.BudgetService;
 import ar.com.dimensiontech.gestion.cash.CashService;
 import ar.com.dimensiontech.gestion.customers.CustomerService;
+import ar.com.dimensiontech.gestion.customers.CustomerAccountService;
 import ar.com.dimensiontech.gestion.equipment.EquipmentService;
 import ar.com.dimensiontech.gestion.interventions.InterventionService;
 import ar.com.dimensiontech.gestion.inventory.InventoryService;
@@ -29,6 +31,7 @@ import ar.com.dimensiontech.gestion.sales.SalesService;
 import ar.com.dimensiontech.gestion.suppliers.SupplierService;
 import ar.com.dimensiontech.gestion.treasury.BankReconciliationService;
 import ar.com.dimensiontech.gestion.treasury.TreasuryService;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +46,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @WebMvcTest(controllers = {
         ar.com.dimensiontech.gestion.customers.CustomerController.class,
+        ar.com.dimensiontech.gestion.customers.CustomerAccountController.class,
         ar.com.dimensiontech.gestion.equipment.EquipmentController.class,
         ar.com.dimensiontech.gestion.orders.OrderController.class,
         ar.com.dimensiontech.gestion.interventions.InterventionController.class,
@@ -63,6 +67,7 @@ class CoreApiControllerContractTest {
 
     @MockBean private AuthService auth;
     @MockBean private CustomerService customers;
+    @MockBean private CustomerAccountService customerAccounts;
     @MockBean private EquipmentService equipment;
     @MockBean private OrderService orders;
     @MockBean private ReceptionEvidenceService receptionEvidence;
@@ -898,5 +903,33 @@ class CoreApiControllerContractTest {
         verify(reconciliations).candidates(eq(actor), eq(reconciliationId), eq(detailId));
     }
 
+
+    @Test
+    void customerAccountEndpointReturnsCurrencyScopedBalances() throws Exception {
+        UUID customerId = UUID.fromString("72000000-0000-4000-8000-000000000010");
+        var account = new CustomerAccountService.CustomerAccount(customerId, List.of(),
+                List.of(new CustomerAccountService.CustomerAccountCurrencyBalance(
+                        "ARS", new BigDecimal("1250.00"), new BigDecimal("250.00"),
+                        new BigDecimal("1000.00"))), true);
+        when(customerAccounts.statement(eq(actor), eq(customerId))).thenReturn(account);
+
+        mvc.perform(get("/api/v1/customers/" + customerId + "/account")
+                .header("Authorization", "Bearer api-test-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balances[0].currency").value("ARS"))
+                .andExpect(jsonPath("$.balances[0].receivableOutstanding").value(1250.0))
+                .andExpect(jsonPath("$.balances[0].availableCredit").value(250.0))
+                .andExpect(jsonPath("$.complete").value(true));
+
+        verify(customerAccounts).statement(eq(actor), eq(customerId));
+    }
+
+    @Test
+    void customerAccountEndpointRejectsMissingAuthentication() throws Exception {
+        mvc.perform(get("/api/v1/customers/72000000-0000-4000-8000-000000000010/account"))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(customerAccounts);
+    }
 
 }
