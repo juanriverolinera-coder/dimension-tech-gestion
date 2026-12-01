@@ -88,6 +88,10 @@ public class InventoryLocationService {
                     "El repuesto y el motivo del cambio son obligatorios");
         }
         LocationRow snapshot = loadLocation(locationId);
+        if (!"ALMACENAMIENTO".equals(snapshot.zone())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Una ubicación de cuarentena no puede reasignarse a otro repuesto");
+        }
         UUID branchId = warehouseBranch(snapshot.warehouseId(), command.productId());
         auth.requirePermission(actor, "inventario.ajustar", branchId);
         if (!snapshot.branchId().equals(branchId)) {
@@ -99,26 +103,23 @@ public class InventoryLocationService {
                 inventoryPositionKey(command.productId(), snapshot.warehouseId())));
         positionKeys.stream().distinct().sorted().forEach(this::lockPositionKey);
         LocationRow current = loadLocationForUpdate(locationId);
-        if (!current.productId().equals(snapshot.productId())) {
+        if (!current.productId().equals(snapshot.productId())
+                || !current.qrToken().equals(snapshot.qrToken())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "La ubicación cambió mientras se intentaba reasignarla. Volvé a consultar e intentá nuevamente");
+                    "La ubicación cambió mientras se intentaba reemplazarla. Volvé a consultar e intentá nuevamente");
         }
         if (current.productId().equals(command.productId())) {
             return findByToken(actor, current.qrToken());
         }
-        jdbc.query("""
-                SELECT id FROM dimension_tech.inventario_existencias
-                 WHERE producto_id = ? AND deposito_id = ?
-                 FOR UPDATE
-                """, (rs, n) -> rs.getObject(1, UUID.class), current.productId(), current.warehouseId());
-        Integer existingStock = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.inventario_existencias
-                 WHERE producto_id = ? AND deposito_id = ?
-                   AND (cantidad_fisica <> 0 OR cantidad_reservada <> 0 OR cantidad_bloqueada <> 0)
-                """, Integer.class, current.productId(), current.warehouseId());
-        if (existingStock != null && existingStock > 0) {
+        Integer nonZeroBalance = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_ubicacion_existencias
+                 WHERE ubicacion_id = ?
+                   AND (cantidad_fisica <> 0 OR cantidad_reservada <> 0
+                        OR cantidad_bloqueada <> 0 OR cantidad_disponible <> 0)
+                """, Integer.class, locationId);
+        if (nonZeroBalance != null && nonZeroBalance > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "No se puede reasignar el compartimiento mientras el repuesto anterior tenga existencias, reservas o bloqueos en el depósito");
+                    "No se puede reemplazar el SKU de un compartimiento con existencias, reservas o bloqueos");
         }
         Integer pendingCustodies = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.inventario_custodias
@@ -126,25 +127,84 @@ public class InventoryLocationService {
                 """, Integer.class, locationId);
         if (pendingCustodies != null && pendingCustodies > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "No se puede reasignar el compartimiento mientras haya unidades del repuesto bajo custodia del taller");
+                    "No se puede reemplazar el compartimiento mientras haya unidades bajo custodia del taller");
         }
+        Integer activeReservations = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_reservas
+                 WHERE ubicacion_id = ? AND lower(estado) = 'activa'
+                """, Integer.class, locationId);
+        if (activeReservations != null && activeReservations > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede reemplazar el compartimiento mientras existan reservas activas");
+        }
+        Integer activeReturns = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_devoluciones
+                 WHERE ubicacion_cuarentena_id = ? AND estado IN ('cuarentena', 'evaluacion')
+                """, Integer.class, locationId);
+        if (activeReturns != null && activeReturns > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede reemplazar una ubicación vinculada a una devolución pendiente");
+        }
+
+        int retired = jdbc.update("""
+                UPDATE dimension_tech.inventario_ubicaciones
+                   SET estado = 'INACTIVA', actualizada_en = now()
+                 WHERE id = ? AND estado = 'ACTIVA'
+                """, locationId);
+        if (retired != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La ubicación ya no está activa; volvé a consultar");
+        }
+
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String codePrefix = current.code().substring(0, Math.min(current.code().length(), 31));
+        String newCode = codePrefix + "-R" + suffix;
+        String newName = current.name().length() > 91
+                ? current.name().substring(0, 91) + " (nuevo)"
+                : current.name() + " (nuevo)";
+        UUID newLocationId = UUID.randomUUID();
+        UUID newQrToken = UUID.randomUUID();
         try {
             jdbc.update("""
-                    UPDATE dimension_tech.inventario_ubicaciones
-                       SET producto_id = ?, actualizada_en = now()
-                     WHERE id = ?
-                    """, command.productId(), locationId);
+                    INSERT INTO dimension_tech.inventario_ubicaciones
+                        (id, deposito_id, codigo, nombre, producto_id, qr_token, estado, zona,
+                         creada_por, creada_en, actualizada_en)
+                    VALUES (?, ?, ?, ?, ?, ?, 'ACTIVA', 'ALMACENAMIENTO', ?, now(), now())
+                    """, newLocationId, current.warehouseId(), newCode, newName,
+                    command.productId(), newQrToken, actor.userId());
         } catch (DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Ese repuesto ya tiene una ubicación activa en el depósito");
+                    "No se pudo crear el nuevo compartimiento; el SKU ya tiene una ubicación activa o el código está ocupado");
         }
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                    (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                     cantidad_disponible, actualizado_en)
+                SELECT ?, GREATEST(COALESCE(s.cantidad_fisica, 0) - COALESCE(sum(le.cantidad_fisica), 0), 0),
+                       GREATEST(COALESCE(s.cantidad_reservada, 0) - COALESCE(sum(le.cantidad_reservada), 0), 0),
+                       GREATEST(COALESCE(s.cantidad_bloqueada, 0) - COALESCE(sum(le.cantidad_bloqueada), 0), 0),
+                       GREATEST(COALESCE(s.cantidad_disponible, 0) - COALESCE(sum(le.cantidad_disponible), 0), 0),
+                       now()
+                  FROM (SELECT 1) seed
+                  LEFT JOIN dimension_tech.inventario_existencias s
+                    ON s.producto_id = ? AND s.deposito_id = ?
+                  LEFT JOIN dimension_tech.inventario_ubicaciones other
+                    ON other.producto_id = ? AND other.deposito_id = ?
+                   AND other.estado = 'ACTIVA' AND other.id <> ?
+                  LEFT JOIN dimension_tech.inventario_ubicacion_existencias le
+                    ON le.ubicacion_id = other.id
+                 GROUP BY s.cantidad_fisica, s.cantidad_reservada,
+                          s.cantidad_bloqueada, s.cantidad_disponible
+                ON CONFLICT (ubicacion_id) DO NOTHING
+                """, newLocationId, command.productId(), current.warehouseId(),
+                command.productId(), current.warehouseId(), newLocationId);
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_ubicaciones_historial
                     (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
                 VALUES (?, ?, ?, ?, ?, now())
-                """, locationId, current.productId(), command.productId(),
+                """, newLocationId, current.productId(), command.productId(),
                 actor.userId(), command.reason().trim());
-        return findByToken(actor, current.qrToken());
+        return findByToken(actor, newQrToken);
     }
 
     @Transactional(readOnly = true)
@@ -205,13 +265,14 @@ public class InventoryLocationService {
 
     private LocationRow loadLocation(UUID id) {
         List<LocationRow> rows = jdbc.query("""
-                SELECT l.id, l.deposito_id, l.producto_id, l.qr_token, d.sucursal_id
+                SELECT l.id, l.deposito_id, l.producto_id, l.qr_token, d.sucursal_id, l.codigo, l.nombre, l.zona
                   FROM dimension_tech.inventario_ubicaciones l
                   JOIN dimension_tech.depositos d ON d.id = l.deposito_id
                  WHERE l.id = ? AND l.estado = 'ACTIVA'
                 """, (rs, n) -> new LocationRow(rs.getObject("id", UUID.class),
                 rs.getObject("deposito_id", UUID.class), rs.getObject("producto_id", UUID.class),
-                rs.getObject("qr_token", UUID.class), rs.getObject("sucursal_id", UUID.class)), id);
+                rs.getObject("qr_token", UUID.class), rs.getObject("sucursal_id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("zona")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ubicación inexistente o inactiva");
         return rows.get(0);
     }
@@ -231,14 +292,15 @@ public class InventoryLocationService {
 
     private LocationRow loadLocationForUpdate(UUID id) {
         List<LocationRow> rows = jdbc.query("""
-                SELECT l.id, l.deposito_id, l.producto_id, l.qr_token, d.sucursal_id
+                SELECT l.id, l.deposito_id, l.producto_id, l.qr_token, d.sucursal_id, l.codigo, l.nombre, l.zona
                   FROM dimension_tech.inventario_ubicaciones l
                   JOIN dimension_tech.depositos d ON d.id = l.deposito_id
                  WHERE l.id = ? AND l.estado = 'ACTIVA'
                  FOR UPDATE OF l
                 """, (rs, n) -> new LocationRow(rs.getObject("id", UUID.class),
                 rs.getObject("deposito_id", UUID.class), rs.getObject("producto_id", UUID.class),
-                rs.getObject("qr_token", UUID.class), rs.getObject("sucursal_id", UUID.class)), id);
+                rs.getObject("qr_token", UUID.class), rs.getObject("sucursal_id", UUID.class),
+                rs.getString("codigo"), rs.getString("nombre"), rs.getString("zona")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ubicación inexistente o inactiva");
         return rows.get(0);
     }
@@ -269,7 +331,7 @@ public class InventoryLocationService {
 
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
-    private record LocationRow(UUID id, UUID warehouseId, UUID productId, UUID qrToken, UUID branchId) {}
+    private record LocationRow(UUID id, UUID warehouseId, UUID productId, UUID qrToken, UUID branchId, String code, String name, String zone) {}
 
     public record CreateLocation(UUID warehouseId, UUID productId, String code, String name) {}
     public record AssignProduct(UUID productId, String reason) {}
