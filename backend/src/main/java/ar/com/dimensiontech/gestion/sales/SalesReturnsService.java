@@ -157,7 +157,7 @@ public class SalesReturnsService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La venta no está en estado anulable");
         }
         return jdbc.query("""
-                SELECT vd.id, p.sku, vd.descripcion,
+                SELECT vd.id, vd.sku_snapshot AS sku, vd.descripcion_snapshot AS descripcion,
                        vd.cantidad - COALESCE((
                            SELECT SUM(vdd.cantidad)
                              FROM dimension_tech.ventas_devoluciones_detalles vdd
@@ -165,7 +165,6 @@ public class SalesReturnsService {
                             WHERE vdd.venta_detalle_id = vd.id AND vdr.estado = 'EJECUTADA'
                        ), 0) AS cantidad_pendiente
                   FROM dimension_tech.ventas_detalles vd
-                  JOIN dimension_tech.productos p ON p.id = vd.producto_id
                  WHERE vd.venta_id = ?
                  ORDER BY vd.id
                 """, (rs, row) -> new SaleCancellationLine(
