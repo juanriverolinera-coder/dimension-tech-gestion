@@ -195,7 +195,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     customerCredits.map { it.id to "${it.documentNumber} · disponible ${it.availableAmount} ${it.currency}" }
                 ) { creditDocumentId = it }
                 FinanceField("Importe del crédito a aplicar", creditAmount) { creditAmount = it }
-                FinanceButton("Consultar estado de cuenta integral", busy, customerId.isNotBlank()) {
+                FinanceButton("Consultar estado de cuenta integral", busy, customerId.isNotBlank() && ("clientes.ver" in permissions || "ventas.ver" in permissions || "*" in permissions)) {
                     report("Estado de cuenta cargado.") { customerAccount = api.customerAccount(customerId) }
                 }
                 customerAccount?.let { account ->

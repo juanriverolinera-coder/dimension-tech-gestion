@@ -29,7 +29,12 @@ public class CustomerAccountService {
 
     @Transactional(readOnly = true)
     public CustomerAccount statement(SessionUser actor, UUID customerId) {
-        auth.requirePermission(actor, "clientes.ver", null);
+        List<String> globalPermissions = auth.effectivePermissions(actor, null);
+        if (!globalPermissions.contains("clientes.ver") && !globalPermissions.contains("ventas.ver")
+                && !globalPermissions.contains("*")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Se requiere permiso de consulta de clientes o ventas");
+        }
         Integer exists = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.clientes
                  WHERE id = ? AND upper(estado) <> 'ELIMINADO'
