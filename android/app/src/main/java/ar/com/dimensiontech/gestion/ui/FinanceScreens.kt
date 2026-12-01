@@ -225,7 +225,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     additionalPaymentMethodId = ""
                 }
                 additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
-                FinanceButton("Confirmar venta", busy, sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
+                FinanceButton("Confirmar venta", busy, ("ventas.crear" in permissions || "*" in permissions) && sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
                         val payments = listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble())) + additionalPayments
@@ -244,7 +244,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
                 FinanceField("ID venta para devolución/cambio", saleId) { saleId = it; saleDetails = null; cancellationLines = emptyList(); saleDetailId = "" }
-                FinanceButton("Consultar venta para cancelar", busy, saleId.isNotBlank()) {
+                FinanceButton("Consultar venta para cancelar", busy, ("ventas.crear" in permissions || "*" in permissions) && saleId.isNotBlank()) {
                     report("Venta consultada.") {
                         saleDetails = api.sale(saleId.trim())
                         cancellationLines = api.saleCancellationLines(saleId.trim())
@@ -262,7 +262,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 FinanceField("ID detalle vendido", saleDetailId) { saleDetailId = it }
                 FinanceField("Motivo", returnReason) { returnReason = it }
-                FinanceButton("Registrar devolución a saldo a favor", busy, saleId.isNotBlank() && saleDetailId.isNotBlank() && returnReason.isNotBlank()) {
+                FinanceButton("Registrar devolución a saldo a favor", busy, ("ventas.crear" in permissions || "*" in permissions) && saleId.isNotBlank() && saleDetailId.isNotBlank() && returnReason.isNotBlank()) {
                     report("Devolución registrada.") {
                         api.refund(saleId, RefundRequestDto("SALDO_FAVOR", returnReason, UUID.randomUUID().toString(), null,
                             listOf(RefundLineInputDto(saleDetailId, saleQuantity.toDouble()))))
@@ -275,7 +275,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     listOf("SALDO_FAVOR" to "Saldo a favor del cliente", "MISMO_MEDIO" to "Medios originales")
                 ) { cancelRefundType = it }
                 FinanceButton("Cancelar venta completa", busy,
-                    saleDetails != null && saleDetails!!.state.equals("CONFIRMADA", true)
+                    ("ventas.crear" in permissions || "*" in permissions) && saleDetails != null && saleDetails!!.state.equals("CONFIRMADA", true)
                             && cancellationLines.isNotEmpty() && returnReason.isNotBlank()
                             && (cancelRefundType != "MISMO_MEDIO" || sessionId.isNotBlank())) {
                     report("Solicitud de cancelación registrada.") {
@@ -292,7 +292,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceField("Cantidad de reemplazo", replacementQuantity) { replacementQuantity = it }
                 FinanceSelect("Medio para diferencia", differenceMethodId, paymentMethodOptions.map { it.id to it.name }) { differenceMethodId = it }
                 FinanceField("Diferencia a cobrar (0 si no hay)", differenceAmount) { differenceAmount = it }
-                FinanceButton("Registrar cambio", busy, saleId.isNotBlank() && saleDetailId.isNotBlank() && replacementProductId.isNotBlank() && returnReason.isNotBlank() && (differenceAmount.toDoubleOrNull() ?: 0.0) >= 0 && ((differenceAmount.toDoubleOrNull() ?: 0.0) == 0.0 || differenceMethodId.isNotBlank())) {
+                FinanceButton("Registrar cambio", busy, ("ventas.crear" in permissions || "*" in permissions) && saleId.isNotBlank() && saleDetailId.isNotBlank() && replacementProductId.isNotBlank() && returnReason.isNotBlank() && (differenceAmount.toDoubleOrNull() ?: 0.0) >= 0 && ((differenceAmount.toDoubleOrNull() ?: 0.0) == 0.0 || differenceMethodId.isNotBlank())) {
                     report("Cambio registrado.") {
                         val due = differenceAmount.toDouble()
                         api.exchange(saleId, ExchangeRequestDto(sessionId, warehouseId, returnReason, UUID.randomUUID().toString(),
@@ -325,7 +325,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceSelect("Medio de pago", paymentMethodId, paymentMethodOptions.filterNot { it.requiresConfirmation }.map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe a cobrar", orderPaymentAmount) { orderPaymentAmount = it }
                 FinanceButton("Registrar cobro de orden", busy,
-                    orderId.isNotBlank() && sessionId.isNotBlank() && paymentMethodId.isNotBlank()
+                    ("ventas.crear" in permissions || "*" in permissions) && orderId.isNotBlank() && sessionId.isNotBlank() && paymentMethodId.isNotBlank()
                             && (orderPaymentAmount.toDoubleOrNull() ?: 0.0) > 0.0) {
                     report("Cobro de orden registrado.") {
                         val result = api.collectOrderPayment(orderId.trim(), CollectOrderPaymentDto(
