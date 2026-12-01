@@ -122,6 +122,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var customerCredits by remember { mutableStateOf<List<CustomerCreditDto>>(emptyList()) }
     var creditDocumentId by rememberSaveable { mutableStateOf("") }
     var creditAmount by rememberSaveable { mutableStateOf("0") }
+    var cancelRefundType by rememberSaveable { mutableStateOf("SALDO_FAVOR") }
     var customerAccount by remember { mutableStateOf<CustomerAccountDto?>(null) }
     var orderId by rememberSaveable { mutableStateOf("") }
     var orderPaymentAmount by rememberSaveable { mutableStateOf("") }
@@ -246,11 +247,16 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                             listOf(RefundLineInputDto(saleDetailId, saleQuantity.toDouble()))))
                     }
                 }
+                FinanceSelect("Destino de devolución por cancelación", cancelRefundType,
+                    listOf("SALDO_FAVOR" to "Saldo a favor del cliente", "MISMO_MEDIO" to "Medios originales")
+                ) { cancelRefundType = it }
                 FinanceButton("Cancelar venta completa (una línea)", busy,
-                    saleId.isNotBlank() && saleDetailId.isNotBlank() && returnReason.isNotBlank()) {
+                    saleId.isNotBlank() && saleDetailId.isNotBlank() && returnReason.isNotBlank()
+                            && (cancelRefundType != "MISMO_MEDIO" || sessionId.isNotBlank())) {
                     report("Solicitud de cancelación registrada.") {
-                        api.cancelSale(saleId, CancelSaleRequestDto("SALDO_FAVOR", returnReason.trim(),
-                            UUID.randomUUID().toString(), null,
+                        api.cancelSale(saleId, CancelSaleRequestDto(cancelRefundType, returnReason.trim(),
+                            UUID.randomUUID().toString(),
+                            sessionId.takeIf { cancelRefundType == "MISMO_MEDIO" },
                             listOf(CancelLineConditionDto(saleDetailId, "BUENO"))))
                     }
                 }
