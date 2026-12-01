@@ -180,3 +180,15 @@ La migración 0022 exige que una reserva nueva se inserte únicamente como `acti
 7. Mantener sin inferir las decisiones comerciales/contables enumeradas arriba: anticipos, saldos a favor, notas de crédito, devoluciones parciales, pagos mixtos, tarifas, redondeos y catálogo definitivo de medios de pago.
 
 No se fusionó ninguna PR, no se desplegó y no se alteró producción.
+
+## Revisión estática adicional de constraints — 2026-12-01
+
+- Rama de trabajo: `audit/postgres-constraint-test-hardening-20261201`, creada desde el HEAD `c968079b35882026fe360f6778d5e1a55e92c651` de la PR #42. No se creó una PR para evitar disparar workflows automáticamente.
+- La suite `0013_inventory_reservation_lifecycle.sql` ahora inspecciona `pg_constraint` y exige que `ck_existencias_no_negativas` esté validado y contenga límites explícitos `>= 0` para cantidad física, reservada, bloqueada y disponible. Las pruebas de actualización negativa siguen cubriendo el rechazo de datos; la inspección del catálogo evita que una restricción combinada o incompleta dé una falsa sensación de cobertura.
+- La suite `0034_polymorphic_reference_integrity.sql` ahora verifica las 19 FK tipadas por nombre, columna de origen, tabla y columna destino exactas, esquema y estado validado. Antes solo comprobaba los nombres y el número de constraints, por lo que no detectaba una FK renombrada correctamente pero conectada a una tabla equivocada.
+- No se modificaron migraciones ni reglas comerciales. Los cambios son exclusivamente de cobertura de pruebas y documentación.
+- No se ejecutó PostgreSQL ni Maven. Desde el 2026-12-01 no se disparan GitHub Actions para este trabajo. Los cambios quedan sin validar hasta disponer de una ejecución local PostgreSQL aislada o autorización para reanudar CI.
+- Última evidencia observada para PR #42: runs `46425576774` (PostgreSQL) y `46425576689` (Backend), ambos `failure` antes de crear steps; los jobs devolvieron `steps: null` y `logs_url: null`. No son fallos funcionales ni aprobaciones.
+- PR #9 sigue abierta/en borrador en `d5b79f258853ef8fc5416153b9d53384dee25952`; no hay workflow asociado ni status check en ese SHA. PR #2 sigue cerrada y fusionada; no se reabrió. `main` continúa en `dd555105c73275b7b278d821054e5e3813e29891`.
+- No se fusionó ninguna rama, no se desplegó y no se modificó producción.
+
