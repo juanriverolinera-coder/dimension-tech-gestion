@@ -139,7 +139,15 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            FinanceArea.values().filter { it != FinanceArea.TREASURY || "*" in permissions }.forEach { item ->
+            FinanceArea.values().filter { item ->
+                when (item) {
+                    FinanceArea.TREASURY -> "*" in permissions
+                    FinanceArea.SALES, FinanceArea.ORDERS -> "ventas.ver" in permissions || "ventas.crear" in permissions || "*" in permissions
+                    FinanceArea.POINT -> "ventas.crear" in permissions || "*" in permissions
+                    FinanceArea.CASH -> "caja.ver" in permissions || "caja.crear" in permissions || "*" in permissions
+                    FinanceArea.PURCHASES, FinanceArea.SUPPLIERS -> "compras.ver" in permissions || "compras.crear" in permissions || "*" in permissions
+                }
+            }.forEach { item ->
                 OutlinedButton(onClick = { area = item }) {
                     Text(when(item) {
                         FinanceArea.SALES -> "Ventas"
@@ -170,7 +178,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         inventoryCatalog = operationsApi.inventoryCatalog(branchId)
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
-                        paymentMethodId = paymentMethodOptions.firstOrNull()?.id.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull { !it.requiresConfirmation }?.id.orEmpty()
                         sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
                     }
                 }
@@ -267,6 +275,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Sesiones y medios cargados.") {
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull { !it.requiresConfirmation }?.id.orEmpty()
                     }
                 }
                 FinanceField("ID de orden", orderId) { orderId = it; orderPaymentSummary = null }
