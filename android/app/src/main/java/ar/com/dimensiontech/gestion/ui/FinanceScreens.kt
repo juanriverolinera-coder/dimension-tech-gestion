@@ -131,6 +131,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var pointStatus by remember { mutableStateOf<PointPaymentStatusDto?>(null) }
     var cashToBankSessionId by rememberSaveable { mutableStateOf("") }
     var cashToBankAccountId by rememberSaveable { mutableStateOf("") }
+    var bankTransferId by rememberSaveable { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -202,9 +203,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
-                FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.map { it.id to it.name }) { paymentMethodId = it }
+                FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.filterNot { it.requiresConfirmation }.map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
-                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.map { it.id to it.name }) { additionalPaymentMethodId = it }
+                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filterNot { it.requiresConfirmation }.map { it.id to it.name }) { additionalPaymentMethodId = it }
                 FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
                 FinanceButton("Agregar otro medio de pago", busy, additionalPaymentMethodId.isNotBlank() && additionalPaymentMethodId != paymentMethodId && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) {
                     additionalPayments = additionalPayments + PaymentAllocationInputDto(additionalPaymentMethodId, additionalPaymentAmount.toDouble())
@@ -279,7 +280,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { sessionId = it }
-                FinanceSelect("Medio de pago", paymentMethodId, paymentMethodOptions.map { it.id to it.name }) { paymentMethodId = it }
+                FinanceSelect("Medio de pago", paymentMethodId, paymentMethodOptions.filterNot { it.requiresConfirmation }.map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe a cobrar", orderPaymentAmount) { orderPaymentAmount = it }
                 FinanceButton("Registrar cobro de orden", busy,
                     orderId.isNotBlank() && sessionId.isNotBlank() && paymentMethodId.isNotBlank()
@@ -633,8 +634,17 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceButton("Registrar depósito Caja → Banco", busy, cashToBankSessionId.isNotBlank()
                         && cashToBankAccountId.isNotBlank() && (transferAmount.toDoubleOrNull() ?: 0.0) > 0.0) {
                     report("Depósito Caja → Banco registrado.") {
+                        val bankAccount = treasuryAccounts.firstOrNull { it.id == cashToBankAccountId }
+                            ?: throw IllegalStateException("Seleccioná una cuenta bancaria activa.")
                         api.transferCashToBank(CashToBankRequestDto(cashToBankSessionId, cashToBankAccountId,
-                            transferAmount.toDouble(), "ARS", UUID.randomUUID().toString()))
+                            transferAmount.toDouble(), bankAccount.currency, UUID.randomUUID().toString()))
+                    }
+                }
+                FinanceField("ID de transferencia bancaria a reversar", bankTransferId) { bankTransferId = it }
+                FinanceButton("Reversar transferencia bancaria", busy, bankTransferId.isNotBlank()) {
+                    report("Reversión registrada.") {
+                        api.reverseBankTransfer(bankTransferId.trim(), UUID.randomUUID().toString())
+                        bankTransferId = ""
                     }
                 }
                 FinanceField("ID conciliación", reconId) { reconId = it }
