@@ -166,11 +166,16 @@ Se preparó una rama de integración aislada a partir del cierre Web/Android de 
 
 - `0013_inventory_reservation_lifecycle.sql`: versión ampliada de PR #42 con replay idempotente, consumo terminal, saldos no negativos, proyección y rollback.
 - `0033_budget_authorization_immutability.sql`: prueba de versiones, renglones y respuestas inmutables.
+- `0033_reception_attachment_integrity.sql` y `0034_reception_idempotency.sql`: verificaciones estructurales de adjuntos e idempotencia de recepción.
 - `0034_polymorphic_reference_integrity.sql`: prueba de referencias tipadas y rollback.
-- `0041_spare_part_custody_relational_integrity.sql`: prueba de integridad de requerimientos, reservas, custodia, movimientos y ubicaciones; su referencia de migración se actualiza a 0071.
+- `0035_employee_position_backfill_legacy_fixture.sql` y `0036_employee_position_backfill_assertions.sql`: fixture histórico y aserciones del backfill; se ejecutan en una segunda base que recibe las migraciones en secuencia, sembrando el empleado antes de 0049 y verificándolo después de 0055.
+- `0037_inventory_quarantine_integrity.sql`, `0038_supplier_returns_integrity.sql`, `0039_supplier_credit_notes_integrity.sql` y `0040_supplier_credit_note_reversals.sql`: aislamiento de cuarentena, devoluciones y notas de crédito/reversión.
+- `0041_spare_part_custody_relational_integrity.sql`: integridad de requerimientos, reservas, custodia, movimientos y ubicaciones; su referencia de migración se actualiza a 0071.
 - La suite `0013_inventory_reservation_lifecycle.sql` integra también las comprobaciones adicionales de PR #31 sobre las dos FK tipadas de devoluciones de cliente/proveedor y los rechazos de referencias inexistentes; se evita mantener una segunda copia completa de la misma suite.
 
-El workflow PostgreSQL de la rama incluye la ejecución explícita de las suites 0033, 0034, 0041 y 0042, además de las suites ya configuradas. No se ejecutó GitHub Actions ni se afirma que las migraciones o pruebas hayan pasado.
+Se corrigió una omisión de cobertura: las seis suites 0033 de adjuntos, 0034 de idempotencia de recepción y 0037–0040 no estaban invocadas por ninguno de los dos workflows. Ahora ambos workflows las ejecutan explícitamente. También se agregó a PostgreSQL CI la ruta histórica separada para 0035/0036. En conjunto, `validate-postgres-schema` y `backend-ci` invocan las 47 rutas SQL presentes en `db/tests`; las rutas duplicadas por prefijo (0033/0034) se llaman por nombre completo para evitar ambigüedad.
+
+Los workflows quedaron actualizados en la rama candidata, pero no se ejecutaron GitHub Actions ni PostgreSQL/Maven local sobre este HEAD. Por tanto, esto corrige la cobertura declarada y configurada; no certifica que las migraciones o pruebas hayan pasado.
 
 ### Contrato de autenticación y asignación laboral
 
