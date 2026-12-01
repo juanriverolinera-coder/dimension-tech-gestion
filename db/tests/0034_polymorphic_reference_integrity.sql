@@ -54,26 +54,26 @@ BEGIN
       ON src_ns.nspname = 'dimension_tech'
     JOIN pg_class src
       ON src.relnamespace = src_ns.oid
-     AND src.relname = e.source_table
+     AND src.relname::text = e.source_table
     JOIN pg_constraint c
       ON c.conrelid = src.oid
-     AND c.conname = e.constraint_name
+     AND c.conname::text = e.constraint_name
      AND c.contype = 'f'
      AND c.convalidated
     JOIN pg_attribute src_col
       ON src_col.attrelid = src.oid
      AND src_col.attnum = c.conkey[1]
-     AND src_col.attname = e.source_column
+     AND src_col.attname::text = e.source_column
     JOIN pg_class dst
       ON dst.oid = c.confrelid
-     AND dst.relname = e.target_table
+     AND dst.relname::text = e.target_table
     JOIN pg_namespace dst_ns
       ON dst_ns.oid = dst.relnamespace
      AND dst_ns.nspname = 'dimension_tech'
     JOIN pg_attribute dst_col
       ON dst_col.attrelid = dst.oid
      AND dst_col.attnum = c.confkey[1]
-     AND dst_col.attname = e.target_column
+     AND dst_col.attname::text = e.target_column
    WHERE array_length(c.conkey, 1) = 1
      AND array_length(c.confkey, 1) = 1;
 
