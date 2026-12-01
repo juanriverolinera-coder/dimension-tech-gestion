@@ -53,12 +53,17 @@ public class CustomerAccountService {
         List<DocumentRow> source = jdbc.query("""
                 SELECT d.id, d.tipo, d.numero_documento, d.fecha_emision, d.fecha_vencimiento,
                        d.importe_original, d.moneda, d.estado,
-                       COALESCE(o.sucursal_id, v.sucursal_id) AS sucursal_id,
+                       COALESCE(o.sucursal_id, v.sucursal_id,
+                                orden_origen.sucursal_id, venta_origen.sucursal_id) AS sucursal_id,
                        COALESCE(p.aplicado, 0) AS pagos_aplicados,
                        COALESCE(c.compensado, 0) AS compensaciones_aplicadas
                   FROM dimension_tech.documentos_cuenta_corriente d
                   LEFT JOIN dimension_tech.ordenes o ON o.id = d.orden_id
                   LEFT JOIN dimension_tech.ventas v ON v.id = d.venta_id
+                  LEFT JOIN dimension_tech.documentos_cuenta_corriente origen
+                    ON origen.id = d.documento_relacionado_id
+                  LEFT JOIN dimension_tech.ordenes orden_origen ON orden_origen.id = origen.orden_id
+                  LEFT JOIN dimension_tech.ventas venta_origen ON venta_origen.id = origen.venta_id
                   LEFT JOIN LATERAL (
                       SELECT SUM(CASE WHEN pa.reversa_de_id IS NULL
                                       THEN pa.importe_aplicado_documento
