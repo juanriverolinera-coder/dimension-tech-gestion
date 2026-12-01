@@ -258,6 +258,83 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
             }
+            FinanceArea.ORDERS -> {
+                Text("Cobros de órdenes de reparación", style = MaterialTheme.typography.titleMedium)
+                FinanceButton("Cargar sesiones y medios de pago", busy, branchId.isNotBlank()) {
+                    report("Sesiones y medios cargados.") {
+                        cashCatalog = api.cashCatalog(branchId)
+                        paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
+                    }
+                }
+                FinanceField("ID de orden", orderId) { orderId = it; orderPaymentSummary = null }
+                FinanceButton("Consultar saldo de la orden", busy, orderId.isNotBlank()) {
+                    report("Saldo de orden consultado.") { orderPaymentSummary = api.orderPaymentSummary(orderId.trim()) }
+                }
+                orderPaymentSummary?.let { summary ->
+                    Text("Estado: ${summary.state} · Total: ${summary.total} ${summary.currency.orEmpty()} · Cobrado: ${summary.paid} · Pendiente: ${summary.outstanding}", color = Color(0xFF475569))
+                    summary.payments.forEach { payment ->
+                        Text("${payment.reference} · ${payment.amount} ${payment.currency} · ${payment.paymentMethod}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { sessionId = it }
+                FinanceSelect("Medio de pago", paymentMethodId, paymentMethodOptions.map { it.id to it.name }) { paymentMethodId = it }
+                FinanceField("Importe a cobrar", orderPaymentAmount) { orderPaymentAmount = it }
+                FinanceButton("Registrar cobro de orden", busy,
+                    orderId.isNotBlank() && sessionId.isNotBlank() && paymentMethodId.isNotBlank()
+                            && (orderPaymentAmount.toDoubleOrNull() ?: 0.0) > 0.0) {
+                    report("Cobro de orden registrado.") {
+                        val result = api.collectOrderPayment(orderId.trim(), CollectOrderPaymentDto(
+                            sessionId, paymentMethodId, orderPaymentAmount.toDouble(), UUID.randomUUID().toString()))
+                        orderPaymentSummary = result.summary
+                        orderPaymentAmount = ""
+                    }
+                }
+            }
+            FinanceArea.POINT -> {
+                Text("Cobros con terminal Mercado Pago Point · entorno de prueba", style = MaterialTheme.typography.titleMedium)
+                FinanceButton("Cargar catálogos para Point", busy, branchId.isNotBlank()) {
+                    report("Catálogos Point cargados.") {
+                        customerOptions = operationsApi.customers(100)
+                        inventoryCatalog = operationsApi.inventoryCatalog(branchId)
+                        cashCatalog = api.cashCatalog(branchId)
+                        paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
+                        sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull { it.requiresConfirmation }?.id.orEmpty()
+                    }
+                }
+                FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { sessionId = it }
+                FinanceSelect("Cliente", customerId, customerOptions.map { it.id to "${it.lastName}, ${it.firstName} · ${it.code}" }) { customerId = it }
+                FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to "${it.code} · ${it.name}" }) { warehouseId = it }
+                FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to "${it.sku} · ${it.name}" }) { productId = it }
+                FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
+                FinanceSelect("Medio Point configurado", paymentMethodId, paymentMethodOptions.filter { it.requiresConfirmation }.map { it.id to it.name }) { paymentMethodId = it }
+                FinanceField("Importe esperado", pointExpectedAmount) { pointExpectedAmount = it }
+                FinanceButton("Iniciar cobro Point", busy, sessionId.isNotBlank() && customerId.isNotBlank()
+                        && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank()
+                        && (pointExpectedAmount.toDoubleOrNull() ?: 0.0) > 0.0
+                        && (saleQuantity.toDoubleOrNull() ?: 0.0) > 0.0) {
+                    report("Solicitud Point enviada; el cobro queda pendiente de confirmación externa.") {
+                        val result = api.startPointPayment(StartPointPaymentRequestDto(
+                            sessionId, warehouseId, customerId, paymentMethodId, pointExpectedAmount.toDouble(),
+                            UUID.randomUUID().toString(), listOf(PointLineInputDto(productId, saleQuantity.toDouble()))))
+                        pointOperationId = result.operationId
+                        pointStatus = api.pointPaymentStatus(result.operationId)
+                    }
+                }
+                FinanceField("ID de operación Point", pointOperationId) { pointOperationId = it }
+                FinanceButton("Consultar estado Point", busy, pointOperationId.isNotBlank()) {
+                    report("Estado Point actualizado.") { pointStatus = api.pointPaymentStatus(pointOperationId.trim()) }
+                }
+                pointStatus?.let { Text("Estado: ${it.state} · venta: ${it.saleState} · importe: ${it.amount} ${it.currency} · terminal: ${it.providerOrderId.orEmpty()}", color = Color(0xFF475569)) }
+                FinanceField("Motivo de cancelación Point", returnReason) { returnReason = it }
+                FinanceButton("Cancelar operación Point", busy, pointOperationId.isNotBlank() && returnReason.isNotBlank()) {
+                    report("Solicitud de cancelación Point procesada; verificar el estado final.") {
+                        api.cancelPointPayment(pointOperationId.trim(),
+                            CancelPointPaymentRequestDto(UUID.randomUUID().toString(), returnReason.trim()))
+                        pointStatus = api.pointPaymentStatus(pointOperationId.trim())
+                    }
+                }
+            }
             FinanceArea.CASH -> {
                 Text("Apertura de caja", style = MaterialTheme.typography.titleMedium)
                 FinanceButton("Cargar cajas y puestos POS", busy, branchId.isNotBlank()) {
@@ -537,6 +614,26 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 FinanceButton("Transferir entre cuentas", busy, treasuryAccountId.isNotBlank() && destinationAccountId.isNotBlank() && transferAmount.toDoubleOrNull() != null) {
                     report("Transferencia registrada.") { api.bankTransfer(BankTransferRequestDto(treasuryAccountId, destinationAccountId, transferAmount.toDouble(), "ARS", null, UUID.randomUUID().toString())) }
+                }
+                Text("Depósito de efectivo de caja a banco", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
+                FinanceSelect("Sesión de caja origen", cashToBankSessionId,
+                    cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { cashToBankSessionId = it }
+                FinanceSelect("Cuenta bancaria destino", cashToBankAccountId,
+                    treasuryAccounts.filter { it.type.equals("BANCO", true) || it.type.equals("BANK", true) }.map { it.id to "${it.code} · ${it.name} · ${it.currency}" }) { cashToBankAccountId = it }
+                FinanceButton("Cargar cuentas y cajas abiertas", busy, branchId.isNotBlank()) {
+                    report("Cuentas y cajas cargadas.") {
+                        treasuryAccounts = api.treasuryAccounts(branchId)
+                        cashCatalog = api.cashCatalog(branchId)
+                        cashToBankSessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
+                        cashToBankAccountId = treasuryAccounts.firstOrNull { it.type.equals("BANCO", true) || it.type.equals("BANK", true) }?.id.orEmpty()
+                    }
+                }
+                FinanceButton("Registrar depósito Caja → Banco", busy, cashToBankSessionId.isNotBlank()
+                        && cashToBankAccountId.isNotBlank() && (transferAmount.toDoubleOrNull() ?: 0.0) > 0.0) {
+                    report("Depósito Caja → Banco registrado.") {
+                        api.transferCashToBank(CashToBankRequestDto(cashToBankSessionId, cashToBankAccountId,
+                            transferAmount.toDouble(), "ARS", UUID.randomUUID().toString()))
+                    }
                 }
                 FinanceField("ID conciliación", reconId) { reconId = it }
                 FinanceButton("Consultar conciliación", busy, reconId.isNotBlank()) {
