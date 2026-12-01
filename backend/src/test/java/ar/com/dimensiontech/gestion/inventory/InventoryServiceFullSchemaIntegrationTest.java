@@ -306,6 +306,7 @@ class InventoryServiceFullSchemaIntegrationTest {
             UUID oldQrToken = jdbc.queryForObject("""
                     SELECT qr_token FROM dimension_tech.inventario_ubicaciones WHERE id = ?
                     """, UUID.class, oldLocationId);
+            String oldQrPayload = locations.resolveQr(actor, "DTLOC:" + oldQrToken).qrPayload();
             UUID replacementProductId = UUID.randomUUID();
             UUID categoryId = jdbc.queryForObject("""
                     SELECT categoria_id FROM dimension_tech.productos WHERE id = ?
@@ -350,7 +351,8 @@ class InventoryServiceFullSchemaIntegrationTest {
                             "Reemplazo controlado de SKU; QR anterior fuera de servicio"));
 
             assertNotEquals(oldLocationId, replacement.id());
-            assertNotEquals("DTLOC:" + oldQrToken, replacement.qrPayload());
+            assertNotEquals(oldQrPayload, replacement.qrPayload());
+            assertTrue(replacement.qrPayload().contains(":" + replacement.sku() + ":"));
             assertEquals(replacementProductId, replacement.productId());
             assertEquals("INACTIVA", jdbc.queryForObject("""
                     SELECT estado FROM dimension_tech.inventario_ubicaciones WHERE id = ?
@@ -359,7 +361,7 @@ class InventoryServiceFullSchemaIntegrationTest {
                     SELECT producto_id FROM dimension_tech.inventario_ubicaciones WHERE id = ?
                     """, UUID.class, oldLocationId));
             assertThrows(ResponseStatusException.class,
-                    () -> locations.resolveQr(actor, "DTLOC:" + oldQrToken));
+                    () -> locations.resolveQr(actor, oldQrPayload));
             assertEquals(replacement.id(), locations.resolveQr(actor, replacement.qrPayload()).id());
             status.setRollbackOnly();
         });

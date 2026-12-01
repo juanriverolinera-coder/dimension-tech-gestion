@@ -212,14 +212,35 @@ public class InventoryLocationService {
         if (blank(qrPayload) || !qrPayload.trim().startsWith(QR_PREFIX)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El QR no corresponde a una ubicación de inventario Dimensión Tech");
         }
-        String rawToken = qrPayload.trim().substring(QR_PREFIX.length());
+        String[] qrParts = qrPayload.trim().substring(QR_PREFIX.length()).split(":", 3);
         final UUID token;
+        final String expectedBranchCode;
+        final String expectedSku;
         try {
-            token = UUID.fromString(rawToken);
+            if (qrParts.length == 1) {
+                expectedBranchCode = null;
+                expectedSku = null;
+                token = UUID.fromString(qrParts[0]);
+            } else if (qrParts.length == 3) {
+                expectedBranchCode = qrParts[0];
+                expectedSku = qrParts[1];
+                token = UUID.fromString(qrParts[2]);
+                if (blank(expectedBranchCode) || blank(expectedSku)) {
+                    throw new IllegalArgumentException("QR identity is incomplete");
+                }
+            } else {
+                throw new IllegalArgumentException("QR identity format is invalid");
+            }
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El identificador del QR no es válido");
         }
-        return findByToken(actor, token);
+        LocationView location = findByToken(actor, token);
+        if (expectedBranchCode != null && (!expectedBranchCode.equalsIgnoreCase(location.branchCode())
+                || !expectedSku.equalsIgnoreCase(location.sku()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El QR no coincide con la sucursal y el SKU vinculados a la ubicación");
+        }
+        return location;
     }
 
     private LocationView findByToken(SessionUser actor, UUID token) {
@@ -254,12 +275,15 @@ public class InventoryLocationService {
 
     private LocationView mapLocation(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         UUID token = rs.getObject("qr_token", UUID.class);
-        return new LocationView(rs.getObject("id", UUID.class), QR_PREFIX + token,
+        String branchCode = rs.getString("branch_code");
+        String sku = rs.getString("sku");
+        String qrPayload = QR_PREFIX + branchCode + ":" + sku + ":" + token;
+        return new LocationView(rs.getObject("id", UUID.class), qrPayload,
                 rs.getString("location_code"), rs.getString("location_name"), rs.getString("estado"),
-                rs.getString("zone"), rs.getObject("branch_id", UUID.class), rs.getString("branch_code"), rs.getString("branch_name"),
+                rs.getString("zone"), rs.getObject("branch_id", UUID.class), branchCode, rs.getString("branch_name"),
                 rs.getObject("warehouse_id", UUID.class), rs.getString("warehouse_code"),
                 rs.getString("warehouse_name"), rs.getObject("producto_id", UUID.class),
-                rs.getString("sku"), rs.getString("product_name"), rs.getBigDecimal("physical"),
+                sku, rs.getString("product_name"), rs.getBigDecimal("physical"),
                 rs.getBigDecimal("reserved"), rs.getBigDecimal("blocked"), rs.getBigDecimal("available"));
     }
 
