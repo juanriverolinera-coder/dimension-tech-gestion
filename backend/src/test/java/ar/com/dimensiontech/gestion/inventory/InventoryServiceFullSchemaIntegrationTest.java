@@ -280,6 +280,87 @@ class InventoryServiceFullSchemaIntegrationTest {
         });
     }
 
+    @Test
+    void replacingQrLocationCreatesANewImmutableSkuIdentity() {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank(),
+                "SCHEMA_TEST_DB_URL is configured by backend CI");
+        String user = System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres");
+        String password = System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres");
+
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(url, user, password);
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
+        InventoryLocationService locations = new InventoryLocationService(jdbc, auth);
+
+        transaction.executeWithoutResult(status -> {
+            Fixture f = seed(jdbc);
+            AuthService.SessionUser actor = new AuthService.SessionUser(
+                    UUID.randomUUID(), f.userId(), "inventory-location-ci@example.invalid", false);
+            UUID oldLocationId = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.inventario_ubicaciones
+                     WHERE producto_id = ? AND deposito_id = ?
+                       AND zona = 'ALMACENAMIENTO' AND estado = 'ACTIVA'
+                    """, UUID.class, f.productId(), f.warehouseId());
+            UUID oldQrToken = jdbc.queryForObject("""
+                    SELECT qr_token FROM dimension_tech.inventario_ubicaciones WHERE id = ?
+                    """, UUID.class, oldLocationId);
+            UUID replacementProductId = UUID.randomUUID();
+            UUID categoryId = jdbc.queryForObject("""
+                    SELECT categoria_id FROM dimension_tech.productos WHERE id = ?
+                    """, UUID.class, f.productId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.productos
+                        (id, sku, nombre, categoria_id, tipo_producto, unidad_medida,
+                         controla_stock, permite_stock_negativo, requiere_numero_serie,
+                         costo_referencia_actual, moneda_costo_referencia, stock_minimo,
+                         stock_objetivo, estado, creado_en, actualizado_en)
+                    VALUES (?, ?, 'Repuesto de reemplazo CI', ?, 'repuesto', 'unidad',
+                            true, false, false, 1000, 'ARS', 0, 5, 'activo', now(), now())
+                    """, replacementProductId, "CI-SKU-REPLACEMENT-" + f.tag(), categoryId);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_existencias
+                        (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
+                         cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
+                    VALUES (?, ?, ?, 0, 0, 0, 0, now(), 0)
+                    """, UUID.randomUUID(), replacementProductId, f.warehouseId());
+
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_existencias
+                       SET cantidad_fisica = 0, cantidad_reservada = 0,
+                           cantidad_bloqueada = 0, cantidad_disponible = 0,
+                           actualizado_en = now(), version = version + 1
+                     WHERE producto_id = ? AND deposito_id = ?
+                    """, f.productId(), f.warehouseId());
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_ubicacion_existencias
+                       SET cantidad_fisica = 0, cantidad_reservada = 0,
+                           cantidad_bloqueada = 0, cantidad_disponible = 0,
+                           actualizado_en = now(), version = version + 1
+                     WHERE ubicacion_id = ?
+                    """, oldLocationId);
+
+            InventoryLocationService.LocationView replacement = locations.assignProduct(actor, oldLocationId,
+                    new InventoryLocationService.AssignProduct(replacementProductId,
+                            "Reemplazo controlado de SKU; QR anterior fuera de servicio"));
+
+            assertNotEquals(oldLocationId, replacement.id());
+            assertNotEquals("DTLOC:" + oldQrToken, replacement.qrPayload());
+            assertEquals(replacementProductId, replacement.productId());
+            assertEquals("INACTIVA", jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.inventario_ubicaciones WHERE id = ?
+                    """, String.class, oldLocationId));
+            assertEquals(f.productId(), jdbc.queryForObject("""
+                    SELECT producto_id FROM dimension_tech.inventario_ubicaciones WHERE id = ?
+                    """, UUID.class, oldLocationId));
+            assertThrows(ResponseStatusException.class,
+                    () -> locations.resolveQr(actor, "DTLOC:" + oldQrToken));
+            assertEquals(replacement.id(), locations.resolveQr(actor, replacement.qrPayload()).id());
+            status.setRollbackOnly();
+        });
+    }
+
     private Fixture seed(JdbcTemplate jdbc) {
         String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         UUID organization = UUID.randomUUID();
