@@ -191,7 +191,7 @@ La rama candidata `integration/stage4-final-audit-20261130` se mantiene en la PR
 
 - Cobro y consulta de saldo de órdenes de reparación mediante `GET/POST /api/v1/orders/{orderId}/payments`.
 - Consulta y aplicación de créditos de clientes en ventas.
-- Cancelación de ventas mediante `POST /api/v1/sales/{saleId}/cancel`.
+- Cancelación de ventas mediante `GET /api/v1/sales/{saleId}/cancellation-lines` para recuperar únicamente cantidades pendientes y `POST /api/v1/sales/{saleId}/cancel` para anularlas. Android admite los modos válidos `SALDO_FAVOR` y `MISMO_MEDIO`, con sesión de caja obligatoria para medios originales.
 - Inicio, consulta y cancelación de cobros Point en sandbox.
 - Depósito Caja → Banco y reversión de transferencias bancarias.
 - Las opciones de cobro manual excluyen medios que requieren confirmación externa; las pantallas se muestran según permisos.
