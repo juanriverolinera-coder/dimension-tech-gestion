@@ -1,8 +1,8 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
+Estado actualizado: 2026-12-01. Los hallazgos H-01 a H-08 y los resultados fechados de Etapa 3 se conservan como historial; el estado actual de integración y validación se registra en las secciones finales.
 
-## Estado verificado del repositorio
+## Estado histórico de la auditoría de Etapa 3 — 2026-11-16
 
 - Repositorio privado; main apunta a 11428d695e3168a482b7edf39654b1053493902a.
 - PR #2 está cerrada y fusionada en research/integraciones-arca-mercadopago, actualmente en 3c2069e1f5777291a06fb8d331d6a20d87a9bbaa.
@@ -183,21 +183,32 @@ La prueba de autenticación usa una base dedicada `dimension_tech_auth_test` com
 Esta rama es una consolidación candidata revisada estáticamente. La numeración, rutas de workflow, nombres de archivos, contratos DTO de inventario y correspondencia de campos Web/Android/Backend fueron inspeccionados. La ejecución de PostgreSQL, Maven, TypeScript y Gradle queda pendiente de validación local; no se atribuye éxito a pruebas no ejecutadas.
 
 
-## Brechas de paridad de contratos Web/Android — 2026-11-30
+## Correcciones de paridad e integridad — 2026-12-01
 
-La comparación estática de rutas Backend con `FinanceApi.kt` y `OrderPaymentPanel.tsx` detectó operaciones que existen en Backend/Web pero no tienen una operación Android equivalente:
+La rama candidata `integration/stage4-final-audit-20261130` se mantiene en la PR #43, abierta y en borrador, con base en `work/finalization-web-android`. La cadena de dependencias continúa siendo PR #27 → #32 → #37 → #38 → #39 → #43; no son entregas independientes. PR #9, #3, #33 y #7 siguen sin considerarse listas por conflictos o por estar reemplazadas por etapas posteriores.
 
-- Cobros y consulta de la cuenta de una orden autorizada: `GET/POST /api/v1/orders/{orderId}/payments`.
-- Consulta y aplicación de créditos de clientes: `GET /api/v1/sales/customers/{customerId}/credits`.
-- Anulación de una venta: `POST /api/v1/sales/{saleId}/cancel`.
-- Transferencia de efectivo de caja a banco y reversión de transferencia bancaria: `POST /api/v1/treasury/cash-to-bank` y `POST /api/v1/treasury/bank-transfers/{transferId}/reverse`.
+### Flujos financieros Android agregados
 
-Se alineó `FinanceApi.kt` con esos contratos: la solicitud de venta ahora incluye `creditDocumentId`/`creditAmount`; se agregaron DTO y métodos Retrofit para créditos disponibles, cancelación de venta, cobro/consulta de cuenta de orden, inicio/consulta/cancelación de Mercado Pago Point en sandbox, transferencia caja-banco y reversión bancaria. Los paths, query parameters, body fields y header de idempotencia se contrastaron con los controladores Backend. No se agregaron pantallas incompletas: los flujos visuales Android de cobro de orden, aplicación de crédito, cancelación y transferencias especiales siguen pendientes de integración en sus pantallas.
+- Cobro y consulta de saldo de órdenes de reparación mediante `GET/POST /api/v1/orders/{orderId}/payments`.
+- Consulta y aplicación de créditos de clientes en ventas.
+- Cancelación de ventas mediante `POST /api/v1/sales/{saleId}/cancel`.
+- Inicio, consulta y cancelación de cobros Point en sandbox.
+- Depósito Caja → Banco y reversión de transferencias bancarias.
+- Las opciones de cobro manual excluyen medios que requieren confirmación externa; las pantallas se muestran según permisos.
 
-Además, el contrato de estado de cuenta integral del cliente permanece documentado pero no implementado: no hay endpoint unificado para deudas, cobros, créditos, compensaciones y reversiones. No se debe confundir con la consulta limitada de créditos disponibles.
+### Estado de cuenta integral del cliente
 
-Estas brechas no bloquean la compilación de la rama candidata, pero sí impiden declarar paridad funcional completa entre Web y Android.
+Se agregó `GET /api/v1/customers/{customerId}/account`. Devuelve documentos de deuda y crédito, pagos y compensaciones netas, y saldos agrupados por moneda. Los documentos anulados no generan saldo. La consulta respeta permisos de clientes/ventas por sucursal; los documentos sin sucursal se excluyen de la vista de usuarios no administradores y la respuesta informa si la vista es parcial. La pantalla Android muestra el detalle documental y los saldos por moneda.
 
+### Identidad inmutable de ubicaciones QR
+
+La migración 0071 protege la identidad de producto, depósito y token QR de una ubicación. Se corrigió `InventoryLocationService.assignProduct`: el cambio de SKU ya no actualiza el registro vinculado al QR anterior. Si la ubicación está vacía y no tiene reservas, custodia ni devoluciones pendientes, se inactiva el registro anterior y se crea una ubicación nueva con código y QR nuevos. Si conserva existencias o referencias operativas, el cambio se rechaza. Se agregó una prueba de integración contra el esquema completo para comprobar rechazo con stock, reemplazo seguro, inmutabilidad del SKU anterior y revocación del QR viejo.
+
+### Pruebas agregadas y límite de validación
+
+Se agregaron pruebas de contrato para el endpoint de estado de cuenta (respuesta por moneda y rechazo sin autenticación) y una prueba de integración de reemplazo de ubicación QR. Las suites SQL 0033, 0034 y 0041 siguen incluidas en la rama.
+
+**No se ejecutaron** Maven, TypeScript, Gradle ni las suites SQL para el HEAD actual. Tampoco se ejecutaron workflows de GitHub Actions. Los cambios fueron revisados estáticamente y no deben presentarse como compilación o validación funcional aprobada. La validación pendiente debe ejecutarse en la copia local existente de Ubuntu/WSL antes de declarar la candidata lista.
 
 ### Correcciones adicionales de DTO financiero
 
