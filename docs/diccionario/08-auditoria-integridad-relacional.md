@@ -202,7 +202,7 @@ Se agregó `GET /api/v1/customers/{customerId}/account`. Devuelve documentos de 
 
 ### Identidad inmutable de ubicaciones QR
 
-La migración 0071 protege la identidad de producto, depósito y token QR de una ubicación. Se corrigió `InventoryLocationService.assignProduct`: el cambio de SKU ya no actualiza el registro vinculado al QR anterior. Si la ubicación está vacía y no tiene reservas, custodia ni devoluciones pendientes, se inactiva el registro anterior y se crea una ubicación nueva con código y QR nuevos. Si conserva existencias o referencias operativas, el cambio se rechaza. Se agregó una prueba de integración contra el esquema completo para comprobar rechazo con stock, reemplazo seguro, inmutabilidad del SKU anterior y revocación del QR viejo.
+La migración 0071 protege la identidad de producto, depósito y token QR de una ubicación. Se corrigió `InventoryLocationService.assignProduct`: el cambio de SKU ya no actualiza el registro vinculado al QR anterior. Si la ubicación está vacía y no tiene reservas, custodia ni devoluciones pendientes, se inactiva el registro anterior y se crea una ubicación nueva con código y QR nuevos. El nuevo payload QR codifica código de sucursal + SKU + token y el backend valida esos datos contra la ubicación; los QR antiguos con token opaco siguen aceptándose por compatibilidad. Si conserva existencias o referencias operativas, el cambio se rechaza. Se agregó una prueba de integración contra el esquema completo para comprobar rechazo con stock, reemplazo seguro, inmutabilidad del SKU anterior y revocación del QR viejo.
 
 ### Pruebas agregadas y límite de validación
 
