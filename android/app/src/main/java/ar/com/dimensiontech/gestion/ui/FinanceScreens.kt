@@ -205,7 +205,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                     if (!account.complete) Text("Vista parcial: algunos documentos pertenecen a sucursales sin permiso de consulta.", color = Color(0xFFB45309))
                     account.documents.forEach { doc ->
-                        Text("${doc.type} · ${doc.number} · ${doc.balance} ${doc.currency} · ${doc.status}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                        Text("${doc.issueDate} · ${doc.type} · ${doc.number} · original ${doc.originalAmount} · pagos ${doc.paymentsApplied} · compensado ${doc.compensationsApplied} · saldo ${doc.balance} ${doc.currency} · ${doc.status}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }

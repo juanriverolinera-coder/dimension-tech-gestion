@@ -326,6 +326,10 @@ class InventoryServiceFullSchemaIntegrationTest {
                     VALUES (?, ?, ?, 0, 0, 0, 0, now(), 0)
                     """, UUID.randomUUID(), replacementProductId, f.warehouseId());
 
+            assertThrows(ResponseStatusException.class, () -> locations.assignProduct(actor, oldLocationId,
+                    new InventoryLocationService.AssignProduct(replacementProductId,
+                            "No reasignar un QR con existencias")));
+
             jdbc.update("""
                     UPDATE dimension_tech.inventario_existencias
                        SET cantidad_fisica = 0, cantidad_reservada = 0,
