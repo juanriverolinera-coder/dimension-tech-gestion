@@ -61,7 +61,6 @@ import ar.com.dimensiontech.gestion.data.remote.CreateBudgetLineDto
 import ar.com.dimensiontech.gestion.data.remote.EmployeeAssignmentDto
 import ar.com.dimensiontech.gestion.data.remote.InventoryAdjustmentDto
 import ar.com.dimensiontech.gestion.data.remote.InventoryReleaseDto
-import ar.com.dimensiontech.gestion.data.remote.InventoryReservationDto
 import ar.com.dimensiontech.gestion.data.remote.PauseInterventionDto
 import ar.com.dimensiontech.gestion.data.remote.RecordQualityResultDto
 import ar.com.dimensiontech.gestion.data.remote.QualityExceptionDto
@@ -1400,8 +1399,6 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
     }
 }
 
-@Composable
-
 private fun inventoryLocationQrBitmap(payload: String): Bitmap {
     val matrix = MultiFormatWriter().encode(payload, BarcodeFormat.QR_CODE, 420, 420)
     val bitmap = Bitmap.createBitmap(420, 420, Bitmap.Config.ARGB_8888)
@@ -1413,6 +1410,7 @@ private fun inventoryLocationQrBitmap(payload: String): Bitmap {
     return bitmap
 }
 
+@Composable
 fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
