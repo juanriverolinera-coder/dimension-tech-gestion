@@ -60,6 +60,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var additionalPayments by remember { mutableStateOf<List<PaymentAllocationInputDto>>(emptyList()) }
     var saleId by rememberSaveable { mutableStateOf("") }
     var saleDetails by remember { mutableStateOf<SaleResultDto?>(null) }
+    var cancellationLines by remember { mutableStateOf<List<SaleCancellationLineDto>>(emptyList()) }
     var cancelProductCondition by rememberSaveable { mutableStateOf("BUENO") }
     var saleDetailId by rememberSaveable { mutableStateOf("") }
     var returnReason by rememberSaveable { mutableStateOf("") }
@@ -237,15 +238,17 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                             creditDocumentId.takeIf { appliedCredit > 0.0 }, appliedCredit.takeIf { it > 0.0 }))
                         saleId = sale.id
                         saleDetails = sale
+                        cancellationLines = api.saleCancellationLines(sale.id)
                         sale.lines.firstOrNull()?.let { saleDetailId = it.id }
                         message = "Venta ${sale.number} · total ${sale.total} ${sale.currency}"
                     }
                 }
-                FinanceField("ID venta para devolución/cambio", saleId) { saleId = it; saleDetails = null; saleDetailId = "" }
+                FinanceField("ID venta para devolución/cambio", saleId) { saleId = it; saleDetails = null; cancellationLines = emptyList(); saleDetailId = "" }
                 FinanceButton("Consultar venta para cancelar", busy, saleId.isNotBlank()) {
                     report("Venta consultada.") {
                         saleDetails = api.sale(saleId.trim())
-                        saleDetailId = saleDetails?.lines?.firstOrNull()?.id.orEmpty()
+                        cancellationLines = api.saleCancellationLines(saleId.trim())
+                        saleDetailId = cancellationLines.firstOrNull()?.saleDetailId.orEmpty()
                     }
                 }
                 saleDetails?.let { detail ->
@@ -253,6 +256,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     detail.lines.forEach { line ->
                         Text("${line.sku} · ${line.description} · cantidad ${line.quantity} · subtotal ${line.subtotal}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
                     }
+                }
+                cancellationLines.forEach { line ->
+                    Text("Pendiente de cancelación: ${line.sku} · ${line.description} · ${line.remainingQuantity}", color = Color(0xFF475569), style = MaterialTheme.typography.bodySmall)
                 }
                 FinanceField("ID detalle vendido", saleDetailId) { saleDetailId = it }
                 FinanceField("Motivo", returnReason) { returnReason = it }
@@ -270,14 +276,15 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 ) { cancelRefundType = it }
                 FinanceButton("Cancelar venta completa", busy,
                     saleDetails != null && saleDetails!!.state.equals("CONFIRMADA", true)
-                            && saleDetails!!.lines.isNotEmpty() && returnReason.isNotBlank()
+                            && cancellationLines.isNotEmpty() && returnReason.isNotBlank()
                             && (cancelRefundType != "MISMO_MEDIO" || sessionId.isNotBlank())) {
                     report("Solicitud de cancelación registrada.") {
                         api.cancelSale(saleId, CancelSaleRequestDto(cancelRefundType, returnReason.trim(),
                             UUID.randomUUID().toString(),
                             sessionId.takeIf { cancelRefundType == "MISMO_MEDIO" },
-                            saleDetails!!.lines.map { CancelLineConditionDto(it.id, cancelProductCondition) }))
+                            cancellationLines.map { CancelLineConditionDto(it.saleDetailId, cancelProductCondition) }))
                         saleDetails = api.sale(saleId)
+                        cancellationLines = emptyList()
                     }
                 }
                 Text("Cambio de producto", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
