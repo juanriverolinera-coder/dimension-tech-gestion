@@ -23,32 +23,64 @@ DECLARE
   ];
   v_rejected BOOLEAN;
 BEGIN
-  SELECT count(*) INTO v_fk_count
-    FROM pg_constraint
-   WHERE conrelid = 'dimension_tech.alertas'::regclass
-     AND contype = 'f'
-     AND conname IN (
-       'fk_alertas_orden_id_334', 'fk_alertas_venta_id_335',
-       'fk_alertas_tarea_id_336', 'fk_alertas_agenda_evento_id_337',
-       'fk_alertas_cliente_id_338', 'fk_alertas_producto_id_339',
-       'fk_alertas_comprobante_fiscal_id_340', 'fk_alertas_empleado_id_341'
-     );
-  IF v_fk_count <> 8 THEN
-    RAISE EXCEPTION 'alertas debe conservar sus ocho FK tipadas; encontradas: %', v_fk_count;
-  END IF;
+  -- Verifica nombre, columna de origen, destino exacto y estado VALIDATED
+  -- de las ocho FK de alertas, ocho de notificaciones y tres del outbox.
+  WITH expected(source_table, constraint_name, source_column, target_table, target_column) AS (
+    VALUES
+      ('alertas', 'fk_alertas_orden_id_334', 'orden_id', 'ordenes', 'id'),
+      ('alertas', 'fk_alertas_venta_id_335', 'venta_id', 'ventas', 'id'),
+      ('alertas', 'fk_alertas_tarea_id_336', 'tarea_id', 'tareas', 'id'),
+      ('alertas', 'fk_alertas_agenda_evento_id_337', 'agenda_evento_id', 'agenda_eventos', 'id'),
+      ('alertas', 'fk_alertas_cliente_id_338', 'cliente_id', 'clientes', 'id'),
+      ('alertas', 'fk_alertas_producto_id_339', 'producto_id', 'productos', 'id'),
+      ('alertas', 'fk_alertas_comprobante_fiscal_id_340', 'comprobante_fiscal_id', 'comprobantes_fiscales', 'id'),
+      ('alertas', 'fk_alertas_empleado_id_341', 'empleado_id', 'empleados', 'id'),
+      ('notificaciones', 'fk_notificaciones_orden_id_344', 'orden_id', 'ordenes', 'id'),
+      ('notificaciones', 'fk_notificaciones_venta_id_345', 'venta_id', 'ventas', 'id'),
+      ('notificaciones', 'fk_notificaciones_tarea_id_346', 'tarea_id', 'tareas', 'id'),
+      ('notificaciones', 'fk_notificaciones_agenda_evento_id_347', 'agenda_evento_id', 'agenda_eventos', 'id'),
+      ('notificaciones', 'fk_notificaciones_cliente_id_348', 'cliente_id', 'clientes', 'id'),
+      ('notificaciones', 'fk_notificaciones_producto_id_349', 'producto_id', 'productos', 'id'),
+      ('notificaciones', 'fk_notificaciones_comprobante_fiscal_id_350', 'comprobante_fiscal_id', 'comprobantes_fiscales', 'id'),
+      ('notificaciones', 'fk_notificaciones_empleado_id_351', 'empleado_id', 'empleados', 'id'),
+      ('outbox_eventos', 'fk_outbox_eventos_orden_id_410', 'orden_id', 'ordenes', 'id'),
+      ('outbox_eventos', 'fk_outbox_eventos_tarea_id_411', 'tarea_id', 'tareas', 'id'),
+      ('outbox_eventos', 'fk_outbox_eventos_agenda_evento_id_412', 'agenda_evento_id', 'agenda_eventos', 'id')
+  )
+  SELECT count(*)
+    INTO v_fk_count
+    FROM expected e
+    JOIN pg_namespace src_ns
+      ON src_ns.nspname = 'dimension_tech'
+    JOIN pg_class src
+      ON src.relnamespace = src_ns.oid
+     AND src.relname::text = e.source_table
+    JOIN pg_constraint c
+      ON c.conrelid = src.oid
+     AND c.conname::text = e.constraint_name
+     AND c.contype = 'f'
+     AND c.convalidated
+    JOIN pg_attribute src_col
+      ON src_col.attrelid = src.oid
+     AND src_col.attnum = c.conkey[1]
+     AND src_col.attname::text = e.source_column
+    JOIN pg_class dst
+      ON dst.oid = c.confrelid
+     AND dst.relname::text = e.target_table
+    JOIN pg_namespace dst_ns
+      ON dst_ns.oid = dst.relnamespace
+     AND dst_ns.nspname = 'dimension_tech'
+    JOIN pg_attribute dst_col
+      ON dst_col.attrelid = dst.oid
+     AND dst_col.attnum = c.confkey[1]
+     AND dst_col.attname::text = e.target_column
+   WHERE array_length(c.conkey, 1) = 1
+     AND array_length(c.confkey, 1) = 1;
 
-  SELECT count(*) INTO v_fk_count
-    FROM pg_constraint
-   WHERE conrelid = 'dimension_tech.notificaciones'::regclass
-     AND contype = 'f'
-     AND conname IN (
-       'fk_notificaciones_orden_id_344', 'fk_notificaciones_venta_id_345',
-       'fk_notificaciones_tarea_id_346', 'fk_notificaciones_agenda_evento_id_347',
-       'fk_notificaciones_cliente_id_348', 'fk_notificaciones_producto_id_349',
-       'fk_notificaciones_comprobante_fiscal_id_350', 'fk_notificaciones_empleado_id_351'
-     );
-  IF v_fk_count <> 8 THEN
-    RAISE EXCEPTION 'notificaciones debe conservar sus ocho FK tipadas; encontradas: %', v_fk_count;
+  IF v_fk_count <> 19 THEN
+    RAISE EXCEPTION
+      'Las 19 FK tipadas deben apuntar a su tabla/columna de negocio exacta y estar validadas; verificadas: %',
+      v_fk_count;
   END IF;
 
   SELECT pg_get_constraintdef(oid) INTO v_definition
