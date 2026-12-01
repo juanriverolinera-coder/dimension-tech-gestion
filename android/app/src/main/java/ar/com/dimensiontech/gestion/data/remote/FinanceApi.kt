@@ -26,6 +26,17 @@ data class CustomerCreditDto(
     val originalAmount: Double, val netApplied: Double, val availableAmount: Double, val currency: String
 )
 data class CancelLineConditionDto(val saleDetailId: String, val productCondition: String)
+data class CustomerAccountDocumentDto(
+    val id: String, val type: String, val number: String, val issueDate: String,
+    val dueDate: String?, val originalAmount: Double, val paymentsApplied: Double,
+    val compensationsApplied: Double, val balance: Double, val currency: String,
+    val status: String, val branchId: String?
+)
+data class CustomerAccountDto(
+    val customerId: String, val documents: List<CustomerAccountDocumentDto>,
+    val receivableOutstanding: Double, val availableCredit: Double,
+    val netBalance: Double, val complete: Boolean
+)
 data class CancelSaleRequestDto(
     val refundType: String, val reason: String, val idempotencyKey: String,
     val cashSessionId: String?, val lines: List<CancelLineConditionDto>
@@ -223,6 +234,9 @@ interface FinanceApi {
     suspend fun customerCredits(
         @Path("customerId") customerId: String, @Query("cashSessionId") cashSessionId: String
     ): List<CustomerCreditDto>
+
+    @GET("api/v1/customers/{customerId}/account")
+    suspend fun customerAccount(@Path("customerId") customerId: String): CustomerAccountDto
 
     @GET("api/v1/orders/{orderId}/payments")
     suspend fun orderPaymentSummary(@Path("orderId") orderId: String): OrderPaymentSummaryDto
