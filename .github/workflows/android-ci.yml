@@ -11,6 +11,8 @@ on:
       - 'db/**'
       - '.github/workflows/android-ci.yml'
   pull_request:
+    branches:
+      - main
     paths:
       - 'android/**'
       - 'backend/**'
