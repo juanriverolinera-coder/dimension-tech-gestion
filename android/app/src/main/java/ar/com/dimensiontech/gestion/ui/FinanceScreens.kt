@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -31,7 +32,7 @@ import ar.com.dimensiontech.gestion.data.remote.*
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-private enum class FinanceArea { SALES, CASH, PURCHASES, SUPPLIERS, TREASURY }
+private enum class FinanceArea { SALES, ORDERS, POINT, CASH, PURCHASES, SUPPLIERS, TREASURY }
 
 @Composable
 fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit, initialArea: String = "SALES") {
@@ -118,16 +119,36 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var supplierReturnReference by rememberSaveable { mutableStateOf("") }
     var treasuryAccounts by remember { mutableStateOf<List<TreasuryAccountDto>>(emptyList()) }
     var paymentMethodOptions by remember { mutableStateOf<List<PaymentMethodOptionDto>>(emptyList()) }
+    var customerCredits by remember { mutableStateOf<List<CustomerCreditDto>>(emptyList()) }
+    var creditDocumentId by rememberSaveable { mutableStateOf("") }
+    var creditAmount by rememberSaveable { mutableStateOf("0") }
+    var customerAccount by remember { mutableStateOf<CustomerAccountDto?>(null) }
+    var orderId by rememberSaveable { mutableStateOf("") }
+    var orderPaymentAmount by rememberSaveable { mutableStateOf("") }
+    var orderPaymentSummary by remember { mutableStateOf<OrderPaymentSummaryDto?>(null) }
+    var pointExpectedAmount by rememberSaveable { mutableStateOf("") }
+    var pointOperationId by rememberSaveable { mutableStateOf("") }
+    var pointStatus by remember { mutableStateOf<PointPaymentStatusDto?>(null) }
+    var cashToBankSessionId by rememberSaveable { mutableStateOf("") }
+    var cashToBankAccountId by rememberSaveable { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column { Text("Operaciones comerciales", style = MaterialTheme.typography.headlineSmall); Text("Ventas · Caja · Compras · Proveedores · Tesorería", color = Color(0xFF718096)) }
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FinanceArea.values().filter { it != FinanceArea.TREASURY || "*" in permissions }.forEach { item ->
-                OutlinedButton(onClick = { area = item }, modifier = Modifier.weight(1f)) {
-                    Text(when(item) { FinanceArea.SALES -> "Ventas"; FinanceArea.CASH -> "Caja"; FinanceArea.PURCHASES -> "Compras"; FinanceArea.SUPPLIERS -> "Proveedores"; FinanceArea.TREASURY -> "Tesorería" })
+                OutlinedButton(onClick = { area = item }) {
+                    Text(when(item) {
+                        FinanceArea.SALES -> "Ventas"
+                        FinanceArea.ORDERS -> "Cobros órdenes"
+                        FinanceArea.POINT -> "Point"
+                        FinanceArea.CASH -> "Caja"
+                        FinanceArea.PURCHASES -> "Compras"
+                        FinanceArea.SUPPLIERS -> "Proveedores"
+                        FinanceArea.TREASURY -> "Tesorería"
+                    })
                 }
             }
         }
@@ -154,7 +175,28 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to (it.boxCode + " · " + it.posCode + " · " + it.currency) }) { sessionId = it }
-                FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) { customerId = it }
+                FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) { customerId = it; customerCredits = emptyList(); creditDocumentId = ""; customerAccount = null }
+                FinanceButton("Consultar saldos a favor", busy, customerId.isNotBlank() && sessionId.isNotBlank()) {
+                    report("Saldos a favor consultados.") {
+                        customerCredits = api.customerCredits(customerId, sessionId)
+                        creditDocumentId = customerCredits.firstOrNull()?.id.orEmpty()
+                    }
+                }
+                FinanceSelect("Crédito a aplicar", creditDocumentId,
+                    customerCredits.map { it.id to "${it.documentNumber} · disponible ${it.availableAmount} ${it.currency}" }
+                ) { creditDocumentId = it }
+                FinanceField("Importe del crédito a aplicar", creditAmount) { creditAmount = it }
+                FinanceButton("Consultar estado de cuenta integral", busy, customerId.isNotBlank()) {
+                    report("Estado de cuenta cargado.") { customerAccount = api.customerAccount(customerId) }
+                }
+                customerAccount?.let { account ->
+                    Text("Cuenta del cliente", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    Text("Deuda pendiente: ${account.receivableOutstanding} · Saldo a favor: ${account.availableCredit} · Neto: ${account.netBalance}", color = Color(0xFF475569))
+                    if (!account.complete) Text("Vista parcial: algunos documentos pertenecen a sucursales sin permiso de consulta.", color = Color(0xFFB45309))
+                    account.documents.forEach { doc ->
+                        Text("${doc.type} · ${doc.number} · ${doc.balance} ${doc.currency} · ${doc.status}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
@@ -172,8 +214,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
                         val payments = listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble())) + additionalPayments
+                        val appliedCredit = creditAmount.toDoubleOrNull() ?: 0.0
+                        require(appliedCredit >= 0.0 && (appliedCredit == 0.0 || creditDocumentId.isNotBlank())) {
+                            "Seleccioná un crédito válido e indicá un importe positivo."
+                        }
                         val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId, payments.singleOrNull()?.paymentMethodId, key,
-                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments))
+                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments,
+                            creditDocumentId.takeIf { appliedCredit > 0.0 }, appliedCredit.takeIf { it > 0.0 }))
                         saleId = sale.id
                         sale.lines.firstOrNull()?.let { saleDetailId = it.id }
                         message = "Venta ${sale.number} · total ${sale.total} ${sale.currency}"
@@ -186,6 +233,14 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Devolución registrada.") {
                         api.refund(saleId, RefundRequestDto("SALDO_FAVOR", returnReason, UUID.randomUUID().toString(), null,
                             listOf(RefundLineInputDto(saleDetailId, saleQuantity.toDouble()))))
+                    }
+                }
+                FinanceButton("Cancelar venta completa (una línea)", busy,
+                    saleId.isNotBlank() && saleDetailId.isNotBlank() && returnReason.isNotBlank()) {
+                    report("Solicitud de cancelación registrada.") {
+                        api.cancelSale(saleId, CancelSaleRequestDto("SALDO_FAVOR", returnReason.trim(),
+                            UUID.randomUUID().toString(), null,
+                            listOf(CancelLineConditionDto(saleDetailId, "BUENO"))))
                     }
                 }
                 Text("Cambio de producto", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
