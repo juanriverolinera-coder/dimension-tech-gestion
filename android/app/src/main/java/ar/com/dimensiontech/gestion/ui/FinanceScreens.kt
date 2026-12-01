@@ -514,7 +514,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceButton("Cerrar conciliación", busy, reconId.isNotBlank()) {
                     report("Validando conciliación antes del cierre.") {
                         val current = api.reconciliation(reconId)
-                        require(current.unmatchedCount == 0) { "Hay " + current.unmatchedCount + " renglones sin conciliar. Resolvelos antes del cierre." }
+                        require(current.unmatchedCount == 0L) { "Hay " + current.unmatchedCount + " renglones sin conciliar. Resolvelos antes del cierre." }
                         api.closeReconciliation(reconId)
                     }
                 }
