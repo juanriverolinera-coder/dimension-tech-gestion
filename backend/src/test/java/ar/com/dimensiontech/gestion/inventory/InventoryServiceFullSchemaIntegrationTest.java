@@ -352,8 +352,10 @@ class InventoryServiceFullSchemaIntegrationTest {
 
             assertNotEquals(oldLocationId, replacement.id());
             assertNotEquals(oldQrPayload, replacement.qrPayload());
-            assertTrue(replacement.qrPayload().contains(":" + replacement.sku() + ":"));
+            assertTrue(replacement.qrPayload().contains(":" + replacement.branchCode() + ":" + replacement.sku() + ":"));
             assertEquals(replacementProductId, replacement.productId());
+            String tamperedQr = replacement.qrPayload().replace(":" + replacement.sku() + ":", ":SKU-ALTERADO:");
+            assertThrows(ResponseStatusException.class, () -> locations.resolveQr(actor, tamperedQr));
             assertEquals("INACTIVA", jdbc.queryForObject("""
                     SELECT estado FROM dimension_tech.inventario_ubicaciones WHERE id = ?
                     """, String.class, oldLocationId));
