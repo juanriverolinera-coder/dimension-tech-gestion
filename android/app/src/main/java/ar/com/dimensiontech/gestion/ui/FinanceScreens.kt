@@ -658,8 +658,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             }
             FinanceArea.TREASURY -> {
                 Text("Transferencias y conciliaciones (solo administradores)", style = MaterialTheme.typography.titleMedium)
-                FinanceSelect("Cuenta origen", treasuryAccountId, treasuryAccounts.map { it.id to (it.code + " · " + it.name) }) { treasuryAccountId = it }
-                FinanceSelect("Cuenta destino", destinationAccountId, treasuryAccounts.filter { it.id != treasuryAccountId }.map { it.id to (it.code + " · " + it.name) }) { destinationAccountId = it }
+                val bankAccounts = treasuryAccounts.filter { it.type.equals("BANCO", true) || it.type.equals("BANK", true) }
+                FinanceSelect("Cuenta origen", treasuryAccountId, bankAccounts.map { it.id to (it.code + " · " + it.name + " · " + it.currency) }) { treasuryAccountId = it }
+                FinanceSelect("Cuenta destino", destinationAccountId, bankAccounts.filter { it.id != treasuryAccountId }.map { it.id to (it.code + " · " + it.name + " · " + it.currency) }) { destinationAccountId = it }
                 FinanceField("Importe", transferAmount) { transferAmount = it }
                 FinanceButton("Consultar cuentas", busy, branchId.isNotBlank()) {
                     report("Cuentas cargadas.") {
@@ -669,20 +670,32 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         message = "Cuentas disponibles: ${treasuryAccounts.size}"
                     }
                 }
-                FinanceButton("Transferir entre cuentas", busy, treasuryAccountId.isNotBlank() && destinationAccountId.isNotBlank() && transferAmount.toDoubleOrNull() != null) {
-                    report("Transferencia registrada.") { api.bankTransfer(BankTransferRequestDto(treasuryAccountId, destinationAccountId, transferAmount.toDouble(), "ARS", null, UUID.randomUUID().toString())) }
+                FinanceButton("Transferir entre cuentas", busy, treasuryAccountId.isNotBlank()
+                        && destinationAccountId.isNotBlank() && treasuryAccountId != destinationAccountId
+                        && (transferAmount.toDoubleOrNull() ?: 0.0) > 0.0) {
+                    report("Transferencia registrada.") {
+                        val sourceAccount = bankAccounts.firstOrNull { it.id == treasuryAccountId }
+                            ?: throw IllegalStateException("Seleccioná una cuenta bancaria origen.")
+                        val targetAccount = bankAccounts.firstOrNull { it.id == destinationAccountId }
+                            ?: throw IllegalStateException("Seleccioná una cuenta bancaria destino.")
+                        require(sourceAccount.currency == targetAccount.currency) {
+                            "Las cuentas deben operar en la misma moneda."
+                        }
+                        api.bankTransfer(BankTransferRequestDto(treasuryAccountId, destinationAccountId,
+                            transferAmount.toDouble(), sourceAccount.currency, null, UUID.randomUUID().toString()))
+                    }
                 }
                 Text("Depósito de efectivo de caja a banco", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
                 FinanceSelect("Sesión de caja origen", cashToBankSessionId,
                     cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { cashToBankSessionId = it }
                 FinanceSelect("Cuenta bancaria destino", cashToBankAccountId,
-                    treasuryAccounts.filter { it.type.equals("BANCO", true) || it.type.equals("BANK", true) }.map { it.id to "${it.code} · ${it.name} · ${it.currency}" }) { cashToBankAccountId = it }
+                    bankAccounts.map { it.id to "${it.code} · ${it.name} · ${it.currency}" }) { cashToBankAccountId = it }
                 FinanceButton("Cargar cuentas y cajas abiertas", busy, branchId.isNotBlank()) {
                     report("Cuentas y cajas cargadas.") {
                         treasuryAccounts = api.treasuryAccounts(branchId)
                         cashCatalog = api.cashCatalog(branchId)
                         cashToBankSessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
-                        cashToBankAccountId = treasuryAccounts.firstOrNull { it.type.equals("BANCO", true) || it.type.equals("BANK", true) }?.id.orEmpty()
+                        cashToBankAccountId = bankAccounts.firstOrNull()?.id.orEmpty()
                     }
                 }
                 FinanceButton("Registrar depósito Caja → Banco", busy, cashToBankSessionId.isNotBlank()
