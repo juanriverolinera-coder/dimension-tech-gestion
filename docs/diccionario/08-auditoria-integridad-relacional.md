@@ -102,6 +102,9 @@ Se detectaron dos nombres de tabla repetidos entre documentos: `webhook_eventos`
 6. Replay idempotente desde el servicio: devolver la operación original, no limitarse a rechazar una clave UNIQUE duplicada; la prueba SQL solo verifica unicidad y conservación del movimiento original.
 7. Matriz efectiva de permisos por acción, sucursal y dato sensible; alcance global o limitado de administradores secundarios.
 8. Reconciliación periódica de existencias contra el ledger y pruebas concurrentes reales de reserva/consumo/liberación.
+9. Sesiones de caja: el diccionario exige no abrir dos sesiones simultáneas en el mismo puesto/caja salvo configuración explícita. El DDL actual no define dónde se almacena esa excepción ni contiene índice parcial/trigger que aplique la regla; no se inventa un flag ni se agrega un índice que impida la excepción.
+10. Puntos de venta fiscales: el diccionario exige unicidad por emisor/ambiente/número durante la vigencia. El DDL actual valida número positivo y evita repetir el número de comprobante dentro de la misma configuración/punto/tipo, pero no evita solapamientos de vigencia entre configuraciones del mismo emisor. Falta fijar la semántica de los límites de vigencia y serializar altas/cambios concurrentes antes de agregar la restricción.
+11. Consistencia del ambiente entre configuración fiscal y punto de venta: ambos almacenan `ambiente`, pero no hay un CHECK/FK compuesto que garantice igualdad. El diccionario no define aún si un punto puede migrar de ambiente o requiere una nueva identidad; no se impone esa regla por inferencia.
 
 ## Decisiones comerciales/contables y de operación todavía abiertas
 
