@@ -69,10 +69,10 @@ BEGIN
      AND c.convalidated;
 
   IF v_stock_constraint_definition IS NULL
-     OR v_stock_constraint_definition !~* 'cantidad_fisica\\s*>=\\s*\\(?0'
-     OR v_stock_constraint_definition !~* 'cantidad_reservada\\s*>=\\s*\\(?0'
-     OR v_stock_constraint_definition !~* 'cantidad_bloqueada\\s*>=\\s*\\(?0'
-     OR v_stock_constraint_definition !~* 'cantidad_disponible\\s*>=\\s*\\(?0' THEN
+     OR v_stock_constraint_definition !~* 'cantidad_fisica\s*>=\s*\(?0'
+     OR v_stock_constraint_definition !~* 'cantidad_reservada\s*>=\s*\(?0'
+     OR v_stock_constraint_definition !~* 'cantidad_bloqueada\s*>=\s*\(?0'
+     OR v_stock_constraint_definition !~* 'cantidad_disponible\s*>=\s*\(?0' THEN
     RAISE EXCEPTION
       'ck_existencias_no_negativas debe estar validado y limitar explícitamente físico, reservado, bloqueado y disponible';
   END IF;
