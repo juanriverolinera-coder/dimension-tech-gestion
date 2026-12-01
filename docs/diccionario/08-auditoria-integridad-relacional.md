@@ -236,3 +236,11 @@ La revisión de los campos principales de caja, ventas, compras, proveedores, te
 - Commits de código: `e2be14bafcae7a3b40ba0e4a2917b35a15794883` y `60b473d3edcb72d3047242d2c9a35242e0a6cb84`. No se modificaron migraciones ni reglas comerciales.
 - No se ejecutaron PostgreSQL ni Maven. Los workflows de esta rama están filtrados para no dispararse por push en `integration/stage4-final-audit-20261130` ni por pull request cuya base sea `work/finalization-web-android`; no se solicitó ni inició CI.
 - La PR #43 sigue en borrador. La revisión estática no equivale a ejecución SQL, compilación ni validación funcional.
+
+## Auditoría estática de secuencia y workflows — 2026-12-01
+
+- En la candidata PR #43 se verificó el árbol completo: 72 migraciones numeradas consecutivamente de 0001 a 0072, sin números duplicados ni faltantes.
+- Se encontraron 47 archivos de pruebas SQL. Los workflows PostgreSQL y Backend invocan los 47 por ruta explícita; no hay archivos de prueba sin invocación ni rutas referenciadas inexistentes. Existen prefijos repetidos en algunos nombres de prueba, pero los nombres de archivo son distintos y los workflows los invocan individualmente.
+- La secuencia incluye las migraciones 0063–0072: ciclo de repuestos/custodia, sentido de consumo, origen de cuarentena, cuenta por cobrar de presupuesto, integridad relacional y presupuesto inmutable. La colisión histórica 0068/0046 está resuelta en esta candidata como 0071/0072.
+- La rama de PR #43 tiene 83 commits por delante y 0 por detrás de su base `work/finalization-web-android`; no se rebasó ni fusionó. Su HEAD tras las dos mejoras SQL es `60b473d3edcb72d3047242d2c9a35242e0a6cb84` antes de la actualización documental de esta sección.
+- No se ejecutó CI, PostgreSQL, Maven, TypeScript ni Gradle. Los workflows están filtrados para no ejecutarse por push en esta rama ni por PR cuya base sea `work/finalization-web-android`. La secuencia está revisada estáticamente, no validada funcionalmente.
