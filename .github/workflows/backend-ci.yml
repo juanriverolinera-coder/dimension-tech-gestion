@@ -228,6 +228,7 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0041_spare_part_custody_relational_integrity.sql
+           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0044_inventory_location_reference_locking.sql
       - name: Validate reception attachment integrity
         env:
           PGPASSWORD: dimension_test_password
