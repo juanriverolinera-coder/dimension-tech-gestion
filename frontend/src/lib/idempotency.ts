@@ -3,7 +3,7 @@ type StoredKey = { fingerprint: string; key: string };
 const memoryKeys = new Map<string, StoredKey>();
 
 function fingerprint(payload: unknown): string {
-  return JSON.stringify(payload);
+  return JSON.stringify(payload) ?? "undefined";
 }
 
 export function getIdempotencyKey(namespace: string, payload: unknown): string {

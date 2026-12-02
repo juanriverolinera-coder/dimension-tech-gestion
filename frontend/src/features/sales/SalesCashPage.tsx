@@ -19,7 +19,7 @@ type CashCatalog = {
   openSessions: { id: string; boxId: string; posId: string; boxCode: string; posCode: string; currency: string }[];
 };
 
-function isExternalPaymentMethod(method: { code: string; provider: string | null; requiresConfirmation: boolean }): boolean {
+function isExternalPaymentMethod(method: { code: string; provider?: string | null; requiresConfirmation: boolean }): boolean {
   return method.requiresConfirmation || /MERCADO_PAGO|MERCADOPAGO|POINT/i.test(`${method.provider ?? ""} ${method.code}`);
 }
 
