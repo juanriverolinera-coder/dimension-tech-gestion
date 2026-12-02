@@ -16,7 +16,7 @@ data class CashCatalogDto(val branchId: String, val boxes: List<CashBoxOptionDto
 data class SaleLineInputDto(val productId: String, val quantity: Double)
 data class PaymentAllocationInputDto(val paymentMethodId: String, val amount: Double)
 data class CreateSaleRequestDto(
-    val cashSessionId: String, val warehouseId: String, val customerId: String,
+    val cashSessionId: String, val warehouseId: String, val customerId: String?,
     val paymentMethodId: String?, val idempotencyKey: String,
     val lines: List<SaleLineInputDto>, val payments: List<PaymentAllocationInputDto>,
     val creditDocumentId: String? = null, val creditAmount: Double? = null
@@ -61,7 +61,7 @@ data class OrderPaymentResultDto(
 )
 data class PointLineInputDto(val productId: String, val quantity: Double)
 data class StartPointPaymentRequestDto(
-    val cashSessionId: String, val warehouseId: String, val customerId: String,
+    val cashSessionId: String, val warehouseId: String, val customerId: String?,
     val paymentMethodId: String, val expectedAmount: Double, val idempotencyKey: String,
     val lines: List<PointLineInputDto>
 )

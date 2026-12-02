@@ -237,15 +237,15 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     additionalPaymentMethodId = ""
                 }
                 additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
-                FinanceButton("Confirmar venta", busy, ("ventas.crear" in permissions || "*" in permissions) && sessionId.isNotBlank() && customerId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
+                FinanceButton("Confirmar venta", busy, ("ventas.crear" in permissions || "*" in permissions) && sessionId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
                         val payments = listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble())) + additionalPayments
                         val appliedCredit = creditAmount.toDoubleOrNull() ?: 0.0
-                        require(appliedCredit >= 0.0 && (appliedCredit == 0.0 || creditDocumentId.isNotBlank())) {
+                        require(appliedCredit >= 0.0 && (appliedCredit == 0.0 || (customerId.isNotBlank() && creditDocumentId.isNotBlank()))) {
                             "Seleccioná un crédito válido e indicá un importe positivo."
                         }
-                        val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId, payments.singleOrNull()?.paymentMethodId, key,
+                        val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId.takeIf { it.isNotBlank() }, payments.singleOrNull()?.paymentMethodId, key,
                             listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments,
                             creditDocumentId.takeIf { appliedCredit > 0.0 }, appliedCredit.takeIf { it > 0.0 }))
                         saleId = sale.id
@@ -366,13 +366,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
                 FinanceSelect("Medio Point configurado", paymentMethodId, paymentMethodOptions.filter(::isPointPaymentMethod).map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe esperado", pointExpectedAmount) { pointExpectedAmount = it }
-                FinanceButton("Iniciar cobro Point", busy, sessionId.isNotBlank() && customerId.isNotBlank()
+                FinanceButton("Iniciar cobro Point", busy, sessionId.isNotBlank()
                         && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank()
                         && (pointExpectedAmount.toDoubleOrNull() ?: 0.0) > 0.0
                         && (saleQuantity.toDoubleOrNull() ?: 0.0) > 0.0) {
                     report("Solicitud Point enviada; el cobro queda pendiente de confirmación externa.") {
                         val result = api.startPointPayment(StartPointPaymentRequestDto(
-                            sessionId, warehouseId, customerId, paymentMethodId, pointExpectedAmount.toDouble(),
+                            sessionId, warehouseId, customerId.takeIf { it.isNotBlank() }, paymentMethodId, pointExpectedAmount.toDouble(),
                             UUID.randomUUID().toString(), listOf(PointLineInputDto(productId, saleQuantity.toDouble()))))
                         pointOperationId = result.operationId
                         pointStatus = api.pointPaymentStatus(result.operationId)
