@@ -252,13 +252,17 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     additionalPaymentMethodId = ""
                 }
                 additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
-                FinanceButton("Confirmar venta", busy, ("ventas.crear" in permissions || "*" in permissions) && sessionId.isNotBlank() && warehouseId.isNotBlank() && saleLines.isNotEmpty() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
+                FinanceButton("Confirmar venta", busy, ("ventas.crear" in permissions || "*" in permissions) && sessionId.isNotBlank() && warehouseId.isNotBlank() && saleLines.isNotEmpty() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() >= 0 && (saleAmount.toDouble() > 0 || (creditAmount.toDoubleOrNull() ?: 0.0) > 0) && (saleAmount.toDouble() == 0.0 || paymentMethodId.isNotBlank())) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
-                        val payments = listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble())) + additionalPayments
                         val appliedCredit = creditAmount.toDoubleOrNull() ?: 0.0
+                        val enteredAmount = saleAmount.toDoubleOrNull() ?: 0.0
+                        val payments = (if (enteredAmount > 0.0) listOf(PaymentAllocationInputDto(paymentMethodId, enteredAmount)) else emptyList()) + additionalPayments
                         require(appliedCredit >= 0.0 && (appliedCredit == 0.0 || (customerId.isNotBlank() && creditDocumentId.isNotBlank()))) {
                             "Seleccioná un crédito válido e indicá un importe positivo."
+                        }
+                        require(payments.isNotEmpty() || appliedCredit > 0.0) {
+                            "La venta necesita un cobro o un saldo a favor aplicado."
                         }
                         val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId.takeIf { it.isNotBlank() }, payments.singleOrNull()?.paymentMethodId, key,
                             saleLines, payments,
