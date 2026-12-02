@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { clearIdempotencyKey, getIdempotencyKey } from "./idempotency";
 
 describe("request idempotency keys", () => {
-  afterEach(() => window.sessionStorage.clear());
+  afterEach(() => { if (typeof window !== "undefined") window.sessionStorage.clear(); });
 
   it("reuses the same key for the same pending payload", () => {
     const payload = { saleId: "sale-1", amount: 1250 };
