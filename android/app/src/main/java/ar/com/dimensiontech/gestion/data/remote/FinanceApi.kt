@@ -194,7 +194,7 @@ data class TreasuryAccountDto(
     val id: String, val branchId: String, val code: String, val name: String,
     val type: String, val currency: String, val active: Boolean
 )
-data class AdminBranchOptionDto(val id: String, val code: String, val name: String, val state: String)
+data class AdminBranchOptionDto(val id: String, val code: String, val name: String, val status: String)
 data class BankTransferRequestDto(
     val sourceAccountId: String, val destinationAccountId: String, val amount: Double,
     val currency: String, val reference: String?, val idempotencyKey: String

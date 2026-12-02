@@ -661,7 +661,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceButton("Cargar sucursales", busy, isAdministrator) {
                     report("Sucursales disponibles cargadas.") {
                         adminBranches = api.adminBranches().filter {
-                            it.state.equals("ACTIVO", true) || it.state.equals("ACTIVA", true)
+                            it.status.equals("ACTIVO", true) || it.status.equals("ACTIVA", true)
                         }
                         if (selectedBranchId.isBlank() || adminBranches.none { it.id == selectedBranchId }) {
                             selectedBranchId = adminBranches.firstOrNull()?.id.orEmpty()
