@@ -208,7 +208,16 @@ public class OrderService {
         TargetStatus target = targets.get(0);
         if (target.id().equals(current.statusId())) return getInternal(orderId);
 
-        if ("ENTREGADA".equals(target.code())) {
+        String targetCode = target.code().toUpperCase(java.util.Locale.ROOT);
+        if (target.finalState() && !"ENTREGADA".equals(targetCode)
+                || "CANCELADA".equals(targetCode) || "ANULADA".equals(targetCode)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede cerrar ni cancelar una orden mediante un cambio de estado directo. La cancelación requiere un flujo integral que libere reservas y concilie repuestos, intervenciones y pagos.");
+        }
+        if ("ENTREGADA".equals(targetCode)) {
+            if (!target.finalState()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "El estado ENTREGADA debe estar marcado como final");
+            }
             requireDeliveryConditions(orderId);
         }
         Instant now = Instant.now();
