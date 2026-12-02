@@ -47,13 +47,21 @@ public class InventoryService {
         return candidates.stream().filter(branch -> {
             List<String> permissions = auth.effectivePermissions(actor, branch.id());
             return List.of("inventario.ver", "inventario.ajustar", "inventario.reservar",
-                    "inventario.consumir", "inventario.liberar").stream().anyMatch(permissions::contains);
+                    "inventario.consumir", "inventario.liberar", "ventas.ver", "ventas.crear",
+                    "caja.ver", "caja.abrir", "caja.cerrar", "caja.movimiento",
+                    "compras.ver", "compras.crear", "compras.aprobar", "compras.recibir")
+                    .stream().anyMatch(permissions::contains);
         }).toList();
     }
 
     @Transactional(readOnly = true)
     public InventoryCatalog catalog(SessionUser actor, UUID branchId) {
-        auth.requirePermission(actor, "inventario.ver", branchId);
+        List<String> permissions = auth.effectivePermissions(actor, branchId);
+        boolean canReadOperationalCatalog = List.of("inventario.ver", "ventas.ver", "ventas.crear",
+                "compras.ver", "compras.crear").stream().anyMatch(permissions::contains);
+        if (!canReadOperationalCatalog) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para consultar el catálogo operativo de esta sucursal");
+        }
         List<WarehouseOption> warehouses = jdbc.query("""
                 SELECT id, codigo, nombre, tipo
                   FROM dimension_tech.depositos

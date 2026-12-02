@@ -27,7 +27,12 @@ public class CashService {
     @Transactional(readOnly = true)
     public CashCatalog catalog(SessionUser actor, UUID branchId) {
         if (branchId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sucursal obligatoria");
-        auth.requirePermission(actor, "caja.ver", branchId);
+        List<String> permissions = auth.effectivePermissions(actor, branchId);
+        boolean canReadCashCatalog = List.of("caja.ver", "ventas.ver", "ventas.crear")
+                .stream().anyMatch(permissions::contains);
+        if (!canReadCashCatalog) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para consultar las sesiones de caja de esta sucursal");
+        }
         List<CashBoxOption> boxes = jdbc.query("""
                 SELECT id, codigo, nombre, moneda_base, estado
                   FROM dimension_tech.cajas
