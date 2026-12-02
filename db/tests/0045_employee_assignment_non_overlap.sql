@@ -16,8 +16,8 @@ BEGIN
             'Sucursal prueba intervalos', 'America/Argentina/Buenos_Aires', 'ACTIVO');
 
     INSERT INTO dimension_tech.personas (id) VALUES (v_person);
-    INSERT INTO dimension_tech.empleados (id, persona_id, estado_laboral)
-    VALUES (v_employee, v_person, 'ACTIVO');
+    INSERT INTO dimension_tech.empleados (id, persona_id, legajo, estado_laboral)
+    VALUES (v_employee, v_person, 'TST-' || left(replace(v_employee::text, '-', ''), 10), 'ACTIVO');
     INSERT INTO dimension_tech.areas (id, nombre, activa)
     VALUES (v_area, 'Área prueba intervalos', true);
     INSERT INTO dimension_tech.puestos (id, area_id, nombre, descripcion, activo)

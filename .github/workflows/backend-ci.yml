@@ -229,7 +229,7 @@ jobs:
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0041_spare_part_custody_relational_integrity.sql
            psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0044_inventory_location_reference_locking.sql
-           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0045_employee_assignment_non_overlap.sql
+           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0045_employee_assignment_non_overlap.sql
       - name: Validate reception attachment integrity
         env:
           PGPASSWORD: dimension_test_password
