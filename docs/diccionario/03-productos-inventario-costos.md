@@ -348,3 +348,19 @@ La migración `0009_reception_catalog_views.sql` incorpora las vistas `vw_recepc
 - La autorización administrativa de ajustes/aperturas/bajas se valida por permisos y se registra en auditoría; la base conserva motivo y actor.
 - La cuarentena y la aprobación de devoluciones deben controlar el depósito y el momento en que la unidad vuelve a estar disponible.
 - Los ciclos de `categorias_productos` requieren validación transaccional; no se resuelven con un CHECK de fila.
+
+
+## Requerimientos de repuestos vinculados a órdenes
+
+La necesidad de repuestos se registra aunque el inventario disponible alcance; la solicitud de compra cubre únicamente el faltante. La tabla `orden_repuestos` vincula la orden, sucursal, producto y depósito, y puede asociarse a una intervención concreta.
+
+- `cantidad_requerida` debe ser positiva; la disponibilidad de referencia no puede ser negativa.
+- Las cantidades reservada, retirada pendiente, consumida, faltante y cancelada son no negativas y su suma debe coincidir con la cantidad requerida.
+- El origen se limita a `RECEPCION` o `TALLER`; los estados permitidos son los definidos por las migraciones del ciclo de repuestos.
+- Una reserva de inventario queda vinculada a una única necesidad y conserva la trazabilidad de la orden/intervención.
+- Una necesidad puede vincularse con una solicitud de compra; la relación recíproca debe referir a la misma necesidad y no duplicarla.
+- El historial de la necesidad es append-only. Tanto el actor del historial como `orden_repuestos.creado_por` referencian `usuarios(id)` con `ON DELETE RESTRICT); la baja de la cuenta es lógica y no borra la autoría.
+- La cancelación se contabiliza en `cantidad_cancelada`; liberar una reserva porque dejó de necesitarse no crea por sí sola un faltante ni una solicitud de compra.
+- La cantidad retirada a taller pendiente de conciliación se mantiene separada de la cantidad reservada y de la consumida. No equivale a stock disponible ni a consumo confirmado.
+
+La política automática de vencimiento de reservas, la aprobación comercial de compras y cualquier excepción de stock negativo siguen pendientes de definición; no se deducen de estas restricciones.

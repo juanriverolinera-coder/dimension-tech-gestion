@@ -350,3 +350,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0031_arca_durable_recovery_coordination.sql
+
+      - name: Validate order spare-part creator foreign key
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0046_order_spare_part_creator_fk.sql
