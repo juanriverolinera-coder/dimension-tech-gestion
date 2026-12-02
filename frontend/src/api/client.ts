@@ -1,3 +1,5 @@
+import { clearIdempotencyKey, getIdempotencyKey } from "../lib/idempotency";
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -67,10 +69,30 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   }
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
+  const method = (init.method ?? "GET").toUpperCase();
+  let requestBody = init.body;
+  let idempotencyContext: { namespace: string; payload: unknown } | null = null;
+  if (method === "POST" && typeof init.body === "string"
+      && (headers.get("Content-Type") ?? "").includes("application/json")) {
+    try {
+      const parsed = JSON.parse(init.body) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && typeof parsed.idempotencyKey === "string") {
+        const { idempotencyKey: _providedKey, ...payload } = parsed;
+        const namespace = `POST:${path.startsWith("/") ? path : `/${path}`}`;
+        const key = getIdempotencyKey(namespace, payload);
+        requestBody = JSON.stringify({ ...payload, idempotencyKey: key });
+        idempotencyContext = { namespace, payload };
+      }
+    } catch {
+      // Non-JSON request bodies keep their original behavior.
+    }
+  }
+
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`, {
       ...init,
+      body: requestBody,
       headers,
       credentials: "same-origin"
     });
@@ -89,6 +111,9 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       payload?.detail ?? payload?.message ?? payload?.title ?? "No se pudo completar la operación",
       payload?.code
     );
+  }
+  if (idempotencyContext) {
+    clearIdempotencyKey(idempotencyContext.namespace, idempotencyContext.payload);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
