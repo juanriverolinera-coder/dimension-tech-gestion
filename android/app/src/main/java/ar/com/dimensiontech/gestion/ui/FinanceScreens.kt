@@ -65,6 +65,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var paymentMethodId by rememberSaveable { mutableStateOf("") }
     var additionalPaymentMethodId by rememberSaveable { mutableStateOf("") }
     var saleQuantity by rememberSaveable { mutableStateOf("1") }
+    var saleLines by remember { mutableStateOf<List<SaleLineInputDto>>(emptyList()) }
     var saleAmount by rememberSaveable { mutableStateOf("") }
     var additionalPaymentAmount by rememberSaveable { mutableStateOf("") }
     var additionalPayments by remember { mutableStateOf<List<PaymentAllocationInputDto>>(emptyList()) }
@@ -186,6 +187,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Catálogos de venta cargados.") {
                         warehouseId = ""
                         productId = ""
+                        saleLines = emptyList()
                         sessionId = ""
                         paymentMethodId = ""
                         additionalPaymentMethodId = ""
@@ -227,6 +229,19 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
+                FinanceButton("Agregar artículo al carrito", busy, productId.isNotBlank() && (saleQuantity.toDoubleOrNull() ?: 0.0) > 0.0) {
+                    val qty = saleQuantity.toDouble()
+                    val existing = saleLines.firstOrNull { it.productId == productId }
+                    saleLines = if (existing == null) saleLines + SaleLineInputDto(productId, qty)
+                        else saleLines.map { if (it.productId == productId) it.copy(quantity = it.quantity + qty) else it }
+                    saleQuantity = "1"
+                }
+                saleLines.forEach { line ->
+                    val product = inventoryCatalog?.products?.firstOrNull { it.id == line.productId }
+                    FinanceButton("Quitar ${product?.sku ?: line.productId} · ${line.quantity}", busy, true) {
+                        saleLines = saleLines.filterNot { it.productId == line.productId }
+                    }
+                }
                 FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.filter(::isManualPaymentMethod).map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
                 FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filter(::isManualPaymentMethod).map { it.id to it.name }) { additionalPaymentMethodId = it }
@@ -237,7 +252,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     additionalPaymentMethodId = ""
                 }
                 additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
-                FinanceButton("Confirmar venta", busy, ("ventas.crear" in permissions || "*" in permissions) && sessionId.isNotBlank() && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
+                FinanceButton("Confirmar venta", busy, ("ventas.crear" in permissions || "*" in permissions) && sessionId.isNotBlank() && warehouseId.isNotBlank() && saleLines.isNotEmpty() && paymentMethodId.isNotBlank() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() > 0) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
                         val payments = listOf(PaymentAllocationInputDto(paymentMethodId, saleAmount.toDouble())) + additionalPayments
@@ -246,10 +261,11 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                             "Seleccioná un crédito válido e indicá un importe positivo."
                         }
                         val sale = api.createSale(CreateSaleRequestDto(sessionId, warehouseId, customerId.takeIf { it.isNotBlank() }, payments.singleOrNull()?.paymentMethodId, key,
-                            listOf(SaleLineInputDto(productId, saleQuantity.toDouble())), payments,
+                            saleLines, payments,
                             creditDocumentId.takeIf { appliedCredit > 0.0 }, appliedCredit.takeIf { it > 0.0 }))
                         saleId = sale.id
                         saleDetails = sale
+                        saleLines = emptyList()
                         cancellationLines = api.saleCancellationLines(sale.id)
                         sale.lines.firstOrNull()?.let { saleDetailId = it.id }
                         message = "Venta ${sale.number} · total ${sale.total} ${sale.currency}"
