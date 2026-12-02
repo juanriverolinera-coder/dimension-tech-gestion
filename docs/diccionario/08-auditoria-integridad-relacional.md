@@ -1,6 +1,6 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-> **Estado de continuidad — 2026-12-02:** PR #2 permanece cerrada y fusionada. La consolidación PostgreSQL está aislada en `db/postgres-integrity-consolidation-20261202`, commit inicial `c7a7d765bd0d8afd91f71478322835b117d9f42d`, basada en `main` `dd555105c73275b7b278d821054e5e3813e29891`. No se modificó `main`, no se creó una PR que dispare Actions y no se ejecutó CI en GitHub.
+> **Estado de continuidad — 2026-12-02:** PR #2 permanece cerrada y fusionada. La consolidación PostgreSQL está aislada en `db/postgres-integrity-consolidation-20261202`, creada desde `main` `dd555105c73275b7b278d821054e5e3813e29891`; el primer commit de esquema es `c7a7d765bd0d8afd91f71478322835b117d9f42d` y la actualización de trazabilidad es `3997d39825b0b2ae6e03c563eaf13dcfcce776b4`. No se modificó `main`, no se creó una PR que dispare Actions y no se ejecutó CI en GitHub.
 
 Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
 
@@ -158,7 +158,7 @@ La migración 0022 exige que una reserva nueva se inserte únicamente como `acti
 - PR #2: cerrada y fusionada en `research/integraciones-arca-mercadopago`; no se reabre.
 - Rama `audit/integridad-relacional` / PR #9: HEAD `d5b79f258853ef8fc5416153b9d53384dee25952`; 31 commits adelante y 734 detrás de `main`, con historia divergente. Sus migraciones 0017–0021 son una línea histórica que no debe copiarse encima de las migraciones consolidadas 0020–0023 de `main`.
 - PR #43: HEAD `a7a22480c20007e77a4a5daed6bff1e9723e047a`, basada en `work/finalization-web-android`; la comparación con `main` informa 946 commits adelante y 1 detrás. Incluye cambios de backend, web y Android además de SQL, por lo que no se utiliza como candidata única para cerrar la base.
-- La rama `db/postgres-integrity-consolidation-20261202` contiene 45 archivos de alcance exclusivamente PostgreSQL: 29 migraciones, 14 pruebas SQL agregadas/actualizadas, el workflow PostgreSQL y este diccionario. Está 1 commit adelante y 0 detrás de `main`; todavía no tiene PR para no iniciar Actions antes de la validación local. No se modifica `main`, no se fusiona ni despliega.
+- La rama `db/postgres-integrity-consolidation-20261202` contiene 45 archivos de alcance exclusivamente PostgreSQL: 29 migraciones, 14 pruebas SQL agregadas/actualizadas, el workflow PostgreSQL y este diccionario. Los commits registrados son `c7a7d765bd0d8afd91f71478322835b117d9f42d` y `3997d39825b0b2ae6e03c563eaf13dcfcce776b4`; todavía no tiene PR para no iniciar Actions antes de la validación local. No se modifica `main`, no se fusiona ni despliega.
 
 ### Alcance SQL consolidado
 
