@@ -539,9 +539,6 @@ public class AuthService {
         if (currentBranches.size() > 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "El empleado tiene asignaciones activas contradictorias; deben corregirse desde Administración");
         UUID previousBranchId = currentBranches.isEmpty() ? null : currentBranches.get(0);
-        if (newBranchId.equals(previousBranchId)) {
-            return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, false);
-        }
         List<EmploymentAssignment> employment = jdbc.query("""
                 SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id, vigente_desde
                   FROM dimension_tech.asignaciones_laborales
@@ -570,6 +567,9 @@ public class AuthService {
                 || !position.roleId().equals(roles.get(0).roleId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El puesto laboral y el perfil de permisos no coinciden. Corregí la asignación desde Administración.");
+        }
+        if (newBranchId.equals(previousBranchId) && newBranchId.equals(current.branchId())) {
+            return new EmployeeBranchTransfer(targetUserId, previousBranchId, newBranchId, false);
         }
         Instant now = Instant.now();
         java.sql.Date today = java.sql.Date.valueOf(
