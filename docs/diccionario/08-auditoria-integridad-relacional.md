@@ -1,6 +1,6 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
-> **Estado de continuidad — 2026-12-02:** PR #2 permanece cerrada y fusionada; la rama histórica `audit/integridad-relacional` y PR #9 no se integran directamente por su divergencia. La consolidación de esquema se prepara en una rama independiente basada en el `main` verificado, sin tocar `main`, sin crear una PR que dispare Actions y sin ejecutar CI en GitHub.
+> **Estado de continuidad — 2026-12-02:** PR #2 permanece cerrada y fusionada. La consolidación PostgreSQL está aislada en `db/postgres-integrity-consolidation-20261202`, commit inicial `c7a7d765bd0d8afd91f71478322835b117d9f42d`, basada en `main` `dd555105c73275b7b278d821054e5e3813e29891`. No se modificó `main`, no se creó una PR que dispare Actions y no se ejecutó CI en GitHub.
 
 Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
 
@@ -158,7 +158,7 @@ La migración 0022 exige que una reserva nueva se inserte únicamente como `acti
 - PR #2: cerrada y fusionada en `research/integraciones-arca-mercadopago`; no se reabre.
 - Rama `audit/integridad-relacional` / PR #9: HEAD `d5b79f258853ef8fc5416153b9d53384dee25952`; 31 commits adelante y 734 detrás de `main`, con historia divergente. Sus migraciones 0017–0021 son una línea histórica que no debe copiarse encima de las migraciones consolidadas 0020–0023 de `main`.
 - PR #43: HEAD `a7a22480c20007e77a4a5daed6bff1e9723e047a`, basada en `work/finalization-web-android`; la comparación con `main` informa 946 commits adelante y 1 detrás. Incluye cambios de backend, web y Android además de SQL, por lo que no se utiliza como candidata única para cerrar la base.
-- La rama de consolidación PostgreSQL se mantiene separada de las implementaciones de clientes y servicios. No se modifica `main`, no se fusiona ni despliega.
+- La rama `db/postgres-integrity-consolidation-20261202` contiene 45 archivos de alcance exclusivamente PostgreSQL: 29 migraciones, 14 pruebas SQL agregadas/actualizadas, el workflow PostgreSQL y este diccionario. Está 1 commit adelante y 0 detrás de `main`; todavía no tiene PR para no iniciar Actions antes de la validación local. No se modifica `main`, no se fusiona ni despliega.
 
 ### Alcance SQL consolidado
 
@@ -171,6 +171,8 @@ La migración 0022 exige que una reserva nueva se inserte únicamente como `acti
 - La migración 0074 serializa cambios de asignación por empleado y rechaza intervalos inclusivos superpuestos. La prueba 0045 verifica el bloqueo por empleado y el trigger de INSERT/UPDATE, además de los casos de solapamiento y continuidad.
 - La prueba 0013 de inventario utiliza fixtures sintéticos con BEGIN/ROLLBACK, reserva 3, consumo parcial de 1, liberación del remanente 2, disponibilidad, consumo total, idempotencia y estados terminales. Comprueba que `ck_existencias_no_negativas` esté validado y contenga los cuatro límites. Los intentos de saldo negativo se ajustan para que la ecuación de disponibilidad sea coherente y cada prueba no quede confundida por una segunda infracción aritmética. El bloque posterior a ROLLBACK comprueba también personas, tipos de equipo, marca, modelo y estado de orden, además de las entidades principales.
 - La prueba SQL de inventario sigue verificando constraints y proyecciones mediante SQL directo; no ejecuta el servicio Java ni demuestra por sí sola atomicidad/concurrencia de sus transacciones.
+
+- Hallazgo pendiente de definición: `orden_repuestos.creado_por` se crea como UUID NOT NULL en 0063, pero no recibe FK en 0071; el historial sí vincula `actor_usuario_id` con usuarios. Los documentos del diccionario revisados no definen esa columna. Confirmar si debe referenciar `usuarios(id)` antes de agregar una constraint; no se infiere ni se cambia en esta rama.
 
 ### Estado de validación
 
