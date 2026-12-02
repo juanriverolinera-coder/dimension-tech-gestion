@@ -197,7 +197,8 @@ public class SalesService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada medio de pago debe ser único y tener un importe positivo válido");
             }
             PaymentMethod method = loadPaymentMethod(allocation.paymentMethodId());
-            if (method.requiresConfirmation()) {
+            if (PaymentMethodPolicy.requiresExternalConfirmation(
+                    method.provider(), method.code(), method.requiresConfirmation())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Este medio requiere confirmación del proveedor; no se registra como cobrado hasta integrar su confirmación");
             }
@@ -397,10 +398,11 @@ public class SalesService {
 
     private PaymentMethod loadPaymentMethod(UUID id) {
         List<PaymentMethod> rows = jdbc.query("""
-                SELECT id, codigo, requiere_confirmacion, afecta_caja_fisica
+                SELECT id, codigo, proveedor, requiere_confirmacion, afecta_caja_fisica
                   FROM dimension_tech.medios_pago WHERE id = ? AND activo = true
                 """, (rs, row) -> new PaymentMethod(rs.getObject("id", UUID.class), rs.getString("codigo"),
-                rs.getBoolean("requiere_confirmacion"), rs.getBoolean("afecta_caja_fisica")), id);
+                rs.getString("proveedor"), rs.getBoolean("requiere_confirmacion"),
+                rs.getBoolean("afecta_caja_fisica")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Medio de pago inexistente o inactivo");
         return rows.get(0);
     }
@@ -632,7 +634,7 @@ public class SalesService {
         }
     }
     private record CashScope(UUID boxId, String state, String currency, UUID branchId) {}
-    private record PaymentMethod(UUID id, String code, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
+    private record PaymentMethod(UUID id, String code, String provider, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
     private record ResolvedPayment(PaymentMethod method, UUID accountId, BigDecimal amount) {}
     private record Product(UUID id, String sku, String name, BigDecimal price, BigDecimal cost,
                            String currency, boolean controlsStock) {}

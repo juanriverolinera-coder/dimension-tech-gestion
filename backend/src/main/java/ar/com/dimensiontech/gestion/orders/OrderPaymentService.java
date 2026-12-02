@@ -98,9 +98,8 @@ public class OrderPaymentService {
         }
 
         PaymentMethod method = loadPaymentMethod(command.paymentMethodId());
-        String methodIdentity = ((method.provider() == null ? "" : method.provider()) + " " + method.code()).toUpperCase();
-        if (method.requiresConfirmation() || methodIdentity.contains("MERCADO_PAGO")
-                || methodIdentity.contains("MERCADOPAGO") || methodIdentity.contains("POINT")) {
+        if (PaymentMethodPolicy.requiresExternalConfirmation(
+                method.provider(), method.code(), method.requiresConfirmation())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Este medio requiere confirmación externa y no puede registrarse como cobrado por este formulario");
         }
