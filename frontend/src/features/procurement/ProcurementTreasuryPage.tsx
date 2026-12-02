@@ -18,9 +18,10 @@ type SupplierQuarantineCandidate = { inventoryReturnId: string; receiptId: strin
 type SupplierReturn = { id: string; number: string; state: string; reason: string; dispatchNote: string | null; supplierReference: string | null; receiptId: string; lines: { id: string; receiptDetailId: string; inventoryReturnId: string | null; quantity: number; sku: string; productName: string }[] };
 const amount = (n: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(n);
 
-export function ProcurementTreasuryPage({ permissions, onBack, initialSection }: { permissions: string[]; onBack(): void; initialSection?: "purchases" | "suppliers" | "treasury" }) {
+export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, initialSection }: { permissions: string[]; isAdministrator: boolean; onBack(): void; initialSection?: "purchases" | "suppliers" | "treasury" }) {
   const [section, setSection] = useState<"purchases" | "suppliers" | "treasury">(initialSection ?? "purchases");
   useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
+  useEffect(() => { if (!isAdministrator && section === "treasury") setSection("purchases"); }, [isAdministrator, section]);
   const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const branchId = selectedBranchId || branches.data?.[0]?.id || "";
@@ -41,7 +42,7 @@ export function ProcurementTreasuryPage({ permissions, onBack, initialSection }:
   const supplierReturns = useQuery({ queryKey: ["supplier-returns", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierReturn[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/returns`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) });
   const supplierCreditNotes = useQuery({ queryKey: ["supplier-credit-notes", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierCreditNote[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/credit-notes`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) && permissions.includes("compras.ver") });
   const quarantineCandidates = useQuery({ queryKey: ["supplier-quarantine-candidates", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierQuarantineCandidate[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/quarantine-candidates`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) && permissions.includes("compras.ver") });
-  const accounts = useQuery({ queryKey: ["treasury-accounts", branchId], queryFn: () => apiRequest<Account[]>(`/treasury/accounts?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) });
+  const accounts = useQuery({ queryKey: ["treasury-accounts", branchId], queryFn: () => apiRequest<Account[]>(`/treasury/accounts?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) && isAdministrator });
   const [productId, setProductId] = useState("");
   const [purchaseRequestId, setPurchaseRequestId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
