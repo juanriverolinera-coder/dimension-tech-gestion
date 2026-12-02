@@ -194,6 +194,7 @@ data class TreasuryAccountDto(
     val id: String, val branchId: String, val code: String, val name: String,
     val type: String, val currency: String, val active: Boolean
 )
+data class AdminBranchOptionDto(val id: String, val code: String, val name: String, val state: String)
 data class BankTransferRequestDto(
     val sourceAccountId: String, val destinationAccountId: String, val amount: Double,
     val currency: String, val reference: String?, val idempotencyKey: String
@@ -223,6 +224,9 @@ data class MatchMovementDto(val movementId: String)
 data class TreasuryMovementCandidateDto(val id: String, val reference: String?, val date: String, val amount: Double, val direction: String, val type: String)
 
 interface FinanceApi {
+    @GET("api/v1/admin/branches")
+    suspend fun adminBranches(): List<AdminBranchOptionDto>
+
     @GET("api/v1/cash/catalog")
     suspend fun cashCatalog(@Query("branchId") branchId: String): CashCatalogDto
 

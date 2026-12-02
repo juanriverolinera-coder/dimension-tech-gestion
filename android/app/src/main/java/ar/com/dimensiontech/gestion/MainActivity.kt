@@ -207,7 +207,8 @@ private fun Dashboard(
 ) {
     var activeScreen by rememberSaveable { mutableStateOf<String?>(null) }
     val screenStateHolder = rememberSaveableStateHolder()
-    val visible = modules.filter { it.permission in permissions || "*" in permissions }
+    val visible = modules.filter { it.permission in permissions || "*" in permissions
+        || (workContext.isAdministrator && it.title == "Tesorería") }
     val workstationTitle = if (workContext.isAdministrator) {
         "Administración central"
     } else {
@@ -215,7 +216,7 @@ private fun Dashboard(
     }
     // The backend already returns only the permissions of the employee's single assigned position and branch.
     // Do not impose a second hard-coded role map here: newly configured positions must follow their server profile.
-    val workstationModules = if (workContext.isAdministrator) emptyList() else visible
+    val workstationModules = if (workContext.isAdministrator) visible.filter { it.title == "Tesorería" } else visible
 
     when (activeScreen) {
         "Clientes" -> screenStateHolder.SaveableStateProvider("Clientes") {
@@ -243,7 +244,7 @@ private fun Dashboard(
             FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "PURCHASES")
         }
         "Tesorería" -> screenStateHolder.SaveableStateProvider("Tesorería") {
-            FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "TREASURY")
+            FinanceScreen(financeApi, api, permissions, workContext.branchId.orEmpty(), onBack = { activeScreen = null }, initialArea = "TREASURY", isAdministrator = workContext.isAdministrator)
         }
         else -> Column(Modifier.fillMaxSize()) {
             Column(

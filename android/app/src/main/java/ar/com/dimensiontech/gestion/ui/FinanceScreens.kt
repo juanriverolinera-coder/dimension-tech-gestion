@@ -36,18 +36,16 @@ private enum class FinanceArea { SALES, ORDERS, POINT, CASH, PURCHASES, SUPPLIER
 
 private fun isPointPaymentMethod(method: PaymentMethodOptionDto): Boolean {
     val providerAndCode = "${method.provider.orEmpty()} ${method.code}"
-    return method.requiresConfirmation && (
-        providerAndCode.contains("MERCADO_PAGO", ignoreCase = true)
-            || providerAndCode.contains("MERCADOPAGO", ignoreCase = true)
-            || providerAndCode.contains("POINT", ignoreCase = true)
-    )
+    return providerAndCode.contains("MERCADO_PAGO", ignoreCase = true)
+        || providerAndCode.contains("MERCADOPAGO", ignoreCase = true)
+        || providerAndCode.contains("POINT", ignoreCase = true)
 }
 
 private fun isManualPaymentMethod(method: PaymentMethodOptionDto): Boolean =
     !method.requiresConfirmation && !isPointPaymentMethod(method)
 
 @Composable
-fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit, initialArea: String = "SALES") {
+fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit, initialArea: String = "SALES", isAdministrator: Boolean = false) {
     var area by rememberSaveable { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -89,7 +87,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
     var cashReason by rememberSaveable { mutableStateOf("") }
     var countedCash by rememberSaveable { mutableStateOf("") }
     var countDifferenceReason by rememberSaveable { mutableStateOf("") }
-    val branchId = assignedBranchId
+    var selectedBranchId by rememberSaveable { mutableStateOf(assignedBranchId) }
+    var adminBranches by remember { mutableStateOf<List<AdminBranchOptionDto>>(emptyList()) }
+    val branchId = if (isAdministrator) selectedBranchId else assignedBranchId
     var cashCatalog by remember { mutableStateOf<CashCatalogDto?>(null) }
     var supplierId by rememberSaveable { mutableStateOf("") }
     var purchaseId by rememberSaveable { mutableStateOf("") }
@@ -157,7 +157,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FinanceArea.values().filter { item ->
                 when (item) {
-                    FinanceArea.TREASURY -> "*" in permissions
+                    FinanceArea.TREASURY -> isAdministrator
                     FinanceArea.SALES, FinanceArea.ORDERS -> "ventas.ver" in permissions || "ventas.crear" in permissions || "*" in permissions
                     FinanceArea.POINT -> "ventas.crear" in permissions || "*" in permissions
                     FinanceArea.CASH -> "caja.ver" in permissions || "caja.crear" in permissions || "*" in permissions
@@ -177,7 +177,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
             }
         }
-        Text("Sucursal asignada: $branchId", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+        Text(if (isAdministrator) "Sucursal de tesorería seleccionada: $branchId" else "Sucursal asignada: $branchId", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
         FinanceButton("Cargar proveedores", busy, true) { report("Proveedores cargados.") { if ("compras.ver" in permissions || "*" in permissions) supplierOptions = api.suppliers() } }
         when (area) {
             FinanceArea.SALES -> {
@@ -211,7 +211,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     customerCredits.map { it.id to "${it.documentNumber} · disponible ${it.availableAmount} ${it.currency}" }
                 ) { creditDocumentId = it }
                 FinanceField("Importe del crédito a aplicar", creditAmount) { creditAmount = it }
-                FinanceButton("Consultar estado de cuenta integral", busy, customerId.isNotBlank() && ("clientes.ver" in permissions || "ventas.ver" in permissions || "*" in permissions)) {
+                FinanceButton("Consultar estado de cuenta integral", busy, customerId.isNotBlank() && ("ventas.ver" in permissions || "ventas.crear" in permissions || "caja.ver" in permissions || "caja.crear" in permissions || "*" in permissions)) {
                     report("Estado de cuenta cargado.") { customerAccount = api.customerAccount(customerId) }
                 }
                 customerAccount?.let { account ->
@@ -229,7 +229,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
                 FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.filter(::isManualPaymentMethod).map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
-                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filterNot { it.requiresConfirmation }.map { it.id to it.name }) { additionalPaymentMethodId = it }
+                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filter(::isManualPaymentMethod).map { it.id to it.name }) { additionalPaymentMethodId = it }
                 FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
                 FinanceButton("Agregar otro medio de pago", busy, additionalPaymentMethodId.isNotBlank() && additionalPaymentMethodId != paymentMethodId && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) {
                     additionalPayments = additionalPayments + PaymentAllocationInputDto(additionalPaymentMethodId, additionalPaymentAmount.toDouble())
@@ -658,7 +658,27 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
             }
             FinanceArea.TREASURY -> {
                 Text("Transferencias y conciliaciones (solo administradores)", style = MaterialTheme.typography.titleMedium)
-                val bankAccounts = treasuryAccounts.filter { it.type.equals("BANCO", true) || it.type.equals("BANK", true) }
+                FinanceButton("Cargar sucursales", busy, isAdministrator) {
+                    report("Sucursales disponibles cargadas.") {
+                        adminBranches = api.adminBranches().filter {
+                            it.state.equals("ACTIVO", true) || it.state.equals("ACTIVA", true)
+                        }
+                        if (selectedBranchId.isBlank() || adminBranches.none { it.id == selectedBranchId }) {
+                            selectedBranchId = adminBranches.firstOrNull()?.id.orEmpty()
+                        }
+                    }
+                }
+                FinanceSelect("Sucursal", selectedBranchId,
+                    adminBranches.map { it.id to (it.code + " · " + it.name) }) {
+                    selectedBranchId = it
+                    treasuryAccounts = emptyList()
+                    cashCatalog = null
+                    treasuryAccountId = ""
+                    destinationAccountId = ""
+                    cashToBankSessionId = ""
+                    cashToBankAccountId = ""
+                }
+                val bankAccounts = treasuryAccounts.filter { it.active && (it.type.equals("BANCO", true) || it.type.equals("BANK", true)) }
                 FinanceSelect("Cuenta origen", treasuryAccountId, bankAccounts.map { it.id to (it.code + " · " + it.name + " · " + it.currency) }) { treasuryAccountId = it }
                 FinanceSelect("Cuenta destino", destinationAccountId, bankAccounts.filter { it.id != treasuryAccountId }.map { it.id to (it.code + " · " + it.name + " · " + it.currency) }) { destinationAccountId = it }
                 FinanceField("Importe", transferAmount) { transferAmount = it }
