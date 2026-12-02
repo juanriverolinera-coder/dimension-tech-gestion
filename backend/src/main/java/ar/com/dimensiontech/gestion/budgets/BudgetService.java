@@ -52,12 +52,25 @@ public class BudgetService {
         OrderScope order = lockOrder(orderId);
         auth.requirePermission(actor, "presupuestos.crear", order.branchId());
         BigDecimal alreadyCollected = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(CASE WHEN pa.reversa_de_id IS NULL
-                                         THEN pa.importe_aplicado_documento
-                                         ELSE -pa.importe_aplicado_documento END), 0)
+                SELECT COALESCE(SUM(
+                    COALESCE((
+                        SELECT SUM(CASE WHEN pa.reversa_de_id IS NULL
+                                        THEN pa.importe_aplicado_documento
+                                        ELSE -pa.importe_aplicado_documento END)
+                          FROM dimension_tech.pagos_aplicaciones pa
+                         WHERE pa.documento_cuenta_corriente_id = d.id
+                    ), 0)
+                    + COALESCE((
+                        SELECT SUM(cc.importe - COALESCE((
+                            SELECT SUM(cr.importe)
+                              FROM dimension_tech.documentos_compensaciones_reversas cr
+                             WHERE cr.compensacion_id = cc.id
+                        ), 0))
+                          FROM dimension_tech.documentos_compensaciones cc
+                         WHERE cc.documento_deuda_id = d.id
+                    ), 0)
+                ), 0)
                   FROM dimension_tech.documentos_cuenta_corriente d
-                  LEFT JOIN dimension_tech.pagos_aplicaciones pa
-                    ON pa.documento_cuenta_corriente_id = d.id
                  WHERE d.orden_id = ? AND d.tipo = 'deuda_cliente'
                    AND lower(d.estado) <> 'anulado'
                 """, BigDecimal.class, orderId);
