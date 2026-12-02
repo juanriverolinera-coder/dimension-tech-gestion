@@ -636,6 +636,7 @@ public class AuthService {
                   JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
                   JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo = true
                  WHERE p.id = ? AND p.activo = true
+                 FOR UPDATE OF p, a, pr, r
                 """, (rs, row) -> new PositionMapping(
                     rs.getObject("puesto_id", UUID.class), rs.getObject("area_id", UUID.class),
                     rs.getObject("rol_id", UUID.class), rs.getString("puesto_nombre"),
@@ -1176,8 +1177,7 @@ public class AuthService {
     private record EmploymentAssignment(UUID id, UUID branchId, UUID areaId, UUID positionId,
                                           String workday, UUID supervisorEmployeeId,
                                           java.time.LocalDate effectiveFrom) {}
-                                          String workday, UUID supervisorEmployeeId,
-                                          java.time.LocalDate effectiveFrom) {}    private record CurrentRole(UUID roleId, UUID positionId) {}
+    private record CurrentRole(UUID roleId, UUID positionId) {}
     public record CreateUserCommand(UUID personId, UUID employeeId, String email, UUID positionId, UUID branchId) {}
     public record CreatedUser(UUID userId, String email, String temporaryCredential, Instant temporaryCredentialExpiresAt) {}
     public record ResetCredential(UUID userId, String temporaryCredential, Instant expiresAt) {}
