@@ -244,3 +244,21 @@ La revisión de los campos principales de caja, ventas, compras, proveedores, te
 - La secuencia incluye las migraciones 0063–0072: ciclo de repuestos/custodia, sentido de consumo, origen de cuarentena, cuenta por cobrar de presupuesto, integridad relacional y presupuesto inmutable. La colisión histórica 0068/0046 está resuelta en esta candidata como 0071/0072.
 - La rama de PR #43 tiene 83 commits por delante y 0 por detrás de su base `work/finalization-web-android`; no se rebasó ni fusionó. Su HEAD después de los dos commits de código y la primera actualización documental fue `55b32127196747b4d2f957c10fba482963e622e5`; esta sección añade solo trazabilidad documental.
 - No se ejecutó CI, PostgreSQL, Maven, TypeScript ni Gradle. Los workflows están filtrados para no ejecutarse por push en esta rama ni por PR cuya base sea `work/finalization-web-android`. La secuencia está revisada estáticamente, no validada funcionalmente.
+
+
+## Auditoría integral adicional — 2026-12-01
+
+La revisión transversal detectó defectos de integridad y autorización que no debían haber llegado a la etapa de integración:
+
+- Las asignaciones laborales podían solaparse porque los cambios cerraban el período anterior el mismo día en que comenzaba el nuevo. La migración `0074_employee_assignment_non_overlap.sql` incorpora una protección transaccional en base de datos. Los cambios de sucursal y puesto ahora preservan intervalos sin solapamiento y actualizan en el mismo registro los cambios ocurridos el mismo día. La autenticación y el contexto operativo rechazan empleados inactivos o con fecha de egreso.
+- Las consultas y mutaciones de inventario podían competir con la reasignación de una ubicación. La migración `0073_inventory_location_reference_locking.sql` y el bloqueo de ubicación activa en `InventoryService` serializan estas operaciones.
+- El estado de cuenta del cliente aceptaba `clientes.ver` como autorización financiera. Ahora exige permisos de ventas o caja, y las notas de crédito heredan el ámbito de sucursal del documento original.
+- La clasificación de medios de pago dependía indebidamente de `requiere_confirmacion`. La política compartida identifica Mercado Pago/Point por proveedor o código incluso cuando el catálogo esté mal configurado, evitando registrar un cobro externo como efectivo o transferencia manual.
+- Tesorería estaba expuesta de forma inconsistente entre interfaz y permisos. La web limita cuentas y operaciones financieras a administradores; Android incorpora navegación administrativa y selector explícito de sucursal mediante el endpoint administrativo de sucursales.
+- Los reintentos podían generar una clave de idempotencia nueva en cada intento. Web centraliza claves persistentes para solicitudes POST con clave en cuerpo o cabecera; Android las conserva por cuenta, ruta y payload hasta recibir una respuesta exitosa.
+
+Se añadieron las suites SQL `0044_inventory_location_reference_locking.sql` y `0045_employee_assignment_non_overlap.sql`, pruebas de autorización financiera, política de medios externos, idempotencia y regresiones de asignación laboral. Los workflows de esquema y backend las incluyen. No se ejecutaron Maven, TypeScript, Gradle ni PostgreSQL; la revisión de GitHub no se presenta como prueba de compilación o ejecución.
+
+## Comparación funcional y alcance
+
+La cobertura operativa se alinea con funciones de gestión de reparaciones, POS, inventario y compras que ofrece RepairDesk. Frente a sus funciones publicadas, siguen fuera del alcance actual la agenda de turnos, el auto check-in, la pantalla de cliente/firma digital, campañas de mensajería, fidelización y tarjetas regalo. Square for Retail publica además cobros offline, lectura de GTIN/códigos de barras, inventario sincronizado por sucursal y devoluciones/cambios completos; Dimensión Tech no debe declararse equivalente en esos puntos mientras no estén implementados y validados. ERPNext documenta un libro mayor con asientos balanceados de débito/crédito por transacción: el módulo actual de caja/tesorería y los saldos auxiliares de clientes/proveedores no equivalen a contabilidad de partida doble ni generan por sí solos Libro Diario, Libro Mayor, Balance y Estado de Resultados. Esa diferencia debe mantenerse explícita; no se debe presentar Tesorería como un ERP contable completo.
