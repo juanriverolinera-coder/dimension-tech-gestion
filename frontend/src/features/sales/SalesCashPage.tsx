@@ -52,7 +52,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   const branchId = selectedBranchId || branchQuery.data?.[0]?.id || "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) && canViewSales });
   const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => listCustomers(""), enabled: canViewSales });
-  const cashCatalog = useQuery({ queryKey: ["cash-catalog", branchId], queryFn: () => apiRequest<CashCatalog>(`/cash/catalog?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) && permissions.includes("caja.ver") });
+  const cashCatalog = useQuery({ queryKey: ["cash-catalog", branchId], queryFn: () => apiRequest<CashCatalog>(`/cash/catalog?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) && (permissions.includes("caja.ver") || canViewSales) });
   const [customerId, setCustomerId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
   const [productId, setProductId] = useState("");
@@ -113,7 +113,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   }, [pointPaymentQuery.data?.state]);
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
-  const activeCustomer = customerId || customerQuery.data?.[0]?.id || "";
+  const activeCustomer = customerId;
   const activeMethod = paymentMethodId || cashCatalog.data?.paymentMethods[0]?.id || "";
   const activeSessionCurrency = cashCatalog.data?.openSessions.find(s => s.id === cashSessionId)?.currency ?? "";
   const customerCreditsQuery = useQuery({
@@ -140,7 +140,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   async function createSale(event: FormEvent) {
     event.preventDefault();
     const creditValue = creditDocumentId ? Number(creditAmount) : 0;
-    if (creditDocumentId && (!selectedCredit || !Number.isFinite(creditValue) || creditValue <= 0
+    if (creditDocumentId && (!activeCustomer || !selectedCredit || !Number.isFinite(creditValue) || creditValue <= 0
       || Math.round(creditValue * 100) / 100 !== creditValue
       || creditValue > selectedCredit.availableAmount || creditValue > estimatedSaleTotal)) {
       setError("El importe del saldo a favor debe ser positivo y no superar el disponible ni el total de la venta."); return;
@@ -166,7 +166,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
       const pointResult = await run(() => apiRequest<PointPaymentStart>("/point-payments", {
         method: "POST",
         body: JSON.stringify({
-          cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer,
+          cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer || null,
           paymentMethodId: activeMethod, expectedAmount: amountDue, idempotencyKey: pointIdempotencyKey,
           lines: [{ productId: activeProduct, quantity: Number(quantity) }]
         })
@@ -286,7 +286,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
     {branchQuery.isError && <p className="form-error" role="alert">No se pudieron consultar las sucursales de operación.</p>}
     {canViewSales && catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos para ventas.</p>}
     {canViewSales && customerQuery.isError && <p className="form-error" role="alert">No se pudieron consultar los clientes para ventas.</p>}
-    {permissions.includes("caja.ver") && cashCatalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de cajas y medios de pago.</p>}
+    {(permissions.includes("caja.ver") || canViewSales) && cashCatalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de cajas y medios de pago.</p>}
       <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setPointOperationId(""); setWarehouseId(""); setProductId(""); setCashSessionId(""); setCreditDocumentId(""); setCreditAmount(""); setPaymentMethodId(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCountsJson(""); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
     </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     <div className="module-tabs">{canViewSales && <button className={section === "sales" ? "tab active" : "tab"} onClick={() => setSection("sales")}>Ventas, cobros y cambios</button>}{canViewCash && <button className={section === "cash" ? "tab active" : "tab"} onClick={() => setSection("cash")}>Caja y cierres</button>}</div>
@@ -326,7 +326,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
             </div>
           </div>
           <p className="field-hint">Total estimado: {money(estimatedSaleTotal, activeSessionCurrency || "ARS")} · Saldo a favor: {money(appliedCreditAmount, activeSessionCurrency || "ARS")} · A cobrar: {money(expectedPaymentDue, activeSessionCurrency || "ARS")}</p>
-          <button disabled={busy || !cashSessionId || !activeCustomer || !activeWarehouse || !activeProduct || Number(quantity) <= 0
+          <button disabled={busy || !cashSessionId || !activeWarehouse || !activeProduct || Number(quantity) <= 0
             || (creditDocumentId !== "" && (!selectedCredit || appliedCreditAmount <= 0 || Math.round(appliedCreditAmount * 100) / 100 !== appliedCreditAmount || appliedCreditAmount > selectedCredit.availableAmount || appliedCreditAmount > estimatedSaleTotal))
             || (expectedPaymentDue > 0 && (!activeMethod || Number(paymentAmount) <= 0 || Math.round((Number(paymentAmount) + additionalPayments.reduce((sum, p) => sum + p.amount, 0)) * 100) / 100 !== expectedPaymentDue))}>Confirmar venta y cobro</button>
         </form>
