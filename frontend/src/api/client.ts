@@ -122,9 +122,15 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       payload?.code
     );
   }
+  if (response.status === 204) {
+    if (idempotencyContext) {
+      clearIdempotencyKey(idempotencyContext.namespace, idempotencyContext.payload);
+    }
+    return undefined as T;
+  }
+  const result = await response.json() as T;
   if (idempotencyContext) {
     clearIdempotencyKey(idempotencyContext.namespace, idempotencyContext.payload);
   }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  return result;
 }
