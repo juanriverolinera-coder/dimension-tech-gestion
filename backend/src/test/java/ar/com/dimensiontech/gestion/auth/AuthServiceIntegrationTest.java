@@ -1252,7 +1252,7 @@ class AuthServiceIntegrationTest {
         // The labor assignment must exist before account provisioning; a failed account
         // creation must not leave an active employee without branch and position.
         auth.assignEmployeeAtHire(adminSession, employee, firstBranch, employeePosition,
-                java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")));
+                java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).minusDays(2));
         assertEquals(firstBranch, jdbc.queryForObject("""
                 SELECT sucursal_id FROM dimension_tech.asignaciones_laborales
                  WHERE empleado_id = ? AND vigente_hasta IS NULL
@@ -1320,6 +1320,16 @@ class AuthServiceIntegrationTest {
         AuthService.EmployeeBranchTransfer transfer = auth.transferEmployeeBranch(
                 adminSession, created.userId(), secondBranch, "Cambio de puesto");
         assertTrue(transfer.changed());
+        java.time.LocalDate businessToday = java.time.LocalDate.now(
+                java.time.ZoneId.of("America/Argentina/Buenos_Aires"));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde <= ? AND (vigente_hasta IS NULL OR vigente_hasta >= ?)
+                """, Integer.class, employee, businessToday, businessToday));
+        assertEquals(businessToday.minusDays(1), jdbc.queryForObject("""
+                SELECT vigente_hasta FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND sucursal_id = ?
+                """, java.time.LocalDate.class, employee, firstBranch));
         assertEquals(firstBranch, transfer.previousBranchId());
         assertEquals(secondBranch, transfer.newBranchId());
         assertThrows(ResponseStatusException.class,
@@ -1355,6 +1365,10 @@ class AuthServiceIntegrationTest {
         AuthService.EmployeePositionChange positionChange = auth.changeEmployeePosition(
                 adminSession, created.userId(), newPosition, "Cambio autorizado por Administración");
         assertTrue(positionChange.changed());
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde <= ? AND (vigente_hasta IS NULL OR vigente_hasta >= ?)
+                """, Integer.class, employee, businessToday, businessToday));
         assertEquals(employeePosition, positionChange.previousPositionId());
         assertEquals(newPosition, positionChange.newPositionId());
         assertEquals(employeeRole, positionChange.previousRoleId());
