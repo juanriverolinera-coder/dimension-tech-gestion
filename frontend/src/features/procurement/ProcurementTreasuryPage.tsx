@@ -205,6 +205,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
   }
   async function createSupplierCreditNote(e: FormEvent) {
     e.preventDefault();
+    if (!isAdministrator) return;
     if (!activeSupplier || !selectedSupplierReturn || selectedSupplierReturn.state !== "CONFIRMADA") return;
     const invoice = payables.find(item => item.invoiceId === creditInvoiceId);
     if (!invoice || !creditNoteNumber.trim() || Number(creditNoteAmount) <= 0) return;
@@ -221,7 +222,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
     }
   }
   async function validateSupplierCreditNote() {
-    if (!creditNoteId) return;
+    if (!isAdministrator || !creditNoteId) return;
     const result = await run(() => apiRequest<SupplierCreditNote>(`/suppliers/credit-notes/${creditNoteId}/validate`, { method: "POST" }),
       "Nota de crédito validada y aplicada a la factura vinculada.");
     if (result) {
@@ -231,7 +232,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
     }
   }
   async function reverseSupplierCreditNote() {
-    if (!creditNoteId) return;
+    if (!isAdministrator || !creditNoteId) return;
     const result = await run(() => apiRequest<SupplierCreditNote>(`/suppliers/credit-notes/${creditNoteId}/reverse`, {
       method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }
     }), "Nota de crédito reversada. Se conservó el documento original y se creó el débito compensatorio.");
@@ -408,9 +409,9 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
           <button className="button-secondary" onClick={()=>setSupplierReturnId(item.id)}>Gestionar</button>
         </div>)}
         {selectedSupplierReturn && <div className="payment-actions"><p>Devolución seleccionada: <strong>{selectedSupplierReturn.number} · {selectedSupplierReturn.state}</strong> · <code>{supplierReturnId}</code></p>
-          {permissions.includes("*") && selectedSupplierReturn.state === "PREPARADA" && <form onSubmit={dispatchSupplierReturn}><label>Remito de salida / transporte</label><input value={returnDispatchNote} onChange={e=>setReturnDispatchNote(e.target.value)} placeholder="Número de remito o constancia de despacho"/><button disabled={busy || !returnDispatchNote.trim()}>Registrar despacho</button></form>}
-          {permissions.includes("*") && selectedSupplierReturn.state === "ENVIADA" && <form onSubmit={confirmSupplierReturn}><label>Constancia o referencia de recepción del proveedor</label><input value={returnSupplierReference} onChange={e=>setReturnSupplierReference(e.target.value)} placeholder="Acuse, nota de crédito o constancia"/><button disabled={busy || !returnSupplierReference.trim()}>Confirmar recepción del proveedor</button></form>}
-          {permissions.includes("*") && selectedSupplierReturn.state === "CONFIRMADA" && <form className="customer-form" onSubmit={createSupplierCreditNote}>
+          {isAdministrator && selectedSupplierReturn.state === "PREPARADA" && <form onSubmit={dispatchSupplierReturn}><label>Remito de salida / transporte</label><input value={returnDispatchNote} onChange={e=>setReturnDispatchNote(e.target.value)} placeholder="Número de remito o constancia de despacho"/><button disabled={busy || !returnDispatchNote.trim()}>Registrar despacho</button></form>}
+          {isAdministrator && selectedSupplierReturn.state === "ENVIADA" && <form onSubmit={confirmSupplierReturn}><label>Constancia o referencia de recepción del proveedor</label><input value={returnSupplierReference} onChange={e=>setReturnSupplierReference(e.target.value)} placeholder="Acuse, nota de crédito o constancia"/><button disabled={busy || !returnSupplierReference.trim()}>Confirmar recepción del proveedor</button></form>}
+          {isAdministrator && selectedSupplierReturn.state === "CONFIRMADA" && <form className="customer-form" onSubmit={createSupplierCreditNote}>
             <h3>Registrar nota de crédito del proveedor</h3>
             <p className="muted">Solo se registra cuando la devolución fue confirmada. La nota queda pendiente y no reduce la deuda hasta su validación administrativa.</p>
             <div className="form-grid">
@@ -421,9 +422,9 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
             </div>
             <button disabled={busy || !payables.some(p=>p.invoiceId===(creditInvoiceId || payables.find(x=>x.balance>0)?.invoiceId) && p.balance>0) || !creditNoteNumber.trim() || Number(creditNoteAmount)<=0}>Registrar nota pendiente</button>
           </form>}
-          {creditNoteId && permissions.includes("*") && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="PENDIENTE") && <div className="payment-actions"><p>Nota de crédito seleccionada: <code>{creditNoteId}</code></p><button className="button-secondary" onClick={()=>void validateSupplierCreditNote()} disabled={busy}>Validar y aplicar a la factura</button></div>}
+          {creditNoteId && isAdministrator && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="PENDIENTE") && <div className="payment-actions"><p>Nota de crédito seleccionada: <code>{creditNoteId}</code></p><button className="button-secondary" onClick={()=>void validateSupplierCreditNote()} disabled={busy}>Validar y aplicar a la factura</button></div>}
           {supplierCreditNotes.data?.map(note=><div className="supplier-row" key={note.id}><div><strong>NC {note.number} · {note.state}</strong><small>{amount(note.amount,note.currency)} · devolución {note.supplierReturnId} · factura {note.invoiceId}</small></div><button className="button-secondary" onClick={()=>setCreditNoteId(note.id)}>Seleccionar</button></div>)}
-          {creditNoteId && permissions.includes("*") && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="VALIDADA") && <div className="payment-actions"><p>La reversión recuperará el importe de la nota en la deuda de la factura. Se conservará el crédito original y se creará un débito relacionado.</p><button className="button-secondary" onClick={()=>void reverseSupplierCreditNote()} disabled={busy}>Reversar nota de crédito validada</button></div>}
+          {creditNoteId && isAdministrator && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="VALIDADA") && <div className="payment-actions"><p>La reversión recuperará el importe de la nota en la deuda de la factura. Se conservará el crédito original y se creará un débito relacionado.</p><button className="button-secondary" onClick={()=>void reverseSupplierCreditNote()} disabled={busy}>Reversar nota de crédito validada</button></div>}
         </div>}
       </div>}
             <div className="data-panel"><h2>Facturas y cuentas por pagar</h2><button className="button-secondary" onClick={()=>void loadAccount(activeSupplier)} disabled={!activeSupplier}>Consultar saldo del proveedor</button>
