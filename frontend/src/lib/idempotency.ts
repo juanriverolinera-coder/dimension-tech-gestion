@@ -39,7 +39,7 @@ export function getIdempotencyKey(namespace: string, payload: unknown): string {
 
 export function clearIdempotencyKey(namespace: string, payload: unknown): void {
   const signature = fingerprint(payload);
-  const storageKey = `dimension-tech:idempotency:${namespace}`;
+  const storageKey = `dimension-tech:idempotency:${namespace}:${fingerprintKey(signature)}`;
   try {
     if (typeof window !== "undefined" && window.sessionStorage) {
       const raw = window.sessionStorage.getItem(storageKey);
