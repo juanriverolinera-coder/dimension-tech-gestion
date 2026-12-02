@@ -1148,7 +1148,7 @@ class AuthServiceIntegrationTest {
                 """, activeBranch, secondBranch, inactiveBranch);
 
         java.time.LocalDate databaseToday = jdbc.queryForObject(
-                "SELECT CURRENT_DATE", (rs, rowNum) -> rs.getDate(1).toLocalDate());
+                "SELECT (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date", (rs, rowNum) -> rs.getDate(1).toLocalDate());
 
         UUID missingPerson = UUID.randomUUID();
         UUID missingEmployee = UUID.randomUUID();
@@ -2762,21 +2762,21 @@ class AuthServiceIntegrationTest {
                         adminPerson, null, "SUP-TEST-001", "TRANSFERENCIA", 30, "ARS", "Proveedor de prueba"));
         var invoice = suppliers.createInvoice(adminSession, supplier.id(),
                 new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreateInvoice(
-                        null, null, "FACTURA", 1, "00001234", java.time.LocalDate.now(),
-                        java.time.LocalDate.now().plusDays(30), "ARS",
+                        null, null, "FACTURA", 1, "00001234", java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")),
+                        java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).plusDays(30), "ARS",
                         new java.math.BigDecimal("100.00"), new java.math.BigDecimal("21.00"),
                         new java.math.BigDecimal("121.00"), null, "supplier-invoice-001"));
         var invoiceReplay = suppliers.createInvoice(adminSession, supplier.id(),
                 new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreateInvoice(
-                        null, null, "FACTURA", 1, "00001234", java.time.LocalDate.now(),
-                        java.time.LocalDate.now().plusDays(30), "ARS",
+                        null, null, "FACTURA", 1, "00001234", java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")),
+                        java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).plusDays(30), "ARS",
                         new java.math.BigDecimal("100.00"), new java.math.BigDecimal("21.00"),
                         new java.math.BigDecimal("121.00"), null, "supplier-invoice-001"));
         assertEquals(invoice.id(), invoiceReplay.id());
         assertThrows(ResponseStatusException.class, () -> suppliers.createInvoice(adminSession, supplier.id(),
                 new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreateInvoice(
-                        null, null, "FACTURA", 1, "00001234", java.time.LocalDate.now(),
-                        java.time.LocalDate.now().plusDays(30), "ARS",
+                        null, null, "FACTURA", 1, "00001234", java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")),
+                        java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).plusDays(30), "ARS",
                         new java.math.BigDecimal("110.00"), new java.math.BigDecimal("11.00"),
                         new java.math.BigDecimal("121.00"), null, "supplier-invoice-001")));
         assertEquals("PENDIENTE", invoice.validationState());
@@ -2785,14 +2785,14 @@ class AuthServiceIntegrationTest {
 
         var payment = suppliers.requestPayment(adminSession, supplier.id(),
                 new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreatePayment(
-                        new java.math.BigDecimal("121.00"), "ARS", java.time.LocalDate.now(), "Pago de prueba", "supplier-request-001"));
+                        new java.math.BigDecimal("121.00"), "ARS", java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")), "Pago de prueba", "supplier-request-001"));
         var paymentReplay = suppliers.requestPayment(adminSession, supplier.id(),
                 new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreatePayment(
-                        new java.math.BigDecimal("121.00"), "ARS", java.time.LocalDate.now(), "Pago de prueba", "supplier-request-001"));
+                        new java.math.BigDecimal("121.00"), "ARS", java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")), "Pago de prueba", "supplier-request-001"));
         assertEquals(payment.id(), paymentReplay.id());
         assertThrows(ResponseStatusException.class, () -> suppliers.requestPayment(adminSession, supplier.id(),
                 new ar.com.dimensiontech.gestion.suppliers.SupplierService.CreatePayment(
-                        new java.math.BigDecimal("120.00"), "ARS", java.time.LocalDate.now(), "Pago de prueba", "supplier-request-001")));
+                        new java.math.BigDecimal("120.00"), "ARS", java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")), "Pago de prueba", "supplier-request-001")));
         suppliers.approvePayment(adminSession, payment.id());
         UUID bank = UUID.randomUUID();
         jdbc.update("""
