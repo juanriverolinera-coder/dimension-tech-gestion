@@ -446,7 +446,7 @@ public class AuthService {
         }
         List<EmploymentAssignment> existingAssignments = jdbc.query("""
                 SELECT al.id, al.sucursal_id, al.area_id, al.puesto_id,
-                       al.jornada, al.supervisor_empleado_id
+                       al.jornada, al.supervisor_empleado_id, al.vigente_desde
                   FROM dimension_tech.asignaciones_laborales al
                   JOIN dimension_tech.sucursales s ON s.id = al.sucursal_id
                  WHERE al.empleado_id = ?
@@ -1174,8 +1174,8 @@ public class AuthService {
     private record PositionMapping(UUID positionId, UUID areaId, UUID roleId, String positionName,
                                    String roleCode, String roleName) {}
     private record EmploymentAssignment(UUID id, UUID branchId, UUID areaId, UUID positionId,
-                                         String workday, UUID supervisorEmployeeId) {}
-    private record CurrentRole(UUID roleId, UUID positionId) {}
+                                          String workday, UUID supervisorEmployeeId,
+                                          java.time.LocalDate effectiveFrom) {}    private record CurrentRole(UUID roleId, UUID positionId) {}
     public record CreateUserCommand(UUID personId, UUID employeeId, String email, UUID positionId, UUID branchId) {}
     public record CreatedUser(UUID userId, String email, String temporaryCredential, Instant temporaryCredentialExpiresAt) {}
     public record ResetCredential(UUID userId, String temporaryCredential, Instant expiresAt) {}
