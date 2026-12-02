@@ -11,9 +11,12 @@ describe("request idempotency keys", () => {
   });
 
   it("generates a different key when the payload changes", () => {
-    const first = getIdempotencyKey("sale-refund", { amount: 1250 });
-    const second = getIdempotencyKey("sale-refund", { amount: 1300 });
+    const firstPayload = { amount: 1250 };
+    const secondPayload = { amount: 1300 };
+    const first = getIdempotencyKey("sale-refund", firstPayload);
+    const second = getIdempotencyKey("sale-refund", secondPayload);
     expect(second).not.toBe(first);
+    expect(getIdempotencyKey("sale-refund", firstPayload)).toBe(first);
   });
 
   it("releases the key only after a successful operation", () => {
