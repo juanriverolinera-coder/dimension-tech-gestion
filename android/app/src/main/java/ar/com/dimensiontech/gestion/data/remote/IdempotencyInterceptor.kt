@@ -1,12 +1,11 @@
 package ar.com.dimensiontech.gestion.data.remote
 
 import ar.com.dimensiontech.gestion.data.session.TokenStore
+import com.google.gson.JsonParser
 import okhttp3.Interceptor
 import okhttp3.Response
-import okhttp3.MediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
-import org.json.JSONObject
 import java.security.MessageDigest
 
 class IdempotencyInterceptor(private val tokenStore: TokenStore) : Interceptor {
@@ -19,12 +18,13 @@ class IdempotencyInterceptor(private val tokenStore: TokenStore) : Interceptor {
         originalBody?.writeTo(buffer)
         val rawBody = buffer.readUtf8()
         val json = rawBody.trim().takeIf { it.startsWith("{") }
-            ?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val bodyKey = json?.optString("idempotencyKey")?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull() }
+        val bodyKey = json?.get("idempotencyKey")?.takeIf { it.isJsonPrimitive }?.asString
+            ?.takeIf { it.isNotBlank() }
         val headerKey = request.header("Idempotency-Key")
         if (bodyKey == null && headerKey == null) return chain.proceed(request)
 
-        if (json != null) json.remove("idempotencyKey")
+        json?.remove("idempotencyKey")
         val payloadFingerprint = sha256(
             request.url.encodedPath + "|" + (json?.toString() ?: rawBody)
         )
@@ -33,8 +33,8 @@ class IdempotencyInterceptor(private val tokenStore: TokenStore) : Interceptor {
 
         val builder = request.newBuilder().header("Idempotency-Key", stableKey)
         if (bodyKey != null && json != null && originalBody != null) {
-            val mediaType: MediaType? = originalBody.contentType()
-            builder.method(request.method, json.put("idempotencyKey", stableKey).toString().toRequestBody(mediaType))
+            json.addProperty("idempotencyKey", stableKey)
+            builder.method(request.method, json.toString().toRequestBody(originalBody.contentType()))
         }
 
         val response = chain.proceed(builder.build())
