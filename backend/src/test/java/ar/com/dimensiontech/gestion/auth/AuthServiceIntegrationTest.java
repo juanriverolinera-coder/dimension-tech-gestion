@@ -1423,6 +1423,11 @@ class AuthServiceIntegrationTest {
         AuthService.LoginResult afterReset = auth.login("tecnico@dimension.test", reset.temporaryCredential());
         assertTrue(afterReset.mustChangeCredential());
 
+        jdbc.update("UPDATE dimension_tech.empleados SET estado_laboral = 'INACTIVO' WHERE id = ?", employee);
+        assertThrows(ResponseStatusException.class,
+                () -> auth.login("tecnico@dimension.test", reset.temporaryCredential()));
+        jdbc.update("UPDATE dimension_tech.empleados SET estado_laboral = 'ACTIVO' WHERE id = ?", employee);
+
         auth.deactivateEmployeeUser(adminSession, created.userId());
         assertThrows(ResponseStatusException.class, () -> auth.authenticate(afterReset.accessToken()));
         assertThrows(ResponseStatusException.class,
