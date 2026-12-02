@@ -126,7 +126,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   const activeSessionCurrency = cashCatalog.data?.openSessions.find(s => s.id === cashSessionId)?.currency ?? "";
   const saleProducts = catalog.data?.products.filter(p => p.salePrice != null
     && (!activeSessionCurrency || p.currency === activeSessionCurrency)) ?? [];
-  const activeProduct = saleProducts.some(p => p.id === productId) ? productId : (saleProducts[0]?.id ?? "");
+  const activeProduct = saleProducts.some(p => p.id === productId) ? productId : "";
   const customerCreditsQuery = useQuery({
     queryKey: ["customer-available-credits", activeCustomer, cashSessionId],
     queryFn: () => apiRequest<CustomerCredit[]>(`/sales/customers/${encodeURIComponent(activeCustomer)}/credits?cashSessionId=${encodeURIComponent(cashSessionId)}`),
