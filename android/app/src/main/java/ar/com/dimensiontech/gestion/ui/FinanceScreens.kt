@@ -743,7 +743,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         cashToBankSessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
                         val sessionCurrency = cashCatalog?.openSessions?.firstOrNull()?.currency
                         cashToBankAccountId = accounts.firstOrNull {
-                            (it.type.equals("BANCO", true) || it.type.equals("BANK", true))
+                            it.active && (it.type.equals("BANCO", true) || it.type.equals("BANK", true))
                                     && it.currency == sessionCurrency
                         }?.id.orEmpty()
                     }
