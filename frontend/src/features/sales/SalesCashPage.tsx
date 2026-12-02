@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
+import { clearIdempotencyKey, getIdempotencyKey } from "../../lib/idempotency";
 import { listCustomers } from "../customers/customerApi";
 import { inventoryBranches, inventoryCatalog } from "../inventory/inventoryApi";
 
@@ -178,14 +179,19 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
       }
       return;
     }
-    const result = await run(() => apiRequest<Sale>("/sales", { method: "POST", body: JSON.stringify({
-      cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer, paymentMethodId: payments.length === 1 ? payments[0].paymentMethodId : null,
-      idempotencyKey: crypto.randomUUID(), lines: [{ productId: activeProduct, quantity: Number(quantity) }],
-      payments,
-      creditDocumentId: creditDocumentId || null,
+    const salePayload = {
+      cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer,
+      paymentMethodId: payments.length === 1 ? payments[0].paymentMethodId : null,
+      lines: [{ productId: activeProduct, quantity: Number(quantity) }],
+      payments, creditDocumentId: creditDocumentId || null,
       creditAmount: creditDocumentId ? creditValue : null
-    }) }), "Venta registrada. El servidor confirmó stock, saldo a favor y cobro.");
+    };
+    const saleKey = getIdempotencyKey("sales.create", salePayload);
+    const result = await run(() => apiRequest<Sale>("/sales", {
+      method: "POST", body: JSON.stringify({ ...salePayload, idempotencyKey: saleKey })
+    }), "Venta registrada. El servidor confirmó stock, saldo a favor y cobro.");
     if (result) {
+      clearIdempotencyKey("sales.create", salePayload);
       setPointOperationId("");
       setSale(result); setSaleLookupId(result.id);
       setCreditDocumentId(""); setCreditAmount("");
@@ -210,20 +216,30 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
 
   async function refund() {
     if (!sale) return;
-    await run(() => apiRequest(`/sales/${sale.id}/returns`, { method: "POST", body: JSON.stringify({
-      refundType, reason: refundReason, idempotencyKey: crypto.randomUUID(), cashSessionId: cashSessionId || null,
+    const payload = {
+      refundType, reason: refundReason, cashSessionId: cashSessionId || null,
       lines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "BUENO" }]
-    }) }), "Devolución registrada con trazabilidad de stock y reintegro.");
+    };
+    const key = getIdempotencyKey("sales.refund", { saleId: sale.id, ...payload });
+    const result = await run(() => apiRequest(`/sales/${sale.id}/returns`, {
+      method: "POST", body: JSON.stringify({ ...payload, idempotencyKey: key })
+    }), "Devolución registrada con trazabilidad de stock y reintegro.");
+    if (result) clearIdempotencyKey("sales.refund", { saleId: sale.id, ...payload });
   }
 
   async function exchange() {
     if (!sale) return;
-    await run(() => apiRequest(`/sales/${sale.id}/exchanges`, { method: "POST", body: JSON.stringify({
-      cashSessionId, warehouseId: activeWarehouse, reason: refundReason, idempotencyKey: crypto.randomUUID(),
+    const payload = {
+      cashSessionId, warehouseId: activeWarehouse, reason: refundReason,
       returnLines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "BUENO" }],
       replacementLines: [{ productId: replacementProductId, quantity: Number(replacementQty) }],
       payments: Number(exchangeDifference) > 0 ? [{ paymentMethodId: exchangePaymentMethodId, amount: Number(exchangeDifference) }] : []
-    }) }), "Cambio registrado. El servidor calculó la compensación.");
+    };
+    const key = getIdempotencyKey("sales.exchange", { saleId: sale.id, ...payload });
+    const result = await run(() => apiRequest(`/sales/${sale.id}/exchanges`, {
+      method: "POST", body: JSON.stringify({ ...payload, idempotencyKey: key })
+    }), "Cambio registrado. El servidor calculó la compensación.");
+    if (result) clearIdempotencyKey("sales.exchange", { saleId: sale.id, ...payload });
   }
 
   async function openCash(event: FormEvent) {
@@ -241,9 +257,12 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
   async function cashMovement(event: FormEvent) {
     event.preventDefault();
     if (!session) return;
-    await run(() => apiRequest(`/cash/sessions/${session.id}/movements`, { method: "POST", body: JSON.stringify({
-      amount: Number(movementAmount), direction: movementDirection, reason: movementReason, idempotencyKey: crypto.randomUUID()
-    }) }), "Movimiento de caja registrado.");
+    const payload = { amount: Number(movementAmount), direction: movementDirection, reason: movementReason };
+    const key = getIdempotencyKey("cash.movement", { sessionId: session.id, ...payload });
+    const result = await run(() => apiRequest(`/cash/sessions/${session.id}/movements`, {
+      method: "POST", body: JSON.stringify({ ...payload, idempotencyKey: key })
+    }), "Movimiento de caja registrado.");
+    if (result) clearIdempotencyKey("cash.movement", { sessionId: session.id, ...payload });
     const refreshed = await apiRequest<CashSession>(`/cash/sessions/${session.id}`).catch(() => null);
     if (refreshed) setSession(refreshed);
   }
@@ -272,7 +291,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
     </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     <div className="module-tabs">{canViewSales && <button className={section === "sales" ? "tab active" : "tab"} onClick={() => setSection("sales")}>Ventas, cobros y cambios</button>}{canViewCash && <button className={section === "cash" ? "tab active" : "tab"} onClick={() => setSection("cash")}>Caja y cierres</button>}</div>
     {section === "sales" && <>
-      {permissions.includes("ventas.crear") && <div className="data-panel"><h2>Nueva venta</h2><p className="muted">La venta se confirma en una única operación transaccional. Cada intento usa una clave de idempotencia nueva.</p>
+      {permissions.includes("ventas.crear") && <div className="data-panel"><h2>Nueva venta</h2><p className="muted">La venta se confirma en una única operación transaccional. La misma solicitud conserva su clave al reintentar; una operación confirmada libera la clave para la siguiente.</p>
         <form className="customer-form" onSubmit={createSale}>
           <div className="form-grid">
             <div><label>Sesión de caja abierta</label><select required value={cashSessionId} onChange={e => { setCashSessionId(e.target.value); setCreditDocumentId(""); setCreditAmount(""); }}><option value="">Seleccionar sesión</option>{cashCatalog.data?.openSessions.map(s => <option key={s.id} value={s.id}>{s.boxCode} · {s.posCode} · {s.currency}</option>)}</select></div>
