@@ -38,12 +38,31 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Apply schema from an empty database
+      - name: Create historical migration validation database
         env:
           PGPASSWORD: postgres
         run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_legacy_schema"
+      - name: Apply schema from empty databases and validate historical employee backfill
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
           for migration in db/migrations/*.sql; do
+            echo "Applying $migration to the empty-schema database"
             psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f "$migration"
+
+            if [[ "$migration" == "db/migrations/0049_employee_single_branch_assignment.sql" ]]; then
+              echo "Seeding a pre-0049 employee in the historical database"
+              psql -h localhost -U postgres -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0035_employee_position_backfill_legacy_fixture.sql
+            fi
+
+            echo "Applying $migration to the historical migration database"
+            psql -h localhost -U postgres -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f "$migration"
+
+            if [[ "$migration" == "db/migrations/0055_backfill_employee_position_permission_mapping.sql" ]]; then
+              psql -h localhost -U postgres -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0036_employee_position_backfill_assertions.sql
+            fi
           done
       - name: Validate baseline schema counts
         env:
@@ -147,3 +166,187 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
+
+      - name: Validate spare-part custody and location relational integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0041_spare_part_custody_relational_integrity.sql
+           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0044_inventory_location_reference_locking.sql
+           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0045_employee_assignment_non_overlap.sql
+
+      - name: Validate budget authorization immutability
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0033_budget_authorization_immutability.sql
+
+      - name: Validate typed polymorphic references
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0034_polymorphic_reference_integrity.sql
+
+      - name: Validate reception attachment integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0033_reception_attachment_integrity.sql
+
+      - name: Validate reception idempotency
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0034_reception_idempotency.sql
+
+      - name: Validate inventory quarantine integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0037_inventory_quarantine_integrity.sql
+
+      - name: Validate supplier return integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0038_supplier_returns_integrity.sql
+
+      - name: Validate supplier credit note integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0039_supplier_credit_notes_integrity.sql
+
+      - name: Validate supplier credit note reversal integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0040_supplier_credit_note_reversals.sql
+
+      # Every SQL suite in db/tests is executed here or in the historical database above.
+
+      - name: Validate 0012 sales refund payment allocations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0012_sales_refund_payment_allocations.sql
+
+      - name: Validate 0013 payment method treasury accounts
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0013_payment_method_treasury_accounts.sql
+
+      - name: Validate 0014 sales refund idempotency
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0014_sales_refund_idempotency.sql
+
+      - name: Validate 0015 sales refund payload hash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0015_sales_refund_payload_hash.sql
+
+      - name: Validate 0016 sales exchanges and credit compensation
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0016_sales_exchanges_and_credit_compensation.sql
+
+      - name: Validate 0017 credit compensation reversals
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0017_credit_compensation_reversals.sql
+
+      - name: Validate 0018 sales refund source allocations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0018_sales_refund_source_allocations.sql
+
+      - name: Validate 0019 tariff catalog integrity
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0019_tariff_catalog_integrity.sql
+
+      - name: Validate 0019 webhook inbox durable processing
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0019_webhook_inbox_durable_processing.sql
+
+      - name: Validate 0020 webhook worker claim recovery
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0020_webhook_worker_claim_recovery.sql
+
+      - name: Validate 0021 point payment lifecycle
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0021_point_payment_lifecycle.sql
+
+      - name: Validate 0022 point sale stock reservations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0022_point_sale_stock_reservations.sql
+
+      - name: Validate 0023 point order cancellation
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0023_point_order_cancellation.sql
+
+      - name: Validate 0024 mercadopago settlement reconciliation
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0024_mercadopago_settlement_reconciliation.sql
+
+      - name: Validate 0025 point terminal box assignment
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0025_point_terminal_box_assignment.sql
+
+      - name: Validate 0026 arca fiscal idempotency and sequence
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0026_arca_fiscal_idempotency_and_sequence.sql
+
+      - name: Validate 0027 arca installation configuration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0027_arca_installation_configuration.sql
+
+      - name: Validate 0028 arca safe credential rotation
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0028_arca_safe_credential_rotation.sql
+
+      - name: Validate 0029 treasury transfer deferred movement links
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0029_treasury_transfer_deferred_movement_links.sql
+
+      - name: Validate 0030 arca credit debit document relations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0030_arca_credit_debit_document_relations.sql
+
+      - name: Validate 0031 arca durable recovery coordination
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0031_arca_durable_recovery_coordination.sql

@@ -1,5 +1,7 @@
 # Auditoría transversal de integridad — Dimensión Tech
 
+> **Estado de continuidad — 2026-12-02:** PR #2 permanece cerrada y fusionada; la rama histórica `audit/integridad-relacional` y PR #9 no se integran directamente por su divergencia. La consolidación de esquema se prepara en una rama independiente basada en el `main` verificado, sin tocar `main`, sin crear una PR que dispare Actions y sin ejecutar CI en GitHub.
+
 Estado actualizado: 2026-11-16. Los hallazgos H-01 a H-08 que siguen debajo se conservan como historial de diseño; las secciones de estado y pendientes fueron revisadas contra las migraciones y ejecuciones CI actuales.
 
 ## Estado verificado del repositorio
@@ -146,3 +148,48 @@ No se define la transición automática a `vencida`; la política de expiración
 ## Hallazgo H-11 — Estado inicial de las reservas
 
 La migración 0022 exige que una reserva nueva se inserte únicamente como `activa`; no permite crearla directamente como consumida, liberada o vencida. La prueba SQL 0013 verifica explícitamente el rechazo de los tres estados iniciales no activos. La política de vencimiento y su transición automática siguen pendientes.
+
+
+## Actualización de integridad PostgreSQL — 2026-12-02
+
+### Estado de ramas y trazabilidad
+
+- `main`: `dd555105c73275b7b278d821054e5e3813e29891`; permanece sin modificaciones.
+- PR #2: cerrada y fusionada en `research/integraciones-arca-mercadopago`; no se reabre.
+- Rama `audit/integridad-relacional` / PR #9: HEAD `d5b79f258853ef8fc5416153b9d53384dee25952`; 31 commits adelante y 734 detrás de `main`, con historia divergente. Sus migraciones 0017–0021 son una línea histórica que no debe copiarse encima de las migraciones consolidadas 0020–0023 de `main`.
+- PR #43: HEAD `a7a22480c20007e77a4a5daed6bff1e9723e047a`, basada en `work/finalization-web-android`; la comparación con `main` informa 946 commits adelante y 1 detrás. Incluye cambios de backend, web y Android además de SQL, por lo que no se utiliza como candidata única para cerrar la base.
+- La rama de consolidación PostgreSQL se mantiene separada de las implementaciones de clientes y servicios. No se modifica `main`, no se fusiona ni despliega.
+
+### Alcance SQL consolidado
+
+- Secuencia de migraciones prevista: 0001–0074, 74 archivos consecutivos, sin huecos ni números duplicados.
+- Cobertura: 49 archivos SQL bajo `db/tests`. Las pruebas históricas de asignación laboral 0035/0036 se ejecutan sobre una base histórica separada alrededor de las migraciones 0049 y 0055.
+- El workflow PostgreSQL se amplía para invocar las 49 suites, no solo la selección de 28 que ejecutaba antes. El workflow Backend cubre 36; la unión previa de ambos workflows cubría 49, pero el workflow PostgreSQL por sí solo no.
+- Las migraciones 0046–0074 agregan integridad de adjuntos/recepciones, trazabilidad de reservas, sucursal y puesto laboral, permisos por puesto, cuarentena, devoluciones y notas de crédito de proveedor, requerimientos de repuestos, ubicaciones QR, zonas internas, custodia física, conciliación relacional y no solapamiento de asignaciones.
+- La migración 0071 instala FK compuestas para conservar sucursal/orden/depósito/SKU/intervención/reserva/custodia y vínculos recíprocos de compra; también deja historiales y asociaciones confirmadas append-only.
+- La migración 0073 bloquea la fila de ubicación antes de validar nuevas referencias físicas. La prueba 0044 verifica las funciones de reserva, custodia, movimiento y devolución, y ahora inspecciona también la protección de inactivación frente a stock, reservas, custodias y devoluciones pendientes.
+- La migración 0074 serializa cambios de asignación por empleado y rechaza intervalos inclusivos superpuestos. La prueba 0045 verifica el bloqueo por empleado y el trigger de INSERT/UPDATE, además de los casos de solapamiento y continuidad.
+- La prueba 0013 de inventario utiliza fixtures sintéticos con BEGIN/ROLLBACK, reserva 3, consumo parcial de 1, liberación del remanente 2, disponibilidad, consumo total, idempotencia y estados terminales. Comprueba que `ck_existencias_no_negativas` esté validado y contenga los cuatro límites. Los intentos de saldo negativo se ajustan para que la ecuación de disponibilidad sea coherente y cada prueba no quede confundida por una segunda infracción aritmética. El bloque posterior a ROLLBACK comprueba también personas, tipos de equipo, marca, modelo y estado de orden, además de las entidades principales.
+- La prueba SQL de inventario sigue verificando constraints y proyecciones mediante SQL directo; no ejecuta el servicio Java ni demuestra por sí sola atomicidad/concurrencia de sus transacciones.
+
+### Estado de validación
+
+- CI histórica aprobada para la secuencia 0001–0045: run PostgreSQL `44504892153` y Backend `44504892071`, ambos sobre `314a29f0d0a09bdfd81aefd29765614994731009`. Esa evidencia no valida las migraciones 0046–0074 ni los cambios de esta actualización.
+- El HEAD de PR #43 no tiene workflow runs ni status checks asociados en la consulta verificada.
+- En esta actualización no se ejecutó PostgreSQL, Maven ni GitHub Actions. No se registra ningún PASS nuevo. La validación local sigue pendiente antes de abrir una PR que active los workflows.
+- La validación SQL pendiente debe aplicar desde cero las 74 migraciones, ejecutar las 47 pruebas sobre el esquema completo y ejecutar 0035/0036 sobre la base histórica; además debe verificar que el ROLLBACK deje los fixtures eliminados.
+
+### Reglas y verificaciones todavía pendientes
+
+1. Pruebas de dos sesiones reales para reserva, consumo, liberación, inactivación de ubicaciones y asignaciones laborales. Los `FOR UPDATE` y triggers reducen la carrera, pero la prueba SQL actual es estática/secuencial, no una prueba concurrente.
+2. Atomicidad del servicio entre reserva, movimiento, proyección global y saldo por ubicación; replay idempotente que devuelva la operación original y no solo una violación UNIQUE.
+3. Reconciliación periódica de existencias contra el ledger y tratamiento de discrepancias.
+4. Política de vencimiento y liberación automática de reservas; no se define por inferencia.
+5. Comportamiento de `controla_stock=false` y eventual excepción de `permite_stock_negativo`; hasta decisión expresa, no habilitar saldos disponibles negativos.
+6. Sesiones de caja abiertas por puesto/caja y excepciones autorizadas.
+7. Unicidad temporal de puntos de venta y comprobantes fiscales por emisor/ambiente, con semántica de vigencia y estados pendiente de definición.
+8. Secuencias transaccionales de documentos distintos de órdenes.
+9. Reglas de anticipos, saldos a favor, notas de crédito, devoluciones parciales, pagos mixtos, tarifas, medios de pago y redondeos.
+10. Contratos de offline y permisos efectivos por acción/sucursal; no se consideran resueltos por la sola existencia de FK o CHECK.
+
+La base no se declara cerrada hasta que la secuencia completa y todas las suites SQL hayan sido ejecutadas localmente o en una CI autorizada y verificable, con resultado exitoso sobre el HEAD exacto. La Etapa 2 Backend central permanece bloqueada hasta ese cierre.
