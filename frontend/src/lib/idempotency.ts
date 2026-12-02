@@ -6,9 +6,18 @@ function fingerprint(payload: unknown): string {
   return JSON.stringify(payload) ?? "undefined";
 }
 
+function fingerprintKey(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
 export function getIdempotencyKey(namespace: string, payload: unknown): string {
   const signature = fingerprint(payload);
-  const storageKey = `dimension-tech:idempotency:${namespace}`;
+  const storageKey = `dimension-tech:idempotency:${namespace}:${fingerprintKey(signature)}`;
   try {
     if (typeof window !== "undefined" && window.sessionStorage) {
       const raw = window.sessionStorage.getItem(storageKey);

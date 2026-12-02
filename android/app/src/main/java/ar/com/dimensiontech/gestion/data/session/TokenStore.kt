@@ -85,24 +85,20 @@ class TokenStore(context: Context) {
 
     @Synchronized
     fun getOrCreateIdempotencyKey(namespace: String, fingerprint: String): String {
-        val storageKey = "request_${stableHash(namespace)}"
         val fingerprintHash = stableHash(fingerprint)
+        val storageKey = "request_${stableHash(namespace)}_$fingerprintHash"
         val current = idempotencyPreferences.getString(storageKey, null)
-        val parts = current?.split("|", limit = 2)
-        if (parts?.size == 2 && parts[0] == fingerprintHash) return parts[1]
+        if (!current.isNullOrBlank()) return current
         val key = UUID.randomUUID().toString()
-        idempotencyPreferences.edit().putString(storageKey, "$fingerprintHash|$key").apply()
+        idempotencyPreferences.edit().putString(storageKey, key).apply()
         return key
     }
 
     @Synchronized
     fun clearIdempotencyKey(namespace: String, fingerprint: String) {
-        val storageKey = "request_${stableHash(namespace)}"
         val fingerprintHash = stableHash(fingerprint)
-        val current = idempotencyPreferences.getString(storageKey, null)
-        if (current?.substringBefore("|") == fingerprintHash) {
-            idempotencyPreferences.edit().remove(storageKey).apply()
-        }
+        val storageKey = "request_${stableHash(namespace)}_$fingerprintHash"
+        idempotencyPreferences.edit().remove(storageKey).apply()
     }
 
 
