@@ -37,10 +37,9 @@ public class CustomerAccountService {
             administrator = false;
         }
         List<String> globalPermissions = administrator ? List.of() : auth.effectivePermissions(actor, null);
-        if (!administrator && !globalPermissions.contains("clientes.ver")
-                && !globalPermissions.contains("ventas.ver") && !globalPermissions.contains("*")) {
+        if (!administrator && !hasFinancialAccountPermission(globalPermissions)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Se requiere permiso de consulta de clientes o ventas");
+                    "Se requiere permiso de consulta de ventas o caja para acceder al estado de cuenta");
         }
         Integer exists = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.clientes
@@ -109,8 +108,7 @@ public class CustomerAccountService {
                     complete = false;
                     continue;
                 }
-                if (!permissions.contains("clientes.ver") && !permissions.contains("ventas.ver")
-                        && !permissions.contains("*")) {
+                if (!hasFinancialAccountPermission(permissions)) {
                     complete = false;
                     continue;
                 }
@@ -143,6 +141,12 @@ public class CustomerAccountService {
                         money(entry.getValue().receivable.subtract(entry.getValue().credit))))
                 .toList();
         return new CustomerAccount(customerId, visible, balances, complete);
+    }
+
+    private boolean hasFinancialAccountPermission(List<String> permissions) {
+        return permissions.contains("ventas.ver") || permissions.contains("ventas.crear")
+                || permissions.contains("caja.ver") || permissions.contains("caja.crear")
+                || permissions.contains("*");
     }
 
     private BigDecimal money(BigDecimal value) {
