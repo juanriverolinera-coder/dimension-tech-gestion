@@ -8,6 +8,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 
 object NetworkModule {
     private fun client(tokenStore: TokenStore): OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(IdempotencyInterceptor(tokenStore))
         .addInterceptor { chain ->
             val request = chain.request().newBuilder().apply {
                 tokenStore.read()?.let { header("Authorization", "Bearer $it") }

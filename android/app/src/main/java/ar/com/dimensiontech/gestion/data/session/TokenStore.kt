@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.util.UUID
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -13,6 +14,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 class TokenStore(context: Context) {
     private val preferences = context.getSharedPreferences("dimension-tech-session", Context.MODE_PRIVATE)
+    private val idempotencyPreferences = context.getSharedPreferences("dimension-tech-idempotency", Context.MODE_PRIVATE)
 
     @Synchronized
     fun save(token: String, accountScope: String? = null) {
@@ -80,6 +82,29 @@ class TokenStore(context: Context) {
 
     @Synchronized
     fun scopeIdentity(): String? = preferences.getString(KEY_SCOPE, null) ?: read()?.let { stableHash(it) }
+
+    @Synchronized
+    fun getOrCreateIdempotencyKey(namespace: String, fingerprint: String): String {
+        val storageKey = "request_${stableHash(namespace)}"
+        val fingerprintHash = stableHash(fingerprint)
+        val current = idempotencyPreferences.getString(storageKey, null)
+        val parts = current?.split("|", limit = 2)
+        if (parts?.size == 2 && parts[0] == fingerprintHash) return parts[1]
+        val key = UUID.randomUUID().toString()
+        idempotencyPreferences.edit().putString(storageKey, "$fingerprintHash|$key").apply()
+        return key
+    }
+
+    @Synchronized
+    fun clearIdempotencyKey(namespace: String, fingerprint: String) {
+        val storageKey = "request_${stableHash(namespace)}"
+        val fingerprintHash = stableHash(fingerprint)
+        val current = idempotencyPreferences.getString(storageKey, null)
+        if (current?.substringBefore("|") == fingerprintHash) {
+            idempotencyPreferences.edit().remove(storageKey).apply()
+        }
+    }
+
 
     private fun stableHash(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.trim().lowercase().toByteArray(Charsets.UTF_8))
