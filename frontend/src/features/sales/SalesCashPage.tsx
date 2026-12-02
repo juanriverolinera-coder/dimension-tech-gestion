@@ -18,6 +18,10 @@ type CashCatalog = {
   openSessions: { id: string; boxId: string; posId: string; boxCode: string; posCode: string; currency: string }[];
 };
 
+function isExternalPaymentMethod(method: { code: string; provider: string | null; requiresConfirmation: boolean }): boolean {
+  return method.requiresConfirmation || /MERCADO_PAGO|MERCADOPAGO|POINT/i.test(`${method.provider ?? ""} ${method.code}`);
+}
+
 type PaymentCountInput = { paymentMethodId: string; amount: number };
 function parsePaymentCounts(raw: string): PaymentCountInput[] | null {
   if (!raw.trim()) return null;
@@ -150,7 +154,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
     }
     const pointPayment = payments.find(payment => {
       const method = cashCatalog.data?.paymentMethods.find(candidate => candidate.id === payment.paymentMethodId);
-      return method?.provider?.toUpperCase() === "MERCADO_PAGO" && method.requiresConfirmation;
+      return Boolean(method && /MERCADO_PAGO|MERCADOPAGO|POINT/i.test(`${method.provider ?? ""} ${method.code}`));
     });
     if (pointPayment) {
       if (payments.length !== 1 || creditValue > 0 || pointPayment.paymentMethodId !== activeMethod
@@ -296,7 +300,7 @@ export function SalesCashPage({ permissions, onBack, initialSection }: { permiss
             {creditDocumentId && <div><label>Saldo restante a cobrar</label><strong>{money(expectedPaymentDue, activeSessionCurrency || "ARS")}</strong></div>}
             <div><label>Medio de pago principal</label><select required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={activeMethod} onChange={e => setPaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
             <div><label>Importe del medio principal</label><input type="number" min="0.01" step="0.01" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div>
-            <div><label>Medio adicional</label><select value={additionalMethodId} onChange={e => setAdditionalMethodId(e.target.value)}><option value="">Agregar otro medio…</option>{cashCatalog.data?.paymentMethods.filter(m => m.id !== activeMethod && !additionalPayments.some(p => p.paymentMethodId === m.id)).map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
+            <div><label>Medio adicional</label><select value={additionalMethodId} onChange={e => setAdditionalMethodId(e.target.value)}><option value="">Agregar otro medio…</option>{cashCatalog.data?.paymentMethods.filter(m => !isExternalPaymentMethod(m) && m.id !== activeMethod && !additionalPayments.some(p => p.paymentMethodId === m.id)).map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
             <div><label>Importe adicional</label><input type="number" min="0.01" step="0.01" value={additionalAmount} onChange={e => setAdditionalAmount(e.target.value)}/></div>
             <div className="form-span"><button type="button" className="button-secondary" disabled={!additionalMethodId || Number(additionalAmount) <= 0 || busy} onClick={() => { setAdditionalPayments(rows => [...rows, { paymentMethodId: additionalMethodId, amount: Number(additionalAmount) }]); setAdditionalMethodId(""); setAdditionalAmount(""); }}>Agregar pago adicional</button>
               {additionalPayments.map((p, index) => <div className="supplier-row" key={p.paymentMethodId}><span>{cashCatalog.data?.paymentMethods.find(m => m.id === p.paymentMethodId)?.name ?? "Medio"} · {money(p.amount)}</span><button type="button" className="button-secondary" onClick={() => setAdditionalPayments(rows => rows.filter((_, i) => i !== index))}>Quitar</button></div>)}
