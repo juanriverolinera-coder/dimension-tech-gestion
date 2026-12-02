@@ -32,7 +32,8 @@ BEGIN
   SELECT count(*) INTO v_count
     FROM dimension_tech.asignaciones_laborales
    WHERE empleado_id = '10000000-0000-4000-8000-000000000004'
-     AND puesto_id = v_position AND sucursal_id = v_branch AND vigente_hasta IS NULL;
+     AND puesto_id = v_position AND sucursal_id = v_branch AND vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+      AND (vigente_hasta IS NULL OR vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date);
   IF v_count <> 1 THEN
     RAISE EXCEPTION 'La asignación laboral histórica fue alterada o duplicada';
   END IF;

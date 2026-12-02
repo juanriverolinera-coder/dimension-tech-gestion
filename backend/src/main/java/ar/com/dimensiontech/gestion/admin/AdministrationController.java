@@ -61,7 +61,8 @@ public class AdministrationController {
                        count(DISTINCT d.id) FILTER (WHERE d.revocado_en IS NULL) AS dispositivos
                   FROM dimension_tech.sucursales b
                   LEFT JOIN dimension_tech.asignaciones_laborales la
-                    ON la.sucursal_id = b.id AND la.vigente_hasta IS NULL
+                    ON la.sucursal_id = b.id AND la.vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+                           AND (la.vigente_hasta IS NULL OR la.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
                   LEFT JOIN dimension_tech.dispositivos_terminales d ON d.sucursal_id = b.id
                  GROUP BY b.id
                  ORDER BY b.nombre
@@ -204,7 +205,8 @@ public class AdministrationController {
                   LEFT JOIN dimension_tech.usuario_sucursal_asignaciones usa
                     ON usa.usuario_id = u.id AND usa.revocado_en IS NULL
                   LEFT JOIN dimension_tech.asignaciones_laborales la
-                    ON la.empleado_id = e.id AND la.vigente_hasta IS NULL
+                    ON la.empleado_id = e.id AND la.vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+                           AND (la.vigente_hasta IS NULL OR la.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
                   LEFT JOIN dimension_tech.sucursales b
                     ON b.id = la.sucursal_id
                   LEFT JOIN dimension_tech.puestos puesto ON puesto.id = la.puesto_id
