@@ -188,8 +188,8 @@ BEGIN
         VALUES
             (v_purchase_bad, 'CI-0071-SC-BAD', v_branch, v_user, 'PENDIENTE',
              'NORMAL', 'Fixture de vínculo no recíproco', CURRENT_DATE, v_need, now());
-        SET CONSTRAINTS fk_solicitud_compra_necesidad_reciproca_integridad,
-                        fk_orden_repuestos_solicitud_misma_necesidad_integridad IMMEDIATE;
+        SET CONSTRAINTS dimension_tech.fk_solicitud_compra_necesidad_reciproca_integridad,
+                        dimension_tech.fk_orden_repuestos_solicitud_misma_necesidad_integridad IMMEDIATE;
     EXCEPTION WHEN foreign_key_violation THEN
         v_rejected := true;
     END;
@@ -209,8 +209,8 @@ BEGIN
        SET solicitud_compra_id = v_purchase
      WHERE id = v_need;
 
-    SET CONSTRAINTS fk_solicitud_compra_necesidad_reciproca_integridad,
-                    fk_orden_repuestos_solicitud_misma_necesidad_integridad IMMEDIATE;
+    SET CONSTRAINTS dimension_tech.fk_solicitud_compra_necesidad_reciproca_integridad,
+                    dimension_tech.fk_orden_repuestos_solicitud_misma_necesidad_integridad IMMEDIATE;
     SET CONSTRAINTS ALL DEFERRED;
 
     INSERT INTO dimension_tech.inventario_custodias
