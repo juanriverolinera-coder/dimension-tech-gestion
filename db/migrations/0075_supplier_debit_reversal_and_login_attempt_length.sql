@@ -8,6 +8,7 @@ ALTER TABLE dimension_tech.documentos_cuenta_corriente
 ALTER TABLE dimension_tech.documentos_cuenta_corriente
     ADD CONSTRAINT ck_documento_cc_tercero_y_origen CHECK (
         (
+        (
             tipo IN ('deuda_cliente', 'credito_cliente')
             AND cliente_id IS NOT NULL
             AND proveedor_id IS NULL
@@ -22,6 +23,7 @@ ALTER TABLE dimension_tech.documentos_cuenta_corriente
             AND venta_id IS NULL
             AND orden_id IS NULL
             AND num_nonnulls(proveedor_factura_id, documento_relacionado_id) = 1
+        )
         )
         AND importe_original > 0
     );
