@@ -186,6 +186,7 @@ class WorkshopServiceFullSchemaIntegrationTest {
                     """, Integer.class, f.orderId()));
             // A role scoped to one branch must not expose workshop data or delivery actions in another.
             UUID scopedPerson = UUID.randomUUID(), scopedUser = UUID.randomUUID(), scopedRole = UUID.randomUUID();
+            UUID scopedEmployee = UUID.randomUUID(), scopedArea = UUID.randomUUID(), scopedPosition = UUID.randomUUID();
             UUID otherBranch = UUID.randomUUID(), otherOrder = UUID.randomUUID();
             UUID organizationId = jdbc.queryForObject(
                     "SELECT organizacion_id FROM dimension_tech.sucursales WHERE id = ?",
@@ -204,20 +205,49 @@ class WorkshopServiceFullSchemaIntegrationTest {
                     VALUES (?, 'Usuario', 'Sucursal única', 'OTRO', ?, 'AR', 'activo', now(), now())
                     """, scopedPerson, "SCOPED-" + f.tag());
             jdbc.update("""
+                    INSERT INTO dimension_tech.empleados
+                        (id, persona_id, legajo, fecha_ingreso, estado_laboral, creado_en)
+                    VALUES (?, ?, ?, current_date, 'ACTIVO', now())
+                    """, scopedEmployee, scopedPerson, "SC-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.areas (id, nombre, activa)
+                    VALUES (?, 'Área de sucursal única', true)
+                    """, scopedArea);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.puestos (id, area_id, nombre, descripcion, activo)
+                    VALUES (?, ?, 'Técnico sucursal única', 'Puesto de prueba', true)
+                    """, scopedPosition, scopedArea);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.asignaciones_laborales
+                        (id, empleado_id, sucursal_id, area_id, puesto_id, jornada,
+                         vigente_desde, vigente_hasta, motivo_cambio)
+                    VALUES (?, ?, ?, ?, ?, 'COMPLETA', current_date - 1, NULL, 'Alta de prueba')
+                    """, UUID.randomUUID(), scopedEmployee, f.branchId(), scopedArea, scopedPosition);
+            jdbc.update("""
                     INSERT INTO dimension_tech.usuarios
-                        (id, persona_id, email_login, hash_credencial, estado,
+                        (id, persona_id, empleado_id, email_login, hash_credencial, estado,
                          mfa_obligatorio, credencial_actualizada_en, creado_en)
-                    VALUES (?, ?, ?, 'HASH-SINTETICO', 'activo', false, now(), now())
-                    """, scopedUser, scopedPerson, "scoped-" + f.tag() + "@example.invalid");
+                    VALUES (?, ?, ?, ?, 'HASH-SINTETICO', 'activo', false, now(), now())
+                    """, scopedUser, scopedPerson, scopedEmployee, "scoped-" + f.tag() + "@example.invalid");
             jdbc.update("""
                     INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
                     VALUES (?, ?, 'Taller de una sucursal', 1, true)
                     """, scopedRole, "CI_SCOPED_WORKSHOP_" + f.tag());
             jdbc.update("""
+                    INSERT INTO dimension_tech.puesto_roles
+                        (id, puesto_id, rol_id, activo, asignado_por, asignado_en)
+                    VALUES (?, ?, ?, true, ?, now())
+                    """, UUID.randomUUID(), scopedPosition, scopedRole, f.userId());
+            jdbc.update("""
                     INSERT INTO dimension_tech.usuario_roles
-                        (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
-                    VALUES (?, ?, ?, ?, ?, now())
-                    """, UUID.randomUUID(), scopedUser, scopedRole, f.branchId(), f.userId());
+                        (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
+                    VALUES (?, ?, ?, ?, ?, now(), true, ?)
+                    """, UUID.randomUUID(), scopedUser, scopedRole, f.branchId(), f.userId(), scopedPosition);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuario_sucursal_asignaciones
+                        (id, usuario_id, sucursal_id, asignado_por, asignado_en)
+                    VALUES (?, ?, ?, ?, now())
+                    """, UUID.randomUUID(), scopedUser, f.branchId(), f.userId());
             for (String code : new String[] {"intervenciones.ver", "ordenes.cambiar_estado"}) {
                 UUID permissionId = jdbc.queryForObject(
                         "SELECT id FROM dimension_tech.permisos WHERE codigo = ?",
@@ -316,10 +346,15 @@ class WorkshopServiceFullSchemaIntegrationTest {
                 VALUES (?, ?, 'Rol integral taller CI', 1, true)
                 """, role, "CI_WORKSHOP_" + tag);
         jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles
+                    (id, puesto_id, rol_id, activo, asignado_por, asignado_en)
+                VALUES (?, ?, ?, true, ?, now())
+                """, UUID.randomUUID(), position, role, user);
+        jdbc.update("""
                 INSERT INTO dimension_tech.usuario_roles
-                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
-                VALUES (?, ?, ?, NULL, ?, now())
-                """, UUID.randomUUID(), user, role, user);
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
+                VALUES (?, ?, ?, ?, ?, now(), true, ?)
+                """, UUID.randomUUID(), user, role, branch, user, position);
         jdbc.update("""
                 INSERT INTO dimension_tech.usuario_sucursal_asignaciones
                     (id, usuario_id, sucursal_id, asignado_por, asignado_en)
