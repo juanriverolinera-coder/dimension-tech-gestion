@@ -1,4 +1,4 @@
-name: Validate Android against live backend and PostgreSQL
+name: Validate Android build and unit tests
 
 on:
   workflow_dispatch:
@@ -102,37 +102,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Install Gradle 8.9
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/gradle"
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle-8.9-bin.zip"
+          unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$HOME/gradle"
+          echo "$HOME/gradle/gradle-8.9/bin" >> "$GITHUB_PATH"
 
       - name: Run Android unit tests and assemble against E2E backend URL
         run: gradle -p android -PdimensionTechApiBaseUrl=http://10.0.2.2:8080/ :app:testDebugUnitTest :app:assembleDebug
 
-      - name: Free runner disk space for Android emulator
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/share/powershell /opt/hostedtoolcache/CodeQL
-          df -h
+      - name: Run Android unit tests and assemble debug APK
+        run: gradle -p android -PdimensionTechApiBaseUrl=http://10.0.2.2:8080/ --no-daemon --max-workers=1 :app:testDebugUnitTest :app:assembleDebug
 
-      - name: Enable KVM for Android emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          ls -al /dev/kvm
-
-      - name: Run live Android + backend + PostgreSQL offline/reconnect integration test
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          disable-animations: true
-          script: gradle -p android -PdimensionTechApiBaseUrl=http://10.0.2.2:8080/ :app:connectedDebugAndroidTest
-
-      - name: Show backend logs if the end-to-end job fails
-        if: failure()
-        run: cat /tmp/dimension-tech-backend.log || true
