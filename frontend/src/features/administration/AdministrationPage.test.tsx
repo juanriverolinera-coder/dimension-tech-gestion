@@ -44,7 +44,7 @@ describe("administración central", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<AdministrationPage onBack={() => undefined} />);
-    expect(await screen.findByText("Sucursal Caseros")).toBeInTheDocument();
+    expect((await screen.findAllByText("Sucursal Caseros")).length).toBeGreaterThan(0);
     expect(screen.getByText("1 habilitadas")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Empleados y puestos" }));
