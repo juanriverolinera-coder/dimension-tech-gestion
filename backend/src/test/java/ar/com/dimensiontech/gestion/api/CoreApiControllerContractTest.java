@@ -328,9 +328,9 @@ class CoreApiControllerContractTest {
                          "interventionId":"40000000-0000-4000-8000-000000000004",
                          "quantity":1.0000,"idempotencyKey":"api-reserve-001"}
                         """))
-                .andExpect(status().isCreated());
+                .andExpect(status().isConflict());
 
-        verify(inventory).reserve(eq(actor), any(InventoryService.ReserveCommand.class));
+        verifyNoInteractions(inventory);
     }
 
     @Test
