@@ -1,4 +1,5 @@
 name: Validate backend
+# Run this workflow for the Stage 4 integration candidate when targeting main.
 
 concurrency:
   group: backend-ci-${{ github.ref }}
