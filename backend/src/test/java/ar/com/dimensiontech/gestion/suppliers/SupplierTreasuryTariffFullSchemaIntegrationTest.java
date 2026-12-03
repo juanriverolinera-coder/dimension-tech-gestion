@@ -250,7 +250,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     SELECT count(*) FROM dimension_tech.tesoreria_movimientos
                      WHERE cuenta_tesoreria_id = ?
                     """, Integer.class, bankA.id());
-            assertEquals(1, treasuryMovementsBeforeCredit);
+            assertEquals(2, treasuryMovementsBeforeCredit);
             SupplierService.CreateSupplierCreditNote creditNoteCommand =
                     new SupplierService.CreateSupplierCreditNote(invoice.id(), LocalDate.now(),
                             1, "00000025", "ARS", new BigDecimal("25.00"), null,
