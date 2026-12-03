@@ -23,6 +23,7 @@ import ar.com.dimensiontech.gestion.customers.CustomerAccountService;
 import ar.com.dimensiontech.gestion.equipment.EquipmentService;
 import ar.com.dimensiontech.gestion.interventions.InterventionService;
 import ar.com.dimensiontech.gestion.inventory.InventoryService;
+import ar.com.dimensiontech.gestion.inventory.InventoryLocationService;
 import ar.com.dimensiontech.gestion.orders.OrderService;
 import ar.com.dimensiontech.gestion.orders.ReceptionEvidenceService;
 import ar.com.dimensiontech.gestion.purchases.PurchaseService;
@@ -73,6 +74,7 @@ class CoreApiControllerContractTest {
     @MockBean private OrderService orders;
     @MockBean private ReceptionEvidenceService receptionEvidence;
     @MockBean private InventoryService inventory;
+    @MockBean private InventoryLocationService inventoryLocations;
     @MockBean private PurchaseService purchases;
     @MockBean private CashService cash;
     @MockBean private SalesService sales;
