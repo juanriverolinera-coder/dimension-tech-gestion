@@ -338,6 +338,35 @@ BEGIN
     END IF;
 
     -- La etapa de cuarentena debe apuntar a una devolución de taller de la misma ubicación.
+    -- La cuarentena activa ocupa una única ubicación por SKU/zona.
+    -- Se desactiva temporalmente su ubicación vacía para aislar la regla de saldo.
+    UPDATE dimension_tech.inventario_ubicaciones
+       SET estado = 'INACTIVA'
+     WHERE id = v_quarantine;
+    SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+    SET CONSTRAINTS ALL DEFERRED;
+
+    -- Una ubicación con saldo no puede cambiar a cuarentena ni inactivarse.
+    v_rejected := false;
+    BEGIN
+        UPDATE dimension_tech.inventario_ubicaciones
+           SET zona = 'CUARENTENA'
+         WHERE id = v_storage;
+        SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+    EXCEPTION WHEN check_violation THEN
+        v_rejected := true;
+    END;
+    SET CONSTRAINTS ALL DEFERRED;
+    IF NOT v_rejected THEN
+        RAISE EXCEPTION 'Se permitió convertir en cuarentena una ubicación con saldo disponible/reservado';
+    END IF;
+
+    UPDATE dimension_tech.inventario_ubicaciones
+       SET estado = 'ACTIVA'
+     WHERE id = v_quarantine;
+    SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+    SET CONSTRAINTS ALL DEFERRED;
+
     INSERT INTO dimension_tech.inventario_devoluciones
         (id, tipo_devolucion, venta_detalle_id, recepcion_compra_detalle_id,
          producto_id, cantidad, motivo, estado, resolucion, deposito_cuarentena_id,
@@ -474,34 +503,6 @@ BEGIN
         RAISE EXCEPTION 'Se permitió asignar a una ubicación más stock que el saldo global';
     END IF;
 
-    -- La cuarentena activa ocupa una única ubicación por SKU/zona.
-    -- Se desactiva temporalmente su ubicación vacía para aislar la regla de saldo.
-    UPDATE dimension_tech.inventario_ubicaciones
-       SET estado = 'INACTIVA'
-     WHERE id = v_quarantine;
-    SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
-    SET CONSTRAINTS ALL DEFERRED;
-
-    -- Una ubicación con saldo no puede cambiar a cuarentena ni inactivarse.
-    v_rejected := false;
-    BEGIN
-        UPDATE dimension_tech.inventario_ubicaciones
-           SET zona = 'CUARENTENA'
-         WHERE id = v_storage;
-        SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
-    EXCEPTION WHEN check_violation THEN
-        v_rejected := true;
-    END;
-    SET CONSTRAINTS ALL DEFERRED;
-    IF NOT v_rejected THEN
-        RAISE EXCEPTION 'Se permitió convertir en cuarentena una ubicación con saldo disponible/reservado';
-    END IF;
-
-    UPDATE dimension_tech.inventario_ubicaciones
-       SET estado = 'ACTIVA'
-     WHERE id = v_quarantine;
-    SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
-    SET CONSTRAINTS ALL DEFERRED;
 
     v_rejected := false;
     BEGIN
