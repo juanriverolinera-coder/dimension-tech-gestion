@@ -877,6 +877,72 @@ class AuthServiceIntegrationTest {
                 )
                 """);
 
+        jdbc.execute("ALTER TABLE dimension_tech.depositos ADD COLUMN tipo VARCHAR(24) NOT NULL DEFAULT 'principal'");
+        jdbc.execute("ALTER TABLE dimension_tech.ordenes_compra ADD COLUMN solicitud_compra_id UUID");
+        jdbc.execute("ALTER TABLE dimension_tech.inventario_reservas ADD COLUMN ubicacion_id UUID");
+        jdbc.execute("ALTER TABLE dimension_tech.inventario_movimientos ADD COLUMN ubicacion_id UUID");
+        jdbc.execute("ALTER TABLE dimension_tech.inventario_movimientos ADD COLUMN custodia_id UUID");
+        jdbc.execute("ALTER TABLE dimension_tech.inventario_devoluciones ADD COLUMN deposito_cuarentena_id UUID");
+        jdbc.execute("ALTER TABLE dimension_tech.inventario_devoluciones ADD COLUMN ubicacion_cuarentena_id UUID");
+        jdbc.execute("ALTER TABLE dimension_tech.inventario_devoluciones ADD COLUMN nota_vinculacion_proveedor TEXT");
+
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_ubicaciones (
+                    id UUID PRIMARY KEY, deposito_id UUID NOT NULL, codigo VARCHAR(40) NOT NULL,
+                    nombre VARCHAR(100) NOT NULL, producto_id UUID NOT NULL, qr_token UUID NOT NULL,
+                    estado VARCHAR(16) NOT NULL DEFAULT 'ACTIVA',
+                    zona VARCHAR(20) NOT NULL DEFAULT 'ALMACENAMIENTO',
+                    creada_por UUID NOT NULL, creada_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    actualizada_en TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_ubicacion_existencias (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), ubicacion_id UUID NOT NULL UNIQUE,
+                    cantidad_fisica NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    cantidad_reservada NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    cantidad_bloqueada NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    cantidad_disponible NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now(), version BIGINT NOT NULL DEFAULT 0
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_ubicaciones_historial (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), ubicacion_id UUID NOT NULL,
+                    producto_anterior_id UUID, producto_nuevo_id UUID NOT NULL,
+                    actor_usuario_id UUID NOT NULL, motivo TEXT NOT NULL,
+                    ocurrido_en TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_custodias (
+                    id UUID PRIMARY KEY, reserva_id UUID NOT NULL, orden_id UUID NOT NULL,
+                    intervencion_id UUID NOT NULL, producto_id UUID NOT NULL, deposito_id UUID NOT NULL,
+                    ubicacion_origen_id UUID NOT NULL, cantidad_retirada NUMERIC(18,4) NOT NULL,
+                    cantidad_pendiente NUMERIC(18,4) NOT NULL,
+                    cantidad_consumida NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    cantidad_devuelta NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    cantidad_cuarentena NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    estado VARCHAR(16) NOT NULL DEFAULT 'PENDIENTE',
+                    idempotencia VARCHAR(128) NOT NULL UNIQUE, motivo_retiro TEXT NOT NULL,
+                    retirado_por UUID NOT NULL, retirado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    resuelto_en TIMESTAMPTZ, version BIGINT NOT NULL DEFAULT 0
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.proveedor_notas_credito (
+                    id UUID PRIMARY KEY, proveedor_id UUID NOT NULL, proveedor_devolucion_id UUID NOT NULL,
+                    proveedor_factura_id UUID NOT NULL, tipo_comprobante VARCHAR(16) NOT NULL DEFAULT 'NOTA_CREDITO',
+                    punto_venta INTEGER, numero_comprobante VARCHAR(32) NOT NULL, fecha_emision DATE NOT NULL,
+                    moneda CHAR(3) NOT NULL, importe_total NUMERIC(18,2) NOT NULL,
+                    archivo_id UUID, estado VARCHAR(16) NOT NULL, documento_cc_id UUID,
+                    idempotencia VARCHAR(128) NOT NULL UNIQUE, payload_hash CHAR(64) NOT NULL,
+                    creado_por UUID NOT NULL, creado_en TIMESTAMPTZ NOT NULL,
+                    validado_por UUID, validado_en TIMESTAMPTZ,
+                    reversa_documento_cc_id UUID, reversada_por UUID, reversada_en TIMESTAMPTZ,
+                    reversa_idempotencia VARCHAR(128)
+                )
+                """);
         adminPerson = UUID.randomUUID();
         adminEmployee = UUID.randomUUID();
         adminUser = UUID.randomUUID();
