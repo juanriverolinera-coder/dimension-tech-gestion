@@ -403,11 +403,11 @@ public class SupplierService {
         String reversalNumber = "RNC-" + creditNoteId.toString().replace("-", "").substring(0, 28);
         jdbc.update("""
                 INSERT INTO dimension_tech.documentos_cuenta_corriente
-                    (id, tipo, proveedor_id, numero_documento, creado_por,
+                    (id, tipo, proveedor_id, proveedor_factura_id, numero_documento, creado_por,
                      documento_relacionado_id, fecha_emision, importe_original,
                      moneda, estado, creado_en)
-                VALUES (?, 'debito_proveedor', ?, ?, ?, ?, CURRENT_DATE, ?, ?, 'PENDIENTE', now())
-                """, reversalDocumentId, note.supplierId(), reversalNumber, actor.userId(),
+                VALUES (?, 'debito_proveedor', ?, ?, ?, ?, ?, CURRENT_DATE, ?, ?, 'PENDIENTE', now())
+                """, reversalDocumentId, note.supplierId(), invoiceId, reversalNumber, actor.userId(),
                 originalCreditDocumentId, note.amount(), note.currency());
         jdbc.update("""
                 UPDATE dimension_tech.proveedor_notas_credito
