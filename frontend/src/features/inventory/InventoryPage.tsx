@@ -23,6 +23,7 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [supplierQuarantineReason, setSupplierQuarantineReason] = useState("");
   const [workshopLinkReceiptById, setWorkshopLinkReceiptById] = useState<Record<string, string>>({});
   const [workshopLinkReasonById, setWorkshopLinkReasonById] = useState<Record<string, string>>({});
+  const [releaseReasonByReservation, setReleaseReasonByReservation] = useState<Record<string, string>>({});
   const [locationCode, setLocationCode] = useState("");
   const [locationName, setLocationName] = useState("");
   const [qrPayload, setQrPayload] = useState("");
