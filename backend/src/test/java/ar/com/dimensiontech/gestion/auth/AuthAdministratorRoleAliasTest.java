@@ -42,7 +42,7 @@ class AuthAdministratorRoleAliasTest {
                             && (sql.contains("'ADMIN_SECUNDARIO'") || sql.contains("'ADMINISTRADOR_SECUNDARIO'"))
                             ? 1 : 0;
                 });
-        when(jdbc.query(anyString(), any(RowMapper.class), any()))
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenAnswer(invocation -> {
                     String sql = invocation.getArgument(0);
                     @SuppressWarnings("rawtypes")
