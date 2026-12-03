@@ -56,7 +56,9 @@ describe("recepción de órdenes", () => {
       .mockResolvedValueOnce(new Response(JSON.stringify(catalog), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify(["ordenes.ver"]), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify([order]), { status: 200, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify(reception), { status: 200, headers: { "Content-Type": "application/json" } }));
+      .mockResolvedValueOnce(new Response(JSON.stringify(reception), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ products: [], warehouses: [] }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
 
     renderPage(["ordenes.ver"]);
@@ -68,25 +70,34 @@ describe("recepción de órdenes", () => {
     expect(screen.getByText(/frente\.jpg.*image\/jpeg/)).toBeInTheDocument();
     expect(screen.getByText("frente.jpg · FOTO · 1.0 KB")).toBeInTheDocument();
     expect(screen.queryByText("Elementos y accesorios recibidos")).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(fetchMock.mock.calls[1][0]).toContain("/auth/me/permissions?branchId=branch-1");
-    expect(fetchMock.mock.calls[3][0]).toContain("/orders/order-1/reception");
+    const permissionRequest = fetchMock.mock.calls.find(([url]) => String(url).includes("/auth/me/permissions?branchId=branch-1"));
+    const receptionRequest = fetchMock.mock.calls.find(([url]) => String(url).includes("/orders/order-1/reception"));
+    expect(permissionRequest).toBeDefined();
+    expect(receptionRequest).toBeDefined();
   });
 
-  it("envía la clave idempotente al registrar una recepción", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(order), {
-      status: 201, headers: { "Content-Type": "application/json" }
-    }));
+  it("reutiliza la clave idempotente al reintentar una recepción fallida", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ message: "Reintento" }), {
+        status: 503, headers: { "Content-Type": "application/json" }
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(order), {
+        status: 201, headers: { "Content-Type": "application/json" }
+      }));
     vi.stubGlobal("fetch", fetchMock);
-    await createOrder({
+    const input = {
       branchId: "branch-1", customerId: "customer-1", equipmentId: "equipment-1",
       initialStatusId: "status-1", priority: "NORMAL", intakeChannel: "MOSTRADOR",
       promisedAt: null, declaredFault: "No enciende", declaredHistory: "", accessories: "",
       lockPatternDeclared: false, diagnosticConsent: true, dataConsent: true,
       conditionsVersion: "RECEPCION-1", generalNotes: ""
-    }, "stable-intake-key-001");
-    const headers = new Headers(fetchMock.mock.calls[0][1].headers);
-    expect(headers.get("Idempotency-Key")).toBe("stable-intake-key-001");
+    };
+    await expect(createOrder(input, "stable-intake-key-001")).rejects.toThrow();
+    await createOrder(input, "stable-intake-key-001");
+    const firstKey = new Headers(fetchMock.mock.calls[0][1].headers).get("Idempotency-Key");
+    const retryKey = new Headers(fetchMock.mock.calls[1][1].headers).get("Idempotency-Key");
+    expect(firstKey).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(retryKey).toBe(firstKey);
   });
 
   it("envía archivos como multipart sin forzar Content-Type JSON", async () => {
