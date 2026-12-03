@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
@@ -86,7 +87,7 @@ class AuthAdministratorRoleAliasTest {
         assertNotNull(created.temporaryCredential());
         assertTrue(created.temporaryCredential().length() >= 16);
         verify(jdbc, times(2)).queryForObject(
-                argThat(sql -> sql.contains("'ADMIN_SECUNDARIO'")
+                argThat((String sql) -> sql.contains("'ADMIN_SECUNDARIO'")
                         && sql.contains("'ADMINISTRADOR_SECUNDARIO'")),
                 eq(Integer.class), any(Object[].class));
     }
