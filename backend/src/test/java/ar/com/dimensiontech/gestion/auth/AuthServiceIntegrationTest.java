@@ -943,6 +943,55 @@ class AuthServiceIntegrationTest {
                     reversa_idempotencia VARCHAR(128)
                 )
                 """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_repuestos (
+                    id UUID PRIMARY KEY, orden_id UUID NOT NULL, sucursal_id UUID NOT NULL,
+                    producto_id UUID NOT NULL, deposito_id UUID NOT NULL, intervencion_id UUID,
+                    cantidad_requerida NUMERIC(18,4) NOT NULL,
+                    cantidad_disponible_snapshot NUMERIC(18,4) NOT NULL,
+                    cantidad_reservada NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    cantidad_retirada_pendiente NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    cantidad_consumida NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    cantidad_faltante NUMERIC(18,4) NOT NULL,
+                    cantidad_cancelada NUMERIC(18,4) NOT NULL DEFAULT 0,
+                    origen VARCHAR(16) NOT NULL, estado VARCHAR(24) NOT NULL,
+                    solicitud_compra_id UUID, idempotency_key VARCHAR(100) NOT NULL UNIQUE,
+                    creado_por UUID NOT NULL, creado_en TIMESTAMPTZ NOT NULL,
+                    actualizado_en TIMESTAMPTZ NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_repuestos_reservas (
+                    id UUID PRIMARY KEY, orden_repuesto_id UUID NOT NULL,
+                    reserva_inventario_id UUID NOT NULL UNIQUE,
+                    cantidad NUMERIC(18,4) NOT NULL, creado_en TIMESTAMPTZ NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.orden_repuestos_historial (
+                    id UUID PRIMARY KEY, orden_repuesto_id UUID NOT NULL,
+                    actor_usuario_id UUID NOT NULL, accion VARCHAR(32) NOT NULL,
+                    estado_anterior VARCHAR(24), estado_nuevo VARCHAR(24) NOT NULL,
+                    cantidad NUMERIC(18,4), motivo TEXT, ocurrido_en TIMESTAMPTZ NOT NULL
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.solicitudes_compra (
+                    id UUID PRIMARY KEY, numero_solicitud VARCHAR(40) NOT NULL,
+                    sucursal_id UUID NOT NULL, solicitante_id UUID NOT NULL,
+                    estado VARCHAR(20) NOT NULL, prioridad VARCHAR(16) NOT NULL,
+                    motivo TEXT NOT NULL, fecha_necesidad DATE NOT NULL,
+                    orden_repuesto_id UUID, creado_en TIMESTAMPTZ NOT NULL,
+                    aprobada_por UUID, aprobada_en TIMESTAMPTZ, motivo_rechazo TEXT
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE dimension_tech.solicitudes_compra_detalles (
+                    id UUID PRIMARY KEY, solicitud_compra_id UUID NOT NULL,
+                    producto_id UUID NOT NULL, cantidad_solicitada NUMERIC(18,4) NOT NULL,
+                    cantidad_aprobada NUMERIC(18,4), observaciones TEXT
+                )
+                """);
         adminPerson = UUID.randomUUID();
         adminEmployee = UUID.randomUUID();
         adminUser = UUID.randomUUID();
