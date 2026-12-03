@@ -1489,10 +1489,20 @@ class AuthServiceIntegrationTest {
         AuthService.LoginResult afterReset = auth.login("tecnico@dimension.test", reset.temporaryCredential());
         assertTrue(afterReset.mustChangeCredential());
 
+        jdbc.update("""
+                UPDATE dimension_tech.asignaciones_laborales
+                   SET vigente_hasta = ?
+                 WHERE empleado_id = ? AND vigente_hasta IS NULL
+                """, businessToday.minusDays(1), employee);
         jdbc.update("UPDATE dimension_tech.empleados SET estado_laboral = 'INACTIVO' WHERE id = ?", employee);
         assertThrows(ResponseStatusException.class,
                 () -> auth.login("tecnico@dimension.test", reset.temporaryCredential()));
         jdbc.update("UPDATE dimension_tech.empleados SET estado_laboral = 'ACTIVO' WHERE id = ?", employee);
+        jdbc.update("""
+                UPDATE dimension_tech.asignaciones_laborales
+                   SET vigente_hasta = NULL
+                 WHERE empleado_id = ? AND vigente_hasta = ?
+                """, employee, businessToday.minusDays(1));
 
         auth.deactivateEmployeeUser(adminSession, created.userId());
         assertThrows(ResponseStatusException.class, () -> auth.authenticate(afterReset.accessToken()));
@@ -1519,6 +1529,8 @@ class AuthServiceIntegrationTest {
                 INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
                 VALUES (?, 'PAIR-01', 'Sucursal pairing', 'America/Argentina/Buenos_Aires', 'ACTIVO')
                 """, branch);
+        auth.assignEmployeeAtHire(adminSession, employee, branch, technicianPosition,
+                java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).minusDays(1));
         AuthService.CreatedUser created = auth.createEmployeeUser(adminSession,
                 new AuthService.CreateUserCommand(person, employee, "pairing@dimension.test", technicianPosition, branch));
         byte[] codeHash = sessionTokens.digest("PAIRING-CODE-01");
