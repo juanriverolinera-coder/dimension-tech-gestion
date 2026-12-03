@@ -10,6 +10,7 @@ on:
   pull_request:
     branches:
       - main
+      - work/finalization-web-android
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-ci.yml"
