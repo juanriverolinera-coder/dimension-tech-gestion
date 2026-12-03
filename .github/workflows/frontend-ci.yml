@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'integration/**'
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-ci.yml"
