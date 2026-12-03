@@ -271,7 +271,9 @@ class WorkshopServiceFullSchemaIntegrationTest {
             AuthService.SessionUser scopedActor = new AuthService.SessionUser(
                     UUID.randomUUID(), scopedUser, "scoped@example.invalid", false);
             assertTrue(auth.effectivePermissions(scopedActor, f.branchId()).contains("intervenciones.ver"));
-            assertFalse(auth.effectivePermissions(scopedActor, otherBranch).contains("intervenciones.ver"));
+            ResponseStatusException crossBranchPermissions = assertThrows(ResponseStatusException.class,
+                    () -> auth.effectivePermissions(scopedActor, otherBranch));
+            assertEquals(org.springframework.http.HttpStatus.FORBIDDEN, crossBranchPermissions.getStatusCode());
             assertEquals(1, interventions.ordersForWorkshop(scopedActor, f.branchId()).size());
             ResponseStatusException crossBranchQueue = assertThrows(ResponseStatusException.class,
                     () -> interventions.ordersForWorkshop(scopedActor, otherBranch));
