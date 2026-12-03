@@ -3139,7 +3139,7 @@ class AuthServiceIntegrationTest {
                 });
 
         var firstCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
-                pointMethod, "point-sale-key-001",
+                pointMethod, new java.math.BigDecimal("80000.00"), "point-sale-key-001",
                 List.of(new PointPosService.LineInput(product, new java.math.BigDecimal("2.0000"))));
         var pending = pointPos.start(adminSession, firstCommand);
         assertEquals("PENDIENTE_CONFIRMACION", pending.state());
@@ -3195,12 +3195,12 @@ class AuthServiceIntegrationTest {
                 """, java.math.BigDecimal.class, confirmed.operationId()));
         assertThrows(ResponseStatusException.class, () -> pointPos.start(adminSession,
                 new PointPosService.StartCommand(session.id(), warehouse, customer, pointMethod,
-                        "point-sale-key-001",
+                        new java.math.BigDecimal("80000.00"), "point-sale-key-001",
                         List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE)))));
         verify(pointGateway, times(1)).create(any());
 
         var secondCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
-                pointMethod, "point-sale-key-002",
+                pointMethod, new java.math.BigDecimal("40000.00"), "point-sale-key-002",
                 List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE)));
         var secondPending = pointPos.start(adminSession, secondCommand);
         assertEquals("PENDIENTE_CONFIRMACION", secondPending.state());
@@ -3228,7 +3228,7 @@ class AuthServiceIntegrationTest {
                 org.mockito.ArgumentMatchers.eq("ORD-POINT-2"), any(), org.mockito.ArgumentMatchers.eq(true));
 
         var rejected = pointPos.start(adminSession, new PointPosService.StartCommand(
-                session.id(), warehouse, customer, pointMethod, "point-sale-key-003",
+                session.id(), warehouse, customer, pointMethod, new java.math.BigDecimal("40000.00"), "point-sale-key-003",
                 List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE))));
         assertEquals("RECHAZADA", rejected.state());
         assertEquals("RECHAZADA", jdbc.queryForObject(
@@ -3246,7 +3246,7 @@ class AuthServiceIntegrationTest {
                 "SELECT count(*) FROM dimension_tech.caja_movimientos", Integer.class));
 
         var timeoutCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
-                pointMethod, "point-sale-key-004",
+                pointMethod, new java.math.BigDecimal("40000.00"), "point-sale-key-004",
                 List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE)));
         var uncertain = pointPos.start(adminSession, timeoutCommand);
         assertEquals("RESULTADO_INCIERTO", uncertain.state());
