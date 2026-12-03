@@ -35,20 +35,26 @@ describe("puesto de taller técnico", () => {
   });
 
   it("carga la cola de órdenes usando permisos efectivos de la sucursal", async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify(catalog), { status: 200, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify(["intervenciones.ver"]), { status: 200, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify(workshopOrders), { status: 200, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const body = url.includes("/orders/catalog") ? catalog
+        : url.includes("/auth/me/permissions") ? ["intervenciones.ver"]
+        : url.includes("/branches/branch-1/workshop/orders") ? workshopOrders
+        : url.includes("/orders/order-1/interventions") ? []
+        : url.includes("/orders/order-1/spare-parts/catalog") ? { products: [], warehouses: [] }
+        : url.includes("/orders/order-1/spare-parts") ? [] : [];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     renderPage(["intervenciones.ver"]);
 
     expect(await screen.findByText("OT-CAS-2026-000011 · RECIBIDA")).toBeInTheDocument();
     expect(screen.queryByText("Crear intervención")).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls[1][0]).toContain("/auth/me/permissions?branchId=branch-1");
-    expect(fetchMock.mock.calls[2][0]).toContain("/branches/branch-1/workshop/orders");
-    expect(fetchMock.mock.calls[3][0]).toContain("/orders/order-1/interventions");
+    const requestedUrls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(requestedUrls.some(url => url.includes("/auth/me/permissions?branchId=branch-1"))).toBe(true);
+    expect(requestedUrls.some(url => url.includes("/branches/branch-1/workshop/orders"))).toBe(true);
+    expect(requestedUrls.some(url => url.includes("/orders/order-1/interventions"))).toBe(true);
   });
 
   it("muestra acciones de creación habilitadas por permiso de sucursal", async () => {
