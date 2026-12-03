@@ -246,6 +246,15 @@ class InventoryServiceFullSchemaIntegrationTest {
                     new BigDecimal("1.0000"), null, "full-schema-full-reserve-" + f.tag());
             InventoryService.Reservation fullReservation = inventory.reserve(actor, fullReserveCommand);
             jdbc.update("""
+                    UPDATE dimension_tech.orden_repuestos
+                       SET cantidad_requerida = cantidad_requerida + 1,
+                           cantidad_reservada = cantidad_reservada + 1,
+                           cantidad_faltante = 0,
+                           estado = 'RESERVADO',
+                           actualizado_en = now()
+                     WHERE id = ?
+                    """, requirementId);
+            jdbc.update("""
                     INSERT INTO dimension_tech.orden_repuestos_reservas
                         (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
                     VALUES (?, ?, ?, 1, now())
