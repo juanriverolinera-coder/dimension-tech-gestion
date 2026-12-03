@@ -389,7 +389,7 @@ BEGIN
            SET cantidad_pendiente = 0.1, cantidad_cuarentena = 0.9,
                estado = 'PENDIENTE', resuelto_en = NULL, version = version + 1
          WHERE id = v_custody;
-        SET CONSTRAINTS ct_inventario_custodia_ledger_conciliado IMMEDIATE;
+        SET CONSTRAINTS dimension_tech.ct_inventario_custodia_ledger_conciliado IMMEDIATE;
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
@@ -450,7 +450,7 @@ BEGIN
         UPDATE dimension_tech.inventario_existencias
            SET cantidad_fisica = 4, cantidad_disponible = 2, version = version + 1
          WHERE id = v_stock;
-        SET CONSTRAINTS ct_inventario_saldos_globales_conciliados IMMEDIATE;
+        SET CONSTRAINTS dimension_tech.ct_inventario_saldos_globales_conciliados IMMEDIATE;
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
@@ -465,7 +465,7 @@ BEGIN
         UPDATE dimension_tech.inventario_ubicacion_existencias
            SET cantidad_fisica = 6, cantidad_disponible = 4, version = version + 1
          WHERE ubicacion_id = v_storage;
-        SET CONSTRAINTS ct_inventario_ubicacion_saldos_conciliados IMMEDIATE;
+        SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_saldos_conciliados IMMEDIATE;
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
@@ -479,7 +479,7 @@ BEGIN
     UPDATE dimension_tech.inventario_ubicaciones
        SET estado = 'INACTIVA'
      WHERE id = v_quarantine;
-    SET CONSTRAINTS ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+    SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
     SET CONSTRAINTS ALL DEFERRED;
 
     -- Una ubicación con saldo no puede cambiar a cuarentena ni inactivarse.
@@ -488,7 +488,7 @@ BEGIN
         UPDATE dimension_tech.inventario_ubicaciones
            SET zona = 'CUARENTENA'
          WHERE id = v_storage;
-        SET CONSTRAINTS ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+        SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
@@ -500,7 +500,7 @@ BEGIN
     UPDATE dimension_tech.inventario_ubicaciones
        SET estado = 'ACTIVA'
      WHERE id = v_quarantine;
-    SET CONSTRAINTS ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+    SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
     SET CONSTRAINTS ALL DEFERRED;
 
     v_rejected := false;
@@ -508,7 +508,7 @@ BEGIN
         UPDATE dimension_tech.inventario_ubicaciones
            SET estado = 'INACTIVA'
          WHERE id = v_storage;
-        SET CONSTRAINTS ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
+        SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_metadata_conciliada IMMEDIATE;
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
@@ -557,7 +557,7 @@ BEGIN
         UPDATE dimension_tech.inventario_ubicacion_existencias
            SET cantidad_bloqueada = 0, cantidad_disponible = 1
          WHERE ubicacion_id = v_quarantine;
-        SET CONSTRAINTS ct_inventario_ubicacion_saldos_conciliados IMMEDIATE;
+        SET CONSTRAINTS dimension_tech.ct_inventario_ubicacion_saldos_conciliados IMMEDIATE;
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
@@ -570,7 +570,7 @@ BEGIN
     v_rejected := false;
     BEGIN
         DELETE FROM dimension_tech.inventario_existencias WHERE id = v_stock;
-        SET CONSTRAINTS ct_inventario_saldos_globales_conciliados IMMEDIATE;
+        SET CONSTRAINTS dimension_tech.ct_inventario_saldos_globales_conciliados IMMEDIATE;
     EXCEPTION WHEN check_violation THEN
         v_rejected := true;
     END;
