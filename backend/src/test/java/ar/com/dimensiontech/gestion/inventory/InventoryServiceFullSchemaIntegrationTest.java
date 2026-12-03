@@ -245,6 +245,11 @@ class InventoryServiceFullSchemaIntegrationTest {
                     f.productId(), f.warehouseId(), f.orderId(), interventionId,
                     new BigDecimal("1.0000"), null, "full-schema-full-reserve-" + f.tag());
             InventoryService.Reservation fullReservation = inventory.reserve(actor, fullReserveCommand);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.orden_repuestos_reservas
+                        (id, orden_repuesto_id, reserva_inventario_id, cantidad, creado_en)
+                    VALUES (?, ?, ?, 1, now())
+                    """, UUID.randomUUID(), requirementId, fullReservation.id());
             InventoryService.CustodySummary fullCustody = inventory.withdrawReservation(actor,
                     fullReservation.id(), new InventoryService.WithdrawalCommand(interventionId,
                             new BigDecimal("1.0000"), "Retiro completo", "full-schema-full-withdraw-" + f.tag()));
