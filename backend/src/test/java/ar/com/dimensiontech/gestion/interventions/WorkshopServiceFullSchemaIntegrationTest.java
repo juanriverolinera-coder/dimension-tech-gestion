@@ -301,10 +301,10 @@ class WorkshopServiceFullSchemaIntegrationTest {
                 """, position, area);
         jdbc.update("""
                 INSERT INTO dimension_tech.asignaciones_laborales
-                    (id, empleado_id, puesto_id, sucursal_id, vigente_desde, vigente_hasta,
-                     creado_por, creado_en)
-                VALUES (?, ?, ?, ?, current_date - 1, NULL, ?, now())
-                """, UUID.randomUUID(), employee, position, branch, user);
+                    (id, empleado_id, sucursal_id, area_id, puesto_id, jornada,
+                     vigente_desde, vigente_hasta, motivo_cambio)
+                VALUES (?, ?, ?, ?, ?, 'COMPLETA', current_date - 1, NULL, 'Alta de prueba')
+                """, UUID.randomUUID(), employee, branch, area, position);
         jdbc.update("""
                 INSERT INTO dimension_tech.usuarios
                     (id, persona_id, empleado_id, email_login, hash_credencial, estado,
