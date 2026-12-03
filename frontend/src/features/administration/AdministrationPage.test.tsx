@@ -48,9 +48,9 @@ describe("administración central", () => {
     expect(screen.getByText("1 habilitadas")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Empleados y puestos" }));
-    expect(await screen.findByText("Técnico de prueba")).toBeInTheDocument();
-    expect(screen.getByText("Técnico de celulares")).toBeInTheDocument();
-    expect(screen.getByText("Perfil taller")).toBeInTheDocument();
+    const employeeCard = (await screen.findByText("Técnico de prueba")).closest("article");
+    expect(employeeCard?.textContent).toContain("Técnico de celulares");
+    expect(employeeCard?.textContent).toContain("Perfil taller");
 
     fireEvent.click(screen.getByRole("button", { name: "Dispositivos" }));
     expect(await screen.findByText(/Todavía no hay dispositivos vinculados/)).toBeInTheDocument();
