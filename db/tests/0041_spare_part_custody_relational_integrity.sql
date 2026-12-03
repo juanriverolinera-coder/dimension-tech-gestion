@@ -25,7 +25,6 @@ DECLARE
     v_stock UUID := '41000000-0000-4000-8000-000000000018';
     v_storage UUID := '41000000-0000-4000-8000-000000000019';
     v_quarantine UUID := '41000000-0000-4000-8000-000000000020';
-    v_quarantine_other UUID := '41000000-0000-4000-8000-000000000050';
     v_intervention_a UUID := '41000000-0000-4000-8000-000000000021';
     v_intervention_b UUID := '41000000-0000-4000-8000-000000000022';
     v_reservation_a UUID := '41000000-0000-4000-8000-000000000023';
@@ -127,17 +126,14 @@ BEGIN
         (v_storage, v_depot, 'CI-0071-ST', 'Almacenamiento sintético', v_product,
          '41000000-0000-4000-8000-000000000029', 'ACTIVA', v_user, now(), now(), 'ALMACENAMIENTO'),
         (v_quarantine, v_depot, 'CI-0071-Q', 'Cuarentena sintética', v_product,
-         '41000000-0000-4000-8000-000000000030', 'ACTIVA', v_user, now(), now(), 'CUARENTENA'),
-        (v_quarantine_other, v_depot, 'CI-0071-Q2', 'Cuarentena alternativa', v_product,
-         '41000000-0000-4000-8000-000000000051', 'ACTIVA', v_user, now(), now(), 'CUARENTENA');
+         '41000000-0000-4000-8000-000000000030', 'ACTIVA', v_user, now(), now(), 'CUARENTENA');
 
     INSERT INTO dimension_tech.inventario_ubicacion_existencias
         (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
          cantidad_disponible, actualizado_en)
     VALUES
         (v_storage, 5, 2, 0, 3, now()),
-        (v_quarantine, 0, 0, 0, 0, now()),
-        (v_quarantine_other, 0, 0, 0, 0, now());
+        (v_quarantine, 0, 0, 0, 0, now());
 
     INSERT INTO dimension_tech.orden_intervenciones
         (id, orden_id, tipo_intervencion, descripcion, estado, prioridad, creado_por, creado_en)
@@ -420,7 +416,7 @@ BEGIN
             (producto_id, deposito_id, ubicacion_id, custodia_id, inventario_devolucion_id,
              tipo_movimiento, cantidad, sentido, orden_id, intervencion_id, motivo_ajuste,
              referencia, confirmado_por, confirmado_en, idempotencia)
-        VALUES (v_product, v_depot, v_quarantine_other, v_custody, v_return_bad,
+        VALUES (v_product, v_depot, v_storage, v_custody, v_return_bad,
                 'cuarentena_taller', 0.1, 'entrada', v_order, v_intervention_a,
                 'Vínculo de cuarentena incorrecto', v_custody::text, v_user, now(),
                 'ci-0071-quarantine-invalid');
