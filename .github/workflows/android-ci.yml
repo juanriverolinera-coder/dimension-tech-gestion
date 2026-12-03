@@ -110,9 +110,6 @@ jobs:
           unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$HOME/gradle"
           echo "$HOME/gradle/gradle-8.9/bin" >> "$GITHUB_PATH"
 
-      - name: Run Android unit tests and assemble against E2E backend URL
-        run: gradle -p android -PdimensionTechApiBaseUrl=http://10.0.2.2:8080/ :app:testDebugUnitTest :app:assembleDebug
-
       - name: Run Android unit tests and assemble debug APK
         run: gradle -p android -PdimensionTechApiBaseUrl=http://10.0.2.2:8080/ --no-daemon --max-workers=1 :app:testDebugUnitTest :app:assembleDebug
 
