@@ -262,7 +262,8 @@ class WorkshopServiceFullSchemaIntegrationTest {
         String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         UUID organization = UUID.randomUUID(), branch = UUID.randomUUID();
         UUID person = UUID.randomUUID(), user = UUID.randomUUID(), employee = UUID.randomUUID();
-        UUID role = UUID.randomUUID(), customerPerson = UUID.randomUUID(), customer = UUID.randomUUID();
+        UUID role = UUID.randomUUID(), area = UUID.randomUUID(), position = UUID.randomUUID();
+        UUID customerPerson = UUID.randomUUID(), customer = UUID.randomUUID();
         UUID deviceType = UUID.randomUUID(), brand = UUID.randomUUID(), model = UUID.randomUUID();
         UUID equipment = UUID.randomUUID(), orderState = UUID.randomUUID(), order = UUID.randomUUID();
         UUID test = UUID.randomUUID(), deliveredState = UUID.randomUUID();
@@ -291,6 +292,20 @@ class WorkshopServiceFullSchemaIntegrationTest {
                 VALUES (?, ?, ?, current_date, 'ACTIVO', now())
                 """, employee, person, "W-" + tag);
         jdbc.update("""
+                INSERT INTO dimension_tech.areas (id, nombre, activa)
+                VALUES (?, 'Área técnica CI', true)
+                """, area);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puestos (id, area_id, nombre, descripcion, activo)
+                VALUES (?, ?, 'Técnico CI', 'Puesto de prueba', true)
+                """, position, area);
+        jdbc.update("""
+                INSERT INTO dimension_tech.asignaciones_laborales
+                    (id, empleado_id, puesto_id, sucursal_id, vigente_desde, vigente_hasta,
+                     creado_por, creado_en)
+                VALUES (?, ?, ?, ?, current_date - 1, NULL, ?, now())
+                """, UUID.randomUUID(), employee, position, branch, user);
+        jdbc.update("""
                 INSERT INTO dimension_tech.usuarios
                     (id, persona_id, empleado_id, email_login, hash_credencial, estado,
                      mfa_obligatorio, credencial_actualizada_en, creado_en)
@@ -305,6 +320,11 @@ class WorkshopServiceFullSchemaIntegrationTest {
                     (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
                 VALUES (?, ?, ?, NULL, ?, now())
                 """, UUID.randomUUID(), user, role, user);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_sucursal_asignaciones
+                    (id, usuario_id, sucursal_id, asignado_por, asignado_en)
+                VALUES (?, ?, ?, ?, now())
+                """, UUID.randomUUID(), user, branch, user);
         for (String code : new String[] {"intervenciones.ver", "intervenciones.crear",
                 "intervenciones.asignar", "intervenciones.trabajar", "calidad.ver", "ordenes.cambiar_estado",
                 "calidad.crear", "calidad.registrar", "calidad.finalizar"}) {
