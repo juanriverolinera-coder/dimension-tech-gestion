@@ -23,9 +23,18 @@ BEGIN
             'Sucursal prueba intervalos', 'sucursal', 'AR',
             'America/Argentina/Buenos_Aires', 'activa', now(), now());
 
-    INSERT INTO dimension_tech.personas (id) VALUES (v_person);
-    INSERT INTO dimension_tech.empleados (id, persona_id, legajo, estado_laboral)
-    VALUES (v_employee, v_person, 'TST-' || left(replace(v_employee::text, '-', ''), 10), 'ACTIVO');
+    INSERT INTO dimension_tech.personas
+        (id, nombres, apellidos, tipo_documento, numero_documento,
+         pais_documento, estado, creado_en, actualizado_en)
+    VALUES (v_person, 'Empleado', 'Prueba intervalos', 'OTRO',
+            'TST-' || left(replace(v_person::text, '-', ''), 12),
+            'AR', 'activo', now(), now());
+
+    INSERT INTO dimension_tech.empleados
+        (id, persona_id, legajo, fecha_ingreso, estado_laboral, creado_en)
+    VALUES (v_employee, v_person,
+            'TST-' || left(replace(v_employee::text, '-', ''), 10),
+            CURRENT_DATE, 'ACTIVO', now());
     INSERT INTO dimension_tech.areas (id, nombre, activa)
     VALUES (v_area, 'Área prueba intervalos', true);
     INSERT INTO dimension_tech.puestos (id, area_id, nombre, descripcion, activo)
