@@ -882,7 +882,6 @@ class AuthServiceIntegrationTest {
         jdbc.execute("ALTER TABLE dimension_tech.inventario_reservas ADD COLUMN ubicacion_id UUID");
         jdbc.execute("ALTER TABLE dimension_tech.inventario_movimientos ADD COLUMN ubicacion_id UUID");
         jdbc.execute("ALTER TABLE dimension_tech.inventario_movimientos ADD COLUMN custodia_id UUID");
-        jdbc.execute("ALTER TABLE dimension_tech.inventario_devoluciones ADD COLUMN deposito_cuarentena_id UUID");
         jdbc.execute("ALTER TABLE dimension_tech.inventario_devoluciones ADD COLUMN ubicacion_cuarentena_id UUID");
         jdbc.execute("ALTER TABLE dimension_tech.inventario_devoluciones ADD COLUMN nota_vinculacion_proveedor TEXT");
 
