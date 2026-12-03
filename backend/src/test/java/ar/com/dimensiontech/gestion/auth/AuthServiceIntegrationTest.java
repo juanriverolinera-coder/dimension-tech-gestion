@@ -854,7 +854,7 @@ class AuthServiceIntegrationTest {
                     id UUID PRIMARY KEY,
                     identificador_login_hash BYTEA NOT NULL,
                     usuario_id UUID,
-                    resultado VARCHAR(16) NOT NULL,
+                    resultado VARCHAR(32) NOT NULL,
                     ocurrido_en TIMESTAMPTZ NOT NULL,
                     origen_hash BYTEA
                 )
@@ -1607,11 +1607,11 @@ class AuthServiceIntegrationTest {
                 """, UUID.class, created.userId()));
 
         AuthService.SessionUser session = auth.authenticate(login.accessToken());
+        auth.changeOwnPassword(session, created.temporaryCredential(), "ClavePairingNueva-2026");
         AuthService.WorkContext context = auth.workContext(session);
         assertFalse(context.isAdministrator());
         assertEquals(branch, context.branchId());
         assertEquals("Taller técnico", context.workstationTitle());
-        auth.changeOwnPassword(session, created.temporaryCredential(), "ClavePairingNueva-2026");
         assertDoesNotThrow(() -> auth.authenticate(login.accessToken()));
 
         assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
@@ -2370,6 +2370,18 @@ class AuthServiceIntegrationTest {
                      cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
                 VALUES (?, ?, ?, 10, 0, 0, 10, now(), 0)
                 """, UUID.randomUUID(), product, warehouse);
+        UUID storageLocation = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones
+                    (id, deposito_id, codigo, nombre, producto_id, qr_token, estado, zona, creada_por)
+                VALUES (?, ?, 'REP-01-A1', 'Repuestos de prueba', ?, ?, 'ACTIVA', 'ALMACENAMIENTO', ?)
+                """, storageLocation, warehouse, product, UUID.randomUUID(), adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                    (id, ubicacion_id, cantidad_fisica, cantidad_reservada,
+                     cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
+                VALUES (?, ?, 10, 0, 0, 10, now(), 0)
+                """, UUID.randomUUID(), storageLocation);
 
         UUID person = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
