@@ -17,9 +17,11 @@ BEGIN
     VALUES (v_organization, 'Organización prueba intervalos', 'empresa', 'AR', 'activa', now(), now());
 
     INSERT INTO dimension_tech.sucursales
-        (id, organizacion_id, codigo, nombre, zona_horaria, estado)
+        (id, organizacion_id, codigo, nombre, tipo, pais, zona_horaria,
+         estado, creada_en, actualizada_en)
     VALUES (v_branch, v_organization, 'TST-' || left(replace(v_branch::text, '-', ''), 8),
-            'Sucursal prueba intervalos', 'America/Argentina/Buenos_Aires', 'ACTIVO');
+            'Sucursal prueba intervalos', 'sucursal', 'AR',
+            'America/Argentina/Buenos_Aires', 'activa', now(), now());
 
     INSERT INTO dimension_tech.personas (id) VALUES (v_person);
     INSERT INTO dimension_tech.empleados (id, persona_id, legajo, estado_laboral)
