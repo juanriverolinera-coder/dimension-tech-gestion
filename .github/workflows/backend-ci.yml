@@ -99,6 +99,9 @@ jobs:
           psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_schema"
           psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_legacy_schema"
           for migration in $(find db/migrations -maxdepth 1 -name '*.sql' | sort); do
+            echo "Applying $migration to backend integration test database"
+            psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -f "$migration"
+
             echo "Applying $migration to full-schema validation database"
             psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f "$migration"
 
