@@ -2,6 +2,7 @@ BEGIN;
 
 DO $$
 DECLARE
+    v_organization uuid := gen_random_uuid();
     v_branch uuid := gen_random_uuid();
     v_person uuid := gen_random_uuid();
     v_employee uuid := gen_random_uuid();
@@ -11,8 +12,13 @@ DECLARE
     v_second_assignment uuid := gen_random_uuid();
     v_today date := CURRENT_DATE;
 BEGIN
-    INSERT INTO dimension_tech.sucursales (id, codigo, nombre, zona_horaria, estado)
-    VALUES (v_branch, 'TST-' || left(replace(v_branch::text, '-', ''), 8),
+    INSERT INTO dimension_tech.organizaciones
+        (id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en)
+    VALUES (v_organization, 'Organización prueba intervalos', 'empresa', 'AR', 'activa', now(), now());
+
+    INSERT INTO dimension_tech.sucursales
+        (id, organizacion_id, codigo, nombre, zona_horaria, estado)
+    VALUES (v_branch, v_organization, 'TST-' || left(replace(v_branch::text, '-', ''), 8),
             'Sucursal prueba intervalos', 'America/Argentina/Buenos_Aires', 'ACTIVO');
 
     INSERT INTO dimension_tech.personas (id) VALUES (v_person);
