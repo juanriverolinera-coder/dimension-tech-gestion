@@ -1608,6 +1608,7 @@ class AuthServiceIntegrationTest {
 
         AuthService.SessionUser session = auth.authenticate(login.accessToken());
         auth.changeOwnPassword(session, created.temporaryCredential(), "ClavePairingNueva-2026");
+        session = auth.authenticate(login.accessToken());
         AuthService.WorkContext context = auth.workContext(session);
         assertFalse(context.isAdministrator());
         assertEquals(branch, context.branchId());
