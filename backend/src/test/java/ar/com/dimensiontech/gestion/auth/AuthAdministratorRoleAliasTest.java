@@ -85,7 +85,7 @@ class AuthAdministratorRoleAliasTest {
         assertNotNull(created.userId());
         assertNotNull(created.temporaryCredential());
         assertTrue(created.temporaryCredential().length() >= 16);
-        verify(jdbc).queryForObject(
+        verify(jdbc, times(2)).queryForObject(
                 argThat(sql -> sql.contains("'ADMIN_SECUNDARIO'")
                         && sql.contains("'ADMINISTRADOR_SECUNDARIO'")),
                 eq(Integer.class), any(Object[].class));
