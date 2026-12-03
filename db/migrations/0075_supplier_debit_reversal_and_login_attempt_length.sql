@@ -23,7 +23,7 @@ ALTER TABLE dimension_tech.documentos_cuenta_corriente
             AND orden_id IS NULL
             AND num_nonnulls(proveedor_factura_id, documento_relacionado_id) = 1
         )
-    ) AND importe_original > 0
+        AND importe_original > 0
     );
 
 ALTER TABLE dimension_tech.intentos_acceso
