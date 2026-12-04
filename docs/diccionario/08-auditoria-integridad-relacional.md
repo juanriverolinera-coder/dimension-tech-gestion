@@ -264,3 +264,46 @@ Se añadieron las suites SQL `0044_inventory_location_reference_locking.sql` y `
 La cobertura operativa se alinea con funciones de gestión de reparaciones, POS, inventario y compras que ofrece RepairDesk. Frente a sus funciones publicadas, siguen fuera del alcance actual la agenda de turnos, el auto check-in, la pantalla de cliente/firma digital, campañas de mensajería, fidelización y tarjetas regalo. Square for Retail publica además cobros offline, lectura de GTIN/códigos de barras, inventario sincronizado por sucursal y devoluciones/cambios completos; Dimensión Tech no debe declararse equivalente en esos puntos mientras no estén implementados y validados. ERPNext documenta un libro mayor con asientos balanceados de débito/crédito por transacción: el módulo actual de caja/tesorería y los saldos auxiliares de clientes/proveedores no equivalen a contabilidad de partida doble ni generan por sí solos Libro Diario, Libro Mayor, Balance y Estado de Resultados. Esa diferencia debe mantenerse explícita; no se debe presentar Tesorería como un ERP contable completo.
 
 La comparación con proyectos públicos de GitHub también señala brechas de producto, no defectos de código: OpenRepairPOS publica agenda, seguimiento público del ticket, escaneo de códigos de barras, store credit y notificaciones; RepairShop Management System publica seguimiento público, mensajería automática y un flujo explícito de diagnóstico, presupuesto, reparación, QA y garantía. Dimensión Tech ya tiene el núcleo operativo y la trazabilidad de órdenes/repuestos, pero no debe darse por equivalente en portal de seguimiento, agenda, mensajería automática y escaneo comercial de códigos hasta implementarlos y probarlos. Estas comparaciones se basan en el alcance declarado en sus repositorios, no en una auditoría independiente de su calidad o seguridad.
+
+
+## Actualización de estado verificado — 2026-12-04
+
+Esta sección reemplaza los estados históricos anteriores cuando describen PR #9 o PR #43 como abiertas, o cuando indican que la secuencia consolidada aún no tiene validación CI.
+
+### Referencias Git verificadas
+
+- La PR #2 está cerrada y fusionada desde 2026-11-13. Su HEAD histórico fue `db5e0809115eace616488c1bc995e571bc2771aa`; la ejecución `43499656682` valida únicamente el alcance histórico de aquella PR.
+- La PR #9 sobre `audit/integridad-relacional` está cerrada sin fusionar. Su HEAD histórico fue `d5b79f258853ef8fc5416153b9d53384dee25952`. No se debe reabrir ni copiar sus migraciones históricas sin reconciliación.
+- La PR #43 fue fusionada a `main` el 2026-12-04. El merge commit es `5d382f35adff7922ebba63e7852eef44ef615877`. Esta fusión ocurrió fuera de esta actualización; no se ejecutó ninguna operación de merge durante la presente auditoría.
+- El HEAD de `main` consultado durante esta auditoría es `fcffc17cd2648253612264faa3f7dbb0bd920b3d`. La comparación entre el merge commit de PR #43 y este HEAD muestra nueve commits posteriores y ningún cambio en `db/migrations/**` ni `db/tests/**`.
+
+### Evidencia CI de la secuencia consolidada
+
+Sobre el merge commit exacto `5d382f35adff7922ebba63e7852eef44ef615877`:
+
+- PostgreSQL CI: ejecución `47320660822`, conclusión **SUCCESS**. El job `validate-postgres` aplicó las migraciones desde bases vacías y ejecutó las suites de inventario sintético, idempotencia y ciclo de reservas, además de las validaciones históricas de asignaciones laborales.
+- Backend CI: ejecución `47320660843`, conclusión **SUCCESS**. El job `test-backend` completó las validaciones SQL configuradas, Maven y las pruebas de integración PostgreSQL; el job Android también terminó SUCCESS en esa ejecución.
+- La suite `db/tests/0013_inventory_reservation_lifecycle.sql` se ejecutó en PostgreSQL CI y terminó correctamente. Usa fixtures sintéticos y `BEGIN/ROLLBACK`; verifica reserva, consumo parcial y total, liberación, disponibilidad, idempotencia, estados terminales, límites no negativos e inmutabilidad del ledger.
+- La misma suite declara que la actualización directa de la proyección representa los efectos esperados y no reemplaza las pruebas concurrentes del servicio backend.
+
+Sobre el HEAD posterior de `main`, `fcffc17cd2648253612264faa3f7dbb0bd920b3d`:
+
+- Backend CI, ejecución `47338541128`: job `test-backend` **SUCCESS**, incluyendo Maven e integración PostgreSQL.
+- El job Android de esa ejecución seguía en curso al momento de esta revisión; no se declara aprobado en esa ejecución.
+- No hubo cambios posteriores a PR #43 en las migraciones ni suites SQL, por lo que la aprobación PostgreSQL del merge commit cubre el contenido de base de datos presente en el HEAD consultado.
+
+### Criterio y límites de cierre
+
+Se considera aprobado el gate de esquema y suites SQL para la secuencia consolidada 0001–0075, con la evidencia CI indicada. Esto no certifica por sí solo concurrencia real de los servicios, replay idempotente desde cada API, reconciliación periódica del ledger ni reglas de negocio aún abiertas.
+
+Siguen clasificadas como decisiones o contratos pendientes, no como constraints omitidos inadvertidamente:
+
+1. Sesiones de caja simultáneas por caja/puesto y la excepción configurable permitida.
+2. Solapamiento de vigencias de puntos de venta fiscales, incluidos límites y serialización concurrente.
+3. Igualdad de ambiente entre configuración fiscal y punto de venta, hasta decidir si el cambio de ambiente conserva identidad o requiere una nueva.
+4. Política de expiración de reservas, excepción de stock negativo, depósitos de cuarentena y tratamiento de productos que no controlan stock.
+5. Reglas comerciales/contables de anticipos, saldos a favor, notas de crédito, devoluciones parciales, pagos mixtos, tarifas y redondeos.
+
+El siguiente trabajo autorizado por la secuencia del proyecto es completar y validar los contratos transaccionales del Backend central. Las integraciones productivas ARCA, Mercado Pago/Point y bancos permanecen separadas y no se consideran conectadas por estas pruebas.
+
+Esta actualización es documental. No modifica migraciones, datos, producción ni configuración de despliegue.
