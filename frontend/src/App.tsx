@@ -94,21 +94,21 @@ function FirstSetupScreen() {
 
   if (result) {
     return (
-      <main className="login-layout">
-        <section className="login-panel password-panel">
+      <main className="login-layout setup-layout">
+        <section className="login-panel password-panel setup-panel">
           <p className="eyebrow">DIMENSIÓN TECH · INSTALACIÓN</p>
           <h1>Administración inicial creada</h1>
           <p className="muted">La empresa, la sucursal de Caseros y la cuenta de administración ya están registradas.</p>
           <p><strong>Cuenta:</strong> {result.email}</p>
           <p className="security-note">Por seguridad, el código de instalación ya no se puede volver a utilizar. El responsable de instalación debe retirarlo de la configuración del servidor.</p>
-          <a className="button-link" href="/">Ir al ingreso del sistema</a>
+          <button type="button" onClick={() => window.location.assign("/")}>Ir al ingreso del sistema</button>
         </section>
       </main>
     );
   }
 
   return (
-    <main className="login-layout">
+    <main className="login-layout setup-layout">
       <section className="login-panel password-panel setup-panel">
         <p className="eyebrow">DIMENSIÓN TECH · PRIMERA INSTALACIÓN</p>
         <h1>Configurar el acceso principal</h1>
