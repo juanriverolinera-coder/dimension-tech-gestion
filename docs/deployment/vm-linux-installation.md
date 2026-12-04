@@ -47,7 +47,7 @@ El repositorio no contiene wrapper Gradle `gradlew`; la CI instala Gradle 8.9. T
 4. Aplicar migraciones SQL en orden ascendente, desde una base vacía, usando `psql -v ON_ERROR_STOP=1`. La CI aplica los archivos de `db/migrations` en orden alfabético.
 5. Ejecutar las validaciones de esquema disponibles en `db/tests` y la suite backend sobre PostgreSQL 16.
 
-**Bloqueo de versión actual:** la rama remota revisada llega hasta migración 0067. Las migraciones locales 0068 y 0069 todavía no están publicadas en GitHub. No preparar una base de producción con un esquema que omita cambios requeridos por el backend local. Antes de instalar, sincronizar y revisar los archivos locales y validar la secuencia completa desde una base limpia.
+**Estado verificado:** `main` contiene la secuencia de migraciones `0001–0075`. La CI posterior al merge aplicó el esquema desde bases vacías y aprobó las pruebas PostgreSQL. Aplicar siempre la lista completa vigente; no usar copias locales antiguas ni detenerse en la migración 0067.
 
 No reutilizar bases de pruebas ni las credenciales de CI.
 
@@ -62,6 +62,9 @@ El proyecto declara Spring Boot 3.5.6 y Java 21. El puerto predeterminado es 808
 - `SERVER_ADDRESS=127.0.0.1`
 - `DIMENSION_TECH_STORAGE_ROOT=/var/lib/dimension-tech/files`
 - `INTEGRATIONS_KEYSTORE_PATH=<ruta protegida fuera del repositorio>`
+- `INTEGRATIONS_KEYSTORE_PASSWORD=<secreto de al menos 24 caracteres>`
+
+La contraseña del keystore la lee directamente `JceksInstallationSecretStore` desde el entorno del proceso. Cargarla mediante el gestor de secretos del servidor, nunca desde Git ni desde `application.yml`.
 
 El artefacto indicado por el workflow es `backend/target/dimension-tech-backend-0.1.0-SNAPSHOT.jar`.
 
@@ -77,7 +80,7 @@ curl --fail http://127.0.0.1:8080/api/v1/health
 curl --fail http://127.0.0.1:8080/api/v1/health/ready
 ```
 
-Crear un usuario Linux sin shell interactivo, con acceso de escritura solo al directorio de archivos y lectura de configuración. La unidad systemd definitiva debe ejecutar el JAR como ese usuario, usar un directorio de trabajo estable, reiniciar ante fallas y leer un archivo de entorno con permisos restrictivos. El repositorio todavía no incluye dicha unidad; no existe una unidad instalada que pueda verificarse.
+El repositorio incluye la plantilla `deploy/systemd/dimension-tech-backend.service`. Revisarla, copiarla a `/etc/systemd/system/` y validarla con `systemd-analyze verify` durante la instalación. La unidad todavía no está instalada ni verificada en una VM real. Crear el usuario de servicio sin shell interactivo, con escritura solo en el directorio de archivos y lectura de configuración.
 
 No incluir secretos en Git, en el APK ni en el frontend.
 
@@ -129,9 +132,7 @@ La regla exacta de UFW depende del CIDR y del método de administración; no apl
 
 ## 9. Secretos e integraciones
 
-Las integraciones externas están desactivadas por defecto en `application.yml`. Mantener ARCA y Mercado Pago deshabilitados hasta que el titular configure credenciales/certificados en el gestor de secretos y complete homologación.
-
-**Inconsistencia observada:** `.env.example` contiene `MERCADO_PAGO_ENABLED`, mientras `application.yml` consume `MP_POINT_ENABLED`. Resolver esa discrepancia antes de habilitar Point. También verificar el mecanismo de lectura de `INTEGRATIONS_KEYSTORE_PASSWORD`; la configuración YAML consultada declara la ruta del keystore, no la contraseña.
+Las integraciones externas están desactivadas por defecto en `application.yml` y en `.env.example`. La variable correcta para Point es `MP_POINT_ENABLED=false`; no usar `MERCADO_PAGO_ENABLED`. Mantener ARCA y Mercado Pago deshabilitados hasta que el titular configure credenciales/certificados en el gestor de secretos y complete homologación.
 
 ## 10. Backups y operación
 

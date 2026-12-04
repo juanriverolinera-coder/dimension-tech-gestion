@@ -23,7 +23,7 @@ Estas plantillas son una base para una VM dedicada. No están instaladas ni veri
    ARCA_ENABLED=false
    MP_POINT_ENABLED=false
    ```
-   Agregar las referencias del keystore solo después de configurar el gestor de secretos.
+   Agregar `INTEGRATIONS_KEYSTORE_PATH` y `INTEGRATIONS_KEYSTORE_PASSWORD` solo desde el gestor de secretos del servidor. La contraseña debe tener al menos 24 caracteres.
 4. Instalar `systemd/dimension-tech-backend.service` en `/etc/systemd/system/`, validar y habilitar:
    ```bash
    sudo systemd-analyze verify /etc/systemd/system/dimension-tech-backend.service
@@ -31,6 +31,7 @@ Estas plantillas son una base para una VM dedicada. No están instaladas ni veri
    sudo systemctl enable --now dimension-tech-backend
    sudo systemctl status dimension-tech-backend
    ```
+   La unidad está versionada en el repositorio; todavía no está instalada ni validada en una VM real.
 
 ## PostgreSQL
 
@@ -38,9 +39,9 @@ Estas plantillas son una base para una VM dedicada. No están instaladas ni veri
 - Permitir autenticación local por socket para administración y SCRAM desde `127.0.0.1/32` para el usuario de aplicación.
 - No abrir el puerto 5432 en UFW ni en el router.
 - Crear una base y rol dedicados. No usar las credenciales de CI.
-- Aplicar las migraciones revisadas en orden desde una base vacía y ejecutar las pruebas de esquema antes de arrancar el backend.
+- Aplicar todas las migraciones vigentes en orden desde una base vacía y ejecutar las pruebas de esquema antes de arrancar el backend.
 
-**Importante:** la rama remota de trabajo solo contiene migraciones hasta 0067. Las migraciones locales 0068 y 0069 deben revisarse y sincronizarse antes de instalar un backend que dependa de ellas.
+**Estado verificado:** `main` contiene la secuencia de migraciones `0001–0075`. La CI posterior al merge aplicó el esquema desde bases vacías y aprobó las pruebas PostgreSQL. No usar copias locales antiguas ni detenerse en la migración 0067.
 
 ## Web y Nginx
 
