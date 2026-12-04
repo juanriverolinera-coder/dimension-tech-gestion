@@ -354,7 +354,7 @@ No utilizar un código de Recepción para Caja, ni uno de una sucursal para otra
 
 ### 8.1 Estado de distribución
 
-La aplicación Android compila y tiene pruebas automatizadas aprobadas en CI. Sin embargo, la configuración inspeccionada todavía no incluye una firma de distribución `release`, y el repositorio no contiene el wrapper Gradle `gradlew`. Por ello, **no hay que distribuir el APK debug como aplicación operativa ni instalar un archivo obtenido de una fuente no verificada**.
+La aplicación Android requiere **Android 8.0 o posterior** (API 26) y conexión a Internet para operar contra el servidor central. La configuración inspeccionada todavía no incluye una firma de distribución `release`, y el repositorio no contiene el wrapper Gradle `gradlew`. Por ello, **no hay que distribuir el APK debug como aplicación operativa ni instalar un archivo obtenido de una fuente no verificada**.
 
 Antes de entregar los teléfonos, el responsable técnico debe configurar la firma release fuera del repositorio, generar el APK firmado, comprobar su firma, instalarlo en los modelos autorizados y probar la actualización desde una versión anterior. Esta tarea está registrada en [issue #45](https://github.com/juanriverolinera-coder/dimension-tech-gestion/issues/45).
 
@@ -362,9 +362,12 @@ Una vez que el titular reciba el enlace oficial de distribución:
 
 1. Comprobar que el enlace provenga del responsable técnico y use HTTPS.
 2. Descargar el APK únicamente desde esa ubicación.
-3. Si Android solicita permiso para instalar aplicaciones desde esa fuente, revisar que la fuente sea la indicada y permitirlo solo para esa instalación.
-4. Instalar y abrir **Dimensión Tech**.
-5. No instalar APK recibidos por mensajería ni archivos renombrados.
+3. Si Android bloquea la instalación, pulsar **Configuración** desde el aviso y habilitar **Permitir desde esta fuente** únicamente para el navegador o administrador de archivos que se utilizó para descargar el APK. Volver a la instalación.
+4. Pulsar **Instalar** y esperar a que Android confirme que la aplicación quedó instalada.
+5. Después de instalar, volver a **Ajustes > Aplicaciones > Acceso especial de aplicaciones > Instalar aplicaciones desconocidas**, elegir el navegador/administrador de archivos utilizado y desactivar **Permitir desde esta fuente**. Los nombres pueden variar según el fabricante.
+6. Abrir **Dimensión Tech**.
+7. Para futuras actualizaciones, usar siempre el enlace oficial y el paquete firmado por la misma clave de distribución. No desinstalar la aplicación ni aceptar un APK con firma diferente sin consultar al soporte.
+8. No instalar APK recibidos por mensajería ni archivos renombrados.
 
 Android 8 o superior administra el permiso de instalación por aplicación de origen (por ejemplo, el navegador utilizado para descargar el archivo). Consultar la [guía oficial de distribución de Android](https://developer.android.com/studio/publish).
 
