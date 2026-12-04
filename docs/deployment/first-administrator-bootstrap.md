@@ -27,13 +27,13 @@ La cuenta inicial es una cuenta administrativa independiente de un puesto operat
 
 ## Operación de un solo uso
 
-El servicio recibe los datos por `POST /api/v1/bootstrap/first-administrator`, con el secreto en el encabezado `X-Installation-Bootstrap-Token` y los datos anteriores en el cuerpo JSON. La solicitud debe enviarse por HTTPS. La contraseña se guarda únicamente como hash Argon2id; nunca se devuelve.
+El administrador completa el formulario web en `https://<dominio-configurado>/setup`, con el código de instalación entregado por el responsable de la instalación. La página envía los datos al servicio por HTTPS. La contraseña se guarda únicamente como hash Argon2id; nunca se devuelve. El código no queda guardado en el navegador.
 
 La operación crea en una única transacción la organización, la sucursal, la persona de sistema del administrador, su cuenta, el perfil ADMIN_PRINCIPAL, los vínculos de los perfiles iniciales y un evento de auditoría.
 
 Se utiliza un bloqueo transaccional para impedir dos altas simultáneas y un registro permanente `dimension_tech.installation_bootstrap` para impedir que la operación vuelva a ejecutarse, incluso si luego se revoca la cuenta administrativa. Las llamadas posteriores reciben conflicto y no crean otra cuenta.
 
-Al confirmar la creación, quitar `DIMENSION_TECH_BOOTSTRAP_TOKEN` del entorno del backend y reiniciar el servicio. La cuenta ya creada continúa funcionando; el procedimiento inicial queda cerrado.
+Al confirmar la creación, quitar `DIMENSION_TECH_BOOTSTRAP_TOKEN` del entorno del backend y reiniciar el servicio. El administrador puede entonces ingresar desde la página principal con el correo y la contraseña que eligió. La cuenta ya creada continúa funcionando; el procedimiento inicial queda cerrado.
 
 ## Catálogos iniciales
 
