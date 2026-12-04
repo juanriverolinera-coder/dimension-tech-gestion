@@ -34,16 +34,6 @@ import java.util.UUID
 
 private enum class FinanceArea { SALES, ORDERS, POINT, CASH, PURCHASES, SUPPLIERS, TREASURY }
 
-private fun isPointPaymentMethod(method: PaymentMethodOptionDto): Boolean {
-    val providerAndCode = "${method.provider.orEmpty()} ${method.code}"
-    return providerAndCode.contains("MERCADO_PAGO", ignoreCase = true)
-        || providerAndCode.contains("MERCADOPAGO", ignoreCase = true)
-        || providerAndCode.contains("POINT", ignoreCase = true)
-}
-
-private fun isManualPaymentMethod(method: PaymentMethodOptionDto): Boolean =
-    !method.requiresConfirmation && !isPointPaymentMethod(method)
-
 @Composable
 fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: List<String>, assignedBranchId: String, onBack: () -> Unit, initialArea: String = "SALES", isAdministrator: Boolean = false) {
     var area by rememberSaveable { mutableStateOf(runCatching { FinanceArea.valueOf(initialArea) }.getOrDefault(FinanceArea.SALES)) }
@@ -196,7 +186,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         inventoryCatalog = operationsApi.inventoryCatalog(branchId)
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
-                        paymentMethodId = paymentMethodOptions.firstOrNull(::isManualPaymentMethod)?.id.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull(PaymentMethodPolicy::isManual)?.id.orEmpty()
                         sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
                     }
                 }
@@ -242,7 +232,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         saleLines = saleLines.filterNot { it.productId == line.productId }
                     }
                 }
-                FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.filter(::isManualPaymentMethod).map { it.id to it.name }) { paymentMethodId = it }
+                FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
                 FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filter(::isManualPaymentMethod).map { it.id to it.name }) { additionalPaymentMethodId = it }
                 FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
@@ -340,7 +330,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Sesiones y medios cargados.") {
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
-                        paymentMethodId = paymentMethodOptions.firstOrNull { !it.requiresConfirmation }?.id.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull(PaymentMethodPolicy::isManual)?.id.orEmpty()
                     }
                 }
                 FinanceField("ID de orden", orderId) { orderId = it; orderPaymentSummary = null }
@@ -354,7 +344,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { sessionId = it }
-                FinanceSelect("Medio de pago", paymentMethodId, paymentMethodOptions.filterNot { it.requiresConfirmation }.map { it.id to it.name }) { paymentMethodId = it }
+                FinanceSelect("Medio de pago", paymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe a cobrar", orderPaymentAmount) { orderPaymentAmount = it }
                 FinanceButton("Registrar cobro de orden", busy,
                     ("ventas.crear" in permissions || "*" in permissions) && orderId.isNotBlank() && sessionId.isNotBlank() && paymentMethodId.isNotBlank()
@@ -376,7 +366,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
                         sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
-                        paymentMethodId = paymentMethodOptions.firstOrNull(::isPointPaymentMethod)?.id.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull(PaymentMethodPolicy::isPoint)?.id.orEmpty()
                     }
                 }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { sessionId = it }
@@ -384,7 +374,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to "${it.code} · ${it.name}" }) { warehouseId = it }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to "${it.sku} · ${it.name}" }) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
-                FinanceSelect("Medio Point configurado", paymentMethodId, paymentMethodOptions.filter(::isPointPaymentMethod).map { it.id to it.name }) { paymentMethodId = it }
+                FinanceSelect("Medio Point configurado", paymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isPoint).map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe esperado", pointExpectedAmount) { pointExpectedAmount = it }
                 FinanceButton("Iniciar cobro Point", busy, sessionId.isNotBlank()
                         && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank()
