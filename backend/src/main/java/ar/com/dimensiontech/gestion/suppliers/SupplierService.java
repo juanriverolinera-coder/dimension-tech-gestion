@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.suppliers;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.inventory.InventoryService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -22,10 +23,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class SupplierService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
+    private final InventoryService inventory;
 
-    public SupplierService(JdbcTemplate jdbc, AuthService auth) {
+    public SupplierService(JdbcTemplate jdbc, AuthService auth, InventoryService inventory) {
         this.jdbc = jdbc;
         this.auth = auth;
+        this.inventory = inventory;
     }
 
     @Transactional
@@ -117,15 +120,26 @@ public class SupplierService {
             if (!order.supplierId().equals(supplierId) || !order.currency().equalsIgnoreCase(currency))
                 throw conflict("La orden de compra no corresponde al proveedor o moneda de la factura");
         }
+        UUID linkedPurchaseOrderId = c.purchaseOrderId();
         if (c.receiptId() != null) {
-            UUID orderSupplier = jdbc.query("""
-                SELECT oc.proveedor_id
+            ReceiptInvoiceScope receipt = jdbc.query("""
+                SELECT oc.id AS orden_compra_id, oc.proveedor_id, oc.moneda, r.estado
                   FROM dimension_tech.compras_recepciones r
                   JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
                  WHERE r.id = ?
-                """, (rs,n) -> rs.getObject(1, UUID.class), c.receiptId())
+                """, (rs,n) -> new ReceiptInvoiceScope(rs.getObject("orden_compra_id", UUID.class),
+                    rs.getObject("proveedor_id", UUID.class), rs.getString("moneda").trim(),
+                    rs.getString("estado")), c.receiptId())
                 .stream().findFirst().orElseThrow(() -> notFound("Recepción no encontrada"));
-            if (!orderSupplier.equals(supplierId)) throw conflict("La recepción pertenece a otro proveedor");
+            if (!receipt.supplierId().equals(supplierId))
+                throw conflict("La recepción pertenece a otro proveedor");
+            if (!"CONFIRMADA".equalsIgnoreCase(receipt.state()))
+                throw conflict("La factura solo puede vincularse a una recepción confirmada");
+            if (!receipt.currency().equalsIgnoreCase(currency))
+                throw conflict("La moneda de la recepción no coincide con la factura");
+            if (linkedPurchaseOrderId != null && !linkedPurchaseOrderId.equals(receipt.purchaseOrderId()))
+                throw conflict("La recepción no pertenece a la orden de compra indicada");
+            linkedPurchaseOrderId = receipt.purchaseOrderId();
         }
         UUID id = UUID.randomUUID();
         try {
@@ -136,7 +150,7 @@ public class SupplierService {
                      moneda, neto, impuestos, total, archivo_id, estado_validacion, creado_en,
                      idempotencia, payload_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now(), ?, ?)
-                """, id, supplierId, c.purchaseOrderId(), c.receiptId(), c.type().trim().toUpperCase(),
+                """, id, supplierId, linkedPurchaseOrderId, c.receiptId(), c.type().trim().toUpperCase(),
                 c.pointOfSale(), blankNull(c.number()), c.issueDate(), c.dueDate(), currency,
                 c.net(), c.tax(), c.total(), c.fileId(), idempotencyKey, requestHash);
         } catch (DuplicateKeyException ex) {
@@ -171,6 +185,252 @@ public class SupplierService {
         return getInvoiceInternal(invoiceId);
     }
 
+    @Transactional
+    public SupplierCreditNote createSupplierCreditNote(SessionUser actor, UUID supplierId, UUID returnId,
+                                                        CreateSupplierCreditNote command) {
+        if (command == null || command.invoiceId() == null || command.issueDate() == null
+                || blank(command.number()) || command.number().trim().length() > 32
+                || command.pointOfSale() != null && (command.pointOfSale() < 0 || command.pointOfSale() > 99999)
+                || command.amount() == null || command.amount().signum() <= 0
+                || command.amount().scale() > 2 || blank(command.currency())
+                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128) {
+            throw bad("Factura, fecha, número, importe, moneda y clave idempotente son obligatorios");
+        }
+        String key = command.idempotencyKey().trim();
+        String noteCurrency = currency(command.currency());
+        String payload = supplierId + "|" + returnId + "|" + command.invoiceId() + "|"
+                + command.issueDate() + "|" + command.number().trim() + "|"
+                + command.pointOfSale() + "|" + noteCurrency + "|" + command.amount().toPlainString()
+                + "|" + command.fileId();
+        String payloadHash = hash(payload);
+        auth.requirePermission(actor, "compras.aprobar", null);
+        auth.requireAdministrator(actor);
+        lockKey(key);
+        List<SupplierCreditNote> replay = supplierCreditNoteByKey(key);
+        if (!replay.isEmpty()) {
+            SupplierCreditNote prior = replay.get(0);
+            if (!prior.supplierId().equals(supplierId) || !prior.supplierReturnId().equals(returnId)
+                    || !prior.invoiceId().equals(command.invoiceId()) || !prior.payloadHash().equals(payloadHash)) {
+                throw conflict("La clave idempotente ya fue utilizada con otros datos");
+            }
+            return prior;
+        }
+        SupplierReturnCreditScope returned = jdbc.query("""
+                SELECT d.proveedor_id, d.estado, oc.sucursal_id
+                  FROM dimension_tech.proveedor_devoluciones d
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = d.orden_compra_id
+                 WHERE d.id = ? FOR UPDATE OF d
+                """, (rs,n) -> new SupplierReturnCreditScope(rs.getObject(1, UUID.class),
+                rs.getString(2), rs.getObject(3, UUID.class)), returnId).stream().findFirst()
+                .orElseThrow(() -> notFound("Devolución al proveedor no encontrada"));
+        if (!supplierId.equals(returned.supplierId())) throw conflict("La devolución pertenece a otro proveedor");
+        if (!"CONFIRMADA".equals(returned.state())) {
+            throw conflict("La nota de crédito solo puede registrarse cuando el proveedor confirmó la devolución");
+        }
+        auth.requirePermission(actor, "compras.aprobar", returned.branchId());
+        auth.requireAdministrator(actor);
+        InvoiceScope invoice = loadInvoiceForUpdate(command.invoiceId());
+        if (!supplierId.equals(invoice.supplierId()) || !"VALIDADA".equals(invoice.validationState())
+                || !noteCurrency.equalsIgnoreCase(invoice.currency())) {
+            throw conflict("La factura debe estar validada y corresponder al mismo proveedor y moneda");
+        }
+        UUID id = UUID.randomUUID();
+        try {
+            jdbc.update("""
+                INSERT INTO dimension_tech.proveedor_notas_credito
+                    (id, proveedor_id, proveedor_devolucion_id, proveedor_factura_id,
+                     tipo_comprobante, punto_venta, numero_comprobante, fecha_emision,
+                     moneda, importe_total, archivo_id, estado, idempotencia, payload_hash,
+                     creado_por, creado_en)
+                VALUES (?, ?, ?, ?, 'NOTA_CREDITO', ?, ?, ?, ?, ?, ?, 'PENDIENTE', ?, ?, ?, now())
+                """, id, supplierId, returnId, command.invoiceId(), command.pointOfSale(),
+                command.number().trim(), command.issueDate(), noteCurrency, command.amount(),
+                command.fileId(), key, payloadHash, actor.userId());
+        } catch (DuplicateKeyException ex) {
+            throw conflict("La nota de crédito ya fue registrada para este proveedor");
+        }
+        audit(actor, "NOTA_CREDITO_PROVEEDOR_CREADA", "proveedor_notas_credito", id);
+        return supplierCreditNoteInternal(id);
+    }
+
+    @Transactional
+    public SupplierCreditNote validateSupplierCreditNote(SessionUser actor, UUID creditNoteId) {
+        auth.requirePermission(actor, "compras.aprobar", null);
+        auth.requireAdministrator(actor);
+        UUID supplierReturnId = jdbc.query("""
+                SELECT proveedor_devolucion_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        String returnState = jdbc.queryForObject(
+                "SELECT estado FROM dimension_tech.proveedor_devoluciones WHERE id = ? FOR UPDATE",
+                String.class, supplierReturnId);
+        UUID invoiceId = jdbc.query(
+                "SELECT proveedor_factura_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?",
+                (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        loadInvoiceForUpdate(invoiceId);
+        SupplierCreditNoteScope note = jdbc.query("""
+                SELECT n.proveedor_id, n.proveedor_devolucion_id, n.proveedor_factura_id,
+                       n.fecha_emision, n.moneda, n.importe_total, n.estado,
+                       f.total, f.estado_validacion
+                  FROM dimension_tech.proveedor_notas_credito n
+                  JOIN dimension_tech.proveedor_facturas f ON f.id = n.proveedor_factura_id
+                 WHERE n.id = ? FOR UPDATE OF n
+                """, (rs,n) -> new SupplierCreditNoteScope(rs.getObject("proveedor_id", UUID.class),
+                rs.getObject("proveedor_devolucion_id", UUID.class),
+                rs.getObject("proveedor_factura_id", UUID.class), rs.getDate("fecha_emision").toLocalDate(),
+                rs.getString("moneda").trim(), rs.getBigDecimal("importe_total"), rs.getString("estado"),
+                rs.getBigDecimal("total"), rs.getString("estado_validacion")), creditNoteId)
+                .stream().findFirst().orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        if (!"PENDIENTE".equals(note.state()) || !"VALIDADA".equals(note.invoiceValidationState())) {
+            throw conflict("La nota debe estar pendiente y su factura asociada validada");
+        }
+        if (!"CONFIRMADA".equals(returnState)) {
+            throw conflict("La devolución todavía no está confirmada por el proveedor");
+        }
+        BigDecimal paid = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                         ELSE -original.importe_aplicado END), 0)
+                  FROM dimension_tech.proveedor_pagos_aplicaciones a
+                  LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones original
+                    ON original.id = a.reversa_de_id
+                 WHERE a.proveedor_factura_id = ?
+                """, BigDecimal.class, note.invoiceId());
+        BigDecimal credited = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(importe_total), 0)
+                  FROM dimension_tech.proveedor_notas_credito
+                 WHERE proveedor_factura_id = ? AND estado = 'VALIDADA'
+                """, BigDecimal.class, note.invoiceId());
+        BigDecimal available = note.invoiceTotal().subtract(paid).subtract(credited).max(BigDecimal.ZERO);
+        if (note.amount().compareTo(available) > 0) {
+            throw conflict("El importe de la nota supera el saldo pendiente de la factura");
+        }
+        UUID debtDocumentId = jdbc.query("""
+                SELECT id FROM dimension_tech.documentos_cuenta_corriente
+                 WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+                 FOR UPDATE
+                """, (rs,n) -> rs.getObject(1, UUID.class), note.invoiceId()).stream().findFirst()
+                .orElseThrow(() -> conflict("La factura no tiene documento de deuda en cuenta corriente"));
+        UUID creditDocumentId = UUID.randomUUID();
+        String creditDocumentNumber = "NCP-" + creditNoteId.toString().replace("-", "").substring(0, 28);
+        jdbc.update("""
+                INSERT INTO dimension_tech.documentos_cuenta_corriente
+                    (id, tipo, proveedor_id, numero_documento, creado_por,
+                     documento_relacionado_id, fecha_emision, importe_original,
+                     moneda, estado, creado_en)
+                VALUES (?, 'credito_proveedor', ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', now())
+                """, creditDocumentId, note.supplierId(), creditDocumentNumber, actor.userId(),
+                debtDocumentId, note.issueDate(), note.amount(), note.currency());
+        jdbc.update("""
+                UPDATE dimension_tech.proveedor_notas_credito
+                   SET estado = 'VALIDADA', documento_cc_id = ?, validado_por = ?, validado_en = now()
+                 WHERE id = ? AND estado = 'PENDIENTE'
+                """, creditDocumentId, actor.userId(), creditNoteId);
+        refreshSupplierInvoiceDocumentState(note.invoiceId());
+        audit(actor, "NOTA_CREDITO_PROVEEDOR_VALIDADA", "proveedor_notas_credito", creditNoteId);
+        return supplierCreditNoteInternal(creditNoteId);
+    }
+
+    @Transactional
+    public SupplierCreditNote reverseSupplierCreditNote(SessionUser actor, UUID creditNoteId, String idempotencyKey) {
+        auth.requirePermission(actor, "compras.aprobar", null);
+        auth.requireAdministrator(actor);
+        if (blank(idempotencyKey) || idempotencyKey.trim().length() > 128)
+            throw bad("Clave de idempotencia obligatoria");
+        String key = idempotencyKey.trim();
+        lockKey(key);
+        UUID supplierReturnId = jdbc.query("""
+                SELECT proveedor_devolucion_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        jdbc.queryForObject("SELECT id FROM dimension_tech.proveedor_devoluciones WHERE id = ? FOR UPDATE",
+                UUID.class, supplierReturnId);
+        UUID invoiceId = jdbc.query("""
+                SELECT proveedor_factura_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        InvoiceScope invoice = loadInvoiceForUpdate(invoiceId);
+        SupplierCreditNoteScope note = jdbc.query("""
+                SELECT n.proveedor_id, n.proveedor_devolucion_id, n.proveedor_factura_id,
+                       n.fecha_emision, n.moneda, n.importe_total, n.estado,
+                       f.total, f.estado_validacion
+                  FROM dimension_tech.proveedor_notas_credito n
+                  JOIN dimension_tech.proveedor_facturas f ON f.id = n.proveedor_factura_id
+                 WHERE n.id = ? FOR UPDATE OF n
+                """, (rs,n) -> new SupplierCreditNoteScope(rs.getObject("proveedor_id", UUID.class),
+                rs.getObject("proveedor_devolucion_id", UUID.class),
+                rs.getObject("proveedor_factura_id", UUID.class), rs.getDate("fecha_emision").toLocalDate(),
+                rs.getString("moneda").trim(), rs.getBigDecimal("importe_total"), rs.getString("estado"),
+                rs.getBigDecimal("total"), rs.getString("estado_validacion")), creditNoteId)
+                .stream().findFirst().orElseThrow(() -> notFound("Nota de crédito no encontrada"));
+        List<CreditNoteReversal> replay = jdbc.query("""
+                SELECT id, reversa_idempotencia FROM dimension_tech.proveedor_notas_credito
+                 WHERE id = ? AND estado = 'REVERSADA'
+                """, (rs,n) -> new CreditNoteReversal(rs.getObject(1, UUID.class), rs.getString(2)), creditNoteId);
+        if (!replay.isEmpty()) {
+            if (!key.equals(replay.get(0).idempotencyKey()))
+                throw conflict("La nota ya fue reversada con otra operación");
+            return supplierCreditNoteInternal(creditNoteId);
+        }
+        if (!"VALIDADA".equals(note.state()))
+            throw conflict("Solo se puede reversar una nota de crédito validada");
+        List<CreditNoteReversal> keyReplay = jdbc.query("""
+                SELECT id, reversa_idempotencia FROM dimension_tech.proveedor_notas_credito
+                 WHERE reversa_idempotencia = ?
+                """, (rs,n) -> new CreditNoteReversal(rs.getObject(1, UUID.class), rs.getString(2)), key);
+        if (!keyReplay.isEmpty())
+            throw conflict("La clave idempotente ya fue utilizada para otra nota de crédito");
+        BigDecimal paid = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                         ELSE -original.importe_aplicado END), 0)
+                  FROM dimension_tech.proveedor_pagos_aplicaciones a
+                  LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones original
+                    ON original.id = a.reversa_de_id
+                 WHERE a.proveedor_factura_id = ?
+                """, BigDecimal.class, invoiceId);
+        BigDecimal otherCredits = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(importe_total), 0)
+                  FROM dimension_tech.proveedor_notas_credito
+                 WHERE proveedor_factura_id = ? AND estado = 'VALIDADA' AND id <> ?
+                """, BigDecimal.class, invoiceId, creditNoteId);
+        if (paid.add(otherCredits).compareTo(invoice.total()) > 0)
+            throw conflict("No se puede reversar: existen pagos o créditos posteriores que exceden el saldo recuperable");
+        UUID originalCreditDocumentId = jdbc.query("""
+                SELECT documento_cc_id FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> rs.getObject(1, UUID.class), creditNoteId).stream().findFirst()
+                .orElseThrow(() -> conflict("La nota no tiene documento contable original"));
+        UUID reversalDocumentId = UUID.randomUUID();
+        String reversalNumber = "RNC-" + creditNoteId.toString().replace("-", "").substring(0, 28);
+        jdbc.update("""
+                INSERT INTO dimension_tech.documentos_cuenta_corriente
+                    (id, tipo, proveedor_id, numero_documento, creado_por,
+                     documento_relacionado_id, fecha_emision, importe_original,
+                     moneda, estado, creado_en)
+                VALUES (?, 'debito_proveedor', ?, ?, ?, ?, CURRENT_DATE, ?, ?, 'PENDIENTE', now())
+                """, reversalDocumentId, note.supplierId(), reversalNumber, actor.userId(),
+                originalCreditDocumentId, note.amount(), note.currency());
+        jdbc.update("""
+                UPDATE dimension_tech.proveedor_notas_credito
+                   SET estado = 'REVERSADA', reversa_documento_cc_id = ?,
+                       reversada_por = ?, reversada_en = now(), reversa_idempotencia = ?
+                 WHERE id = ? AND estado = 'VALIDADA'
+                """, reversalDocumentId, actor.userId(), key, creditNoteId);
+        refreshSupplierInvoiceDocumentState(invoiceId);
+        audit(actor, "NOTA_CREDITO_PROVEEDOR_REVERSADA", "proveedor_notas_credito", creditNoteId);
+        return supplierCreditNoteInternal(creditNoteId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SupplierCreditNote> supplierCreditNotes(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.proveedor_notas_credito
+                 WHERE proveedor_id = ? ORDER BY creado_en DESC, id
+                """, (rs,n) -> rs.getObject(1, UUID.class), supplierId).stream()
+                .map(this::supplierCreditNoteInternal).toList();
+    }
+
     @Transactional(readOnly = true)
     public List<Invoice> invoices(SessionUser actor, UUID supplierId) {
         auth.requirePermission(actor, "compras.ver", null);
@@ -191,24 +451,32 @@ public class SupplierService {
         return jdbc.query("""
             SELECT f.id AS invoice_id, f.tipo_comprobante, f.numero_comprobante,
                    f.fecha_emision, f.fecha_vencimiento, f.moneda, f.total,
-                   COALESCE(SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
-                                     ELSE -orig.importe_aplicado END), 0) AS paid
+                   COALESCE((
+                       SELECT SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
+                                       ELSE -original.importe_aplicado END)
+                         FROM dimension_tech.proveedor_pagos_aplicaciones a
+                         LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones original
+                           ON original.id = a.reversa_de_id
+                        WHERE a.proveedor_factura_id = f.id
+                   ), 0) AS paid,
+                   COALESCE((
+                       SELECT SUM(n.importe_total)
+                         FROM dimension_tech.proveedor_notas_credito n
+                        WHERE n.proveedor_factura_id = f.id AND n.estado = 'VALIDADA'
+                   ), 0) AS credited
               FROM dimension_tech.proveedor_facturas f
-              LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones a
-                ON a.proveedor_factura_id = f.id
-              LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones orig
-                ON orig.id = a.reversa_de_id
              WHERE f.proveedor_id = ? AND f.estado_validacion = 'VALIDADA'
-             GROUP BY f.id
              ORDER BY f.fecha_vencimiento NULLS LAST, f.fecha_emision
             """, (rs,n) -> {
                 BigDecimal total = rs.getBigDecimal("total");
                 BigDecimal paid = rs.getBigDecimal("paid");
+                BigDecimal credited = rs.getBigDecimal("credited");
                 return new PayableBalance(rs.getObject("invoice_id", UUID.class),
                     rs.getString("tipo_comprobante"), rs.getString("numero_comprobante"),
                     rs.getDate("fecha_emision").toLocalDate(),
                     rs.getDate("fecha_vencimiento") == null ? null : rs.getDate("fecha_vencimiento").toLocalDate(),
-                    rs.getString("moneda").trim(), total, paid, total.subtract(paid).max(BigDecimal.ZERO));
+                    rs.getString("moneda").trim(), total, paid, credited,
+                    total.subtract(paid).subtract(credited).max(BigDecimal.ZERO));
             }, supplierId);
     }
 
@@ -325,6 +593,404 @@ public class SupplierService {
         return paymentInternal(paymentId);
     }
 
+    @Transactional(readOnly = true)
+    public List<ReturnableReceiptLine> returnableReceiptLines(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        List<ReturnableReceiptLine> candidates = jdbc.query("""
+                SELECT r.id AS receipt_id, r.numero_recepcion, r.recibida_en,
+                       oc.id AS purchase_order_id, oc.sucursal_id,
+                       rd.id AS receipt_detail_id, p.sku, p.nombre,
+                       rd.cantidad_rechazada,
+                       COALESCE((SELECT sum(dd.cantidad)
+                                   FROM dimension_tech.proveedor_devoluciones_detalles dd
+                                   JOIN dimension_tech.proveedor_devoluciones d
+                                     ON d.id = dd.proveedor_devolucion_id
+                                  WHERE dd.recepcion_detalle_id = rd.id
+                                    AND dd.inventario_devolucion_id IS NULL
+                                    AND d.estado <> 'CANCELADA'), 0) AS returned_quantity
+                  FROM dimension_tech.compras_recepciones r
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.compras_recepciones_detalles rd ON rd.recepcion_id = r.id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                  JOIN dimension_tech.productos p ON p.id = od.producto_id
+                 WHERE oc.proveedor_id = ? AND upper(r.estado) = 'CONFIRMADA'
+                   AND rd.cantidad_rechazada > 0
+                 ORDER BY r.recibida_en DESC, r.numero_recepcion, p.nombre
+                """, (rs, row) -> {
+                    BigDecimal rejected = rs.getBigDecimal("cantidad_rechazada");
+                    BigDecimal returned = rs.getBigDecimal("returned_quantity");
+                    return new ReturnableReceiptLine(rs.getObject("receipt_id", UUID.class),
+                            rs.getString("numero_recepcion"), rs.getTimestamp("recibida_en").toInstant(),
+                            rs.getObject("purchase_order_id", UUID.class), rs.getObject("sucursal_id", UUID.class),
+                            rs.getObject("receipt_detail_id", UUID.class), rs.getString("sku"),
+                            rs.getString("nombre"), rejected, returned, rejected.subtract(returned));
+                }, supplierId);
+        AuthService.WorkContext context = auth.workContext(actor);
+        return candidates.stream()
+                .filter(line -> context.isAdministrator() || line.branchId().equals(context.branchId()))
+                .filter(line -> {
+                    List<String> effective = auth.effectivePermissions(actor, line.branchId());
+                    return effective.contains("*") || effective.contains("compras.recibir");
+                })
+                .filter(line -> line.remainingQuantity().signum() > 0).toList();
+    }
+
+    @Transactional
+    public SupplierReturn createSupplierReturn(SessionUser actor, UUID supplierId, CreateSupplierReturn command) {
+        if (command == null || command.receiptId() == null || blank(command.reason())
+                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128
+                || command.lines() == null || command.lines().isEmpty()) {
+            throw bad("Recepción, motivo, clave idempotente y al menos un renglón son obligatorios");
+        }
+        String key = command.idempotencyKey().trim();
+        StringBuilder payload = new StringBuilder(supplierId + "|" + command.receiptId()
+                + "|" + command.reason().trim());
+        java.util.Set<UUID> lineIds = new java.util.HashSet<>();
+        for (SupplierReturnLineInput line : command.lines()) {
+            if (line == null || line.receiptDetailId() == null || line.quantity() == null
+                    || line.quantity().signum() <= 0 || line.quantity().scale() > 4
+                    || !lineIds.add(line.receiptDetailId())) {
+                throw bad("Cada renglón debe tener un detalle único y una cantidad positiva válida");
+            }
+            payload.append("|").append(line.receiptDetailId()).append(":")
+                    .append(line.quantity().stripTrailingZeros().toPlainString())
+                    .append(":").append(blankNull(line.reason()));
+        }
+        String payloadHash = hash(payload.toString());
+        SupplierReturnScope scope = jdbc.query("""
+                SELECT oc.id, oc.sucursal_id, oc.proveedor_id, r.estado
+                  FROM dimension_tech.compras_recepciones r
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                 WHERE r.id = ?
+                 FOR UPDATE OF r, oc
+                """, (rs, row) -> new SupplierReturnScope(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getObject("proveedor_id", UUID.class),
+                rs.getString("estado")), command.receiptId()).stream().findFirst()
+                .orElseThrow(() -> notFound("Recepción de compra no encontrada"));
+        if (!supplierId.equals(scope.supplierId())) throw conflict("La recepción pertenece a otro proveedor");
+        if (!"CONFIRMADA".equalsIgnoreCase(scope.state())) {
+            throw conflict("Solo se pueden devolver unidades de una recepción confirmada");
+        }
+        auth.requirePermission(actor, "compras.recibir", scope.branchId());
+        lockKey(key);
+        List<SupplierReturn> replay = supplierReturnByKey(key);
+        if (!replay.isEmpty()) {
+            SupplierReturn prior = replay.get(0);
+            if (!prior.supplierId().equals(supplierId) || !prior.receiptId().equals(command.receiptId())
+                    || !prior.payloadHash().equals(payloadHash)) {
+                throw conflict("La clave idempotente ya fue utilizada con otros datos");
+            }
+            return prior;
+        }
+        for (SupplierReturnLineInput line : command.lines()) {
+            RejectedReceiptLine rejected = jdbc.query("""
+                    SELECT rd.id, rd.cantidad_rechazada
+                      FROM dimension_tech.compras_recepciones_detalles rd
+                     WHERE rd.id = ? AND rd.recepcion_id = ?
+                     FOR UPDATE
+                    """, (rs, row) -> new RejectedReceiptLine(rs.getObject("id", UUID.class),
+                    rs.getBigDecimal("cantidad_rechazada")), line.receiptDetailId(), command.receiptId())
+                    .stream().findFirst().orElseThrow(() -> bad(
+                            "El renglón indicado no pertenece a la recepción seleccionada"));
+            BigDecimal alreadyReturned = jdbc.queryForObject("""
+                    SELECT COALESCE(sum(dd.cantidad), 0)
+                      FROM dimension_tech.proveedor_devoluciones_detalles dd
+                      JOIN dimension_tech.proveedor_devoluciones d
+                        ON d.id = dd.proveedor_devolucion_id
+                     WHERE dd.recepcion_detalle_id = ?
+                       AND dd.inventario_devolucion_id IS NULL
+                       AND d.estado <> 'CANCELADA'
+                    """, BigDecimal.class, line.receiptDetailId());
+            BigDecimal remaining = rejected.rejectedQuantity().subtract(alreadyReturned);
+            if (line.quantity().compareTo(remaining) > 0) {
+                throw conflict("La cantidad a devolver supera las unidades rechazadas aún no devueltas");
+            }
+        }
+        UUID id = UUID.randomUUID();
+        String number = "DP-" + id.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.proveedor_devoluciones
+                    (id, proveedor_id, orden_compra_id, recepcion_id, numero_devolucion,
+                     estado, motivo, idempotencia, payload_hash, creado_por, creado_en)
+                VALUES (?, ?, ?, ?, ?, 'PREPARADA', ?, ?, ?, ?, ?)
+                """, id, supplierId, scope.purchaseOrderId(), command.receiptId(), number,
+                command.reason().trim(), key, payloadHash, actor.userId(), Timestamp.from(now));
+        for (SupplierReturnLineInput line : command.lines()) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.proveedor_devoluciones_detalles
+                        (id, proveedor_devolucion_id, recepcion_id, recepcion_detalle_id, cantidad, motivo)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), id, command.receiptId(), line.receiptDetailId(),
+                    line.quantity(), blankNull(line.reason()));
+        }
+        audit(actor, "DEVOLUCION_PROVEEDOR_PREPARADA", "proveedor_devoluciones", id);
+        return supplierReturnInternal(id);
+    }
+
+    @Transactional
+    public SupplierReturn createSupplierReturnFromQuarantine(SessionUser actor, UUID supplierId,
+                                                              CreateQuarantineSupplierReturn command) {
+        if (command == null || command.receiptId() == null || blank(command.reason())
+                || command.reason().trim().length() > 1000
+                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128
+                || command.inventoryReturnIds() == null || command.inventoryReturnIds().isEmpty()
+                || command.inventoryReturnIds().size() > 100
+                || command.inventoryReturnIds().stream().anyMatch(java.util.Objects::isNull)
+                || command.inventoryReturnIds().stream().distinct().count() != command.inventoryReturnIds().size()) {
+            throw bad("Recepción, motivo, clave y unidades de cuarentena únicas son obligatorios");
+        }
+        String key = command.idempotencyKey().trim();
+        String payload = supplierId + "|" + command.receiptId() + "|" + command.reason().trim()
+                + "|" + command.inventoryReturnIds().stream().map(UUID::toString).sorted()
+                        .collect(java.util.stream.Collectors.joining("|"));
+        String payloadHash = hash(payload);
+        SupplierReturnScope scope = jdbc.query("""
+                SELECT oc.id, oc.sucursal_id, oc.proveedor_id, r.estado
+                  FROM dimension_tech.compras_recepciones r
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                 WHERE r.id = ?
+                 FOR UPDATE OF r, oc
+                """, (rs, row) -> new SupplierReturnScope(rs.getObject("id", UUID.class),
+                rs.getObject("sucursal_id", UUID.class), rs.getObject("proveedor_id", UUID.class),
+                rs.getString("estado")), command.receiptId()).stream().findFirst()
+                .orElseThrow(() -> notFound("Recepción de compra no encontrada"));
+        if (!supplierId.equals(scope.supplierId())) throw conflict("La recepción pertenece a otro proveedor");
+        if (!"CONFIRMADA".equalsIgnoreCase(scope.state())) {
+            throw conflict("Solo se pueden devolver unidades de una recepción confirmada");
+        }
+        auth.requirePermission(actor, "compras.recibir", scope.branchId());
+        lockKey(key);
+        List<SupplierReturn> replay = supplierReturnByKey(key);
+        if (!replay.isEmpty()) {
+            SupplierReturn prior = replay.get(0);
+            if (!prior.supplierId().equals(supplierId) || !prior.receiptId().equals(command.receiptId())
+                    || !prior.payloadHash().equals(payloadHash)) {
+                throw conflict("La clave idempotente ya fue utilizada con otros datos");
+            }
+            return prior;
+        }
+        List<SupplierQuarantineLine> lines = new java.util.ArrayList<>();
+        for (UUID inventoryReturnId : command.inventoryReturnIds()) {
+            SupplierQuarantineLine line = jdbc.query("""
+                    SELECT d.id, d.recepcion_compra_detalle_id, d.cantidad, d.estado,
+                           rd.recepcion_id, oc.proveedor_id, oc.sucursal_id
+                      FROM dimension_tech.inventario_devoluciones d
+                      JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                      JOIN dimension_tech.compras_recepciones_detalles rd
+                        ON rd.id = d.recepcion_compra_detalle_id
+                      JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
+                      JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                      JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                     WHERE d.id = ? AND d.tipo_devolucion = 'proveedor'
+                       AND (d.ubicacion_cuarentena_id IS NOT NULL OR upper(q.tipo) = 'CUARENTENA')
+                       AND od.producto_id = d.producto_id
+                     FOR UPDATE OF d, rd
+                    """, (rs, row) -> new SupplierQuarantineLine(
+                    rs.getObject("id", UUID.class), rs.getObject("recepcion_compra_detalle_id", UUID.class),
+                    rs.getBigDecimal("cantidad"), rs.getString("estado"),
+                    rs.getObject("recepcion_id", UUID.class), rs.getObject("proveedor_id", UUID.class),
+                    rs.getObject("sucursal_id", UUID.class)), inventoryReturnId).stream().findFirst()
+                    .orElseThrow(() -> conflict("La unidad seleccionada no pertenece a una cuarentena de proveedor"));
+            if (!command.receiptId().equals(line.receiptId()) || !supplierId.equals(line.supplierId())
+                    || !scope.branchId().equals(line.branchId())
+                    || !List.of("cuarentena", "evaluacion").contains(line.state())) {
+                throw conflict("Cada unidad debe permanecer en cuarentena y pertenecer al proveedor, recepción y sucursal seleccionados");
+            }
+            Integer linked = jdbc.queryForObject("""
+                    SELECT count(*)
+                      FROM dimension_tech.proveedor_devoluciones_detalles dd
+                      JOIN dimension_tech.proveedor_devoluciones d
+                        ON d.id = dd.proveedor_devolucion_id
+                     WHERE dd.inventario_devolucion_id = ? AND d.estado <> 'CANCELADA'
+                    """, Integer.class, inventoryReturnId);
+            if (linked != null && linked > 0) {
+                throw conflict("Una unidad en cuarentena ya está incluida en otra devolución a proveedor");
+            }
+            lines.add(line);
+        }
+        if (lines.stream().map(SupplierQuarantineLine::receiptDetailId).distinct().count() != lines.size()) {
+            throw bad("Prepará una devolución por unidad de cuarentena cuando varias unidades provienen del mismo renglón de compra");
+        }
+        UUID id = UUID.randomUUID();
+        String number = "DP-" + id.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO dimension_tech.proveedor_devoluciones
+                    (id, proveedor_id, orden_compra_id, recepcion_id, numero_devolucion,
+                     estado, motivo, idempotencia, payload_hash, creado_por, creado_en)
+                VALUES (?, ?, ?, ?, ?, 'PREPARADA', ?, ?, ?, ?, ?)
+                """, id, supplierId, scope.purchaseOrderId(), command.receiptId(), number,
+                command.reason().trim(), key, payloadHash, actor.userId(), Timestamp.from(now));
+        for (SupplierQuarantineLine line : lines) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.proveedor_devoluciones_detalles
+                        (id, proveedor_devolucion_id, recepcion_id, recepcion_detalle_id,
+                         inventario_devolucion_id, cantidad, motivo)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), id, command.receiptId(), line.receiptDetailId(),
+                    line.id(), line.quantity(), command.reason().trim());
+        }
+        audit(actor, "DEVOLUCION_PROVEEDOR_CUARENTENA_PREPARADA", "proveedor_devoluciones", id);
+        return supplierReturnInternal(id);
+    }
+
+    @Transactional
+    public SupplierReturn markSupplierReturnSent(SessionUser actor, UUID returnId, String supplierDispatchNote) {
+        if (blank(supplierDispatchNote) || supplierDispatchNote.trim().length() > 100) {
+            throw bad("El remito de salida es obligatorio (máximo 100 caracteres)");
+        }
+        SupplierReturnScope scope = loadSupplierReturnScopeForUpdate(returnId);
+        auth.requirePermission(actor, "compras.aprobar", scope.branchId());
+        auth.requireAdministrator(actor);
+        if (!"PREPARADA".equals(scope.state())) throw conflict("Solo se puede despachar una devolución preparada");
+        inventory.dispatchSupplierReturnStock(actor, returnId, supplierDispatchNote);
+        Instant now = Instant.now();
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.proveedor_devoluciones
+                   SET estado = 'ENVIADA', remito_salida = ?, enviado_por = ?, enviado_en = ?
+                 WHERE id = ? AND estado = 'PREPARADA'
+                """, supplierDispatchNote.trim(), actor.userId(), Timestamp.from(now), returnId);
+        if (updated != 1) throw conflict("La devolución cambió mientras se registraba el despacho");
+        audit(actor, "DEVOLUCION_PROVEEDOR_ENVIADA", "proveedor_devoluciones", returnId);
+        return supplierReturnInternal(returnId);
+    }
+
+    @Transactional
+    public SupplierReturn confirmSupplierReturn(SessionUser actor, UUID returnId, String supplierReference) {
+        if (blank(supplierReference) || supplierReference.trim().length() > 100) {
+            throw bad("La constancia o referencia del proveedor es obligatoria (máximo 100 caracteres)");
+        }
+        SupplierReturnScope scope = loadSupplierReturnScopeForUpdate(returnId);
+        auth.requirePermission(actor, "compras.aprobar", scope.branchId());
+        auth.requireAdministrator(actor);
+        if (!"ENVIADA".equals(scope.state())) throw conflict("Solo se puede confirmar una devolución ya enviada");
+        Instant now = Instant.now();
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.proveedor_devoluciones
+                   SET estado = 'CONFIRMADA', referencia_proveedor = ?,
+                       confirmado_por = ?, confirmado_en = ?
+                 WHERE id = ? AND estado = 'ENVIADA'
+                """, supplierReference.trim(), actor.userId(), Timestamp.from(now), returnId);
+        if (updated != 1) throw conflict("La devolución cambió mientras se confirmaba");
+        audit(actor, "DEVOLUCION_PROVEEDOR_CONFIRMADA", "proveedor_devoluciones", returnId);
+        return supplierReturnInternal(returnId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SupplierQuarantineCandidate> supplierQuarantineCandidates(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        AuthService.WorkContext context = auth.workContext(actor);
+        List<SupplierQuarantineCandidate> candidates = jdbc.query("""
+                SELECT d.id, rd.recepcion_id, r.numero_recepcion, oc.sucursal_id,
+                       d.producto_id, p.sku, p.nombre, d.cantidad, d.estado,
+                       COALESCE(d.nota_vinculacion_proveedor, d.observaciones_evaluacion) AS observaciones_evaluacion
+                  FROM dimension_tech.inventario_devoluciones d
+                  JOIN dimension_tech.depositos q ON q.id = d.deposito_cuarentena_id
+                  JOIN dimension_tech.compras_recepciones_detalles rd
+                    ON rd.id = d.recepcion_compra_detalle_id
+                  JOIN dimension_tech.compras_recepciones r ON r.id = rd.recepcion_id
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = r.orden_compra_id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                  JOIN dimension_tech.productos p ON p.id = d.producto_id
+                 WHERE oc.proveedor_id = ? AND d.tipo_devolucion = 'proveedor'
+                   AND od.producto_id = d.producto_id
+                   AND (d.ubicacion_cuarentena_id IS NOT NULL OR upper(q.tipo) = 'CUARENTENA')
+                   AND d.estado IN ('cuarentena', 'evaluacion')
+                   AND NOT EXISTS (
+                       SELECT 1
+                         FROM dimension_tech.proveedor_devoluciones_detalles dd
+                         JOIN dimension_tech.proveedor_devoluciones pr
+                           ON pr.id = dd.proveedor_devolucion_id
+                        WHERE dd.inventario_devolucion_id = d.id AND pr.estado <> 'CANCELADA'
+                   )
+                 ORDER BY r.recibida_en, p.nombre, d.id
+                 LIMIT 250
+                """, (rs, row) -> new SupplierQuarantineCandidate(
+                rs.getObject("id", UUID.class), rs.getObject("recepcion_id", UUID.class),
+                rs.getString("numero_recepcion"), rs.getObject("sucursal_id", UUID.class),
+                rs.getObject("producto_id", UUID.class), rs.getString("sku"), rs.getString("nombre"),
+                rs.getBigDecimal("cantidad"), rs.getString("estado"),
+                rs.getString("observaciones_evaluacion")), supplierId);
+        return candidates.stream()
+                .filter(item -> context.isAdministrator() || item.branchId().equals(context.branchId()))
+                .filter(item -> {
+                    List<String> effective = auth.effectivePermissions(actor, item.branchId());
+                    return effective.contains("*") || effective.contains("compras.ver");
+                }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<SupplierReturn> supplierReturns(SessionUser actor, UUID supplierId) {
+        auth.requirePermission(actor, "compras.ver", null);
+        ensureSupplier(supplierId);
+        AuthService.WorkContext context = auth.workContext(actor);
+        List<SupplierReturnScopedId> candidates = jdbc.query("""
+                SELECT d.id, oc.sucursal_id
+                  FROM dimension_tech.proveedor_devoluciones d
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = d.orden_compra_id
+                 WHERE d.proveedor_id = ?
+                 ORDER BY d.creado_en DESC, d.id
+                """, (rs, row) -> new SupplierReturnScopedId(
+                rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class)), supplierId);
+        return candidates.stream()
+                .filter(item -> context.isAdministrator() || item.branchId().equals(context.branchId()))
+                .filter(item -> {
+                    List<String> effective = auth.effectivePermissions(actor, item.branchId());
+                    return effective.contains("*") || effective.contains("compras.ver");
+                })
+                .map(item -> supplierReturnInternal(item.id())).toList();
+    }
+
+    private List<SupplierReturn> supplierReturnByKey(String key) {
+        List<UUID> ids = jdbc.query("SELECT id FROM dimension_tech.proveedor_devoluciones WHERE idempotencia = ?",
+                (rs, row) -> rs.getObject("id", UUID.class), key);
+        return ids.stream().map(this::supplierReturnInternal).toList();
+    }
+
+    private SupplierReturn supplierReturnInternal(UUID id) {
+        SupplierReturn header = jdbc.query("""
+                SELECT id, proveedor_id, orden_compra_id, recepcion_id, numero_devolucion,
+                       estado, motivo, remito_salida, referencia_proveedor, creado_en, payload_hash
+                  FROM dimension_tech.proveedor_devoluciones WHERE id = ?
+                """, (rs, row) -> new SupplierReturn(rs.getObject("id", UUID.class),
+                rs.getObject("proveedor_id", UUID.class), rs.getObject("orden_compra_id", UUID.class),
+                rs.getObject("recepcion_id", UUID.class), rs.getString("numero_devolucion"),
+                rs.getString("estado"), rs.getString("motivo"), rs.getString("remito_salida"),
+                rs.getString("referencia_proveedor"), rs.getTimestamp("creado_en").toInstant(),
+                rs.getString("payload_hash"), List.of()), id).stream().findFirst()
+                .orElseThrow(() -> notFound("Devolución a proveedor no encontrada"));
+        List<SupplierReturnLine> lines = jdbc.query("""
+                SELECT dd.id, dd.recepcion_detalle_id, dd.inventario_devolucion_id,
+                       dd.cantidad, dd.motivo, p.sku, p.nombre
+                  FROM dimension_tech.proveedor_devoluciones_detalles dd
+                  JOIN dimension_tech.compras_recepciones_detalles rd ON rd.id = dd.recepcion_detalle_id
+                  JOIN dimension_tech.ordenes_compra_detalles od ON od.id = rd.orden_compra_detalle_id
+                  JOIN dimension_tech.productos p ON p.id = od.producto_id
+                 WHERE dd.proveedor_devolucion_id = ?
+                 ORDER BY dd.id
+                """, (rs, row) -> new SupplierReturnLine(rs.getObject("id", UUID.class),
+                rs.getObject("recepcion_detalle_id", UUID.class),
+                rs.getObject("inventario_devolucion_id", UUID.class), rs.getBigDecimal("cantidad"),
+                rs.getString("motivo"), rs.getString("sku"), rs.getString("nombre")), id);
+        return new SupplierReturn(header.id(), header.supplierId(), header.purchaseOrderId(),
+                header.receiptId(), header.number(), header.state(), header.reason(), header.dispatchNote(),
+                header.supplierReference(), header.createdAt(), header.payloadHash(), lines);
+    }
+
+    private SupplierReturnScope loadSupplierReturnScopeForUpdate(UUID id) {
+        return jdbc.query("""
+                SELECT d.proveedor_id, d.estado, oc.sucursal_id
+                  FROM dimension_tech.proveedor_devoluciones d
+                  JOIN dimension_tech.ordenes_compra oc ON oc.id = d.orden_compra_id
+                 WHERE d.id = ? FOR UPDATE OF d
+                """, (rs, row) -> new SupplierReturnScope(null, rs.getObject("sucursal_id", UUID.class),
+                rs.getObject("proveedor_id", UUID.class), rs.getString("estado")), id)
+                .stream().findFirst().orElseThrow(() -> notFound("Devolución a proveedor no encontrada"));
+    }
+
     @Transactional
     public Allocation applyPayment(SessionUser actor, UUID paymentId, UUID invoiceId, ApplyPayment c) {
         if (c == null || c.amount() == null || c.amount().signum() <= 0 || c.amount().scale() > 2
@@ -351,8 +1017,9 @@ public class SupplierService {
             return a;
         }
         BigDecimal paidOnInvoice = sumApplications("proveedor_factura_id", invoiceId);
+        BigDecimal creditedOnInvoice = sumValidatedCredits(invoiceId);
         BigDecimal appliedOnPayment = sumApplications("proveedor_pago_id", paymentId);
-        BigDecimal invoiceBalance = f.total().subtract(paidOnInvoice);
+        BigDecimal invoiceBalance = remainingPayable(f.total(), paidOnInvoice, creditedOnInvoice);
         BigDecimal paymentBalance = p.amount().subtract(appliedOnPayment);
         if (c.amount().compareTo(invoiceBalance) > 0 || c.amount().compareTo(paymentBalance) > 0)
             throw conflict("La aplicación supera el saldo de la factura o del pago");
@@ -380,11 +1047,7 @@ public class SupplierService {
                 c.amount(), p.currency(), actor.userId());
         jdbc.update("UPDATE dimension_tech.proveedor_pagos_aplicaciones SET cuenta_corriente_aplicacion_id = ? WHERE id = ?",
                 ccAllocationId, allocationId);
-        BigDecimal newBalance = invoiceBalance.subtract(c.amount());
-        jdbc.update("""
-            UPDATE dimension_tech.documentos_cuenta_corriente
-               SET estado = ? WHERE id = ?
-            """, newBalance.signum() == 0 ? "PAGADO" : "PARCIAL", documentId);
+        refreshSupplierInvoiceDocumentState(invoiceId);
         audit(actor, "PAGO_PROVEEDOR_APLICADO", "proveedor_pagos_aplicaciones", allocationId);
         return new Allocation(allocationId, paymentId, invoiceId, c.amount(), p.currency());
     }
@@ -419,6 +1082,16 @@ public class SupplierService {
                 rs.getString(5).trim(), rs.getObject(6, UUID.class), rs.getObject(7, UUID.class)), allocationId);
         if (rows.isEmpty()) throw notFound("Aplicación no encontrada");
         OriginalAllocation original = rows.get(0);
+
+        // Serialize reversals with new allocations on the same payment or invoice.
+        // applyPayment locks these two parent rows before calculating available balances.
+        PaymentScope payment = loadPaymentForUpdate(original.paymentId());
+        InvoiceScope invoice = loadInvoiceForUpdate(original.invoiceId());
+        if (!payment.supplierId().equals(invoice.supplierId())
+                || !payment.currency().equalsIgnoreCase(invoice.currency())
+                || !payment.currency().equalsIgnoreCase(original.currency())) {
+            throw conflict("La aplicación no coincide con el proveedor o moneda del pago y la factura");
+        }
         if (original.reversalOf() != null) throw conflict("No se puede revertir una reversa");
         Integer reversed = jdbc.queryForObject(
             "SELECT count(*) FROM dimension_tech.proveedor_pagos_aplicaciones WHERE reversa_de_id = ?",
@@ -449,28 +1122,37 @@ public class SupplierService {
             """, reversalId, original.paymentId(), original.invoiceId(), original.amount(),
                 original.currency(), actor.userId(), allocationId, reversalKey,
                 hash("REVERSA|" + allocationId), ccReversalId);
-        BigDecimal balance = jdbc.queryForObject("""
-            SELECT f.total - COALESCE((
-                SELECT SUM(CASE WHEN a.reversa_de_id IS NULL THEN a.importe_aplicado
-                                ELSE -o.importe_aplicado END)
-                  FROM dimension_tech.proveedor_pagos_aplicaciones a
-                  LEFT JOIN dimension_tech.proveedor_pagos_aplicaciones o ON o.id = a.reversa_de_id
-                 WHERE a.proveedor_factura_id = f.id
-            ), 0)
-              FROM dimension_tech.proveedor_facturas f WHERE f.id = ?
-            """, BigDecimal.class, original.invoiceId());
-        BigDecimal invoiceTotal = jdbc.queryForObject(
-            "SELECT total FROM dimension_tech.proveedor_facturas WHERE id = ?",
-            BigDecimal.class, original.invoiceId());
-        String documentState = balance.signum() == 0 ? "PAGADO"
-                : balance.compareTo(invoiceTotal) == 0 ? "PENDIENTE" : "PARCIAL";
-        jdbc.update("""
-            UPDATE dimension_tech.documentos_cuenta_corriente
-               SET estado = ? WHERE proveedor_factura_id = ?
-            """, documentState, original.invoiceId());
+        refreshSupplierInvoiceDocumentState(original.invoiceId());
         audit(actor, "APLICACION_PAGO_PROVEEDOR_REVERTIDA", "proveedor_pagos_aplicaciones", reversalId);
         return new Allocation(reversalId, original.paymentId(), original.invoiceId(),
                 original.amount().negate(), original.currency());
+    }
+
+    private BigDecimal sumValidatedCredits(UUID invoiceId) {
+        return jdbc.queryForObject("""
+            SELECT COALESCE(SUM(importe_total), 0)
+              FROM dimension_tech.proveedor_notas_credito
+             WHERE proveedor_factura_id = ? AND estado = 'VALIDADA'
+            """, BigDecimal.class, invoiceId);
+    }
+
+    static BigDecimal remainingPayable(BigDecimal total, BigDecimal paid, BigDecimal credited) {
+        return total.subtract(paid).subtract(credited).max(BigDecimal.ZERO);
+    }
+
+    private void refreshSupplierInvoiceDocumentState(UUID invoiceId) {
+        BigDecimal total = jdbc.queryForObject(
+            "SELECT total FROM dimension_tech.proveedor_facturas WHERE id = ?",
+            BigDecimal.class, invoiceId);
+        BigDecimal paid = sumApplications("proveedor_factura_id", invoiceId);
+        BigDecimal credited = sumValidatedCredits(invoiceId);
+        BigDecimal balance = remainingPayable(total, paid, credited);
+        String state = balance.signum() == 0 ? "PAGADO"
+                : balance.compareTo(total) == 0 ? "PENDIENTE" : "PARCIAL";
+        jdbc.update("""
+            UPDATE dimension_tech.documentos_cuenta_corriente
+               SET estado = ? WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+            """, state, invoiceId);
     }
 
     private BigDecimal sumApplications(String column, UUID id) {
@@ -501,6 +1183,29 @@ public class SupplierService {
                 rs.getString("condicion_pago"), optionalInt(rs, "plazo_pago_dias"),
                 rs.getString("moneda_preferida")), id).stream().findFirst()
                 .orElseThrow(() -> notFound("Proveedor no encontrado"));
+    }
+
+    private List<SupplierCreditNote> supplierCreditNoteByKey(String key) {
+        return jdbc.query("SELECT id FROM dimension_tech.proveedor_notas_credito WHERE idempotencia = ?",
+                (rs,n) -> rs.getObject(1, UUID.class), key).stream()
+                .map(this::supplierCreditNoteInternal).toList();
+    }
+
+    private SupplierCreditNote supplierCreditNoteInternal(UUID id) {
+        return jdbc.query("""
+                SELECT id, proveedor_id, proveedor_devolucion_id, proveedor_factura_id,
+                       tipo_comprobante, punto_venta, numero_comprobante, fecha_emision,
+                       moneda, importe_total, estado, documento_cc_id, reversa_documento_cc_id, payload_hash
+                  FROM dimension_tech.proveedor_notas_credito WHERE id = ?
+                """, (rs,n) -> new SupplierCreditNote(rs.getObject("id", UUID.class),
+                rs.getObject("proveedor_id", UUID.class), rs.getObject("proveedor_devolucion_id", UUID.class),
+                rs.getObject("proveedor_factura_id", UUID.class), rs.getString("tipo_comprobante"),
+                optionalInt(rs, "punto_venta"), rs.getString("numero_comprobante"),
+                rs.getDate("fecha_emision").toLocalDate(), rs.getString("moneda").trim(),
+                rs.getBigDecimal("importe_total"), rs.getString("estado"),
+                rs.getObject("documento_cc_id", UUID.class), rs.getObject("reversa_documento_cc_id", UUID.class),
+                rs.getString("payload_hash")), id)
+                .stream().findFirst().orElseThrow(() -> notFound("Nota de crédito no encontrada"));
     }
 
     private Invoice getInvoiceInternal(UUID id) {
@@ -615,15 +1320,49 @@ public class SupplierService {
                           String currency, BigDecimal net, BigDecimal tax, BigDecimal total, String validationState) {}
     public record PayableBalance(UUID invoiceId, String type, String number, LocalDate issueDate,
                                  LocalDate dueDate, String currency, BigDecimal total,
-                                 BigDecimal paid, BigDecimal balance) {}
+                                 BigDecimal paid, BigDecimal credited, BigDecimal balance) {}
+    public record CreateSupplierCreditNote(UUID invoiceId, LocalDate issueDate, Integer pointOfSale,
+            String number, String currency, BigDecimal amount, UUID fileId, String idempotencyKey) {}
+    public record SupplierCreditNote(UUID id, UUID supplierId, UUID supplierReturnId, UUID invoiceId,
+            String type, Integer pointOfSale, String number, LocalDate issueDate, String currency,
+            BigDecimal amount, String state, UUID accountDocumentId, UUID reversalDocumentId, String payloadHash) {}
+    private record SupplierReturnCreditScope(UUID supplierId, String state, UUID branchId) {}
+    private record SupplierCreditNoteScope(UUID supplierId, UUID supplierReturnId, UUID invoiceId,
+            LocalDate issueDate, String currency, BigDecimal amount, String state,
+            BigDecimal invoiceTotal, String invoiceValidationState) {}
+    private record CreditNoteReversal(UUID id, String idempotencyKey) {}
     public record CreatePayment(BigDecimal amount, String currency, LocalDate scheduledDate, String notes, String idempotencyKey) {}
     public record ConfirmPayment(UUID treasuryAccountId, String externalReference, String idempotencyKey) {}
+    public record ReturnableReceiptLine(UUID receiptId, String receiptNumber, Instant receivedAt,
+                                         UUID purchaseOrderId, UUID branchId, UUID receiptDetailId,
+                                         String sku, String productName, BigDecimal rejectedQuantity,
+                                         BigDecimal returnedQuantity, BigDecimal remainingQuantity) {}
+    public record SupplierReturnLineInput(UUID receiptDetailId, BigDecimal quantity, String reason) {}
+    public record CreateSupplierReturn(UUID receiptId, String reason, String idempotencyKey,
+                                        List<SupplierReturnLineInput> lines) {}
+    public record SupplierReturnLine(UUID id, UUID receiptDetailId, UUID inventoryReturnId,
+                                     BigDecimal quantity, String reason, String sku, String productName) {}
+    public record CreateQuarantineSupplierReturn(UUID receiptId, String reason, String idempotencyKey,
+                                                  List<UUID> inventoryReturnIds) {}
+    public record SupplierQuarantineCandidate(UUID inventoryReturnId, UUID receiptId,
+            String receiptNumber, UUID branchId, UUID productId, String sku, String productName,
+            BigDecimal quantity, String state, String evaluationNotes) {}
+    private record SupplierQuarantineLine(UUID id, UUID receiptDetailId, BigDecimal quantity,
+                                          String state, UUID receiptId, UUID supplierId, UUID branchId) {}
+    public record SupplierReturn(UUID id, UUID supplierId, UUID purchaseOrderId, UUID receiptId,
+                                 String number, String state, String reason, String dispatchNote,
+                                 String supplierReference, Instant createdAt, String payloadHash,
+                                 List<SupplierReturnLine> lines) {}
+    private record SupplierReturnScope(UUID purchaseOrderId, UUID branchId, UUID supplierId, String state) {}
+    private record SupplierReturnScopedId(UUID id, UUID branchId) {}
+    private record RejectedReceiptLine(UUID id, BigDecimal rejectedQuantity) {}
     public record ApplyPayment(BigDecimal amount, String idempotencyKey) {}
     public record SupplierPayment(UUID id, UUID supplierId, String state, BigDecimal amount, String currency,
                                   LocalDate scheduledDate, UUID requestedBy, UUID approvedBy,
                                   Instant confirmedAt, UUID operationId) {}
     public record Allocation(UUID id, UUID paymentId, UUID invoiceId, BigDecimal amount, String currency) {}
     private record PurchaseScope(UUID supplierId, String currency) {}
+    private record ReceiptInvoiceScope(UUID purchaseOrderId, UUID supplierId, String currency, String state) {}
     private record InvoiceScope(UUID supplierId, LocalDate issueDate, LocalDate dueDate, String currency,
                                 BigDecimal total, String validationState) {}
     private record PaymentScope(UUID supplierId, String state, BigDecimal amount, String currency,

@@ -35,6 +35,9 @@ public class PurchaseService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Proveedor, sucursal, moneda y renglones son obligatorios");
         }
         auth.requirePermission(actor, "compras.crear", command.branchId());
+        if (command.purchaseRequestId() != null) {
+            validateSparePartPurchaseRequest(command);
+        }
         ensureCount("SELECT count(*) FROM dimension_tech.proveedores WHERE id = ? AND upper(estado) = 'ACTIVO'",
                 command.supplierId(), "Proveedor inexistente o inactivo");
         ensureCount("SELECT count(*) FROM dimension_tech.sucursales WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')",
@@ -74,11 +77,12 @@ public class PurchaseService {
         jdbc.update("""
                 INSERT INTO dimension_tech.ordenes_compra
                     (id, numero_orden_compra, proveedor_id, sucursal_id, estado, moneda,
-                     subtotal, impuestos, envio, total, fecha_emision, fecha_entrega_estimada, observaciones)
-                VALUES (?, ?, ?, ?, 'BORRADOR', ?, ?, ?, ?, ?, ?, ?, ?)
+                     subtotal, impuestos, envio, total, fecha_emision, fecha_entrega_estimada,
+                     observaciones, solicitud_compra_id)
+                VALUES (?, ?, ?, ?, 'BORRADOR', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, orderId, number, command.supplierId(), command.branchId(), currency,
                 subtotal, taxes, shipping, total, Timestamp.from(now), command.expectedDelivery(),
-                blankToNull(command.notes()));
+                blankToNull(command.notes()), command.purchaseRequestId());
         for (PurchaseLine line : lines) {
             jdbc.update("""
                     INSERT INTO dimension_tech.ordenes_compra_detalles
@@ -91,6 +95,56 @@ public class PurchaseService {
         }
         audit(actor.userId(), "ORDEN_COMPRA_CREADA", orderId);
         return getInternal(orderId);
+    }
+
+    private void validateSparePartPurchaseRequest(CreatePurchase command) {
+        List<RequestPurchaseScope> rows = jdbc.query("""
+                SELECT sc.sucursal_id, sc.estado, scd.producto_id, scd.cantidad_aprobada,
+                       r.cantidad_faltante, r.deposito_id
+                  FROM dimension_tech.solicitudes_compra sc
+                  JOIN dimension_tech.solicitudes_compra_detalles scd ON scd.solicitud_compra_id = sc.id
+                  JOIN dimension_tech.orden_repuestos r ON r.id = sc.orden_repuesto_id
+                 WHERE sc.id = ? AND sc.orden_repuesto_id IS NOT NULL
+                 FOR UPDATE OF r
+                """, (rs, n) -> new RequestPurchaseScope(rs.getObject("sucursal_id", UUID.class),
+                rs.getString("estado"), rs.getObject("producto_id", UUID.class),
+                rs.getBigDecimal("cantidad_aprobada"), rs.getBigDecimal("cantidad_faltante"),
+                rs.getObject("deposito_id", UUID.class)), command.purchaseRequestId());
+        if (rows.size() != 1 || !"APROBADA".equalsIgnoreCase(rows.get(0).state())
+                || !rows.get(0).branchId().equals(command.branchId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La solicitud de repuesto no está aprobada o no pertenece a esta sucursal");
+        }
+        RequestPurchaseScope request = rows.get(0);
+        if (command.lines().size() != 1 || !command.lines().get(0).productId().equals(request.productId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La orden vinculada debe contener el producto de la solicitud aprobada");
+        }
+        BigDecimal alreadyOrdered = jdbc.queryForObject("""
+                SELECT COALESCE(sum(d.cantidad_pedida - d.cantidad_cancelada - COALESCE((
+                        SELECT sum(rd.cantidad_rechazada)
+                          FROM dimension_tech.compras_recepciones_detalles rd
+                         WHERE rd.orden_compra_detalle_id = d.id
+                    ), 0)), 0)
+                  FROM dimension_tech.ordenes_compra oc
+                  JOIN dimension_tech.ordenes_compra_detalles d ON d.orden_compra_id = oc.id
+                 WHERE oc.solicitud_compra_id = ? AND d.producto_id = ?
+                """, BigDecimal.class, command.purchaseRequestId(), request.productId());
+        BigDecimal authorizedRemaining = request.approvedQuantity().min(request.shortageQuantity());
+        BigDecimal remaining = authorizedRemaining.subtract(alreadyOrdered == null ? BigDecimal.ZERO : alreadyOrdered);
+        BigDecimal stockAvailable = jdbc.query("""
+                SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
+                """, (rs, n) -> rs.getBigDecimal(1), request.productId(), request.warehouseId())
+                .stream().findFirst().orElse(BigDecimal.ZERO);
+        if (stockAvailable.signum() > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Hay stock disponible para reservar. Reservalo en la orden antes de emitir la compra del faltante");
+        }
+        if (command.lines().get(0).quantity().compareTo(remaining) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La cantidad supera el saldo aprobado disponible para comprar");
+        }
     }
 
     @Transactional
@@ -214,6 +268,7 @@ public class PurchaseService {
                                   PurchaseLineRow line, BigDecimal quantity, String currency) {
         ensureCount("SELECT count(*) FROM dimension_tech.productos WHERE id = ? AND upper(estado) = 'ACTIVO' AND controla_stock = true",
                 line.productId(), "El producto ya no está activo o no controla stock");
+        lockInventoryPosition(line.productId(), warehouseId);
         ensureStockRow(line.productId(), warehouseId);
         Stock stock = loadStockForUpdate(line.productId(), warehouseId);
         BigDecimal physical = stock.physical().add(quantity);
@@ -224,15 +279,17 @@ public class PurchaseService {
                  WHERE producto_id = ? AND deposito_id = ? AND version = ?
                 """, physical, available, line.productId(), warehouseId, stock.version());
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió durante la recepción");
+        UUID locationId = findActiveStorageLocation(line.productId(), warehouseId);
+        if (locationId != null) updateLocationBalance(locationId, quantity);
 
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, compra_recepcion_detalle_id,
                      referencia, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'recepcion_compra', ?, 'entrada', ?, ?, ?, ?, ?, now(), ?)
-                """, movementId, line.productId(), warehouseId, quantity, line.unitCost(),
+                VALUES (?, ?, ?, ?, 'recepcion_compra', ?, 'entrada', ?, ?, ?, ?, ?, now(), ?)
+                """, movementId, line.productId(), warehouseId, locationId, quantity, line.unitCost(),
                 currency, receiptDetailId, receiptDetailId.toString(), actor.userId(),
                 "purchase-receipt-" + receiptDetailId);
         jdbc.update("""
@@ -240,6 +297,44 @@ public class PurchaseService {
                    SET movimiento_stock_id = ?
                  WHERE id = ?
                 """, movementId, receiptDetailId);
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; },
+                "inventory-position:" + warehouseId + ":" + productId);
+    }
+
+    private UUID findActiveStorageLocation(UUID productId, UUID warehouseId) {
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_ubicaciones
+                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA'
+                   AND zona = 'ALMACENAMIENTO'
+                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private void updateLocationBalance(UUID locationId, BigDecimal quantity) {
+        List<Stock> rows = jdbc.query("""
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                       cantidad_disponible, version
+                  FROM dimension_tech.inventario_ubicacion_existencias
+                 WHERE ubicacion_id = ? FOR UPDATE
+                """, (rs, row) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
+                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
+                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")), locationId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El compartimiento de almacenamiento no tiene saldo inicial");
+        Stock stock = rows.get(0);
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_ubicacion_existencias
+                   SET cantidad_fisica = cantidad_fisica + ?,
+                       cantidad_disponible = cantidad_disponible + ?,
+                       actualizado_en = now(), version = version + 1
+                 WHERE ubicacion_id = ? AND version = ?
+                """, quantity, quantity, locationId, stock.version());
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El saldo del compartimiento cambió durante la recepción");
     }
 
     private String normalizeKey(String key) {
@@ -380,6 +475,8 @@ public class PurchaseService {
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
     private record PurchaseScope(UUID supplierId, UUID branchId, String state, String currency) {}
+    private record RequestPurchaseScope(UUID branchId, String state, UUID productId,
+            BigDecimal approvedQuantity, BigDecimal shortageQuantity, UUID warehouseId) {}
     private record ProductForPurchase(String name, boolean controlsStock) {}
     private record ReceiptHeader(UUID id, String number, UUID purchaseOrderId, UUID warehouseId, String payloadHash) {}
     private record PurchaseLine(UUID productId, String description, BigDecimal quantity,
@@ -391,7 +488,13 @@ public class PurchaseService {
     public record PurchaseLineInput(UUID productId, BigDecimal quantity, BigDecimal unitCost) {}
     public record CreatePurchase(UUID supplierId, UUID branchId, String currency,
                                  BigDecimal shipping, java.time.LocalDate expectedDelivery,
-                                 String notes, List<PurchaseLineInput> lines) {}
+                                 String notes, List<PurchaseLineInput> lines, UUID purchaseRequestId) {
+        public CreatePurchase(UUID supplierId, UUID branchId, String currency,
+                              BigDecimal shipping, java.time.LocalDate expectedDelivery,
+                              String notes, List<PurchaseLineInput> lines) {
+            this(supplierId, branchId, currency, shipping, expectedDelivery, notes, lines, null);
+        }
+    }
     public record PurchaseLineView(UUID id, UUID productId, String description, BigDecimal ordered,
                                    BigDecimal cancelled, BigDecimal unitCost, BigDecimal subtotal) {}
     public record PurchaseOrder(UUID id, String number, UUID supplierId, UUID branchId,

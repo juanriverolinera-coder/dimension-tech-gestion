@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.sales;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.cash.PaymentMethodPolicy;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -110,6 +111,7 @@ public class SalesService {
         BigDecimal creditApplied = command.creditAmount() == null
                 ? BigDecimal.ZERO.setScale(2) : command.creditAmount().setScale(2, RoundingMode.HALF_UP);
         if (creditApplied.signum() < 0 || creditApplied.compareTo(total) > 0
+                || (command.creditAmount() != null && command.creditAmount().scale() > 2)
                 || (creditApplied.signum() > 0 && command.creditDocumentId() == null)
                 || (creditApplied.signum() == 0 && command.creditDocumentId() != null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Aplicación de saldo a favor inválida");
@@ -196,7 +198,8 @@ public class SalesService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada medio de pago debe ser único y tener un importe positivo válido");
             }
             PaymentMethod method = loadPaymentMethod(allocation.paymentMethodId());
-            if (method.requiresConfirmation()) {
+            if (PaymentMethodPolicy.requiresExternalConfirmation(
+                    method.provider(), method.code(), method.requiresConfirmation())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Este medio requiere confirmación del proveedor; no se registra como cobrado hasta integrar su confirmación");
             }
@@ -251,6 +254,61 @@ public class SalesService {
     }
 
     @Transactional(readOnly = true)
+    public List<CustomerCredit> availableCustomerCredits(SessionUser actor, UUID customerId,
+                                                           UUID cashSessionId) {
+        if (customerId == null || cashSessionId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cliente y sesión de caja son obligatorios para consultar saldos a favor");
+        }
+        CashScope cash = loadCashSessionScope(cashSessionId);
+        auth.requirePermission(actor, "ventas.crear", cash.branchId());
+        if (!"ABIERTA".equalsIgnoreCase(cash.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La consulta de saldo a favor requiere una sesión de caja abierta");
+        }
+        Integer customer = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.clientes
+                 WHERE id = ? AND upper(estado) = 'ACTIVO'
+                """, Integer.class, customerId);
+        if (customer == null || customer == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente inexistente o inactivo");
+        }
+        return jdbc.query("""
+                SELECT d.id, d.numero_documento, d.fecha_emision, d.importe_original, d.moneda,
+                       COALESCE(ap.aplicado, 0) AS aplicado,
+                       COALESCE(rv.reversado, 0) AS reversado
+                  FROM dimension_tech.documentos_cuenta_corriente d
+                  LEFT JOIN LATERAL (
+                      SELECT SUM(c.importe) AS aplicado
+                        FROM dimension_tech.documentos_compensaciones c
+                       WHERE c.documento_credito_id = d.id
+                  ) ap ON true
+                  LEFT JOIN LATERAL (
+                      SELECT SUM(r.importe) AS reversado
+                        FROM dimension_tech.documentos_compensaciones_reversas r
+                        JOIN dimension_tech.documentos_compensaciones c ON c.id = r.compensacion_id
+                       WHERE c.documento_credito_id = d.id
+                  ) rv ON true
+                 WHERE d.tipo = 'credito_cliente'
+                   AND d.cliente_id = ?
+                   AND upper(d.moneda) = upper(?)
+                   AND lower(d.estado) = 'vigente'
+                   AND d.importe_original - COALESCE(ap.aplicado, 0)
+                       + COALESCE(rv.reversado, 0) > 0
+                 ORDER BY d.fecha_emision, d.creado_en, d.id
+                """, (rs, row) -> {
+                    BigDecimal original = rs.getBigDecimal("importe_original");
+                    BigDecimal applied = rs.getBigDecimal("aplicado");
+                    BigDecimal reversed = rs.getBigDecimal("reversado");
+                    BigDecimal available = calculateAvailableCredit(original, applied, reversed);
+                    return new CustomerCredit(rs.getObject("id", UUID.class),
+                            rs.getString("numero_documento"), rs.getObject("fecha_emision", LocalDate.class),
+                            original, applied.subtract(reversed).setScale(2, RoundingMode.HALF_UP),
+                            available, rs.getString("moneda").trim());
+                }, customerId, cash.currency());
+    }
+
+    @Transactional(readOnly = true)
     public Sale get(SessionUser actor, UUID saleId) {
         SaleScope scope = loadSale(saleId);
         auth.requirePermission(actor, "ventas.ver", scope.branchId());
@@ -259,6 +317,7 @@ public class SalesService {
 
     private void deductStock(SessionUser actor, UUID warehouseId, UUID saleId,
                              UUID detailId, PricedSaleLine line) {
+        lockInventoryPosition(line.product().id(), warehouseId);
         List<Stock> rows = jdbc.query("""
                 SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
                        cantidad_disponible, version
@@ -280,14 +339,16 @@ public class SalesService {
                  WHERE producto_id = ? AND deposito_id = ? AND version = ?
                 """, physical, available, line.product().id(), warehouseId, stock.version());
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió; volvé a intentar la venta");
+        UUID locationId = findActiveStorageLocation(line.product().id(), warehouseId);
+        if (locationId != null) updateLocationBalance(locationId, line.quantity());
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, venta_detalle_id, referencia,
                      confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, now(), ?)
-                """, movementId, line.product().id(), warehouseId, line.quantity(),
+                VALUES (?, ?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, now(), ?)
+                """, movementId, line.product().id(), warehouseId, locationId, line.quantity(),
                 line.product().cost(), line.product().currency(), detailId, saleId.toString(),
                 actor.userId(), "sale-stock-" + detailId);
         jdbc.update("UPDATE dimension_tech.ventas_detalles SET movimiento_stock_id = ? WHERE id = ?",
@@ -309,6 +370,20 @@ public class SalesService {
         return rows.get(0);
     }
 
+    private CashScope loadCashSessionScope(UUID sessionId) {
+        List<CashScope> rows = jdbc.query("""
+                SELECT s.caja_id, s.estado, s.moneda, c.sucursal_id
+                  FROM dimension_tech.caja_sesiones s
+                  JOIN dimension_tech.cajas c ON c.id = s.caja_id
+                 WHERE s.id = ?
+                """, (rs, row) -> new CashScope(rs.getObject("caja_id", UUID.class),
+                rs.getString("estado"), rs.getString("moneda").trim(),
+                rs.getObject("sucursal_id", UUID.class)), sessionId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "Sesión de caja no encontrada");
+        return rows.get(0);
+    }
+
     private CashScope loadCashSessionForUpdate(UUID sessionId) {
         List<CashScope> rows = jdbc.query("""
                 SELECT s.caja_id, s.estado, s.moneda, c.sucursal_id
@@ -324,10 +399,11 @@ public class SalesService {
 
     private PaymentMethod loadPaymentMethod(UUID id) {
         List<PaymentMethod> rows = jdbc.query("""
-                SELECT id, codigo, requiere_confirmacion, afecta_caja_fisica
+                SELECT id, codigo, proveedor, requiere_confirmacion, afecta_caja_fisica
                   FROM dimension_tech.medios_pago WHERE id = ? AND activo = true
                 """, (rs, row) -> new PaymentMethod(rs.getObject("id", UUID.class), rs.getString("codigo"),
-                rs.getBoolean("requiere_confirmacion"), rs.getBoolean("afecta_caja_fisica")), id);
+                rs.getString("proveedor"), rs.getBoolean("requiere_confirmacion"),
+                rs.getBoolean("afecta_caja_fisica")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Medio de pago inexistente o inactivo");
         return rows.get(0);
     }
@@ -341,6 +417,48 @@ public class SalesService {
                 """, (rs, row) -> rs.getObject(1, UUID.class), userId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El vendedor debe ser un empleado vigente");
         return rows.get(0);
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; },
+                "inventory-position:" + warehouseId + ":" + productId);
+    }
+
+    private UUID findActiveStorageLocation(UUID productId, UUID warehouseId) {
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_ubicaciones
+                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA'
+                   AND zona = 'ALMACENAMIENTO'
+                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private void updateLocationBalance(UUID locationId, BigDecimal quantity) {
+        List<Stock> rows = jdbc.query("""
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                       cantidad_disponible, version
+                  FROM dimension_tech.inventario_ubicacion_existencias
+                 WHERE ubicacion_id = ? FOR UPDATE
+                """, (rs, row) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
+                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
+                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")), locationId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El compartimiento de almacenamiento no tiene saldo inicial");
+        Stock stock = rows.get(0);
+        if (stock.physical().compareTo(quantity) < 0 || stock.available().compareTo(quantity) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El saldo del compartimiento no alcanza para completar la venta");
+        }
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.inventario_ubicacion_existencias
+                   SET cantidad_fisica = cantidad_fisica - ?,
+                       cantidad_disponible = cantidad_disponible - ?,
+                       actualizado_en = now(), version = version + 1
+                 WHERE ubicacion_id = ? AND version = ?
+                """, quantity, quantity, locationId, stock.version());
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El saldo del compartimiento cambió durante la venta");
     }
 
     private void ensureWarehouseBranch(UUID warehouseId, UUID branchId) {
@@ -367,17 +485,35 @@ public class SalesService {
                 || !"vigente".equalsIgnoreCase(credit.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El saldo a favor no corresponde al cliente, moneda o estado de la operación");
         }
-        BigDecimal applied = jdbc.queryForObject("""
+        CreditUsage usage = jdbc.queryForObject("""
                 SELECT
                     COALESCE((SELECT SUM(importe) FROM dimension_tech.documentos_compensaciones
-                               WHERE documento_credito_id = ?), 0)
-                    - COALESCE((SELECT SUM(r.importe)
+                               WHERE documento_credito_id = ?), 0) AS aplicado,
+                    COALESCE((SELECT SUM(r.importe)
                                   FROM dimension_tech.documentos_compensaciones_reversas r
                                   JOIN dimension_tech.documentos_compensaciones c ON c.id = r.compensacion_id
-                                 WHERE c.documento_credito_id = ?), 0)
-                """, BigDecimal.class, documentId, documentId);
+                                 WHERE c.documento_credito_id = ?), 0) AS reversado
+                """, (rs, row) -> new CreditUsage(rs.getBigDecimal("aplicado"),
+                rs.getBigDecimal("reversado")), documentId, documentId);
+        BigDecimal available = calculateAvailableCredit(credit.amount(),
+                usage.applied(), usage.reversed());
+        BigDecimal applied = credit.amount().subtract(available).setScale(2, RoundingMode.HALF_UP);
         return new CreditDocument(credit.id(), credit.customerId(), credit.amount(),
-                credit.currency(), credit.state(), applied == null ? BigDecimal.ZERO : applied);
+                credit.currency(), credit.state(), applied);
+    }
+
+    static BigDecimal calculateAvailableCredit(BigDecimal original, BigDecimal applied,
+                                                  BigDecimal reversed) {
+        if (original == null || applied == null || reversed == null
+                || original.signum() < 0 || applied.signum() < 0 || reversed.signum() < 0) {
+            throw new IllegalArgumentException("Los importes del saldo a favor no pueden ser negativos o nulos");
+        }
+        BigDecimal netApplied = applied.subtract(reversed).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal available = original.subtract(netApplied).setScale(2, RoundingMode.HALF_UP);
+        if (netApplied.signum() < 0 || available.signum() < 0) {
+            throw new IllegalStateException("Las aplicaciones y reversiones exceden el saldo a favor original");
+        }
+        return available;
     }
 
     private UUID loadConfiguredPaymentAccount(UUID paymentMethodId, UUID branchId, String currency) {
@@ -488,6 +624,10 @@ public class SalesService {
     }
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
+    private record CreditUsage(BigDecimal applied, BigDecimal reversed) {}
+    public record CustomerCredit(UUID id, String documentNumber, LocalDate issueDate,
+                                 BigDecimal originalAmount, BigDecimal netApplied,
+                                 BigDecimal availableAmount, String currency) {}
     private record CreditDocument(UUID id, UUID customerId, BigDecimal amount, String currency,
                                   String state, BigDecimal applied) {
         private CreditDocument(UUID id, UUID customerId, BigDecimal amount, String currency, String state) {
@@ -495,7 +635,7 @@ public class SalesService {
         }
     }
     private record CashScope(UUID boxId, String state, String currency, UUID branchId) {}
-    private record PaymentMethod(UUID id, String code, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
+    private record PaymentMethod(UUID id, String code, String provider, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
     private record ResolvedPayment(PaymentMethod method, UUID accountId, BigDecimal amount) {}
     private record Product(UUID id, String sku, String name, BigDecimal price, BigDecimal cost,
                            String currency, boolean controlsStock) {}

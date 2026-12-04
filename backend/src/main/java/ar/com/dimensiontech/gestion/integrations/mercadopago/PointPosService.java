@@ -97,6 +97,30 @@ public class PointPosService {
         }
     }
 
+    public PaymentStatus status(SessionUser actor, UUID operationId) {
+        PaymentStatus status = jdbc.query("""
+                SELECT op.id, op.venta_id, sale.estado AS sale_state, op.estado,
+                       op.id_externo, op.importe, op.moneda, op.actualizado_en,
+                       sale.sucursal_id
+                  FROM dimension_tech.operaciones_pago op
+                  JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
+                 WHERE op.id = ? AND upper(op.proveedor) = 'MERCADO_PAGO'
+                   AND lower(op.ambiente) = 'prueba'
+                """, (rs, n) -> new PaymentStatus(
+                rs.getObject("id", UUID.class), rs.getObject("venta_id", UUID.class),
+                rs.getString("sale_state"), rs.getString("estado"), rs.getString("id_externo"),
+                rs.getBigDecimal("importe"), rs.getString("moneda"),
+                rs.getTimestamp("actualizado_en").toInstant(),
+                rs.getObject("sucursal_id", UUID.class)), operationId)
+                .stream().findFirst().orElseThrow(() ->
+                        new ResponseStatusException(HttpStatus.NOT_FOUND, "Operación Point no encontrada"));
+        List<String> permissions = auth.effectivePermissions(actor, status.branchId());
+        if (!permissions.contains("ventas.ver") && !permissions.contains("ventas.crear")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para consultar cobros de esta sucursal");
+        }
+        return status;
+    }
+
     public CancelResult cancel(SessionUser actor, UUID operationId, CancelCommand command) {
         requireSandbox();
         CancelIntent intent = tx.execute(status -> persistCancel(actor, operationId, command));
@@ -400,6 +424,7 @@ public class PointPosService {
             total = total.add(lineTotal);
         }
         if (total.signum() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El total debe ser mayor a cero");
+        validateExpectedAmount(command.expectedAmount(), total);
 
         UUID saleId = UUID.randomUUID();
         String saleNumber = "V-" + saleId.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
@@ -541,9 +566,19 @@ public class PointPosService {
         }
     }
 
+    static void validateExpectedAmount(BigDecimal expectedAmount, BigDecimal actualAmount) {
+        if (expectedAmount == null || actualAmount == null || expectedAmount.signum() <= 0
+                || expectedAmount.scale() > 2 || actualAmount.compareTo(expectedAmount) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El precio del producto cambió. Actualizá la venta y confirmá nuevamente el importe antes de cobrar con Point");
+        }
+    }
+
     private void validate(StartCommand command) {
         if (command == null || command.cashSessionId() == null || command.warehouseId() == null
                 || command.customerId() == null || command.paymentMethodId() == null
+                || command.expectedAmount() == null || command.expectedAmount().signum() <= 0
+                || command.expectedAmount().scale() > 2
                 || command.lines() == null || command.lines().isEmpty()
                 || command.idempotencyKey() == null || command.idempotencyKey().isBlank()
                 || command.idempotencyKey().trim().length() > 128) {
@@ -560,7 +595,8 @@ public class PointPosService {
     private String payloadHash(StartCommand command) {
         StringBuilder raw = new StringBuilder().append(command.cashSessionId()).append('|')
                 .append(command.warehouseId()).append('|').append(command.customerId()).append('|')
-                .append(command.paymentMethodId());
+                .append(command.paymentMethodId()).append('|')
+                .append(command.expectedAmount().setScale(2, RoundingMode.UNNECESSARY).toPlainString());
         command.lines().forEach(line -> raw.append('|').append(line.productId()).append(':')
                 .append(line.quantity().stripTrailingZeros().toPlainString()));
         return digest(raw.toString());
@@ -620,11 +656,14 @@ public class PointPosService {
                     saleId, branchId, key);
         }
     }
+    public record PaymentStatus(UUID operationId, UUID saleId, String saleState, String state,
+            String providerOrderId, BigDecimal amount, String currency, Instant updatedAt, UUID branchId) {}
     public record CancelCommand(String idempotencyKey, String reason) {}
     public record CancelResult(UUID operationId, String providerOrderId, String state) {}
     public record LineInput(UUID productId, BigDecimal quantity) {}
     public record StartCommand(UUID cashSessionId, UUID warehouseId, UUID customerId,
-                               UUID paymentMethodId, String idempotencyKey, List<LineInput> lines) {}
+                               UUID paymentMethodId, BigDecimal expectedAmount,
+                               String idempotencyKey, List<LineInput> lines) {}
     public record StartResult(UUID saleId, UUID operationId, String externalReference,
                               String providerOrderId, BigDecimal amount, String currency, String state) {}
 }

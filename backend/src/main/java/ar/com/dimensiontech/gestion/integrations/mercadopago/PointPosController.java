@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -36,9 +38,16 @@ public class PointPosController {
             @Valid @RequestBody StartPointPaymentRequest request) {
         return pointPos.start(auth.authenticate(bearer(authorization)),
                 new PointPosService.StartCommand(request.cashSessionId(), request.warehouseId(),
-                        request.customerId(), request.paymentMethodId(), request.idempotencyKey(),
+                        request.customerId(), request.paymentMethodId(), request.expectedAmount(), request.idempotencyKey(),
                         request.lines().stream().map(line ->
                                 new PointPosService.LineInput(line.productId(), line.quantity())).toList()));
+    }
+
+    @GetMapping("/{operationId}")
+    public PointPosService.PaymentStatus status(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID operationId) {
+        return pointPos.status(auth.authenticate(bearer(authorization)), operationId);
     }
 
     @PostMapping("/{operationId}/cancel")
@@ -60,6 +69,7 @@ public class PointPosController {
             @NotNull UUID warehouseId,
             @NotNull UUID customerId,
             @NotNull UUID paymentMethodId,
+            @NotNull @DecimalMin("0.01") BigDecimal expectedAmount,
             @NotBlank @Size(max = 128) String idempotencyKey,
             @NotEmpty List<@Valid PointLineRequest> lines) {}
 

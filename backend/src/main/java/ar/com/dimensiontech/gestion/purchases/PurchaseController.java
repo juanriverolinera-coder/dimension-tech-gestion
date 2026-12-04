@@ -34,7 +34,7 @@ public class PurchaseController {
                 .toList();
         return purchases.create(auth.authenticate(bearer(authorization)),
                 new PurchaseService.CreatePurchase(request.supplierId(), request.branchId(), request.currency(),
-                        request.shipping(), request.expectedDelivery(), request.notes(), lines));
+                        request.shipping(), request.expectedDelivery(), request.notes(), lines, request.purchaseRequestId()));
     }
 
     @PostMapping("/{purchaseOrderId}/approve")
@@ -74,7 +74,7 @@ public class PurchaseController {
                                         @NotBlank @Size(min = 3, max = 3) String currency,
                                         @jakarta.validation.constraints.DecimalMin(value = "0.00") BigDecimal shipping,
                                         LocalDate expectedDelivery, String notes,
-                                        @NotEmpty List<@Valid PurchaseLineRequest> lines) {}
+                                        @NotEmpty List<@Valid PurchaseLineRequest> lines, UUID purchaseRequestId) {}
     public record PurchaseLineRequest(@NotNull UUID productId,
                                       @NotNull @jakarta.validation.constraints.DecimalMin(value = "0.0001") BigDecimal quantity,
                                       @NotNull @jakarta.validation.constraints.DecimalMin(value = "0.00") BigDecimal unitCost) {}

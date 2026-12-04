@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.integrations.arca;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -26,6 +27,30 @@ class ArcaFiscalIssuanceServiceTest {
         jdbc = mock(JdbcTemplate.class);
         gateway = mock(ArcaGateway.class);
         service = new ArcaFiscalIssuanceService(jdbc, gateway, mock(ArcaFiscalCatalogService.class), mock(PlatformTransactionManager.class));
+    }
+
+    @Test
+    void returnsPersistedFiscalDocumentDetailsForConsultation() {
+        UUID id = UUID.randomUUID();
+        var expected = new ArcaFiscalIssuanceService.FiscalDocumentDetail(
+                id, "HOMOLOGACION", 12, "11", 25, "AUTORIZADO", "12345678901234",
+                java.time.LocalDate.of(2026, 12, 10), null, null, "Aprobado",
+                java.time.Instant.parse("2026-11-27T10:00:00Z"),
+                java.time.Instant.parse("2026-11-27T10:00:02Z"));
+        when(jdbc.query(anyString(),
+                org.mockito.ArgumentMatchers.<RowMapper<ArcaFiscalIssuanceService.FiscalDocumentDetail>>any(),
+                any(Object[].class))).thenReturn(java.util.List.of(expected));
+
+        assertEquals(expected, service.detail(id));
+    }
+
+    @Test
+    void reportsMissingFiscalDocumentWhenConsultingUnknownId() {
+        when(jdbc.query(anyString(),
+                org.mockito.ArgumentMatchers.<RowMapper<ArcaFiscalIssuanceService.FiscalDocumentDetail>>any(),
+                any(Object[].class))).thenReturn(java.util.List.of());
+
+        assertThrows(ResponseStatusException.class, () -> service.detail(UUID.randomUUID()));
     }
 
     @Test

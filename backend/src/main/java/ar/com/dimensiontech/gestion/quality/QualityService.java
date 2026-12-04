@@ -22,11 +22,29 @@ public class QualityService {
         this.auth = auth;
     }
 
+    @Transactional(readOnly = true)
+    public List<QualityControl> list(SessionUser actor, UUID orderId) {
+        OrderScope order = loadOrder(orderId);
+        auth.requirePermission(actor, "calidad.ver", order.branchId());
+        List<UUID> ids = jdbc.query("""
+                SELECT id FROM dimension_tech.controles_calidad
+                 WHERE orden_id = ? ORDER BY iniciado_en DESC, id DESC
+                """, (rs, row) -> rs.getObject(1, UUID.class), orderId);
+        return ids.stream().map(this::getInternal).toList();
+    }
+
     @Transactional
     public QualityControl create(SessionUser actor, UUID orderId, UUID interventionId) {
-        OrderScope order = loadOrder(orderId);
+        OrderScope order = loadOrderForUpdate(orderId);
         auth.requirePermission(actor, "calidad.crear", order.branchId());
         if (order.finalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede abrir un control de calidad sobre una orden finalizada");
+        Integer openControls = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.controles_calidad
+                 WHERE orden_id = ? AND finalizado_en IS NULL
+                """, Integer.class, orderId);
+        if (openControls != null && openControls > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La orden ya tiene un control de calidad pendiente");
+        }
         UUID reviewerEmployee = activeEmployee(actor.userId());
         if (interventionId != null) {
             Integer intervention = jdbc.queryForObject("""
@@ -60,7 +78,7 @@ public class QualityService {
                          obligatorio_en_este_caso, probado_por, probado_en)
                     VALUES (?, ?, ?, 'PENDIENTE', ?, ?, ?)
                     """, UUID.randomUUID(), controlId, test.id(), test.mandatory(),
-                    actor.userId(), Timestamp.from(now));
+                    reviewerEmployee, Timestamp.from(now));
         }
         audit(actor.userId(), "CONTROL_CALIDAD_CREADO", controlId);
         return getInternal(controlId);
@@ -71,6 +89,7 @@ public class QualityService {
                                       RecordResult command) {
         ControlScope control = loadControlForUpdate(controlId);
         auth.requirePermission(actor, "calidad.registrar", control.branchId());
+        if (control.orderFinalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pueden registrar pruebas de una orden finalizada");
         if (control.finishedAt() != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "El control de calidad ya fue finalizado");
         if (command == null || !List.of("APROBADO", "FALLIDO", "NO_APLICA").contains(command.result())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resultado inválido");
@@ -80,11 +99,12 @@ public class QualityService {
                  WHERE id = ? AND control_calidad_id = ?
                 """, Integer.class, resultId, controlId);
         if (count == null || count == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La prueba no pertenece a este control");
+        UUID testerEmployee = activeEmployee(actor.userId());
         jdbc.update("""
                 UPDATE dimension_tech.resultados_pruebas
                    SET resultado = ?, observaciones = ?, probado_por = ?, probado_en = now()
                  WHERE id = ?
-                """, command.result(), blankToNull(command.notes()), actor.userId(), resultId);
+                """, command.result(), blankToNull(command.notes()), testerEmployee, resultId);
         audit(actor.userId(), "RESULTADO_PRUEBA_REGISTRADO", resultId);
         return getResult(resultId);
     }
@@ -93,6 +113,7 @@ public class QualityService {
     public QualityControl finalizeControl(SessionUser actor, UUID controlId) {
         ControlScope control = loadControlForUpdate(controlId);
         auth.requirePermission(actor, "calidad.finalizar", control.branchId());
+        if (control.orderFinalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede finalizar calidad sobre una orden ya entregada");
         if (control.finishedAt() != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "El control ya fue finalizado");
         Integer pending = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.resultados_pruebas
@@ -121,6 +142,7 @@ public class QualityService {
     public QualityControl approveException(SessionUser actor, UUID controlId, String reason) {
         ControlScope control = loadControlForUpdate(controlId);
         auth.requirePermission(actor, "calidad.excepcion", control.branchId());
+        if (control.orderFinalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede aprobar una excepción sobre una orden finalizada");
         if (blank(reason)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El motivo de excepción es obligatorio");
         if (!"RECHAZADO".equals(control.result())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se puede aprobar una excepción sobre un control rechazado");
@@ -190,6 +212,18 @@ public class QualityService {
                 rs.getObject("probado_por", UUID.class), rs.getTimestamp("probado_en").toInstant()), resultId);
     }
 
+    private OrderScope loadOrderForUpdate(UUID orderId) {
+        List<OrderScope> rows = jdbc.query("""
+                SELECT o.sucursal_id, eo.es_final
+                  FROM dimension_tech.ordenes o
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE o.id = ? FOR UPDATE OF o
+                """, (rs, row) -> new OrderScope(rs.getObject(1, UUID.class),
+                rs.getBoolean(2)), orderId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Orden no encontrada");
+        return rows.get(0);
+    }
+
     private OrderScope loadOrder(UUID orderId) {
         List<OrderScope> rows = jdbc.query("""
                 SELECT o.sucursal_id, eo.es_final
@@ -204,28 +238,30 @@ public class QualityService {
 
     private ControlScope loadControl(UUID controlId) {
         List<ControlScope> rows = jdbc.query("""
-                SELECT c.orden_id, c.resultado_general, c.finalizado_en, o.sucursal_id
+                SELECT c.orden_id, c.resultado_general, c.finalizado_en, o.sucursal_id, eo.es_final
                   FROM dimension_tech.controles_calidad c
                   JOIN dimension_tech.ordenes o ON o.id = c.orden_id
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
                  WHERE c.id = ?
                 """, (rs, row) -> new ControlScope(rs.getObject("orden_id", UUID.class),
                 rs.getString("resultado_general"),
                 rs.getTimestamp("finalizado_en") == null ? null : rs.getTimestamp("finalizado_en").toInstant(),
-                rs.getObject("sucursal_id", UUID.class)), controlId);
+                rs.getObject("sucursal_id", UUID.class), rs.getBoolean("es_final")), controlId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Control de calidad no encontrado");
         return rows.get(0);
     }
 
     private ControlScope loadControlForUpdate(UUID controlId) {
         List<ControlScope> rows = jdbc.query("""
-                SELECT c.orden_id, c.resultado_general, c.finalizado_en, o.sucursal_id
+                SELECT c.orden_id, c.resultado_general, c.finalizado_en, o.sucursal_id, eo.es_final
                   FROM dimension_tech.controles_calidad c
                   JOIN dimension_tech.ordenes o ON o.id = c.orden_id
-                 WHERE c.id = ? FOR UPDATE OF c
+                  JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                 WHERE c.id = ? FOR UPDATE OF c, o
                 """, (rs, row) -> new ControlScope(rs.getObject("orden_id", UUID.class),
                 rs.getString("resultado_general"),
                 rs.getTimestamp("finalizado_en") == null ? null : rs.getTimestamp("finalizado_en").toInstant(),
-                rs.getObject("sucursal_id", UUID.class)), controlId);
+                rs.getObject("sucursal_id", UUID.class), rs.getBoolean("es_final")), controlId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Control de calidad no encontrado");
         return rows.get(0);
     }
@@ -254,7 +290,7 @@ public class QualityService {
 
     private record OrderScope(UUID branchId, boolean finalState) {}
     private record CatalogTest(UUID id, boolean mandatory) {}
-    private record ControlScope(UUID orderId, String result, Instant finishedAt, UUID branchId) {}
+    private record ControlScope(UUID orderId, String result, Instant finishedAt, UUID branchId, boolean orderFinalState) {}
     public record RecordResult(String result, String notes) {}
     public record QualityResult(UUID id, UUID catalogTestId, String code, String name,
                                 String result, boolean mandatory, String notes,

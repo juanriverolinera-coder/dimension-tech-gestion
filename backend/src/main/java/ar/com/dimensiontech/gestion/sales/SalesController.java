@@ -78,7 +78,24 @@ public class SalesController {
             @PathVariable UUID saleId, @Valid @RequestBody CancelRequest request) {
         return returns.cancel(auth.authenticate(bearer(authorization)), saleId,
                 new SalesReturnsService.CancelCommand(request.refundType(), request.reason(),
-                        request.idempotencyKey(), request.cashSessionId()));
+                        request.idempotencyKey(), request.cashSessionId(),
+                        request.lines().stream().map(line -> new SalesReturnsService.CancelLineCondition(
+                                line.saleDetailId(), line.productCondition())).toList()));
+    }
+
+    @GetMapping("/customers/{customerId}/credits")
+    public List<SalesService.CustomerCredit> availableCustomerCredits(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID customerId, @RequestParam UUID cashSessionId) {
+        return sales.availableCustomerCredits(auth.authenticate(bearer(authorization)),
+                customerId, cashSessionId);
+    }
+
+    @GetMapping("/{saleId}/cancellation-lines")
+    public List<SalesReturnsService.SaleCancellationLine> cancellationLines(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID saleId) {
+        return returns.cancellationLines(auth.authenticate(bearer(authorization)), saleId);
     }
 
     @GetMapping("/{saleId}")
@@ -110,7 +127,9 @@ public class SalesController {
                                     @NotNull @jakarta.validation.constraints.DecimalMin("0.0001") BigDecimal quantity,
                                     @NotBlank String productCondition) {}
     public record CancelRequest(@NotBlank String refundType, @NotBlank @Size(max = 500) String reason,
-                                @NotBlank @Size(max = 128) String idempotencyKey, UUID cashSessionId) {}
+                                @NotBlank @Size(max = 128) String idempotencyKey, UUID cashSessionId,
+                                @NotEmpty List<@Valid CancelLineConditionRequest> lines) {}
+    public record CancelLineConditionRequest(@NotNull UUID saleDetailId, @NotBlank String productCondition) {}
     public record ExchangeRequest(@NotNull UUID cashSessionId, @NotNull UUID warehouseId,
                                   @NotBlank @Size(max = 500) String reason,
                                   @NotBlank @Size(max = 90) String idempotencyKey,

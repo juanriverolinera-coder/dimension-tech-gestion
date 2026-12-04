@@ -70,6 +70,98 @@ public class SupplierController {
         return suppliers.account(auth.authenticate(bearer(authorization)), supplierId);
     }
 
+    @GetMapping("/{supplierId}/returnable-receipt-lines")
+    public List<SupplierService.ReturnableReceiptLine> returnableReceiptLines(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId) {
+        return suppliers.returnableReceiptLines(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @GetMapping("/{supplierId}/quarantine-candidates")
+    public List<SupplierService.SupplierQuarantineCandidate> supplierQuarantineCandidates(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId) {
+        return suppliers.supplierQuarantineCandidates(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @GetMapping("/{supplierId}/returns")
+    public List<SupplierService.SupplierReturn> supplierReturns(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId) {
+        return suppliers.supplierReturns(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @PostMapping("/{supplierId}/returns")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.SupplierReturn createSupplierReturn(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId, @Valid @RequestBody CreateSupplierReturnRequest r) {
+        return suppliers.createSupplierReturn(auth.authenticate(bearer(authorization)), supplierId,
+                new SupplierService.CreateSupplierReturn(r.receiptId(), r.reason(), r.idempotencyKey(),
+                        r.lines().stream().map(line -> new SupplierService.SupplierReturnLineInput(
+                                line.receiptDetailId(), line.quantity(), line.reason())).toList()));
+    }
+
+    @PostMapping("/{supplierId}/returns/quarantine")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.SupplierReturn createSupplierReturnFromQuarantine(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId, @Valid @RequestBody CreateQuarantineSupplierReturnRequest r) {
+        return suppliers.createSupplierReturnFromQuarantine(auth.authenticate(bearer(authorization)),
+                supplierId, new SupplierService.CreateQuarantineSupplierReturn(
+                        r.receiptId(), r.reason(), r.idempotencyKey(), r.inventoryReturnIds()));
+    }
+
+    @PostMapping("/returns/{returnId}/dispatch")
+    public SupplierService.SupplierReturn markSupplierReturnSent(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID returnId, @Valid @RequestBody SupplierReturnDispatchRequest r) {
+        return suppliers.markSupplierReturnSent(auth.authenticate(bearer(authorization)),
+                returnId, r.dispatchNote());
+    }
+
+    @PostMapping("/returns/{returnId}/confirm")
+    public SupplierService.SupplierReturn confirmSupplierReturn(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID returnId, @Valid @RequestBody SupplierReturnConfirmRequest r) {
+        return suppliers.confirmSupplierReturn(auth.authenticate(bearer(authorization)),
+                returnId, r.supplierReference());
+    }
+
+    @GetMapping("/{supplierId}/credit-notes")
+    public List<SupplierService.SupplierCreditNote> supplierCreditNotes(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId) {
+        return suppliers.supplierCreditNotes(auth.authenticate(bearer(authorization)), supplierId);
+    }
+
+    @PostMapping("/{supplierId}/returns/{returnId}/credit-notes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SupplierService.SupplierCreditNote createSupplierCreditNote(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID supplierId, @PathVariable UUID returnId,
+            @Valid @RequestBody CreateSupplierCreditNoteRequest r) {
+        return suppliers.createSupplierCreditNote(auth.authenticate(bearer(authorization)), supplierId,
+                returnId, new SupplierService.CreateSupplierCreditNote(r.invoiceId(), r.issueDate(),
+                r.pointOfSale(), r.number(), r.currency(), r.amount(), r.fileId(), r.idempotencyKey()));
+    }
+
+    @PostMapping("/credit-notes/{creditNoteId}/validate")
+    public SupplierService.SupplierCreditNote validateSupplierCreditNote(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID creditNoteId) {
+        return suppliers.validateSupplierCreditNote(auth.authenticate(bearer(authorization)), creditNoteId);
+    }
+
+    @PostMapping("/credit-notes/{creditNoteId}/reverse")
+    public SupplierService.SupplierCreditNote reverseSupplierCreditNote(
+            @RequestHeader(value="Authorization", required=false) String authorization,
+            @PathVariable UUID creditNoteId,
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max=128) String idempotencyKey) {
+        return suppliers.reverseSupplierCreditNote(auth.authenticate(bearer(authorization)),
+                creditNoteId, idempotencyKey);
+    }
+
     @PostMapping("/{supplierId}/payments")
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierService.SupplierPayment requestPayment(@RequestHeader(value="Authorization", required=false) String authorization,
@@ -124,6 +216,21 @@ public class SupplierController {
         @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency,
         @NotNull @DecimalMin("0.00") BigDecimal net, @NotNull @DecimalMin("0.00") BigDecimal tax,
         @NotNull @DecimalMin(value="0.01") BigDecimal total, UUID fileId) {}
+    public record SupplierReturnLineRequest(@NotNull UUID receiptDetailId,
+        @NotNull @DecimalMin(value="0.0001") BigDecimal quantity, @Size(max=1000) String reason) {}
+    public record CreateSupplierReturnRequest(@NotNull UUID receiptId, @NotBlank @Size(max=1000) String reason,
+        @NotBlank @Size(max=128) String idempotencyKey,
+        @NotEmpty List<@Valid SupplierReturnLineRequest> lines) {}
+    public record CreateQuarantineSupplierReturnRequest(@NotNull UUID receiptId,
+            @NotBlank @Size(max=1000) String reason, @NotBlank @Size(max=128) String idempotencyKey,
+            @NotEmpty @Size(max=100) List<@NotNull UUID> inventoryReturnIds) {}
+    public record SupplierReturnDispatchRequest(@NotBlank @Size(max=100) String dispatchNote) {}
+    public record SupplierReturnConfirmRequest(@NotBlank @Size(max=100) String supplierReference) {}
+    public record CreateSupplierCreditNoteRequest(@NotNull UUID invoiceId, @NotNull LocalDate issueDate,
+        @Min(0) @Max(99999) Integer pointOfSale, @NotBlank @Size(max=32) String number,
+        @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency,
+        @NotNull @DecimalMin("0.01") BigDecimal amount, UUID fileId,
+        @NotBlank @Size(max=128) String idempotencyKey) {}
     public record CreatePaymentRequest(@NotNull @DecimalMin("0.01") BigDecimal amount,
         @NotBlank @Pattern(regexp="[A-Za-z]{3}") String currency, @NotNull LocalDate scheduledDate,
         @Size(max=2000) String notes) {}

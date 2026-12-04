@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.suppliers;
 import static org.junit.jupiter.api.Assertions.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.inventory.InventoryService;
 import ar.com.dimensiontech.gestion.cash.CashService;
 import ar.com.dimensiontech.gestion.budgets.TariffService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
@@ -42,7 +43,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
-        SupplierService suppliers = new SupplierService(jdbc, auth);
+        SupplierService suppliers = new SupplierService(jdbc, auth, new InventoryService(jdbc, auth));
         TreasuryService treasury = new TreasuryService(jdbc, auth);
         BankReconciliationService bankReconciliation = new BankReconciliationService(jdbc, auth);
         CashService cash = new CashService(jdbc, auth);
@@ -135,6 +136,34 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             assertEquals("BANK-REF-" + f.tag(), storedMovementReference);
             assertAmount("400.00", bankBalance(jdbc, bankA.id()));
 
+            // A confirmed supplier payment is a real bank-ledger movement and
+            // must be available to match against a statement line. The statement
+            // reference is intentionally different to exercise manual matching.
+            LocalDate bankStatementDate = LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"));
+            BankReconciliationService.Reconciliation reconciliation = bankReconciliation.create(actor,
+                    new BankReconciliationService.CreateCommand(bankA.id(), bankStatementDate,
+                            bankStatementDate, "ARS", new BigDecimal("500.00"), new BigDecimal("400.00"),
+                            "EXTRACTO-CI-" + f.tag(), "bank-reconciliation-" + f.tag(),
+                            "Conciliación sintética de pago a proveedor",
+                            List.of(new BankReconciliationService.StatementLine(
+                                    "STATEMENT-REF-" + f.tag(), bankStatementDate,
+                                    "Pago a proveedor", new BigDecimal("100.00"), "egreso"))));
+            assertEquals("BORRADOR", reconciliation.state());
+            assertEquals(0, reconciliation.matchedCount());
+            BankReconciliationService.MovementCandidate candidate =
+                    bankReconciliation.candidates(actor, reconciliation.id(),
+                            reconciliation.lines().get(0).id()).stream()
+                            .filter(m -> "pago_proveedor".equals(m.type()))
+                            .findFirst().orElseThrow();
+            assertEquals("BANK-REF-" + f.tag(), candidate.reference());
+            bankReconciliation.matchLine(actor, reconciliation.id(),
+                    reconciliation.lines().get(0).id(), candidate.id());
+            BankReconciliationService.Reconciliation closedReconciliation =
+                    bankReconciliation.close(actor, reconciliation.id());
+            assertEquals("CONCILIADA", closedReconciliation.state());
+            assertEquals(1, closedReconciliation.matchedCount());
+            assertEquals(0, closedReconciliation.unmatchedCount());
+
             SupplierService.Allocation first = suppliers.applyPayment(actor, payment.id(), invoice.id(),
                     new SupplierService.ApplyPayment(new BigDecimal("60.00"), "supplier-apply-60-" + f.tag()));
             assertEquals(first.id(), suppliers.applyPayment(actor, payment.id(), invoice.id(),
@@ -156,9 +185,23 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             SupplierService.PayableBalance afterFirstReversal = suppliers.account(actor, supplier.id()).get(0);
             assertAmount("40.00", afterFirstReversal.paid());
             assertAmount("60.00", afterFirstReversal.balance());
+            // Reversing an allocation restores the payable balance; it must not
+            // create a treasury refund or alter the already-confirmed bank debit.
+            assertAmount("400.00", bankBalance(jdbc, bankA.id()));
+            Integer movementsAfterFirstReversal = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                    """, Integer.class, bankA.id());
+            assertEquals(1, movementsAfterFirstReversal);
 
             suppliers.reverseAllocation(actor, second.id(), "supplier-reverse-40-" + f.tag());
             SupplierService.PayableBalance restored = suppliers.account(actor, supplier.id()).get(0);
+            assertAmount("400.00", bankBalance(jdbc, bankA.id()));
+            Integer movementsAfterAllReversals = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ? AND tipo_movimiento = 'pago_proveedor'
+                    """, Integer.class, bankA.id());
+            assertEquals(1, movementsAfterAllReversals);
             assertAmount("0.00", restored.paid());
             assertAmount("100.00", restored.balance());
             String payableState = jdbc.queryForObject("""
@@ -166,6 +209,122 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                      WHERE proveedor_factura_id = ?
                     """, String.class, invoice.id());
             assertEquals("PENDIENTE", payableState);
+
+            // Minimal synthetic, supplier-confirmed return header: the credit-note
+            // lifecycle under test depends on a confirmed return, not on inventory movement.
+            UUID supplierReturnId = UUID.randomUUID();
+            UUID purchaseOrderId = UUID.randomUUID();
+            UUID receiptId = UUID.randomUUID();
+            UUID supplierDepositId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.depositos
+                        (id, sucursal_id, codigo, nombre, tipo, permite_venta, activo)
+                    VALUES (?, ?, ?, 'Depósito CI proveedor', 'general', false, true)
+                    """, supplierDepositId, f.branchId(), "RET-" + f.tag());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ordenes_compra
+                        (id, numero_orden_compra, proveedor_id, sucursal_id, estado, moneda,
+                         subtotal, impuestos, envio, total, fecha_emision, aprobada_por, aprobada_en)
+                    VALUES (?, ?, ?, ?, 'APROBADA', 'ARS', 100.00, 0.00, 0.00, 100.00, now(), ?, now())
+                    """, purchaseOrderId, "OC-CI-" + f.tag(), supplier.id(), f.branchId(), f.userId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.compras_recepciones
+                        (id, orden_compra_id, numero_recepcion, deposito_id, recibido_por,
+                         estado, recibida_en, confirmada_en)
+                    VALUES (?, ?, ?, ?, ?, 'CONFIRMADA', now(), now())
+                    """, receiptId, purchaseOrderId, "REC-CI-" + f.tag(), supplierDepositId, f.userId());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.proveedor_devoluciones
+                        (id, proveedor_id, orden_compra_id, recepcion_id, numero_devolucion,
+                         estado, motivo, remito_salida, idempotencia, payload_hash,
+                         creado_por, creado_en, enviado_por, enviado_en,
+                         confirmado_por, confirmado_en)
+                    VALUES (?, ?, ?, ?, ?, 'CONFIRMADA', 'Devolución sintética para prueba contable',
+                            ?, ?, ?, ?, now(), ?, now(), ?, now())
+                    """, supplierReturnId, supplier.id(), purchaseOrderId, receiptId,
+                    "DEV-CI-" + f.tag(), "REM-CI-" + f.tag(),
+                    "supplier-return-" + f.tag(), "a".repeat(64),
+                    f.userId(), f.userId(), f.userId());
+
+            Integer treasuryMovementsBeforeCredit = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ?
+                    """, Integer.class, bankA.id());
+            assertEquals(2, treasuryMovementsBeforeCredit);
+            SupplierService.CreateSupplierCreditNote creditNoteCommand =
+                    new SupplierService.CreateSupplierCreditNote(invoice.id(), LocalDate.now(),
+                            1, "00000025", "ARS", new BigDecimal("25.00"), null,
+                            "supplier-credit-note-" + f.tag());
+            SupplierService.SupplierCreditNote pendingCredit =
+                    suppliers.createSupplierCreditNote(actor, supplier.id(), supplierReturnId, creditNoteCommand);
+            assertEquals("PENDIENTE", pendingCredit.state());
+            SupplierService.PayableBalance beforeCreditValidation =
+                    suppliers.account(actor, supplier.id()).get(0);
+            assertAmount("0.00", beforeCreditValidation.credited());
+            assertAmount("100.00", beforeCreditValidation.balance());
+
+            SupplierService.SupplierCreditNote validatedCredit =
+                    suppliers.validateSupplierCreditNote(actor, pendingCredit.id());
+            assertEquals("VALIDADA", validatedCredit.state());
+            assertNotNull(validatedCredit.accountDocumentId());
+            SupplierService.PayableBalance afterCreditValidation =
+                    suppliers.account(actor, supplier.id()).get(0);
+            assertAmount("25.00", afterCreditValidation.credited());
+            assertAmount("75.00", afterCreditValidation.balance());
+            String debtStateAfterCredit = jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.documentos_cuenta_corriente
+                     WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+                    """, String.class, invoice.id());
+            assertEquals("PARCIAL", debtStateAfterCredit);
+            UUID creditDocumentRelatedId = jdbc.queryForObject("""
+                    SELECT documento_relacionado_id
+                      FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, UUID.class, validatedCredit.accountDocumentId());
+            assertEquals(jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.documentos_cuenta_corriente
+                     WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+                    """, UUID.class, invoice.id()), creditDocumentRelatedId);
+            assertEquals("credito_proveedor", jdbc.queryForObject("""
+                    SELECT tipo FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, String.class, validatedCredit.accountDocumentId()));
+            assertAmount("25.00", jdbc.queryForObject("""
+                    SELECT importe_original FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, BigDecimal.class, validatedCredit.accountDocumentId()));
+
+            String creditReversalKey = "supplier-credit-reverse-" + f.tag();
+            SupplierService.SupplierCreditNote reversedCredit =
+                    suppliers.reverseSupplierCreditNote(actor, pendingCredit.id(), creditReversalKey);
+            assertEquals("REVERSADA", reversedCredit.state());
+            assertEquals(validatedCredit.accountDocumentId(), reversedCredit.accountDocumentId());
+            assertNotNull(reversedCredit.reversalDocumentId());
+            assertEquals(reversedCredit.id(), suppliers.reverseSupplierCreditNote(
+                    actor, pendingCredit.id(), creditReversalKey).id());
+            SupplierService.PayableBalance afterCreditReversal =
+                    suppliers.account(actor, supplier.id()).get(0);
+            assertAmount("0.00", afterCreditReversal.credited());
+            assertAmount("100.00", afterCreditReversal.balance());
+            String debtStateAfterCreditReversal = jdbc.queryForObject("""
+                    SELECT estado FROM dimension_tech.documentos_cuenta_corriente
+                     WHERE proveedor_factura_id = ? AND tipo = 'deuda_proveedor'
+                    """, String.class, invoice.id());
+            assertEquals("PENDIENTE", debtStateAfterCreditReversal);
+            UUID debitDocumentRelatedId = jdbc.queryForObject("""
+                    SELECT documento_relacionado_id
+                      FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, UUID.class, reversedCredit.reversalDocumentId());
+            assertEquals(validatedCredit.accountDocumentId(), debitDocumentRelatedId);
+            assertEquals("debito_proveedor", jdbc.queryForObject("""
+                    SELECT tipo FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, String.class, reversedCredit.reversalDocumentId()));
+            assertAmount("25.00", jdbc.queryForObject("""
+                    SELECT importe_original FROM dimension_tech.documentos_cuenta_corriente WHERE id = ?
+                    """, BigDecimal.class, reversedCredit.reversalDocumentId()));
+            Integer treasuryMovementsAfterCreditLifecycle = jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.tesoreria_movimientos
+                     WHERE cuenta_tesoreria_id = ?
+                    """, Integer.class, bankA.id());
+            assertEquals(treasuryMovementsBeforeCredit, treasuryMovementsAfterCreditLifecycle);
+            assertAmount("400.00", bankBalance(jdbc, bankA.id()));
 
             TreasuryService.BankTransfer transferCommand = new TreasuryService.BankTransfer(
                     bankA.id(), bankB.id(), new BigDecimal("125.00"), "ARS",
@@ -186,26 +345,24 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             LocalDate statementDate = LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"));
             BankReconciliationService.CreateCommand statement = new BankReconciliationService.CreateCommand(
                     bankA.id(), statementDate, statementDate, "ARS",
-                    new BigDecimal("500.00"), new BigDecimal("400.00"),
-                    "CI-STATEMENT-" + f.tag(), "bank-reconciliation-" + f.tag(),
-                    "Extracto bancario sintético",
+                    new BigDecimal("400.00"), new BigDecimal("400.00"),
+                    "CI-STATEMENT-" + f.tag(), "bank-reconciliation-transfer-" + f.tag(),
+                    "Extracto bancario sintético de transferencia y reversión",
                     List.of(
-                            new BankReconciliationService.StatementLine("BANK-REF-" + f.tag(),
-                                    statementDate, "Pago a proveedor", new BigDecimal("100.00"), "egreso"),
                             new BankReconciliationService.StatementLine("Traslado sintético",
                                     statementDate, "Transferencia saliente", new BigDecimal("125.00"), "egreso"),
                             new BankReconciliationService.StatementLine("REVERSA:" + transfer.id(),
                                     statementDate, "Reversión recibida", new BigDecimal("125.00"), "ingreso")));
-            BankReconciliationService.Reconciliation reconciliation =
+            BankReconciliationService.Reconciliation transferReconciliation =
                     bankReconciliation.create(actor, statement);
-            assertEquals(3, reconciliation.matchedCount());
-            assertEquals(0, reconciliation.unmatchedCount());
-            assertAmount("400.00", reconciliation.bookBalance());
-            BankReconciliationService.Reconciliation closedReconciliation =
-                    bankReconciliation.close(actor, reconciliation.id());
-            assertEquals("CONCILIADA", closedReconciliation.state());
-            assertAmount("0.00", closedReconciliation.difference());
-            assertEquals(closedReconciliation.id(),
+            assertEquals(2, transferReconciliation.matchedCount());
+            assertEquals(0, transferReconciliation.unmatchedCount());
+            assertAmount("400.00", transferReconciliation.bookBalance());
+            BankReconciliationService.Reconciliation closedTransferReconciliation =
+                    bankReconciliation.close(actor, transferReconciliation.id());
+            assertEquals("CONCILIADA", closedTransferReconciliation.state());
+            assertAmount("0.00", closedTransferReconciliation.difference());
+            assertEquals(closedTransferReconciliation.id(),
                     bankReconciliation.create(actor, statement).id());
 
             UUID boxId = UUID.randomUUID();

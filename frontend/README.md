@@ -1,18 +1,52 @@
-# Frontend
+# Aplicación web — Dimensión Tech
 
-Aquí se desarrollará la interfaz web del sistema para computadoras y celulares.
+Cliente web React + TypeScript para operar el sistema de gestión del taller.
 
-Pantallas previstas:
-- Panel principal.
-- Alta de cliente y recepción de dispositivo.
-- Detalle y seguimiento de orden de trabajo.
-- Inventario y movimientos de repuestos.
+## Estado de esta entrega
 
-## Prototipos conectados
+Primera base funcional de Etapa 4:
+- Inicio de sesión contra `POST /api/v1/auth/login`.
+- Consulta de permisos efectivos mediante `GET /api/v1/auth/me/permissions`.
+- Cambio obligatorio de contraseña provisional.
+- Cierre de sesión contra `POST /api/v1/auth/logout`.
+- Sesión bearer mantenida exclusivamente en memoria del navegador.
+- Navegación que muestra módulos según permisos devueltos por el backend.
+- Diseño adaptable a escritorio y móvil, con identidad azul, blanco y negro.
 
-- [Configuración inicial de ARCA](prototipos/configuracion-inicial-arca.html): asistente de cuatro pasos para datos fiscales, certificado, homologación y verificación.
-- [Cliente administrativo ARCA](prototipos/arca-setup.js): inicio de sesión contra el backend, consulta/guardado de configuración, carga de credenciales, verificación remota, renovación segura y controles de emisión.
+Módulos operativos conectados a la API real: clientes (consulta/alta/edición), equipos (catálogo/alta/edición), recepción de órdenes, seguimiento de intervenciones, presupuestos, calidad e inventario. No se simulan saldos ni movimientos.
 
-El asistente conserva el diseño original. Para utilizarlo, servilo desde el mismo origen que el backend (o detrás de un proxy HTTPS que enrute `/api` al backend). No abrir el HTML mediante `file://` ni publicarlo directamente en Internet como pantalla de producción. El token de sesión se mantiene solo en memoria y no se escribe en almacenamiento del navegador.
+## Desarrollo local
 
-La tecnología definitiva del frontend general aún no está establecida. Este cliente es una integración funcional del prototipo con el contrato backend actual, no una aplicación frontend completa.
+Requisitos: Node.js 22 y npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Vite reenvía `/api` a `http://localhost:8080` por defecto. Se puede cambiar mediante `VITE_BACKEND_TARGET`. La aplicación usa `/api/v1` en el mismo origen por defecto.
+
+## Verificaciones
+
+```bash
+npm run lint
+npm run test
+npm run build
+```
+
+## Seguridad
+
+- El backend es la autoridad de autenticación, permisos y reglas de negocio.
+- No se persisten tokens en localStorage ni sessionStorage; al recargar la página se requiere iniciar sesión otra vez.
+- Las operaciones financieras, fiscales y de inventario no se confirman sin respuesta del servidor.
+- No se incluyen credenciales, certificados ni datos reales.
+
+## Flujos comerciales y financieros en esta entrega
+
+- Ventas: alta con asignación de cobro, consulta por ID, devoluciones y cambios con compensación.
+- Caja: apertura, movimientos manuales idempotentes y cierre con recuento por medios.
+- Compras: orden, aprobación y recepción parcial o total; las unidades aceptadas actualizan inventario.
+- Proveedores: alta vinculada a persona/organización, facturas, cuenta corriente, solicitud/aprobación/confirmación de pagos y aplicación a facturas.
+- Tesorería: consulta/alta de cuentas, transferencias bancarias y conciliaciones con autoemparejamiento.
+
+La pantalla de caja consume `GET /api/v1/cash/catalog?branchId=...` (PR #29) para obtener cajas, puestos POS, medios de pago y sesiones abiertas. Tesorería está restringida por el backend a administradores. No se habilitan Point ni operaciones productivas. La conciliación manual de renglones y una UI más completa de pagos mixtos siguen pendientes.

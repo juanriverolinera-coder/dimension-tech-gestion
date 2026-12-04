@@ -8,6 +8,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,6 +51,39 @@ public class BudgetService {
         }
         OrderScope order = lockOrder(orderId);
         auth.requirePermission(actor, "presupuestos.crear", order.branchId());
+        BigDecimal alreadyCollected = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(
+                    COALESCE((
+                        SELECT SUM(CASE WHEN pa.reversa_de_id IS NULL
+                                        THEN pa.importe_aplicado_documento
+                                        ELSE -pa.importe_aplicado_documento END)
+                          FROM dimension_tech.pagos_aplicaciones pa
+                         WHERE pa.documento_cuenta_corriente_id = d.id
+                    ), 0)
+                    + COALESCE((
+                        SELECT SUM(cc.importe - COALESCE((
+                            SELECT SUM(cr.importe)
+                              FROM dimension_tech.documentos_compensaciones_reversas cr
+                             WHERE cr.compensacion_id = cc.id
+                        ), 0))
+                          FROM dimension_tech.documentos_compensaciones cc
+                         WHERE cc.documento_deuda_id = d.id
+                    ), 0)
+                ), 0)
+                  FROM dimension_tech.documentos_cuenta_corriente d
+                 WHERE d.orden_id = ? AND d.tipo = 'deuda_cliente'
+                   AND lower(d.estado) <> 'anulado'
+                """, BigDecimal.class, orderId);
+        if (alreadyCollected != null && alreadyCollected.signum() > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se puede reemplazar un presupuesto con cobros aplicados. Primero debe resolverse la cuenta corriente de la orden.");
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.documentos_cuenta_corriente
+                   SET estado = 'anulado'
+                 WHERE orden_id = ? AND tipo = 'deuda_cliente'
+                   AND lower(estado) <> 'anulado'
+                """, orderId);
         if (order.finalState()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede presupuestar una orden finalizada");
 
         Tariff tariff = loadTariff(command.tariffVersionId());
@@ -185,6 +220,30 @@ public class BudgetService {
                 channel.trim().toUpperCase(java.util.Locale.ROOT), actor.userId());
         jdbc.update("UPDATE dimension_tech.presupuestos SET estado = ? WHERE id = ?",
                 approved ? "AUTORIZADO" : "RECHAZADO", budgetId);
+        if (approved) {
+            BudgetDebtSnapshot debt = jdbc.query("""
+                    SELECT total, moneda FROM dimension_tech.presupuesto_versiones
+                     WHERE id = ? AND presupuesto_id = ?
+                    """, (rs, row) -> new BudgetDebtSnapshot(rs.getBigDecimal("total"),
+                    rs.getString("moneda").trim()), versionId, budgetId)
+                    .stream().findFirst().orElseThrow(() ->
+                            new ResponseStatusException(HttpStatus.CONFLICT, "No se encontró el total de la versión autorizada"));
+            if (debt.total().signum() > 0) {
+                String documentNumber = "ORD-" + versionId.toString().replace("-", "").substring(0, 28);
+                jdbc.update("""
+                        INSERT INTO dimension_tech.documentos_cuenta_corriente
+                            (id, tipo, cliente_id, orden_id, numero_documento, creado_por,
+                             fecha_emision, importe_original, moneda, estado, creado_en)
+                        SELECT ?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?
+                         WHERE NOT EXISTS (
+                             SELECT 1 FROM dimension_tech.documentos_cuenta_corriente
+                              WHERE orden_id = ? AND numero_documento = ?
+                         )
+                        """, UUID.randomUUID(), scope.customerId(), scope.orderId(), documentNumber,
+                        actor.userId(), LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires")), debt.total(), debt.currency(),
+                        Timestamp.from(Instant.now()), scope.orderId(), documentNumber);
+            }
+        }
         audit(actor.userId(), approved ? "PRESUPUESTO_AUTORIZADO" : "PRESUPUESTO_RECHAZADO", budgetId, versionId);
     }
 
@@ -386,6 +445,7 @@ public class BudgetService {
     private boolean blank(String value) { return value == null || value.isBlank(); }
     private String blankToNull(String value) { return blank(value) ? null : value.trim(); }
 
+    private record BudgetDebtSnapshot(BigDecimal total, String currency) {}
     private record OrderScope(UUID branchId, String orderNumber, boolean finalState,
                               UUID equipmentTypeId, UUID brandId, UUID modelId) {}
     private record Tariff(UUID id, String currency, String formulaType, String code, String name) {}

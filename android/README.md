@@ -1,0 +1,106 @@
+# Aplicación Android — Dimensión Tech
+
+Primera base funcional de Etapa 4 con Kotlin, Jetpack Compose y conexión a la API central.
+
+## Incluye
+
+- Inicio de sesión contra `POST /api/v1/auth/login`.
+- Consulta de permisos efectivos.
+- Cambio obligatorio de contraseña provisional.
+- Cierre de sesión.
+- Token cifrado con AES-GCM y clave protegida por Android Keystore.
+- Restauración de sesión validando permisos contra el backend.
+- Navegación inicial según permisos devueltos por la API.
+
+## Configuración de API
+
+La URL se configura mediante la propiedad Gradle `dimensionTechApiBaseUrl`. El valor predeterminado es ficticio (`https://api.dimensiontech.invalid/`) para impedir conexiones accidentales a un servicio inexistente.
+
+Para desarrollo con un backend local en el emulador Android, agregar en `~/.gradle/gradle.properties`:
+
+```properties
+dimensionTechApiBaseUrl=http://10.0.2.2:8080/
+```
+
+Para otra instalación, usar su URL HTTPS:
+
+```properties
+dimensionTechApiBaseUrl=https://HOST_DEL_BACKEND/
+```
+
+No guardar credenciales ni tokens en propiedades Gradle. HTTP está permitido únicamente en el build `debug`; el build `release` bloquea tráfico sin TLS.
+
+## Compilar y probar
+
+```bash
+gradle :app:testDebugUnitTest :app:assembleDebug
+```
+
+La app no se conecta a PostgreSQL y no confirma operaciones comerciales sin autorización del backend.
+
+## Operaciones comerciales y financieras
+
+La primera pantalla Compose de operaciones incluye accesos a ventas/devoluciones, caja, compras/recepciones, proveedores/cuentas por pagar y tesorería. Los contratos Retrofit se centralizan en `FinanceApi`. Para caja, se consulta el catálogo autorizado de sucursal (cajas, puestos, medios de pago y sesiones abiertas). Tesorería y conciliaciones siguen protegidas por la autorización de administrador en el backend.
+
+La selección de productos, clientes, proveedores y sucursales todavía requiere IDs introducidos o recuperados desde los módulos de operación; se completará la integración de catálogos antes de declarar estos flujos listos para uso diario. No se simulan cobros externos ni se activa producción.
+
+## Experiencia por puesto de trabajo
+
+- Android consulta `GET /api/v1/auth/me/context` después de autenticar y obtiene la sucursal, el puesto laboral y el perfil de permisos asignados.
+- No existe selector de sucursal ni selector de puesto en los workflows operativos. La app muestra exclusivamente el puesto y la sucursal devueltos por el backend.
+- Los módulos visibles se derivan directamente de los permisos efectivos recibidos del backend. No hay una segunda tabla local de roles que pueda ocultar o conceder módulos de forma independiente.
+- La cuenta administrativa ve la indicación de supervisión central; la administración de sucursales, empleados, puestos y terminales se realiza en la Administración Web.
+- Cada operación utiliza el `branchId` del contexto autenticado. La API vuelve a verificar el alcance de sucursal y los permisos en cada operación.
+
+## Vinculación de terminales y acceso
+
+- Cada instalación Android genera y conserva un identificador aleatorio de terminal cifrado con Android Keystore.
+- En el primer ingreso de un empleado se debe introducir el código temporal generado por Administración Web. El backend valida que el código corresponda a la sucursal y al puesto físico de esa terminal, lo consume una sola vez y registra el dispositivo.
+- En ingresos posteriores se reutiliza el identificador registrado; no se permite cambiar la sucursal o el puesto físico desde Android.
+- Una reasignación de terminal, transferencia de empleado o cambio de puesto se ejecuta desde Administración y revoca las sesiones anteriores. Al reconectar, Android debe volver a validar la sesión y el contexto antes de habilitar operaciones.
+- Los permisos no se derivan de la terminal ni de la pantalla: corresponden al puesto laboral único asignado al empleado y se aplican en backend.
+
+
+## Taller técnico Android y backend compartido
+
+- La cola de Taller consulta `/api/v1/branches/{branchId}/workshop/orders`, que exige `intervenciones.ver` en la sucursal seleccionada.
+- Las intervenciones, asignaciones, inicio, pausa y finalización se ejecutan mediante los endpoints del backend; Android no calcula transiciones ni tiempos.
+- Los períodos y técnicos asignados se leen dentro de la intervención devuelta por `/api/v1/orders/{orderId}/interventions`; son registros persistidos por el servidor.
+- Los permisos efectivos se consultan con `/api/v1/auth/me/permissions`. Para empleados, el backend deriva la única sucursal de su asignación laboral y rechaza cualquier `branchId` distinto si se envía. Android no presenta selector de sucursal ni de puesto. La selección local no otorga permisos.
+- Calidad utiliza los controles y resultados del backend, que valida obligatoriedad, cierre y resultado general.
+- Taller consulta las reservas de repuestos vinculadas a la orden y puede consumir o liberar el remanente mediante Inventario. Cada operación conserva las claves de idempotencia y validaciones de stock del backend.
+- El catálogo de Inventario se obtiene por sucursal; la app no mantiene saldos locales ni replica reglas de reserva, consumo o liberación.
+- La entrega sigue siendo una operación del backend: no se habilita desde Android si faltan calidad aprobada, presupuesto autorizado, intervenciones finalizadas o quedan reservas activas.
+
+
+## Modo offline esencial
+
+- Room conserva instantáneas de solo lectura de clientes, equipos, catálogos de recepción y órdenes por sucursal.
+- Cada payload se cifra con AES-GCM y una clave independiente protegida por Android Keystore. La clave de ámbito combina un hash SHA-256 de la cuenta autenticada con la sucursal; no se guarda el token ni el correo como clave y no se mezclan datos entre cuentas/sucursales.
+- Las instantáneas y el último conjunto de permisos vencen a las 24 horas. WorkManager elimina periódicamente las instantáneas vencidas; nunca elimina borradores.
+- Si la última consulta de permisos fue verificada hace menos de 24 horas, la sesión puede abrirse en modo consulta cuando no hay red. Si no existe ese dato vigente, el inicio de sesión permanece bloqueado.
+- Recepción permite guardar un único borrador local por cuenta/sucursal. El borrador no se envía ni se reintenta automáticamente.
+- Los consentimientos de diagnóstico y tratamiento de datos no se conservan en el borrador: deben confirmarse nuevamente al registrar la recepción online.
+- Al recuperar conexión, el usuario revisa el borrador y pulsa Confirmar recepción. Solo entonces se llama al backend, que vuelve a validar permisos, estados y reglas.
+- El caché está limitado por una lista permitida. No se almacenan operaciones de ventas, caja, cobros, pagos, tesorería, conciliaciones ni comandos de stock/reservas.
+- Sin conexión, los datos guardados son informativos y no habilitan acciones de escritura. Los datos locales pueden estar desactualizados y se identifican como tales en pantalla.
+- Taller también conserva consultas de solo lectura: cola de órdenes por sucursal, intervenciones por orden (incluidos técnicos y períodos de trabajo) y controles/resultados de calidad por orden.
+- Los permisos efectivos se guardan por cuenta y sucursal solo después de validarlos online. Ante una excepción de red se permite consultar el último conjunto verificado mientras no haya vencido; respuestas HTTP de rechazo no habilitan fallback.
+- Las instantáneas de Taller usan claves de recurso y ámbito de sucursal separados, con el mismo cifrado AES-GCM y vencimiento de 24 horas.
+- No se cachean presupuestos, tarifas, stock, catálogo de repuestos, reservas ni movimientos de inventario. Tampoco se guardan intervenciones nuevas, asignaciones, períodos, resultados de calidad, autorizaciones ni comandos para reintentar.
+- Al cambiar de orden, la pantalla entra primero en modo de solo lectura y limpia los datos de la selección anterior. La sucursal no se puede cambiar desde Android. Solo vuelve a habilitar escrituras después de consultar online los permisos y todos los datos necesarios de la orden; si alguna consulta falla, permanece en modo offline/solo lectura.
+- La recuperación de conexión es explícita mediante **Reintentar conexión y actualizar**. El botón vuelve a consultar permisos, cola, intervenciones, calidad y los datos online necesarios para la sucursal/orden seleccionada. Un error parcial mantiene bloqueadas las escrituras.
+- No existe una cola de comandos offline ni un worker que los reproduzca. WorkManager se utiliza únicamente para limpiar snapshots vencidos; el borrador de recepción es un documento local y no se envía ni se ejecuta al recuperar conexión.
+- En modo offline se ocultan o deshabilitan las acciones de escritura de Taller. Al volver la conexión, las operaciones deben ejecutarse de nuevo contra la API; el backend vuelve a validar permisos, sucursal, estado e invariantes.
+
+
+## Sucursales, puestos y dispositivos — regla de negocio obligatoria
+
+- **La sucursal se habilita desde Administración.** El administrador configura qué sucursal queda habilitada en cada dispositivo del local (recepción, puestos de técnicos y finanzas). La sucursal operativa queda vinculada al dispositivo/instalación; no es un selector libre para los puestos.
+- **Recepción, técnicos, caja, finanzas e inventario no pueden cambiar de sucursal desde su workflow.** No deben mostrar un selector de sucursal ni aceptar un `branchId` elegido por el usuario. Si el dispositivo no tiene una sucursal habilitada, el puesto debe bloquear el acceso operativo y solicitar configuración a Administración.
+- **Solo Administración puede configurar o modificar la sucursal asignada a un dispositivo.** La operación debe quedar auditada (administrador, dispositivo, sucursal anterior/nueva y fecha). La autorización debe verificarse en backend; ocultar el selector en Android/Web no es una barrera de seguridad.
+- **Aislamiento estricto entre sucursales:** cada consulta, escritura, catálogo, caché offline, borrador, búsqueda, exportación y reporte operativo debe quedar limitada a la sucursal asignada al dispositivo y a los permisos efectivos del usuario. Manipular un ID de sucursal en una petición no puede permitir leer ni modificar datos de otra sucursal.
+- **Excepción de supervisión:** solo el administrador, desde su workflow de Administración, puede consultar una vista consolidada de todas las sucursales para controlar los indicadores generales del negocio. Esa vista es de supervisión/consulta; las operaciones sobre cada sucursal siguen requiriendo seleccionar el contexto autorizado y las reglas específicas del backend.
+- La vista consolidada debe mostrar indicadores agregados y permitir desglosar por sucursal sin mezclar ni exponer datos operativos a los demás puestos. El acceso multi-sucursal nunca se hereda a recepción, técnicos, caja, finanzas ni inventario.
+- **Offline:** el ámbito local debe derivarse de la identidad de cuenta y de la sucursal fijada por Administración en ese dispositivo. No debe existir cambio de sucursal desde el modo offline ni reutilizar snapshots de otra sucursal. Al modificar la asignación desde Administración, se debe invalidar o separar el ámbito local anterior y volver a validar permisos online.
+- **Criterios de aceptación obligatorios:** (1) un usuario de puesto no puede cambiar la sucursal desde UI ni API; (2) cambiar manualmente el identificador en la petición devuelve rechazo; (3) dos dispositivos de sucursales distintas no comparten datos ni caché; (4) solo Administración puede asignar/reasignar sucursal a un dispositivo; (5) solo el administrador ve indicadores consolidados; (6) las pruebas cubren consultas, escrituras, búsquedas, adjuntos, exportaciones y modo offline.

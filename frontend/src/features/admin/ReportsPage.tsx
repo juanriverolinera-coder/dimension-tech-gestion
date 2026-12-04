@@ -1,0 +1,158 @@
+import { useEffect, useState } from "react";
+import { ApiError, apiRequest } from "../../api/client";
+
+type BranchOption = { id: string; name: string };
+type CurrencySales = { currency: string; operations: number; revenue: number; averageTicket: number };
+type CurrencyPurchases = { currency: string; orders: number; issuedTotal: number };
+type CurrencyTreasury = { currency: string; inflows: number; outflows: number; net: number; movements: number };
+type ManagementReport = {
+  from: string;
+  to: string;
+  branchId: string | null;
+  branchName: string;
+  ordersReceived: number;
+  ordersClosed: number;
+  ordersOpen: number;
+  ordersOverdue: number;
+  salesCount: number;
+  lowStockProducts: number;
+  salesByCurrency: CurrencySales[];
+  purchasesByCurrency: CurrencyPurchases[];
+  treasuryByCurrency: CurrencyTreasury[];
+};
+
+function localDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+function monthStart() {
+  const now = new Date();
+  return localDate(new Date(now.getFullYear(), now.getMonth(), 1));
+}
+function today() { return localDate(new Date()); }
+function currency(value: number, code = "ARS") {
+  try {
+    return new Intl.NumberFormat("es-AR", {
+      style: "currency", currency: code, maximumFractionDigits: 2
+    }).format(value || 0);
+  } catch {
+    return `${(value || 0).toLocaleString("es-AR")} ${code}`;
+  }
+}
+
+export function ReportsPage({ branches }: { branches: BranchOption[] }) {
+  const [from, setFrom] = useState(monthStart);
+  const [to, setTo] = useState(today);
+  const [branchId, setBranchId] = useState("");
+  const [report, setReport] = useState<ManagementReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function generate() {
+    setLoading(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ from, to });
+      if (branchId) params.set("branchId", branchId);
+      const result = await apiRequest<ManagementReport>(`/admin/reports?${params.toString()}`);
+      setReport(result);
+    } catch (reason) {
+      setError(reason instanceof ApiError ? reason.message : "No se pudo generar el informe.");
+      setReport(null);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void generate(); }, []);
+
+  function exportCsv() {
+    if (!report) return;
+    const rows: string[][] = [
+      ["Sección", "Indicador", "Moneda", "Resultado"],
+      ["General", "Sucursal", "", report.branchName],
+      ["General", "Desde", "", report.from],
+      ["General", "Hasta", "", report.to],
+      ["Taller", "Órdenes ingresadas", "", String(report.ordersReceived)],
+      ["Taller", "Órdenes cerradas (estado actual)", "", String(report.ordersClosed)],
+      ["Taller", "Órdenes abiertas (estado actual)", "", String(report.ordersOpen)],
+      ["Taller", "Órdenes vencidas (a la fecha de consulta)", "", String(report.ordersOverdue)],
+      ["Inventario", "Productos bajo mínimo", "", String(report.lowStockProducts)],
+      ...report.salesByCurrency.map(item => ["Ventas", "Ventas confirmadas", item.currency, String(item.operations)]),
+      ...report.salesByCurrency.map(item => ["Ventas", "Facturación confirmada", item.currency, String(item.revenue)]),
+      ...report.salesByCurrency.map(item => ["Ventas", "Ticket promedio", item.currency, String(item.averageTicket)]),
+      ...report.purchasesByCurrency.map(item => ["Compras", "Órdenes emitidas", item.currency, String(item.orders)]),
+      ...report.purchasesByCurrency.map(item => ["Compras", "Total emitido", item.currency, String(item.issuedTotal)]),
+      ...report.treasuryByCurrency.map(item => ["Tesorería", "Ingresos", item.currency, String(item.inflows)]),
+      ...report.treasuryByCurrency.map(item => ["Tesorería", "Egresos", item.currency, String(item.outflows)]),
+      ...report.treasuryByCurrency.map(item => ["Tesorería", "Flujo neto", item.currency, String(item.net)])
+    ];
+    const csv = rows.map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(";")).join("\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `dimension-tech-informe-${report.from}-${report.to}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return <section className="management-reports">
+    <div className="data-panel">
+      <div className="data-panel-heading"><strong>Generador de informes</strong><span>Datos del sistema · Solo administración</span></div>
+      <div className="form-grid report-filters">
+        <label>Desde<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
+        <label>Hasta<input type="date" value={to} min={from} max={today()} onChange={e => setTo(e.target.value)} /></label>
+        <label>Sucursal<select value={branchId} onChange={e => setBranchId(e.target.value)}><option value="">Todas las sucursales</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+        <div className="report-filter-actions"><button type="button" onClick={() => void generate()} disabled={loading || !from || !to || to < from}>{loading ? "Generando…" : "Generar informe"}</button></div>
+      </div>
+    </div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {loading && !report && <div className="empty-state">Consultando los movimientos del período…</div>}
+    {report && <>
+      <div className="report-heading"><div><p className="eyebrow">INFORME DE GESTIÓN</p><h2>{report.branchName}</h2><p className="field-hint">Período: {report.from} al {report.to}</p></div><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir</button><button type="button" onClick={exportCsv}>Exportar CSV</button></div></div>
+      <div className="admin-metrics report-metrics">
+        <article><span>Órdenes ingresadas</span><strong>{report.ordersReceived}</strong><small>Recepcionadas en el período</small></article>
+        <article><span>Órdenes cerradas</span><strong>{report.ordersClosed}</strong><small>Estado actual de las ingresadas</small></article>
+        <article><span>Órdenes abiertas</span><strong>{report.ordersOpen}</strong><small>{report.ordersOverdue} vencidas al consultar</small></article>
+        <article><span>Productos bajo mínimo</span><strong>{report.lowStockProducts}</strong><small>Stock disponible actual</small></article>
+      </div>
+
+      <div className="data-panel report-data-panel">
+        <div className="data-panel-heading"><strong>Ventas confirmadas</strong><span>Separadas por moneda · No incluye ventas anuladas</span></div>
+        {report.salesByCurrency.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Moneda</th><th>Operaciones</th><th>Facturación</th><th>Ticket promedio</th></tr></thead><tbody>
+          {report.salesByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b></td><td>{item.operations}</td><td>{currency(item.revenue, item.currency)}</td><td>{currency(item.averageTicket, item.currency)}</td></tr>)}
+        </tbody></table></div> : <p className="empty-state">No hay ventas confirmadas en el período.</p>}
+      </div>
+
+      <div className="report-two-columns">
+        <div className="data-panel report-data-panel">
+          <div className="data-panel-heading"><strong>Compras emitidas</strong><span>Órdenes de compra por moneda</span></div>
+          {report.purchasesByCurrency.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Moneda</th><th>Órdenes</th><th>Total emitido</th></tr></thead><tbody>
+            {report.purchasesByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b></td><td>{item.orders}</td><td>{currency(item.issuedTotal, item.currency)}</td></tr>)}
+          </tbody></table></div> : <p className="empty-state">No hay órdenes de compra emitidas en el período.</p>}
+          <p className="field-hint">Importes de órdenes emitidas; no equivalen necesariamente a pagos realizados ni a gastos devengados.</p>
+        </div>
+        <div className="data-panel report-data-panel">
+          <div className="data-panel-heading"><strong>Movimientos de tesorería</strong><span>Ingresos y egresos registrados</span></div>
+          {report.treasuryByCurrency.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Moneda</th><th>Ingresos</th><th>Egresos</th><th>Neto</th></tr></thead><tbody>
+            {report.treasuryByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b><small>{item.movements} movimientos</small></td><td>{currency(item.inflows, item.currency)}</td><td>{currency(item.outflows, item.currency)}</td><td><b>{currency(item.net, item.currency)}</b></td></tr>)}
+          </tbody></table></div> : <p className="empty-state">No hay movimientos de tesorería en el período.</p>}
+          {branchId && <p className="field-hint">Al filtrar por sucursal se consideran las cuentas de tesorería asignadas a esa sucursal; las cuentas centrales sin sucursal no se atribuyen.</p>}
+        </div>
+      </div>
+      <div className="data-panel report-data-panel">
+        <div className="data-panel-heading"><strong>Resumen operativo</strong><span>Órdenes e inventario</span></div>
+        <div className="report-summary-list">
+          <div><span>Órdenes ingresadas en el período</span><b>{report.ordersReceived}</b></div>
+          <div><span>Órdenes cerradas actualmente</span><b>{report.ordersClosed}</b></div>
+          <div><span>Órdenes abiertas actualmente</span><b>{report.ordersOpen}</b></div>
+          <div><span>Órdenes vencidas al momento de consulta</span><b>{report.ordersOverdue}</b></div>
+          <div><span>Productos con stock disponible igual o inferior al mínimo</span><b>{report.lowStockProducts}</b></div>
+        </div>
+        <p className="field-hint">El estado de las órdenes y el stock son valores actuales consultados al generar el informe, no una reconstrucción histórica al cierre del período. La facturación no representa utilidad neta. El flujo de tesorería refleja movimientos registrados, no una conciliación bancaria.</p>
+      </div>
+    </>}
+  </section>;
+}

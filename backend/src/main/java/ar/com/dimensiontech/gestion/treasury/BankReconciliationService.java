@@ -140,6 +140,47 @@ public class BankReconciliationService {
         return getInternal(reconciliationId);
     }
 
+
+    @Transactional(readOnly = true)
+    public List<MovementCandidate> candidates(SessionUser actor, UUID reconciliationId, UUID detailId) {
+        auth.requireAdministrator(actor);
+        List<UUID> validDetail = jdbc.query("""
+                SELECT d.id
+                  FROM dimension_tech.conciliaciones_bancarias c
+                  JOIN dimension_tech.conciliaciones_bancarias_detalles d
+                    ON d.conciliacion_id = c.id
+                 WHERE c.id = ? AND d.id = ? AND c.estado = 'BORRADOR'
+                   AND d.movimiento_tesoreria_id IS NULL
+                """, (rs, row) -> rs.getObject("id", UUID.class), reconciliationId, detailId);
+        if (validDetail.isEmpty()) {
+            throw notFound("Renglón pendiente de una conciliación en borrador no encontrado");
+        }
+        return jdbc.query("""
+                SELECT m.id, m.referencia_externa,
+                       (m.fecha_hora AT TIME ZONE 'America/Argentina/Buenos_Aires')::date AS fecha,
+                       m.importe, m.sentido, m.tipo_movimiento
+                  FROM dimension_tech.conciliaciones_bancarias c
+                  JOIN dimension_tech.conciliaciones_bancarias_detalles d
+                    ON d.conciliacion_id = c.id
+                  JOIN dimension_tech.tesoreria_movimientos m
+                    ON m.cuenta_tesoreria_id = c.cuenta_tesoreria_id
+                   AND m.moneda = c.moneda
+                   AND (m.fecha_hora AT TIME ZONE 'America/Argentina/Buenos_Aires')::date = d.fecha_movimiento
+                   AND m.importe = d.importe AND m.sentido = d.sentido
+                 WHERE c.id = ? AND d.id = ? AND c.estado = 'BORRADOR'
+                   AND d.movimiento_tesoreria_id IS NULL
+                   AND NOT EXISTS (
+                       SELECT 1 FROM dimension_tech.conciliaciones_bancarias_detalles used
+                        WHERE used.movimiento_tesoreria_id = m.id
+                   )
+                 ORDER BY m.fecha_hora, m.id
+                 LIMIT 50
+                """, (rs, row) -> new MovementCandidate(rs.getObject("id", UUID.class),
+                rs.getString("referencia_externa"), rs.getDate("fecha").toLocalDate(),
+                rs.getBigDecimal("importe"), rs.getString("sentido"), rs.getString("tipo_movimiento")),
+                reconciliationId, detailId);
+    }
+
     @Transactional
     public Reconciliation close(SessionUser actor, UUID reconciliationId) {
         auth.requireAdministrator(actor);
@@ -256,6 +297,9 @@ public class BankReconciliationService {
     private ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
     private ResponseStatusException conflict(String m) { return new ResponseStatusException(HttpStatus.CONFLICT, m); }
     private ResponseStatusException notFound(String m) { return new ResponseStatusException(HttpStatus.NOT_FOUND, m); }
+
+    public record MovementCandidate(UUID id, String reference, LocalDate date, BigDecimal amount,
+                                    String direction, String type) {}
 
     public record StatementLine(String externalKey, LocalDate date, String description,
                                 BigDecimal amount, String direction) {}

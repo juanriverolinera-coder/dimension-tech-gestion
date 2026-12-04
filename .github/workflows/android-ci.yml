@@ -1,0 +1,107 @@
+name: Validate Android API runtime integration
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'work/**'
+      - 'integration/**'
+    paths:
+      - 'android/**'
+      - 'backend/**'
+      - 'db/**'
+      - '.github/workflows/android-ci.yml'
+  pull_request:
+    branches:
+      - main
+      - work/finalization-web-android
+    paths:
+      - 'android/**'
+      - 'backend/**'
+      - 'db/**'
+      - '.github/workflows/android-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  api-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: dimension_tech_e2e
+          POSTGRES_USER: dimension_test
+          POSTGRES_PASSWORD: dimension_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dimension_test -d dimension_tech_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          pg_isready -h localhost -U dimension_test -d dimension_tech_e2e
+        env:
+          PGPASSWORD: dimension_test_password
+
+      - name: Set up JDK 21 for backend
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Apply the complete PostgreSQL schema
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          set -euo pipefail
+          for migration in $(find db/migrations -maxdepth 1 -name '*.sql' | sort); do
+            echo "Applying $migration to Android API runtime PostgreSQL"
+            psql -h localhost -U dimension_test -d dimension_tech_e2e -v ON_ERROR_STOP=1 -f "$migration"
+          done
+
+      - name: Build the real Spring Boot backend
+        run: mvn -B -f backend/pom.xml -DskipTests package
+
+      - name: Start backend with isolated E2E fixture profile
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/dimension_tech_e2e
+          DB_USER: dimension_test
+          DB_PASSWORD: dimension_test_password
+          SPRING_PROFILES_ACTIVE: offline-e2e
+          SERVER_PORT: '8080'
+        run: |
+          set -euo pipefail
+          java -jar backend/target/dimension-tech-backend-0.1.0-SNAPSHOT.jar > /tmp/dimension-tech-backend.log 2>&1 &
+          echo $! > /tmp/dimension-tech-backend.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:8080/actuator/health; then
+              echo
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              cat /tmp/dimension-tech-backend.log
+              exit 1
+            fi
+            sleep 2
+          done
+
+      - name: Validate backend endpoints consumed by Android
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error http://localhost:8080/api/v1/health
+          echo
+          curl --fail --silent --show-error http://localhost:8080/api/v1/health/ready
+          echo

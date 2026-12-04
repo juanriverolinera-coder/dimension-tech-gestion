@@ -18,7 +18,14 @@ public class AuthController {
 
     @PostMapping("/auth/login")
     public AuthService.LoginResult login(@Valid @RequestBody LoginRequest request) {
-        return auth.login(request.email(), request.password());
+        return auth.login(request.email(), request.password(), request.deviceFingerprint(),
+                request.deviceName(), request.devicePlatform(), request.pairingCode());
+    }
+
+    @GetMapping("/auth/me/context")
+    public AuthService.WorkContext workContext(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return auth.workContext(auth.authenticate(bearer(authorization)));
     }
 
     @GetMapping("/auth/me/permissions")
@@ -48,7 +55,25 @@ public class AuthController {
             @Valid @RequestBody CreateUserRequest request) {
         return auth.createEmployeeUser(auth.authenticate(bearer(authorization)),
                 new AuthService.CreateUserCommand(request.personId(), request.employeeId(),
-                        request.email(), request.roleId(), request.branchId()));
+                        request.email(), request.positionId(), request.branchId()));
+    }
+
+    @PostMapping("/admin/users/{userId}/branch-transfer")
+    public AuthService.EmployeeBranchTransfer transferEmployeeBranch(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID userId,
+            @Valid @RequestBody TransferEmployeeBranchRequest request) {
+        return auth.transferEmployeeBranch(auth.authenticate(bearer(authorization)), userId,
+                request.branchId(), request.reason());
+    }
+
+    @PostMapping("/admin/users/{userId}/position")
+    public AuthService.EmployeePositionChange changeEmployeePosition(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID userId,
+            @Valid @RequestBody ChangeEmployeePositionRequest request) {
+        return auth.changeEmployeePosition(auth.authenticate(bearer(authorization)), userId,
+                request.positionId(), request.reason());
     }
 
     @PostMapping("/admin/users/{userId}/reset-credential")
@@ -72,10 +97,18 @@ public class AuthController {
     }
 
     public record LoginRequest(@NotBlank @Email @Size(max = 254) String email,
-                               @NotBlank @Size(max = 128) String password) {}
+                               @NotBlank @Size(max = 128) String password,
+                               @Size(max = 160) String deviceFingerprint,
+                               @Size(max = 100) String deviceName,
+                               @Size(max = 20) String devicePlatform,
+                               @Size(max = 32) String pairingCode) {}
     public record ChangePasswordRequest(@NotBlank String currentPassword,
                                         @NotBlank @Size(min = 12, max = 128) String newPassword) {}
     public record CreateUserRequest(@NotNull UUID personId, @NotNull UUID employeeId,
                                     @NotBlank @Email @Size(max = 254) String email,
-                                    @NotNull UUID roleId, UUID branchId) {}
+                                    @NotNull UUID positionId, @NotNull UUID branchId) {}
+    public record TransferEmployeeBranchRequest(@NotNull UUID branchId,
+                                                @Size(max = 240) String reason) {}
+    public record ChangeEmployeePositionRequest(@NotNull UUID positionId,
+                                                @Size(max = 240) String reason) {}
 }

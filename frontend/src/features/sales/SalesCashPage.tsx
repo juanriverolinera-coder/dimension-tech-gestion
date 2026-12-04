@@ -1,0 +1,408 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ApiError, apiRequest } from "../../api/client";
+import { clearIdempotencyKey, getIdempotencyKey } from "../../lib/idempotency";
+import { listCustomers } from "../customers/customerApi";
+import { inventoryBranches, inventoryCatalog } from "../inventory/inventoryApi";
+
+type SaleLine = { id: string; productId: string; description: string; sku: string; quantity: number; price: number; subtotal: number };
+type Sale = { id: string; number: string; state: string; total: number; currency: string; lines: SaleLine[] };
+type PointPaymentStart = { saleId: string; operationId: string; externalReference: string; providerOrderId: string | null; amount: number; currency: string; state: string };
+type PointPaymentStatus = { operationId: string; saleId: string; saleState: string; state: string; providerOrderId: string | null; amount: number; currency: string; updatedAt: string };
+type CustomerCredit = { id: string; documentNumber: string; issueDate: string; originalAmount: number; netApplied: number; availableAmount: number; currency: string };
+type CashSession = { id: string; boxId: string; posId: string; state: string; initialFund: number; currency: string; theoreticalCash: number };
+type CashCatalog = {
+  branchId: string;
+  boxes: { id: string; code: string; name: string; currency: string; state: string }[];
+  positions: { id: string; boxId: string; code: string; name: string }[];
+  paymentMethods: { id: string; code: string; name: string; provider: string | null; requiresConfirmation: boolean; affectsPhysicalCash: boolean }[];
+  openSessions: { id: string; boxId: string; posId: string; boxCode: string; posCode: string; currency: string }[];
+};
+
+function isExternalPaymentMethod(method: { code: string; provider?: string | null; requiresConfirmation: boolean }): boolean {
+  return method.requiresConfirmation || /MERCADO_PAGO|MERCADOPAGO|POINT/i.test(`${method.provider ?? ""} ${method.code}`);
+}
+
+type PaymentCountInput = { paymentMethodId: string; amount: number };
+function parsePaymentCounts(raw: string): PaymentCountInput[] | null {
+  if (!raw.trim()) return null;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); }
+  catch { throw new Error("El recuento por medios de pago no contiene JSON válido."); }
+  if (!Array.isArray(parsed) || !parsed.every((item) => {
+    if (typeof item !== "object" || item === null) return false;
+    const row = item as Record<string, unknown>;
+    return typeof row.paymentMethodId === "string" && row.paymentMethodId.trim().length > 0
+      && typeof row.amount === "number" && Number.isFinite(row.amount) && row.amount >= 0;
+  })) {
+    throw new Error("El recuento debe ser una lista de medios de pago con UUID e importes numéricos no negativos.");
+  }
+  return parsed as PaymentCountInput[];
+}
+
+const money = (value: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(value);
+
+export function SalesCashPage({ permissions, onBack, initialSection }: { permissions: string[]; onBack(): void; initialSection?: "sales" | "cash" }) {
+  const canViewSales = permissions.includes("ventas.ver") || permissions.includes("ventas.crear");
+  const canViewCash = permissions.includes("caja.ver");
+  const [section, setSection] = useState<"sales" | "cash">(initialSection ?? (canViewSales ? "sales" : "cash"));
+  useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
+  const branchQuery = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
+  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const branchId = selectedBranchId || branchQuery.data?.[0]?.id || "";
+  const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) && canViewSales });
+  const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => listCustomers(""), enabled: canViewSales });
+  const cashCatalog = useQuery({ queryKey: ["cash-catalog", branchId], queryFn: () => apiRequest<CashCatalog>(`/cash/catalog?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) && (permissions.includes("caja.ver") || canViewSales) });
+  const [customerId, setCustomerId] = useState("");
+  const [warehouseId, setWarehouseId] = useState("");
+  const [productId, setProductId] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const [cartLines, setCartLines] = useState<{ productId: string; quantity: number }[]>([]);
+  const [cashSessionId, setCashSessionId] = useState("");
+  const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [creditDocumentId, setCreditDocumentId] = useState("");
+  const [creditAmount, setCreditAmount] = useState("");
+  const [additionalMethodId, setAdditionalMethodId] = useState("");
+  const [additionalAmount, setAdditionalAmount] = useState("");
+  const [additionalPayments, setAdditionalPayments] = useState<{ paymentMethodId: string; amount: number }[]>([]);
+  const [sale, setSale] = useState<Sale | null>(null);
+  const [saleLookupId, setSaleLookupId] = useState("");
+  const [refundDetailId, setRefundDetailId] = useState("");
+  const [refundQty, setRefundQty] = useState("1");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundType, setRefundType] = useState("MISMO_MEDIO");
+  const [exchangePaymentMethodId, setExchangePaymentMethodId] = useState("");
+  const [exchangeDifference, setExchangeDifference] = useState("");
+  const [paymentCountsJson, setPaymentCountsJson] = useState("");
+  const [replacementProductId, setReplacementProductId] = useState("");
+  const [replacementQty, setReplacementQty] = useState("1");
+  const [boxId, setBoxId] = useState("");
+  const [posId, setPosId] = useState("");
+  const [initialFund, setInitialFund] = useState("0");
+  const [session, setSession] = useState<CashSession | null>(null);
+  const [movementAmount, setMovementAmount] = useState("");
+  const [movementDirection, setMovementDirection] = useState("entrada");
+  const [movementReason, setMovementReason] = useState("");
+  const [countedCash, setCountedCash] = useState("");
+  const [differenceReason, setDifferenceReason] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pointOperationId, setPointOperationId] = useState("");
+  const [pointIdempotencyKey, setPointIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [pointCancelIdempotencyKey, setPointCancelIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [pointLookupId, setPointLookupId] = useState("");
+  const pointPaymentQuery = useQuery({
+    queryKey: ["point-payment-status", pointOperationId],
+    queryFn: () => apiRequest<PointPaymentStatus>(`/point-payments/${encodeURIComponent(pointOperationId)}`),
+    enabled: Boolean(pointOperationId),
+    refetchInterval: query => ["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(query.state.data?.state ?? "") ? false : 2500
+  });
+  useEffect(() => {
+    if (pointPaymentQuery.data?.state === "CONFIRMADA") {
+      void apiRequest<Sale>(`/sales/${pointPaymentQuery.data.saleId}`)
+        .then(confirmedSale => { setSale(confirmedSale); setSaleLookupId(confirmedSale.id); })
+        .catch(reason => setError(reason instanceof Error ? reason.message : "El cobro se confirmó, pero no se pudo actualizar la venta."));
+    }
+  }, [pointPaymentQuery.data?.state, pointPaymentQuery.data?.saleId]);
+  useEffect(() => {
+    if (pointPaymentQuery.data?.state === "CONFIRMADA") {
+      setCartLines([]);
+      setQuantity("1");
+      setCreditDocumentId("");
+      setCreditAmount("");
+    }
+  }, [pointPaymentQuery.data?.state]);
+  useEffect(() => {
+    if (["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data?.state ?? "")) {
+      setPointIdempotencyKey(crypto.randomUUID());
+      setPointCancelIdempotencyKey(crypto.randomUUID());
+    }
+  }, [pointPaymentQuery.data?.state]);
+  const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
+  const activeCustomer = customerId;
+  const activeMethod = paymentMethodId || cashCatalog.data?.paymentMethods[0]?.id || "";
+  const activeSessionCurrency = cashCatalog.data?.openSessions.find(s => s.id === cashSessionId)?.currency ?? "";
+  const saleProducts = catalog.data?.products.filter(p => p.salePrice != null
+    && (!activeSessionCurrency || p.currency === activeSessionCurrency)) ?? [];
+  const activeProduct = saleProducts.some(p => p.id === productId) ? productId : "";
+  const customerCreditsQuery = useQuery({
+    queryKey: ["customer-available-credits", activeCustomer, cashSessionId],
+    queryFn: () => apiRequest<CustomerCredit[]>(`/sales/customers/${encodeURIComponent(activeCustomer)}/credits?cashSessionId=${encodeURIComponent(cashSessionId)}`),
+    enabled: Boolean(activeCustomer && cashSessionId && activeSessionCurrency && permissions.includes("ventas.crear"))
+  });
+  const selectedCredit = customerCreditsQuery.data?.find(credit => credit.id === creditDocumentId) ?? null;
+  const selectedProduct = saleProducts.find(product => product.id === activeProduct);
+  const estimatedSaleTotal = Math.round(cartLines.reduce((sum, line) => {
+    const product = saleProducts.find(candidate => candidate.id === line.productId);
+    return sum + (product?.salePrice == null ? 0 : Number(product.salePrice) * line.quantity);
+  }, 0) * 100) / 100;
+  const appliedCreditAmount = creditDocumentId ? Number(creditAmount) : 0;
+  const expectedPaymentDue = Math.max(0, Math.round((estimatedSaleTotal - appliedCreditAmount) * 100) / 100);
+  const pointTerminal = ["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data?.state ?? "");
+  const pointBlocking = Boolean(pointOperationId) && (!pointPaymentQuery.data || !pointTerminal);
+  const activeBox = boxId || cashCatalog.data?.boxes[0]?.id || "";
+  const activePos = posId || cashCatalog.data?.positions.find(p => p.boxId === activeBox)?.id || "";
+
+  async function run<T>(action: () => Promise<T>, success: string): Promise<T | undefined> {
+    setBusy(true); setError(""); setMessage("");
+    try { const result = await action(); setMessage(success); return result; }
+    catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo completar la operación."); return undefined; }
+    finally { setBusy(false); }
+  }
+
+  async function createSale(event: FormEvent) {
+    event.preventDefault();
+    if (cartLines.length === 0) { setError("Agregá al menos un artículo al carrito."); return; }
+    if (pointBlocking) { setError("Hay un cobro Point pendiente o sin resultado confirmado. Consultá esa misma operación antes de iniciar otra venta."); return; }
+    const creditValue = creditDocumentId ? Number(creditAmount) : 0;
+    if (creditDocumentId && (!activeCustomer || !selectedCredit || !Number.isFinite(creditValue) || creditValue <= 0
+      || Math.round(creditValue * 100) / 100 !== creditValue
+      || creditValue > selectedCredit.availableAmount || creditValue > estimatedSaleTotal)) {
+      setError("El importe del saldo a favor debe ser positivo y no superar el disponible ni el total de la venta."); return;
+    }
+    const amountDue = Math.max(0, Math.round((estimatedSaleTotal - creditValue) * 100) / 100);
+    const payments = amountDue > 0 ? [{ paymentMethodId: activeMethod, amount: Number(paymentAmount) }, ...additionalPayments] : [];
+    if ((amountDue > 0 && (!activeMethod || payments.some(p => !p.paymentMethodId || !Number.isFinite(Number(p.amount)) || Number(p.amount) <= 0)
+      || new Set(payments.map(p => p.paymentMethodId)).size !== payments.length
+      || Math.round(payments.reduce((sum, payment) => sum + Number(payment.amount), 0) * 100) / 100 !== amountDue))
+      || (amountDue === 0 && additionalPayments.length > 0)) {
+      setError(`Los medios de pago deben sumar exactamente ${money(amountDue, activeSessionCurrency)} después de aplicar el saldo a favor.`); return;
+    }
+    const pointPayment = payments.find(payment => {
+      const method = cashCatalog.data?.paymentMethods.find(candidate => candidate.id === payment.paymentMethodId);
+      return Boolean(method && /MERCADO_PAGO|MERCADOPAGO|POINT/i.test(`${method.provider ?? ""} ${method.code}`));
+    });
+    if (pointPayment) {
+      if (payments.length !== 1 || creditValue > 0 || pointPayment.paymentMethodId !== activeMethod
+        || Math.round(Number(pointPayment.amount) * 100) / 100 !== amountDue) {
+        setError("Mercado Pago Point debe cubrir el importe completo en una sola operación. Los pagos mixtos y saldos a favor con Point requieren un circuito específico.");
+        return;
+      }
+      const pointResult = await run(() => apiRequest<PointPaymentStart>("/point-payments", {
+        method: "POST",
+        body: JSON.stringify({
+          cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer || null,
+          paymentMethodId: activeMethod, expectedAmount: amountDue, idempotencyKey: pointIdempotencyKey,
+          lines: cartLines
+        })
+      }), "Solicitud enviada a Mercado Pago Point. La venta y el stock quedan pendientes de confirmación.");
+      if (pointResult) {
+        setPointOperationId(pointResult.operationId);
+        setPointLookupId(pointResult.operationId);
+        setSale(null);
+        setSaleLookupId(pointResult.saleId);
+      }
+      return;
+    }
+    const salePayload = {
+      cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer,
+      paymentMethodId: payments.length === 1 ? payments[0].paymentMethodId : null,
+      lines: cartLines,
+      payments, creditDocumentId: creditDocumentId || null,
+      creditAmount: creditDocumentId ? creditValue : null
+    };
+    const saleKey = getIdempotencyKey("sales.create", salePayload);
+    const result = await run(() => apiRequest<Sale>("/sales", {
+      method: "POST", body: JSON.stringify({ ...salePayload, idempotencyKey: saleKey })
+    }), "Venta registrada. El servidor confirmó stock, saldo a favor y cobro.");
+    if (result) {
+      clearIdempotencyKey("sales.create", salePayload);
+      setPointOperationId("");
+      setCartLines([]); setQuantity("1");
+      setSale(result); setSaleLookupId(result.id);
+      setCreditDocumentId(""); setCreditAmount("");
+      await customerCreditsQuery.refetch();
+    }
+  }
+
+  async function loadSale(event: FormEvent) {
+    event.preventDefault();
+    const result = await run(() => apiRequest<Sale>(`/sales/${saleLookupId.trim()}`), "Venta consultada.");
+    if (result) setSale(result);
+  }
+
+  async function cancelPointPayment() {
+    if (!pointOperationId) return;
+    const result = await run(() => apiRequest<{ operationId: string; providerOrderId: string | null; state: string }>(
+      `/point-payments/${encodeURIComponent(pointOperationId)}/cancel`,
+      { method: "POST", body: JSON.stringify({ idempotencyKey: pointCancelIdempotencyKey, reason: "Cancelación solicitada desde caja" }) }
+    ), "Solicitud de cancelación enviada a Mercado Pago Point.");
+    if (result) await pointPaymentQuery.refetch();
+  }
+
+  async function refund() {
+    if (!sale) return;
+    const payload = {
+      refundType, reason: refundReason, cashSessionId: cashSessionId || null,
+      lines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "BUENO" }]
+    };
+    const key = getIdempotencyKey("sales.refund", { saleId: sale.id, ...payload });
+    const result = await run(() => apiRequest(`/sales/${sale.id}/returns`, {
+      method: "POST", body: JSON.stringify({ ...payload, idempotencyKey: key })
+    }), "Devolución registrada con trazabilidad de stock y reintegro.");
+    if (result) clearIdempotencyKey("sales.refund", { saleId: sale.id, ...payload });
+  }
+
+  async function exchange() {
+    if (!sale) return;
+    const payload = {
+      cashSessionId, warehouseId: activeWarehouse, reason: refundReason,
+      returnLines: [{ saleDetailId: refundDetailId, quantity: Number(refundQty), productCondition: "BUENO" }],
+      replacementLines: [{ productId: replacementProductId, quantity: Number(replacementQty) }],
+      payments: Number(exchangeDifference) > 0 ? [{ paymentMethodId: exchangePaymentMethodId, amount: Number(exchangeDifference) }] : []
+    };
+    const key = getIdempotencyKey("sales.exchange", { saleId: sale.id, ...payload });
+    const result = await run(() => apiRequest(`/sales/${sale.id}/exchanges`, {
+      method: "POST", body: JSON.stringify({ ...payload, idempotencyKey: key })
+    }), "Cambio registrado. El servidor calculó la compensación.");
+    if (result) clearIdempotencyKey("sales.exchange", { saleId: sale.id, ...payload });
+  }
+
+  async function openCash(event: FormEvent) {
+    event.preventDefault();
+    const result = await run(() => apiRequest<CashSession>("/cash/sessions", { method: "POST", body: JSON.stringify({ boxId: activeBox, posId: activePos, initialFund: Number(initialFund) }) }), "Sesión de caja abierta.");
+    if (result) { setSession(result); setCashSessionId(result.id); await cashCatalog.refetch(); }
+  }
+
+  async function loadCash(event: FormEvent) {
+    event.preventDefault();
+    const result = await run(() => apiRequest<CashSession>(`/cash/sessions/${cashSessionId.trim()}`), "Sesión de caja consultada.");
+    if (result) setSession(result);
+  }
+
+  async function cashMovement(event: FormEvent) {
+    event.preventDefault();
+    if (!session) return;
+    const payload = { amount: Number(movementAmount), direction: movementDirection, reason: movementReason };
+    const key = getIdempotencyKey("cash.movement", { sessionId: session.id, ...payload });
+    const result = await run(() => apiRequest(`/cash/sessions/${session.id}/movements`, {
+      method: "POST", body: JSON.stringify({ ...payload, idempotencyKey: key })
+    }), "Movimiento de caja registrado.");
+    if (result) clearIdempotencyKey("cash.movement", { sessionId: session.id, ...payload });
+    const refreshed = await apiRequest<CashSession>(`/cash/sessions/${session.id}`).catch(() => null);
+    if (refreshed) setSession(refreshed);
+  }
+
+  async function closeCash(event: FormEvent) {
+    event.preventDefault();
+    if (!session) return;
+    let paymentCounts: PaymentCountInput[] | null;
+    try { paymentCounts = parsePaymentCounts(paymentCountsJson); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Revisá el recuento por medios de pago."); return; }
+    const result = await run(() => apiRequest<CashSession>(`/cash/sessions/${session.id}/close`, { method: "POST", body: JSON.stringify({
+      countedCash: paymentCounts?.length ? null : Number(countedCash),
+      differenceReason: differenceReason || null,
+      paymentCounts: paymentCounts?.length ? paymentCounts : null
+    }) }), "Cierre de caja realizado.");
+    if (result) setSession(result);
+  }
+
+  return <section className="workspace-page">
+    <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · MOSTRADOR</p><h1>Ventas y caja</h1><p className="muted">Ventas, cobros, devoluciones, cambios, movimientos y cierres con validación central.</p>
+    {branchQuery.isError && <p className="form-error" role="alert">No se pudieron consultar las sucursales de operación.</p>}
+    {canViewSales && catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos para ventas.</p>}
+    {canViewSales && customerQuery.isError && <p className="form-error" role="alert">No se pudieron consultar los clientes para ventas.</p>}
+    {(permissions.includes("caja.ver") || canViewSales) && cashCatalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de cajas y medios de pago.</p>}
+      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setPointOperationId(""); setWarehouseId(""); setProductId(""); setCartLines([]); setQuantity("1"); setCashSessionId(""); setCreditDocumentId(""); setCreditAmount(""); setPaymentMethodId(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCountsJson(""); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
+    </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
+    <div className="module-tabs">{canViewSales && <button className={section === "sales" ? "tab active" : "tab"} onClick={() => setSection("sales")}>Ventas, cobros y cambios</button>}{canViewCash && <button className={section === "cash" ? "tab active" : "tab"} onClick={() => setSection("cash")}>Caja y cierres</button>}</div>
+    {section === "sales" && <>
+      {permissions.includes("ventas.crear") && <div className="data-panel"><h2>Nueva venta</h2><p className="muted">La venta se confirma en una única operación transaccional. La misma solicitud conserva su clave al reintentar; una operación confirmada libera la clave para la siguiente.</p>
+        <form className="customer-form" onSubmit={createSale}>
+          <div className="form-grid">
+            <div><label>Sesión de caja abierta</label><select required value={cashSessionId} onChange={e => { setCashSessionId(e.target.value); setCartLines([]); setProductId(""); setQuantity("1"); setCreditDocumentId(""); setCreditAmount(""); }}><option value="">Seleccionar sesión</option>{cashCatalog.data?.openSessions.map(s => <option key={s.id} value={s.id}>{s.boxCode} · {s.posCode} · {s.currency}</option>)}</select></div>
+            <div><label>Cliente</label><select value={activeCustomer} onChange={e => { setCustomerId(e.target.value); setCreditDocumentId(""); setCreditAmount(""); }}><option value="">Venta sin cliente</option>{customerQuery.data?.map(c => <option key={c.id} value={c.id}>{c.lastName}, {c.firstName} · {c.code}</option>)}</select></div>
+            <div><label>Depósito</label><select value={activeWarehouse} onChange={e => setWarehouseId(e.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map(w => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
+            <div><label>Producto</label><select value={activeProduct} onChange={e => setProductId(e.target.value)}><option value="">Seleccionar producto</option>{saleProducts.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name} · {money(Number(p.salePrice), p.currency || "ARS")}</option>)}</select></div>
+            <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" required value={quantity} onChange={e => setQuantity(e.target.value)}/></div>
+            <div className="form-span"><button type="button" className="button-secondary" disabled={busy || !activeProduct || !selectedProduct || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0} onClick={() => { const qty = Number(quantity); setCartLines(rows => { const existing = rows.find(line => line.productId === activeProduct); return existing ? rows.map(line => line.productId === activeProduct ? { ...line, quantity: line.quantity + qty } : line) : [...rows, { productId: activeProduct, quantity: qty }]; }); setQuantity("1"); }}>Agregar artículo al carrito</button>
+              {cartLines.length === 0 ? <p className="field-hint">El carrito está vacío.</p> : cartLines.map(line => { const product = saleProducts.find(p => p.id === line.productId); return <div className="supplier-row" key={line.productId}><span>{product?.sku} · {product?.name} × {line.quantity} · {money(Number(product?.salePrice ?? 0) * line.quantity, (product?.currency ?? activeSessionCurrency) || "ARS")}</span><button type="button" className="button-secondary" disabled={busy} onClick={() => setCartLines(rows => rows.filter(item => item.productId !== line.productId))}>Quitar</button></div>; })}
+            </div>
+            <div className="form-span"><label>Saldo a favor disponible</label>
+              <select disabled={!activeCustomer} value={creditDocumentId} onChange={e => { setCreditDocumentId(e.target.value); setCreditAmount(""); }}>
+                <option value="">No aplicar saldo a favor</option>
+                {customerCreditsQuery.data?.map(credit => <option key={credit.id} value={credit.id}>
+                  {credit.documentNumber} · Disponible {money(credit.availableAmount, credit.currency)} · {credit.issueDate}
+                </option>)}
+              </select>
+              {customerCreditsQuery.isLoading && <p className="field-hint">Consultando saldos a favor…</p>}
+              {customerCreditsQuery.isError && <p className="field-hint">No se pudieron consultar los saldos a favor. Revisá cliente y sesión de caja.</p>}
+              {!customerCreditsQuery.isLoading && !customerCreditsQuery.isError && customerCreditsQuery.data?.length === 0
+                && <p className="field-hint">Este cliente no tiene saldos a favor disponibles en {activeSessionCurrency || "la moneda de la caja"}.</p>}
+            </div>
+            {selectedCredit && <div><label>Importe a aplicar del saldo a favor</label>
+              <input type="number" min="0.01" max={selectedCredit.availableAmount} step="0.01" value={creditAmount}
+                onChange={e => setCreditAmount(e.target.value)} />
+              <p className="field-hint">Disponible: {money(selectedCredit.availableAmount, selectedCredit.currency)}</p>
+            </div>}
+            {creditDocumentId && <div><label>Saldo restante a cobrar</label><strong>{money(expectedPaymentDue, activeSessionCurrency || "ARS")}</strong></div>}
+            <div><label>Medio de pago principal</label><select required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={activeMethod} onChange={e => setPaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
+            <div><label>Importe del medio principal</label><input type="number" min="0.01" step="0.01" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div>
+            <div><label>Medio adicional</label><select value={additionalMethodId} onChange={e => setAdditionalMethodId(e.target.value)}><option value="">Agregar otro medio…</option>{cashCatalog.data?.paymentMethods.filter(m => !isExternalPaymentMethod(m) && m.id !== activeMethod && !additionalPayments.some(p => p.paymentMethodId === m.id)).map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
+            <div><label>Importe adicional</label><input type="number" min="0.01" step="0.01" value={additionalAmount} onChange={e => setAdditionalAmount(e.target.value)}/></div>
+            <div className="form-span"><button type="button" className="button-secondary" disabled={!additionalMethodId || Number(additionalAmount) <= 0 || busy} onClick={() => { setAdditionalPayments(rows => [...rows, { paymentMethodId: additionalMethodId, amount: Number(additionalAmount) }]); setAdditionalMethodId(""); setAdditionalAmount(""); }}>Agregar pago adicional</button>
+              {additionalPayments.map((p, index) => <div className="supplier-row" key={p.paymentMethodId}><span>{cashCatalog.data?.paymentMethods.find(m => m.id === p.paymentMethodId)?.name ?? "Medio"} · {money(p.amount)}</span><button type="button" className="button-secondary" onClick={() => setAdditionalPayments(rows => rows.filter((_, i) => i !== index))}>Quitar</button></div>)}
+            </div>
+          </div>
+          <p className="field-hint">Total estimado: {money(estimatedSaleTotal, activeSessionCurrency || "ARS")} · Saldo a favor: {money(appliedCreditAmount, activeSessionCurrency || "ARS")} · A cobrar: {money(expectedPaymentDue, activeSessionCurrency || "ARS")}</p>
+          <button disabled={busy || pointBlocking || !cashSessionId || !activeWarehouse || cartLines.length === 0
+            || (creditDocumentId !== "" && (!selectedCredit || appliedCreditAmount <= 0 || Math.round(appliedCreditAmount * 100) / 100 !== appliedCreditAmount || appliedCreditAmount > selectedCredit.availableAmount || appliedCreditAmount > estimatedSaleTotal))
+            || (expectedPaymentDue > 0 && (!activeMethod || Number(paymentAmount) <= 0 || Math.round((Number(paymentAmount) + additionalPayments.reduce((sum, p) => sum + p.amount, 0)) * 100) / 100 !== expectedPaymentDue))}>Confirmar venta y cobro</button>
+        </form>
+      </div>}
+      <div className="data-panel">
+        <h2>Mercado Pago Point · Estado del cobro</h2>
+        <p className="field-hint">Clave idempotente del próximo intento: <code>{pointIdempotencyKey}</code>. Si la respuesta se interrumpe, repetí con los mismos datos; no cambies el importe ni generes otra clave hasta conocer el estado.</p>
+        <div className="search-controls">
+          <input value={pointLookupId} onChange={event => setPointLookupId(event.target.value)} placeholder="UUID de operación Point"/>
+          <button type="button" className="button-secondary" disabled={!pointLookupId.trim()} onClick={() => setPointOperationId(pointLookupId.trim())}>Consultar / recuperar estado</button>
+          <button type="button" className="button-secondary" disabled={!pointOperationId || pointPaymentQuery.isFetching} onClick={() => void pointPaymentQuery.refetch()}>Actualizar</button>
+        </div>
+        {pointPaymentQuery.isLoading && <p>Consultando el estado de la terminal…</p>}
+        {pointPaymentQuery.isError && <p className="form-error" role="alert">No se pudo consultar el estado. La operación no debe repetirse; volvé a consultar esta misma referencia.</p>}
+        {pointPaymentQuery.data && <>
+          <div className="sale-summary">
+            <div><small>Estado del cobro</small><strong>{pointPaymentQuery.data.state}</strong></div>
+            <div><small>Venta</small><strong>{pointPaymentQuery.data.saleId}</strong></div>
+            <div><small>Importe</small><strong>{money(pointPaymentQuery.data.amount, pointPaymentQuery.data.currency)}</strong></div>
+          </div>
+          <p className="field-hint">Referencia Point: {pointPaymentQuery.data.providerOrderId ?? "pendiente de asignación"} · Última actualización: {pointPaymentQuery.data.updatedAt}</p>
+          {["PENDIENTE_CONFIRMACION", "RESULTADO_INCIERTO"].includes(pointPaymentQuery.data.state)
+            && pointPaymentQuery.data.providerOrderId && <button type="button" className="button-secondary" disabled={busy}
+              onClick={() => void cancelPointPayment()}>Solicitar cancelación en terminal</button>}
+          {pointPaymentQuery.data.state === "CONFIRMADA" && <p className="success-note">Pago confirmado por Mercado Pago. La venta ya puede consultarse y continuar con su circuito fiscal.</p>}
+          {["RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data.state)
+            && <p className="field-hint">El cobro no fue confirmado. Consultá el registro antes de iniciar una nueva operación.</p>}
+        </>}
+      </div>
+      {permissions.includes("ventas.ver") && <div className="data-panel"><h2>Consultar venta</h2><form className="search-controls" onSubmit={loadSale}><input required value={saleLookupId} onChange={e => setSaleLookupId(e.target.value)} placeholder="UUID de venta"/><button disabled={busy}>Consultar</button></form>
+        {sale && <><div className="sale-summary"><div><small>Comprobante interno</small><strong>{sale.number}</strong></div><div><small>Estado</small><strong>{sale.state}</strong></div><div><small>Total</small><strong>{money(sale.total, sale.currency)}</strong></div></div>
+          <div className="table-scroll"><table className="data-table"><thead><tr><th>Artículo</th><th>SKU</th><th>Cantidad</th><th>Subtotal</th><th>ID detalle</th></tr></thead><tbody>{sale.lines.map(line => <tr key={line.id}><td>{line.description}</td><td>{line.sku}</td><td>{line.quantity}</td><td>{money(line.subtotal, sale.currency)}</td><td><code>{line.id}</code></td></tr>)}</tbody></table></div>
+          {permissions.includes("ventas.crear") && <div className="form-grid return-grid">
+            <div><label>Detalle a devolver / cambiar</label><select value={refundDetailId} onChange={e => setRefundDetailId(e.target.value)}><option value="">Seleccionar artículo</option>{sale.lines.map(line => <option key={line.id} value={line.id}>{line.description} · {line.id}</option>)}</select></div>
+            <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" value={refundQty} onChange={e => setRefundQty(e.target.value)}/></div>
+            <div><label>Motivo</label><input value={refundReason} onChange={e => setRefundReason(e.target.value)} required/></div>
+            <div><label>Tipo de reintegro</label><select value={refundType} onChange={e => setRefundType(e.target.value)}><option value="MISMO_MEDIO">Mismo medio de pago</option><option value="SALDO_FAVOR">Saldo a favor</option></select></div>
+            {refundType === "MISMO_MEDIO" && <p className="field-hint form-span">Importante: el sistema registra el egreso, pero no envía dinero al banco ni al proveedor de pago. Si el reintegro es por transferencia u otro medio externo, realizalo y verificá el comprobante antes de registrar la devolución. Para efectivo, entregá primero el importe al cliente.</p>}
+            {refundType === "SALDO_FAVOR" && <p className="field-hint form-span">Se genera crédito en la cuenta corriente del cliente. No se entrega efectivo ni se registra un movimiento de tesorería.</p>}
+            <div><label>Sesión de caja para reintegro o cambio</label><select value={cashSessionId} onChange={e => setCashSessionId(e.target.value)}><option value="">Seleccionar sesión abierta</option>{cashCatalog.data?.openSessions.map(s => <option key={s.id} value={s.id}>{s.boxCode} · {s.posCode} · {s.currency}</option>)}</select></div>
+            {permissions.includes("ventas.crear") && <button disabled={busy || !refundDetailId || !refundReason.trim() || (refundType === "MISMO_MEDIO" && !cashSessionId)} onClick={e => { e.preventDefault(); void refund(); }}>Registrar devolución</button>}
+            {permissions.includes("ventas.crear") && <><div><label>Producto de reemplazo</label><select value={replacementProductId} onChange={e => setReplacementProductId(e.target.value)}><option value="">Seleccionar reemplazo</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div><div><label>Cantidad de reemplazo</label><input type="number" min="0.0001" step="0.0001" value={replacementQty} onChange={e => setReplacementQty(e.target.value)}/></div><div><label>Medio de pago de la diferencia</label><select value={exchangePaymentMethodId} onChange={e => setExchangePaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div><div><label>Diferencia a cobrar</label><input type="number" min="0" step="0.01" value={exchangeDifference} onChange={e => setExchangeDifference(e.target.value)}/></div><button className="button-secondary" disabled={busy || !refundDetailId || !replacementProductId || !refundReason.trim() || !cashSessionId || (Number(exchangeDifference) > 0 && !exchangePaymentMethodId)} onClick={e => { e.preventDefault(); void exchange(); }}>Registrar cambio</button></>}
+          </div>}
+        </>}
+      </div>}
+    </>}
+    {section === "cash" && canViewCash && <>
+      {permissions.includes("caja.abrir") && <div className="data-panel"><h2>Abrir sesión de caja</h2><p className="muted">Seleccioná una caja y un puesto POS habilitados para la sucursal.</p><form className="customer-form" onSubmit={openCash}><div className="form-grid"><div><label>Caja</label><select required value={activeBox} onChange={e => { setBoxId(e.target.value); setPosId(""); }}>{cashCatalog.data?.boxes.map(b => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}</select></div><div><label>Puesto POS</label><select required value={activePos} onChange={e => setPosId(e.target.value)}>{cashCatalog.data?.positions.filter(p => p.boxId === activeBox).map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></div><div><label>Fondo inicial</label><input type="number" min="0" step="0.01" required value={initialFund} onChange={e => setInitialFund(e.target.value)}/></div></div><button disabled={busy || !activeBox || !activePos}>Abrir caja</button></form></div>}
+      <div className="data-panel"><h2>Sesión activa</h2><form className="search-controls" onSubmit={loadCash}><select required value={cashSessionId} onChange={e => setCashSessionId(e.target.value)}><option value="">Seleccionar sesión abierta</option>{cashCatalog.data?.openSessions.map(s => <option key={s.id} value={s.id}>{s.boxCode} · {s.posCode}</option>)}</select><button disabled={busy || !cashSessionId}>Consultar sesión</button></form>
+        {session && <><div className="sale-summary"><div><small>Estado</small><strong>{session.state}</strong></div><div><small>Fondo inicial</small><strong>{money(session.initialFund, session.currency)}</strong></div><div><small>Saldo teórico</small><strong>{money(session.theoreticalCash, session.currency)}</strong></div></div>
+          {session.state === "ABIERTA" && permissions.includes("caja.movimiento") && <form className="customer-form" onSubmit={cashMovement}><h3>Movimiento manual</h3><div className="form-grid"><div><label>Sentido</label><select value={movementDirection} onChange={e => setMovementDirection(e.target.value)}><option value="entrada">Entrada</option><option value="salida">Salida</option></select></div><div><label>Importe</label><input type="number" min="0.01" step="0.01" required value={movementAmount} onChange={e => setMovementAmount(e.target.value)}/></div><div className="form-span"><label>Motivo obligatorio</label><input required value={movementReason} onChange={e => setMovementReason(e.target.value)}/></div></div><button disabled={busy}>Registrar movimiento</button></form>}
+          {session.state === "ABIERTA" && permissions.includes("caja.cerrar") && <form className="customer-form" onSubmit={closeCash}><h3>Cierre y arqueo</h3><div className="form-grid"><div><label>Efectivo contado</label><input type="number" min="0" step="0.01" required={!paymentCountsJson.trim()} value={countedCash} onChange={e => setCountedCash(e.target.value)}/></div><div><label>Motivo de diferencia (si existe)</label><input value={differenceReason} onChange={e => setDifferenceReason(e.target.value)}/></div><div className="form-span"><label>Recuento por medios de pago (opcional, JSON)</label><textarea rows={3} value={paymentCountsJson} onChange={e => setPaymentCountsJson(e.target.value)} placeholder={'[{"paymentMethodId":"UUID","amount":12500.00}]'}/></div></div><p className="field-hint">Si hubo cobros por más de un medio, declaralos todos en el recuento; el servidor compara cada saldo teórico y exige motivo ante diferencias.</p><button disabled={busy}>Cerrar sesión</button></form>}
+        </>}
+      </div>
+    </>}
+    {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}
+  </section>;
+}

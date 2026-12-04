@@ -5,6 +5,7 @@ import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizationR
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -83,6 +84,45 @@ public class ArcaFiscalIssuanceService {
             markUncertain(reservation.id(), safeError(ex), reservation.id());
             return findById(reservation.id());
         }
+    }
+
+    /** Read the durable result of a previously issued fiscal document. */
+    public IssuanceResult get(UUID fiscalDocumentId) {
+        IssuanceResult result = findById(fiscalDocumentId);
+        if (result == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Comprobante fiscal inexistente");
+        }
+        return result;
+    }
+
+    public FiscalDocumentDetail detail(UUID fiscalDocumentId) {
+        List<FiscalDocumentDetail> rows = jdbc.query("""
+                SELECT cf.id, cf.tipo_comprobante, cf.numero_comprobante, cf.estado,
+                       cf.cae, cf.cae_vencimiento, pv.numero_punto_venta, cfg.ambiente,
+                       latest.codigo_error, latest.detalle_error, latest.resultado_consulta,
+                       latest.iniciada_en, latest.finalizada_en
+                  FROM dimension_tech.comprobantes_fiscales cf
+                  JOIN dimension_tech.puntos_venta_fiscales pv ON pv.id = cf.punto_venta_fiscal_id
+                  JOIN dimension_tech.configuracion_fiscal cfg ON cfg.id = cf.configuracion_fiscal_id
+                  LEFT JOIN LATERAL (
+                      SELECT codigo_error, detalle_error, resultado_consulta, iniciada_en, finalizada_en
+                        FROM dimension_tech.solicitudes_fiscales
+                       WHERE comprobante_fiscal_id = cf.id
+                       ORDER BY numero_intento DESC LIMIT 1
+                  ) latest ON true
+                 WHERE cf.id = ?
+                """, (rs, n) -> new FiscalDocumentDetail(
+                rs.getObject("id", UUID.class), rs.getString("ambiente"),
+                rs.getInt("numero_punto_venta"), rs.getString("tipo_comprobante"),
+                rs.getLong("numero_comprobante"), rs.getString("estado"), rs.getString("cae"),
+                rs.getDate("cae_vencimiento") == null ? null : rs.getDate("cae_vencimiento").toLocalDate(),
+                rs.getString("codigo_error"), rs.getString("detalle_error"),
+                rs.getString("resultado_consulta"),
+                rs.getTimestamp("iniciada_en") == null ? null : rs.getTimestamp("iniciada_en").toInstant(),
+                rs.getTimestamp("finalizada_en") == null ? null : rs.getTimestamp("finalizada_en").toInstant()),
+                fiscalDocumentId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Comprobante fiscal inexistente");
+        return rows.get(0);
     }
 
     /** Reconcile an uncertain request using FECompConsultar; this method never resends it. */
@@ -731,6 +771,9 @@ public class ArcaFiscalIssuanceService {
             String idempotencyKey, AuthorizeVoucher voucher) {}
     public record IssuanceResult(UUID fiscalDocumentId, long voucherNumber, String status,
             String payloadHash, String cae, LocalDate caeDueDate) {}
+    public record FiscalDocumentDetail(UUID fiscalDocumentId, String environment, int pointOfSale,
+            String voucherType, long voucherNumber, String status, String cae, LocalDate caeDueDate,
+            String errorCode, String detailError, String lastArcaResult, Instant requestedAt, Instant finishedAt) {}
     private record Reservation(UUID id, long number, String status, String payloadHash, boolean created) {}
     private record FiscalCoordinates(int pointOfSale, int voucherType, long number) {}
 }

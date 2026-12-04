@@ -8,7 +8,11 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -136,11 +140,52 @@ public class SalesReturnsService {
         return new ReturnResult(returnId, number, "EJECUTADA", amount, command.refundType());
     }
 
+    @Transactional(readOnly = true)
+    public List<SaleCancellationLine> cancellationLines(SessionUser actor, UUID saleId) {
+        List<SaleStateRow> saleRows = jdbc.query("""
+                SELECT sucursal_id, estado
+                  FROM dimension_tech.ventas
+                 WHERE id = ?
+                """, (rs, row) -> new SaleStateRow(
+                rs.getObject("sucursal_id", UUID.class), rs.getString("estado")), saleId);
+        if (saleRows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Venta no encontrada");
+        }
+        SaleStateRow sale = saleRows.get(0);
+        auth.requirePermission(actor, "ventas.crear", sale.branchId());
+        if (!"CONFIRMADA".equalsIgnoreCase(sale.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La venta no está en estado anulable");
+        }
+        return jdbc.query("""
+                SELECT vd.id, vd.sku_snapshot AS sku, vd.descripcion_snapshot AS descripcion,
+                       vd.cantidad - COALESCE((
+                           SELECT SUM(vdd.cantidad)
+                             FROM dimension_tech.ventas_devoluciones_detalles vdd
+                             JOIN dimension_tech.ventas_devoluciones vdr ON vdr.id = vdd.devolucion_id
+                            WHERE vdd.venta_detalle_id = vd.id AND vdr.estado = 'EJECUTADA'
+                       ), 0) AS cantidad_pendiente
+                  FROM dimension_tech.ventas_detalles vd
+                 WHERE vd.venta_id = ?
+                 ORDER BY vd.id
+                """, (rs, row) -> new SaleCancellationLine(
+                rs.getObject("id", UUID.class), rs.getString("sku"), rs.getString("descripcion"),
+                rs.getBigDecimal("cantidad_pendiente")), saleId).stream()
+                .filter(line -> line.remainingQuantity() != null && line.remainingQuantity().signum() > 0)
+                .toList();
+    }
+
     @Transactional
     public ReturnResult cancel(SessionUser actor, UUID saleId, CancelCommand command) {
-        if (command == null || blank(command.reason()) || command.reason().trim().length() > 500
-                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo y clave de idempotencia obligatorios (máximo 500 y 128 caracteres)");
+        if (command == null || !validRefundType(command.refundType())
+                || blank(command.reason()) || command.reason().trim().length() > 500
+                || blank(command.idempotencyKey()) || command.idempotencyKey().trim().length() > 128
+                || command.lines() == null || command.lines().isEmpty()
+                || command.lines().stream().anyMatch(line -> line == null || line.saleDetailId() == null
+                        || !validProductCondition(line.productCondition()))
+                || command.lines().stream().map(CancelLineCondition::saleDetailId).distinct().count()
+                        != command.lines().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Motivo, clave y condición de cada producto pendiente son obligatorios");
         }
         lockKey(command.idempotencyKey());
         String cancellationHash = cancelPayloadHash(saleId, command);
@@ -172,11 +217,21 @@ public class SalesReturnsService {
                   FROM dimension_tech.ventas_detalles vd
                  WHERE vd.venta_id = ?
                 """, (rs,n) -> new RefundLineInput(rs.getObject("id", UUID.class),
-                rs.getBigDecimal("pendiente"), "BUENO"), saleId).stream()
+                rs.getBigDecimal("pendiente"), null), saleId).stream()
                 .filter(x -> x.quantity() != null && x.quantity().signum() > 0).toList();
         if (remaining.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "La venta ya fue devuelta en su totalidad");
+        Map<UUID, String> conditions = new HashMap<>();
+        command.lines().forEach(line -> conditions.put(line.saleDetailId(), line.productCondition()));
+        Set<UUID> remainingIds = new HashSet<>(remaining.stream().map(RefundLineInput::saleDetailId).toList());
+        if (conditions.size() != remaining.size() || !conditions.keySet().equals(remainingIds)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Debe indicar una condición para cada renglón pendiente de la venta, sin renglones adicionales");
+        }
+        List<RefundLineInput> classified = remaining.stream()
+                .map(line -> new RefundLineInput(line.saleDetailId(), line.quantity(),
+                        conditions.get(line.saleDetailId()))).toList();
         RefundCommand refund = new RefundCommand(command.refundType(), command.reason(),
-                command.idempotencyKey(), command.cashSessionId(), remaining);
+                command.idempotencyKey(), command.cashSessionId(), classified);
         ReturnResult result = refund(actor, saleId, refund);
         jdbc.update("UPDATE dimension_tech.ventas_devoluciones SET payload_hash = ? WHERE id = ?",
                 cancellationHash, result.id());
@@ -248,14 +303,11 @@ public class SalesReturnsService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El importe supera los cobros y saldos a favor originales todavía reintegrables");
         }
-        BigDecimal remaining = refundAmount;
-        int index = 0;
-        for (RefundSource source : sources) {
-            if (remaining.signum() <= 0) break;
-            BigDecimal share = index == sources.size() - 1 ? remaining
-                    : refundAmount.multiply(source.available()).divide(availableTotal, 2, RoundingMode.DOWN);
-            share = share.min(source.available()).min(remaining);
-            index++;
+        List<BigDecimal> shares = allocateRefundShares(
+                sources.stream().map(RefundSource::available).toList(), refundAmount);
+        for (int index = 0; index < sources.size(); index++) {
+            RefundSource source = sources.get(index);
+            BigDecimal share = shares.get(index);
             if (share.signum() <= 0) continue;
             OriginalPayment payment = source.payment();
             CreditCompensation credit = source.credit();
@@ -271,11 +323,8 @@ public class SalesReturnsService {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, UUID.randomUUID(), returnId, type, paymentId, compensationId, share,
                     currency, "refund-origin-" + returnId + "-" + sourceId, actor.userId(), Timestamp.from(now));
-            remaining = remaining.subtract(share);
         }
-        if (remaining.signum() > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo asignar el origen del importe devuelto");
-        }
+
     }
 
     private void processOriginalPaymentRefund(SessionUser actor, Sale sale, UUID returnId, String number,
@@ -301,14 +350,11 @@ public class SalesReturnsService {
                     "El importe supera los cobros y saldos a favor originales todavía reintegrables");
         }
 
-        BigDecimal remaining = refundAmount;
-        int index = 0;
-        for (RefundSource source : sources) {
-            if (remaining.signum() <= 0) break;
-            BigDecimal share = index == sources.size() - 1 ? remaining
-                    : refundAmount.multiply(source.available()).divide(availableTotal, 2, RoundingMode.DOWN);
-            share = share.min(source.available()).min(remaining);
-            index++;
+        List<BigDecimal> shares = allocateRefundShares(
+                sources.stream().map(RefundSource::available).toList(), refundAmount);
+        for (int index = 0; index < sources.size(); index++) {
+            RefundSource source = sources.get(index);
+            BigDecimal share = shares.get(index);
             if (share.signum() <= 0) continue;
             if (source.payment() != null) {
                 OriginalPayment original = source.payment();
@@ -365,55 +411,156 @@ public class SalesReturnsService {
                            SET estado = 'vigente' WHERE id = ?
                         """, credit.creditDocumentId());
             }
-            remaining = remaining.subtract(share);
         }
-        if (remaining.signum() > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo distribuir íntegramente el reintegro");
-        }
+
     }
 
     private void registerInventoryReturn(SessionUser actor, UUID returnId, UUID returnDetailId,
                                          ReturnLine line, String reason, Instant now) {
+        lockInventoryPosition(line.productId(), line.warehouseId());
         UUID inventoryReturnId = UUID.randomUUID();
         boolean good = "BUENO".equals(line.condition());
+        UUID warehouseId = line.warehouseId();
+        UUID locationId = good
+                ? findActiveReturnLocation(line.productId(), warehouseId, "ALMACENAMIENTO")
+                : ensureReturnLocation(actor.userId(), line.productId(), warehouseId, "CUARENTENA");
+
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_devoluciones
                     (id, tipo_devolucion, venta_detalle_id, producto_id, cantidad, motivo,
-                     estado, resolucion, creado_por, creado_en, resuelto_en)
-                VALUES (?, 'cliente', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     estado, resolucion, deposito_cuarentena_id, ubicacion_cuarentena_id,
+                     creado_por, creado_en, resuelto_en)
+                VALUES (?, 'cliente', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, inventoryReturnId, line.detailId(), line.productId(), line.quantity(), reason,
                 good ? "resuelta" : "cuarentena", good ? "reintegro" : null,
+                good ? null : warehouseId, good ? null : locationId,
                 actor.userId(), Timestamp.from(now), good ? Timestamp.from(now) : null);
-        if (!good) return;
+
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_existencias
                     (id, producto_id, deposito_id, cantidad_fisica, cantidad_reservada,
                      cantidad_bloqueada, cantidad_disponible, actualizado_en, version)
                 VALUES (?, ?, ?, 0, 0, 0, 0, ?, 0)
                 ON CONFLICT (producto_id, deposito_id) DO NOTHING
-                """, UUID.randomUUID(), line.productId(), line.warehouseId(), Timestamp.from(now));
-        int updated = jdbc.update("""
-                UPDATE dimension_tech.inventario_existencias
-                   SET cantidad_fisica = cantidad_fisica + ?,
-                       cantidad_disponible = cantidad_disponible + ?,
-                       actualizado_en = ?, version = version + 1
-                 WHERE producto_id = ? AND deposito_id = ?
-                """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), line.warehouseId());
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo actualizar el stock de la devolución");
+                """, UUID.randomUUID(), line.productId(), warehouseId, Timestamp.from(now));
+        int updated = good
+                ? jdbc.update("""
+                    UPDATE dimension_tech.inventario_existencias
+                       SET cantidad_fisica = cantidad_fisica + ?,
+                           cantidad_disponible = cantidad_disponible + ?,
+                           actualizado_en = ?, version = version + 1
+                     WHERE producto_id = ? AND deposito_id = ?
+                    """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), warehouseId)
+                : jdbc.update("""
+                    UPDATE dimension_tech.inventario_existencias
+                       SET cantidad_fisica = cantidad_fisica + ?,
+                           cantidad_bloqueada = cantidad_bloqueada + ?,
+                           actualizado_en = ?, version = version + 1
+                     WHERE producto_id = ? AND deposito_id = ?
+                    """, line.quantity(), line.quantity(), Timestamp.from(now), line.productId(), warehouseId);
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "No se pudo actualizar el stock de la devolución");
+
+        if (locationId != null) {
+            applyReturnLocationDelta(locationId, line.quantity(), BigDecimal.ZERO,
+                    good ? BigDecimal.ZERO : line.quantity(),
+                    good ? line.quantity() : BigDecimal.ZERO);
+        }
+
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
-                    (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                    (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                      costo_unitario_snapshot, moneda_costo, inventario_devolucion_id,
                      referencia, confirmado_por, confirmado_en, idempotencia)
-                VALUES (?, ?, ?, 'devolucion_cliente', ?, 'entrada', ?, ?, ?, ?, ?, ?, ?)
-                """, movementId, line.productId(), line.warehouseId(), line.quantity(),
+                VALUES (?, ?, ?, ?, 'devolucion_cliente', ?, 'entrada', ?, ?, ?, ?, ?, ?, ?)
+                """, movementId, line.productId(), warehouseId, locationId, line.quantity(),
                 line.cost(), line.currency(), inventoryReturnId, returnId.toString(),
                 actor.userId(), Timestamp.from(now), "return-stock-" + returnDetailId);
         jdbc.update("UPDATE dimension_tech.inventario_devoluciones SET movimiento_stock_id = ? WHERE id = ?",
                 movementId, inventoryReturnId);
         jdbc.update("UPDATE dimension_tech.ventas_devoluciones_detalles SET movimiento_stock_id = ? WHERE id = ?",
                 movementId, returnDetailId);
+    }
+
+    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                rs -> { rs.next(); return null; },
+                "inventory-position:" + warehouseId + ":" + productId);
+    }
+
+    private UUID findActiveReturnLocation(UUID productId, UUID warehouseId, String zone) {
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.inventario_ubicaciones
+                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA' AND zona = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId, zone)
+                .stream().findFirst().orElse(null);
+    }
+
+    private UUID ensureReturnLocation(UUID actorId, UUID productId, UUID warehouseId, String zone) {
+        UUID existing = findActiveReturnLocation(productId, warehouseId, zone);
+        if (existing != null) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                        (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                         cantidad_disponible, actualizado_en)
+                    VALUES (?, 0, 0, 0, 0, now())
+                    ON CONFLICT (ubicacion_id) DO NOTHING
+                    """, existing);
+            return existing;
+        }
+        UUID id = UUID.randomUUID();
+        String code = ("Q-" + id.toString().replace("-", "")).substring(0, 22);
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones
+                    (id, deposito_id, codigo, nombre, producto_id, qr_token, estado,
+                     creada_por, creada_en, actualizada_en, zona)
+                VALUES (?, ?, ?, ?, ?, ?, 'ACTIVA', ?, now(), now(), ?)
+                """, id, warehouseId, code, "Cuarentena · " + productId.toString().substring(0, 8),
+                productId, UUID.randomUUID(), actorId, zone);
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones_historial
+                    (ubicacion_id, producto_anterior_id, producto_nuevo_id, actor_usuario_id, motivo, ocurrido_en)
+                VALUES (?, NULL, ?, ?, 'Creación automática de ubicación interna por devolución de cliente', now())
+                """, id, productId, actorId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                    (ubicacion_id, cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
+                     cantidad_disponible, actualizado_en)
+                VALUES (?, 0, 0, 0, 0, now())
+                """, id);
+        return id;
+    }
+
+    private void applyReturnLocationDelta(UUID locationId, BigDecimal physicalDelta,
+                                          BigDecimal reservedDelta, BigDecimal blockedDelta,
+                                          BigDecimal availableDelta) {
+        List<java.math.BigDecimal[]> balances = jdbc.query("""
+                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada, cantidad_disponible
+                  FROM dimension_tech.inventario_ubicacion_existencias
+                 WHERE ubicacion_id = ? FOR UPDATE
+                """, (rs, row) -> new java.math.BigDecimal[] {
+                rs.getBigDecimal(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4)
+        }, locationId);
+        if (balances.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "La ubicación no tiene saldo inicial para registrar la devolución");
+        java.math.BigDecimal[] current = balances.get(0);
+        BigDecimal physical = current[0].add(physicalDelta);
+        BigDecimal reserved = current[1].add(reservedDelta);
+        BigDecimal blocked = current[2].add(blockedDelta);
+        BigDecimal available = current[3].add(availableDelta);
+        if (physical.signum() < 0 || reserved.signum() < 0 || blocked.signum() < 0
+                || available.signum() < 0 || reserved.add(blocked).compareTo(physical) > 0
+                || physical.subtract(reserved).subtract(blocked).compareTo(available) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La devolución dejaría un saldo inconsistente en la ubicación");
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.inventario_ubicacion_existencias
+                   SET cantidad_fisica = ?, cantidad_reservada = ?, cantidad_bloqueada = ?,
+                       cantidad_disponible = ?, actualizado_en = now(), version = version + 1
+                 WHERE ubicacion_id = ?
+                """, physical, reserved, blocked, available, locationId);
     }
 
     private ReturnLine loadReturnLine(UUID saleId, RefundLineInput input) {
@@ -499,19 +646,64 @@ public class SalesReturnsService {
     }
 
     private void validate(RefundCommand c) {
-        if (c == null || blank(c.refundType()) || blank(c.reason()) || blank(c.idempotencyKey())
+        if (c == null || !validRefundType(c.refundType()) || blank(c.reason()) || blank(c.idempotencyKey())
                 || c.idempotencyKey().trim().length() > 128 || c.reason().trim().length() > 500
                 || c.lines() == null || c.lines().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Modalidad, motivo, clave y renglones de devolución son obligatorios");
         }
     }
 
+    private static boolean validRefundType(String refundType) {
+        return "MISMO_MEDIO".equals(refundType) || "SALDO_FAVOR".equals(refundType);
+    }
+
+    private static boolean validProductCondition(String condition) {
+        return "BUENO".equals(condition) || "DEFECTUOSO".equals(condition);
+    }
+
+    static List<BigDecimal> allocateRefundShares(List<BigDecimal> availableAmounts, BigDecimal refundAmount) {
+        if (availableAmounts == null || availableAmounts.isEmpty() || refundAmount == null
+                || refundAmount.signum() <= 0 || availableAmounts.stream().anyMatch(
+                        amount -> amount == null || amount.signum() < 0)) {
+            throw new IllegalArgumentException("Importes de origen inválidos");
+        }
+        BigDecimal totalAvailable = availableAmounts.stream()
+                .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+        if (totalAvailable.compareTo(refundAmount) < 0) {
+            throw new IllegalArgumentException("El importe supera los orígenes disponibles");
+        }
+
+        List<BigDecimal> shares = new ArrayList<>();
+        BigDecimal assigned = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal available : availableAmounts) {
+            BigDecimal proportional = refundAmount.multiply(available)
+                    .divide(totalAvailable, 2, RoundingMode.DOWN).min(available);
+            shares.add(proportional);
+            assigned = assigned.add(proportional);
+        }
+        BigDecimal remaining = refundAmount.subtract(assigned);
+        for (int i = 0; i < shares.size() && remaining.signum() > 0; i++) {
+            BigDecimal capacity = availableAmounts.get(i).subtract(shares.get(i));
+            BigDecimal extra = capacity.min(remaining);
+            shares.set(i, shares.get(i).add(extra));
+            remaining = remaining.subtract(extra);
+        }
+        if (remaining.signum() > 0) {
+            throw new IllegalArgumentException("No se pudo distribuir íntegramente el reintegro");
+        }
+        return List.copyOf(shares);
+    }
+
     private String cancelPayloadHash(UUID saleId, CancelCommand command) {
-        String value = saleId + "|" + command.refundType() + "|" + command.reason().trim()
-                + "|" + command.cashSessionId();
+        StringBuilder value = new StringBuilder().append(saleId).append('|')
+                .append(command.refundType()).append('|').append(command.reason().trim())
+                .append('|').append(command.cashSessionId());
+        command.lines().stream().sorted(java.util.Comparator.comparing(x -> x.saleDetailId().toString()))
+                .forEach(line -> value.append('|').append(line.saleDetailId())
+                        .append(':').append(line.productCondition()));
         try {
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    .digest(value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 no está disponible", ex);
         }
@@ -551,7 +743,11 @@ public class SalesReturnsService {
     public record RefundLineInput(UUID saleDetailId, BigDecimal quantity, String productCondition) {}
     public record RefundCommand(String refundType, String reason, String idempotencyKey,
                                 UUID cashSessionId, List<RefundLineInput> lines) {}
-    public record CancelCommand(String refundType, String reason, String idempotencyKey, UUID cashSessionId) {}
+    public record CancelCommand(String refundType, String reason, String idempotencyKey, UUID cashSessionId, List<CancelLineCondition> lines) {}
+    public record CancelLineCondition(UUID saleDetailId, String productCondition) {}
+    public record SaleCancellationLine(UUID saleDetailId, String sku, String description,
+                                       BigDecimal remainingQuantity) {}
+    private record SaleStateRow(UUID branchId, String state) {}
     public record ReturnResult(UUID id, String number, String state, BigDecimal amount, String refundType) {}
     private record Sale(UUID id, UUID branchId, UUID boxId, UUID originalSessionId, UUID customerId,
                         String state, BigDecimal total, String currency) {}
