@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ApiError } from "./api/client";
+import { ApiError, apiRequest } from "./api/client";
 import { CustomerPage } from "./features/customers/CustomerPage";
 import { EquipmentPage } from "./features/equipment/EquipmentPage";
 import { OrdersPage } from "./features/orders/OrdersPage";
@@ -30,6 +30,138 @@ const workstations = [
   { id: "treasury", title: "Tesorería", description: "Cuentas, transferencias, pagos a proveedores y conciliaciones.", modules: ["tesoreria", "compras"] },
   { id: "management", title: "Administración y supervisión", description: "Visión transversal, aprobaciones, control y seguimiento según permisos.", modules: ["clientes", "equipos", "ordenes", "taller", "inventario", "compras", "ventas", "caja", "tesoreria"] }
 ];
+
+type BootstrapResult = {
+  administratorId: string;
+  email: string;
+  organizationId: string;
+  branchId: string;
+  message: string;
+};
+
+function FirstSetupScreen() {
+  const [token, setToken] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [repeatPassword, setRepeatPassword] = useState("");
+  const [organizationLegalName, setOrganizationLegalName] = useState("");
+  const [organizationName, setOrganizationName] = useState("Dimensión Tech");
+  const [branchCode, setBranchCode] = useState("CASEROS");
+  const [branchName, setBranchName] = useState("Dimensión Tech - Caseros");
+  const [branchAddress, setBranchAddress] = useState("");
+  const [locality, setLocality] = useState("Caseros");
+  const [province, setProvince] = useState("Buenos Aires");
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<BootstrapResult | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    if (password !== repeatPassword) {
+      setError("Las contraseñas no coinciden.");
+      return;
+    }
+    if (password.length < 12 || !/[A-Z]/.test(password)
+        || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+      setError("La contraseña debe tener al menos 12 caracteres, con mayúscula, minúscula y número.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const created = await apiRequest<BootstrapResult>("/bootstrap/first-administrator", {
+        method: "POST",
+        headers: { "X-Installation-Bootstrap-Token": token },
+        body: JSON.stringify({
+          firstName, lastName, email, password, organizationLegalName,
+          organizationName, branchCode, branchName, branchAddress, locality, province
+        })
+      });
+      setResult(created);
+      setToken("");
+      setPassword("");
+      setRepeatPassword("");
+    } catch (reason) {
+      setError(reason instanceof ApiError
+        ? reason.message
+        : "No se pudo completar la configuración inicial. Revisá los datos e intentá nuevamente.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (result) {
+    return (
+      <main className="login-layout">
+        <section className="login-panel password-panel">
+          <p className="eyebrow">DIMENSIÓN TECH · INSTALACIÓN</p>
+          <h1>Administración inicial creada</h1>
+          <p className="muted">La empresa, la sucursal de Caseros y la cuenta de administración ya están registradas.</p>
+          <p><strong>Cuenta:</strong> {result.email}</p>
+          <p className="security-note">Por seguridad, el código de instalación ya no se puede volver a utilizar. El responsable de instalación debe retirarlo de la configuración del servidor.</p>
+          <a className="button-link" href="/">Ir al ingreso del sistema</a>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="login-layout">
+      <section className="login-panel password-panel setup-panel">
+        <p className="eyebrow">DIMENSIÓN TECH · PRIMERA INSTALACIÓN</p>
+        <h1>Configurar el acceso principal</h1>
+        <p className="muted">Completá estos datos para crear la cuenta que administrará el sistema. Esta operación solo puede realizarse una vez.</p>
+        <form onSubmit={submit}>
+          <label htmlFor="setup-token">Código de instalación</label>
+          <input id="setup-token" type="password" autoComplete="off" required minLength={32}
+            value={token} onChange={(event) => setToken(event.target.value)} />
+          <label htmlFor="setup-first-name">Nombre del administrador</label>
+          <input id="setup-first-name" required maxLength={120} value={firstName}
+            onChange={(event) => setFirstName(event.target.value)} />
+          <label htmlFor="setup-last-name">Apellido</label>
+          <input id="setup-last-name" required maxLength={120} value={lastName}
+            onChange={(event) => setLastName(event.target.value)} />
+          <label htmlFor="setup-email">Correo para ingresar</label>
+          <input id="setup-email" type="email" autoComplete="username" required maxLength={254}
+            value={email} onChange={(event) => setEmail(event.target.value)} />
+          <label htmlFor="setup-password">Crear contraseña</label>
+          <input id="setup-password" type="password" autoComplete="new-password" required minLength={12} maxLength={128}
+            value={password} onChange={(event) => setPassword(event.target.value)} />
+          <label htmlFor="setup-repeat-password">Repetir contraseña</label>
+          <input id="setup-repeat-password" type="password" autoComplete="new-password" required minLength={12} maxLength={128}
+            value={repeatPassword} onChange={(event) => setRepeatPassword(event.target.value)} />
+          <p className="field-hint">Usá al menos 12 caracteres, con mayúscula, minúscula y número.</p>
+          <label htmlFor="setup-legal-name">Razón social legal del titular</label>
+          <input id="setup-legal-name" required maxLength={180} value={organizationLegalName}
+            onChange={(event) => setOrganizationLegalName(event.target.value)} />
+          <label htmlFor="setup-trade-name">Nombre comercial</label>
+          <input id="setup-trade-name" maxLength={180} value={organizationName}
+            onChange={(event) => setOrganizationName(event.target.value)} />
+          <label htmlFor="setup-branch-code">Código de sucursal</label>
+          <input id="setup-branch-code" required maxLength={24} value={branchCode}
+            onChange={(event) => setBranchCode(event.target.value.toUpperCase())} />
+          <label htmlFor="setup-branch-name">Nombre de sucursal</label>
+          <input id="setup-branch-name" required maxLength={100} value={branchName}
+            onChange={(event) => setBranchName(event.target.value)} />
+          <label htmlFor="setup-branch-address">Domicilio del local (opcional)</label>
+          <input id="setup-branch-address" maxLength={180} value={branchAddress}
+            onChange={(event) => setBranchAddress(event.target.value)} />
+          <label htmlFor="setup-locality">Localidad</label>
+          <input id="setup-locality" maxLength={100} value={locality}
+            onChange={(event) => setLocality(event.target.value)} />
+          <label htmlFor="setup-province">Provincia</label>
+          <input id="setup-province" maxLength={100} value={province}
+            onChange={(event) => setProvince(event.target.value)} />
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button type="submit" disabled={busy}>{busy ? "Creando administración…" : "Crear administración inicial"}</button>
+        </form>
+        <p className="security-note">El código y la contraseña se envían únicamente al servidor protegido. No se guardan en este navegador.</p>
+      </section>
+    </main>
+  );
+}
 
 function LoginScreen() {
   const { login } = useAuth();
@@ -224,6 +356,7 @@ function Dashboard() {
 
 export default function App() {
   const { authenticated, mustChangeCredential } = useAuth();
+  if (window.location.pathname === "/setup") return <FirstSetupScreen />;
   if (!authenticated) return <LoginScreen />;
   if (mustChangeCredential) return <PasswordChangeScreen />;
   return <Dashboard />;
