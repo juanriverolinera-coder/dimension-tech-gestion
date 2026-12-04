@@ -54,8 +54,14 @@ public class FirstAdministratorBootstrapController {
         verifyInstallationToken(suppliedToken);
         validatePassword(request.password());
 
-        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtext('dimension-tech:first-administrator'))",
-                Object.class);
+        jdbc.execute("SELECT pg_advisory_xact_lock(hashtext('dimension-tech:first-administrator'))");
+
+        Integer completed = jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.installation_bootstrap", Integer.class);
+        if (completed != null && completed > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La puesta en marcha inicial ya fue completada y no puede repetirse");
+        }
 
         Integer existing = jdbc.queryForObject("""
                 SELECT count(*)
@@ -153,6 +159,12 @@ public class FirstAdministratorBootstrapController {
                     OR (a.nombre = 'Tesorería' AND r.codigo = 'TESORERIA')
                 ON CONFLICT (puesto_id) WHERE activo = true DO NOTHING
                 """, userId, timestamp(now));
+
+        jdbc.update("""
+                INSERT INTO dimension_tech.installation_bootstrap
+                    (id, completed_at, administrator_user_id, organization_id)
+                VALUES (1, ?, ?, ?)
+                """, timestamp(now), userId, organizationId);
 
         jdbc.update("""
                 INSERT INTO dimension_tech.auditoria_eventos
