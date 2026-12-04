@@ -460,7 +460,7 @@ class InventoryServiceFullSchemaIntegrationTest {
                 INSERT INTO dimension_tech.asignaciones_laborales
                     (id, empleado_id, sucursal_id, area_id, puesto_id,
                      jornada, vigente_desde, motivo_cambio)
-                VALUES (?, ?, ?, ?, ?, 'COMPLETA', current_date, 'ALTA DE EMPLEADO')
+                VALUES (?, ?, ?, ?, ?, 'COMPLETA', (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'ALTA DE EMPLEADO')
                 """, UUID.randomUUID(), employee, branch, area, position);
         jdbc.update("""
                 INSERT INTO dimension_tech.usuario_sucursal_asignaciones
