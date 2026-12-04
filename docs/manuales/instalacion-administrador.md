@@ -246,12 +246,13 @@ En cada notebook:
 1. Conectar a la red Wi-Fi o cableada autorizada por el responsable.
 2. Abrir Chrome o Edge y comprobar que esté actualizado.
 3. Abrir el favorito **Dimensión Tech – Sistema**.
-4. Iniciar sesión con el correo individual de la persona asignada a esa notebook/puesto.
-5. Confirmar que la pantalla y las opciones coincidan con su puesto.
-6. No guardar contraseñas en perfiles de navegador compartidos.
-7. Configurar bloqueo automático de pantalla con contraseña/PIN de Windows.
-8. Mantener Windows, navegador y antivirus actualizados.
-9. No instalar extensiones de navegador desconocidas.
+4. Iniciar sesión con el correo individual del empleado.
+5. En el primer ingreso de esa notebook, escribir el código de vinculación que Administración generó para esa sucursal y puesto. La pantalla Web muestra el campo **Código de vinculación del equipo (solo empleados)**.
+6. Confirmar que la pantalla y las opciones coincidan con el puesto.
+7. No guardar contraseñas en perfiles de navegador compartidos.
+8. Configurar bloqueo automático de pantalla con contraseña/PIN de Windows.
+9. Mantener Windows, navegador y antivirus actualizados.
+10. No instalar extensiones de navegador desconocidas.
 
 ![Notebook con acceso al sistema](./imagenes/notebook-acceso.svg)
 
@@ -334,9 +335,20 @@ Al ingresar, comprobar que se ve la cola de órdenes autorizadas, las intervenci
 
 Si una pieza retirada no se usa y está en buen estado, debe devolverse al stock según el flujo correspondiente. Si es defectuosa, debe ir a cuarentena y no quedar disponible para uso.
 
-### 7.5 La notebook no se vincula como Android
+### 7.5 Vincular la notebook Web como terminal
 
-La pestaña **Dispositivos** y el código temporal de vinculación documentado en la aplicación están destinados al enrolamiento de terminales Android. La notebook Web se configura con el navegador, la cuenta individual y el puesto laboral asignado. No introducir un código Android en el navegador.
+Las notebooks de empleados **también se registran en Administración > Dispositivos**. El mismo mecanismo de vinculación se utiliza para Web y Android.
+
+1. Antes del primer acceso, el administrador abre **Administración del negocio > Dispositivos**.
+2. En “Vincular una terminal”, selecciona la sucursal y el puesto físico de esa notebook (por ejemplo, Recepción).
+3. Deja la vigencia prevista y pulsa **Generar código**.
+4. Entrega el código únicamente a la persona que va a configurar esa notebook.
+5. En la pantalla Web de inicio de sesión, el empleado ingresa correo, contraseña y el valor en **Código de vinculación del equipo (solo empleados)**.
+6. El primer acceso registra el navegador como terminal Web de esa sucursal y puesto. Los siguientes ingresos desde el mismo perfil de navegador no necesitan otro código.
+7. Si se cambia de navegador/perfil, se borra el almacenamiento del navegador o se reemplaza la notebook, puede generarse una nueva identidad de dispositivo y será necesario pedir otro código.
+8. Si una persona usa una notebook y un teléfono Android, se genera **un código distinto para cada equipo**. Cada código se consume una sola vez.
+
+No utilizar un código de Recepción para Caja, ni uno de una sucursal para otra. Si el dispositivo queda asociado a un puesto o sucursal incorrectos, no operar: Administración debe corregir la asignación desde la lista de terminales.
 
 ## 8. Instalar y vincular la aplicación Android
 
@@ -366,7 +378,7 @@ Antes del primer ingreso Android, el administrador debe:
 4. Elegir el puesto físico: Recepción, Taller técnico, Inventario y compras, Caja y ventas o Tesorería.
 5. Dejar la vigencia prevista o seleccionar entre 5 y 120 minutos.
 6. Pulsar **Generar código**.
-7. Entregar el código al responsable del teléfono. El código tiene vencimiento y se utiliza una sola vez.
+7. Entregar el código al responsable del equipo. El código tiene vencimiento y se utiliza una sola vez. Generar uno por cada notebook o teléfono que se vincule.
 
 ![Referencia visual de vinculación Android](./imagenes/vinculacion-android.svg)
 
@@ -381,7 +393,7 @@ Antes del primer ingreso Android, el administrador debe:
 7. Comprobar que la aplicación muestre la sucursal y el puesto físico correctos.
 8. Cerrar sesión y volver a ingresar para comprobar que la terminal permanece registrada.
 
-La terminal queda vinculada a una sucursal y puesto físico. Android no permite elegir otra sucursal o cambiar el puesto desde la operación diaria. Para reasignar un equipo, Administración debe hacerlo desde la pestaña Dispositivos; las sesiones anteriores se revocan.
+La terminal Android queda vinculada a una sucursal y puesto físico. La aplicación no permite elegir otra sucursal o cambiar el puesto desde la operación diaria. Para reasignar un equipo, Administración debe hacerlo desde la pestaña Dispositivos; las sesiones anteriores se revocan.
 
 ### 8.4 Uso sin conexión
 
