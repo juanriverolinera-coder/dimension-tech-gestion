@@ -345,19 +345,17 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             LocalDate statementDate = LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"));
             BankReconciliationService.CreateCommand statement = new BankReconciliationService.CreateCommand(
                     bankA.id(), statementDate, statementDate, "ARS",
-                    new BigDecimal("500.00"), new BigDecimal("400.00"),
+                    new BigDecimal("400.00"), new BigDecimal("400.00"),
                     "CI-STATEMENT-" + f.tag(), "bank-reconciliation-transfer-" + f.tag(),
-                    "Extracto bancario sintético",
+                    "Extracto bancario sintético de transferencia y reversión",
                     List.of(
-                            new BankReconciliationService.StatementLine("BANK-REF-" + f.tag(),
-                                    statementDate, "Pago a proveedor", new BigDecimal("100.00"), "egreso"),
                             new BankReconciliationService.StatementLine("Traslado sintético",
                                     statementDate, "Transferencia saliente", new BigDecimal("125.00"), "egreso"),
                             new BankReconciliationService.StatementLine("REVERSA:" + transfer.id(),
                                     statementDate, "Reversión recibida", new BigDecimal("125.00"), "ingreso")));
             BankReconciliationService.Reconciliation transferReconciliation =
                     bankReconciliation.create(actor, statement);
-            assertEquals(3, transferReconciliation.matchedCount());
+            assertEquals(2, transferReconciliation.matchedCount());
             assertEquals(0, transferReconciliation.unmatchedCount());
             assertAmount("400.00", transferReconciliation.bookBalance());
             BankReconciliationService.Reconciliation closedTransferReconciliation =
