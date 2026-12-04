@@ -47,11 +47,43 @@ El repositorio no contiene wrapper Gradle `gradlew`; la CI instala Gradle 8.9. T
 4. Aplicar migraciones SQL en orden ascendente, desde una base vacía, usando `psql -v ON_ERROR_STOP=1`. La CI aplica los archivos de `db/migrations` en orden alfabético.
 5. Ejecutar las validaciones de esquema disponibles en `db/tests` y la suite backend sobre PostgreSQL 16.
 
-**Estado verificado:** `main` contiene la secuencia de migraciones `0001–0075`. La CI posterior al merge aplicó el esquema desde bases vacías y aprobó las pruebas PostgreSQL. Aplicar siempre la lista completa vigente; no usar copias locales antiguas ni detenerse en la migración 0067.
+**Estado verificado:** `main` contiene la secuencia de migraciones `0001–0076`. La CI posterior al merge aplicó el esquema desde bases vacías y aprobó las pruebas PostgreSQL. Aplicar siempre la lista completa vigente; no usar copias locales antiguas ni detenerse en la migración 0067.
 
 No reutilizar bases de pruebas ni las credenciales de CI.
 
-## 5. Backend Spring Boot
+La migración `0076_initial_administration_catalog.sql` crea los catálogos iniciales de áreas, puestos, perfiles y permisos. No crea una cuenta ni contraseñas.
+
+## 5. Primera cuenta administradora
+
+La primera cuenta se crea una sola vez mediante `POST /api/v1/bootstrap/first-administrator`. La función permanece deshabilitada si no existe la variable `DIMENSION_TECH_BOOTSTRAP_TOKEN`, que debe contener un secreto aleatorio de al menos 32 caracteres y cargarse solo en el entorno protegido del backend. Nunca incluirlo en Git, el frontend ni el APK.
+
+Ejemplo de solicitud por HTTPS (usar valores reales solo durante la instalación; no guardar la contraseña en el repositorio ni en el historial del terminal):
+
+```http
+POST /api/v1/bootstrap/first-administrator
+X-Installation-Bootstrap-Token: <secreto-temporal-de-instalacion>
+Content-Type: application/json
+
+{
+  "firstName": "<nombre-del-administrador>",
+  "lastName": "<apellido-del-administrador>",
+  "email": "<correo-administrativo>",
+  "password": "<contrasena-fuerte-elegida-por-el-administrador>",
+  "organizationLegalName": "<razon-social-legal>",
+  "organizationName": "Dimensión Tech",
+  "branchCode": "CASEROS",
+  "branchName": "Dimensión Tech - Caseros",
+  "branchAddress": "<domicilio-del-local>",
+  "locality": "Caseros",
+  "province": "Buenos Aires"
+}
+```
+
+La contraseña debe tener entre 12 y 128 caracteres e incluir mayúscula, minúscula y número. La razón social y el domicilio se deben completar con los datos reales del titular; no inventarlos ni usar datos fiscales ficticios. El documento de la persona administradora se registra como identidad de cuenta de sistema, sin inventar ni solicitar un DNI.
+
+La operación crea la organización, la sucursal inicial activa, la cuenta personal del administrador principal y el registro de auditoría dentro de una única transacción. Un bloqueo de base de datos evita dos altas simultáneas. El sistema registra permanentemente que la puesta en marcha fue completada; aunque se revoque el administrador, la ruta no vuelve a habilitarse. Tras recibir confirmación, retirar `DIMENSION_TECH_BOOTSTRAP_TOKEN` del entorno y reiniciar el backend. Si la instalación ya fue inicializada, la operación responde conflicto y no crea otra cuenta.
+
+## 6. Backend Spring Boot
 
 El proyecto declara Spring Boot 3.5.6 y Java 21. El puerto predeterminado es 8080; configurar explícitamente la dirección de escucha loopback y las variables de entorno:
 
@@ -84,7 +116,7 @@ El repositorio incluye la plantilla `deploy/systemd/dimension-tech-backend.servi
 
 No incluir secretos en Git, en el APK ni en el frontend.
 
-## 6. Web y Nginx
+## 7. Web y Nginx
 
 El frontend tiene scripts `npm run lint`, `npm test` y `npm run build`. En una copia de trabajo:
 ```bash
@@ -105,7 +137,7 @@ Vite genera el sitio estático en su directorio de salida predeterminado `dist`.
 
 El proxy de `VITE_BACKEND_TARGET` en `vite.config.ts` es para desarrollo de Vite; no reemplaza el proxy inverso de producción.
 
-## 7. APK Android
+## 8. APK Android
 
 El proyecto configura la URL mediante la propiedad Gradle `dimensionTechApiBaseUrl`. Retrofit requiere una URL base con barra final.
 
@@ -119,7 +151,7 @@ El workflow usa Gradle 8.9, JDK 17 y Android SDK Platform 35. La URL debe ser la
 
 El build `debug` permite HTTP sin TLS; no usarlo para operar con credenciales/datos reales en una red no confiable. El build `release` bloquea cleartext, pero el proyecto inspeccionado no declara configuración de firma release. Para distribuir un APK de producción falta configurar firma segura fuera del repositorio (keystore y contraseñas mediante secretos), generar el APK firmado y verificar su instalación/actualización. No subir el keystore a GitHub.
 
-## 8. Firewall y red
+## 9. Firewall y red
 
 - SSH: permitir únicamente desde IP/CIDR administrativo.
 - 80: opcional para redirigir a HTTPS.
@@ -130,11 +162,11 @@ El build `debug` permite HTTP sin TLS; no usarlo para operar con credenciales/da
 
 La regla exacta de UFW depende del CIDR y del método de administración; no aplicar una regla genérica que pueda bloquear el acceso SSH.
 
-## 9. Secretos e integraciones
+## 10. Secretos e integraciones
 
 Las integraciones externas están desactivadas por defecto en `application.yml` y en `.env.example`. La variable correcta para Point es `MP_POINT_ENABLED=false`; no usar `MERCADO_PAGO_ENABLED`. Mantener ARCA y Mercado Pago deshabilitados hasta que el titular configure credenciales/certificados en el gestor de secretos y complete homologación.
 
-## 10. Backups y operación
+## 11. Backups y operación
 
 Antes de abrir el sistema:
 - Definir backup diario de PostgreSQL y prueba periódica de restauración.
@@ -143,7 +175,7 @@ Antes de abrir el sistema:
 - Verificar health/readiness, espacio de disco, rotación de logs y alertas de servicio.
 - Probar login, permisos por puesto/sucursal, recepción, reparación, inventario, venta, caja, compras y tesorería con cuentas de prueba.
 
-## 11. Criterio de habilitación
+## 12. Criterio de habilitación
 
 La VM solo se considera preparada cuando la base se construye desde cero con todas las migraciones revisadas, los tests y builds están verdes, el backend queda restringido a loopback, Nginx publica HTTPS, el APK release está firmado y validado, y se probó backup/restauración.
 
