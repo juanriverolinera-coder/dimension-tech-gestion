@@ -234,7 +234,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
                 FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
-                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filter(::isManualPaymentMethod).map { it.id to it.name }) { additionalPaymentMethodId = it }
+                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { additionalPaymentMethodId = it }
                 FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
                 FinanceButton("Agregar otro medio de pago", busy, additionalPaymentMethodId.isNotBlank() && additionalPaymentMethodId != paymentMethodId && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) {
                     additionalPayments = additionalPayments + PaymentAllocationInputDto(additionalPaymentMethodId, additionalPaymentAmount.toDouble())
@@ -312,7 +312,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 Text("Cambio de producto", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 FinanceSelect("Producto de reemplazo", replacementProductId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { replacementProductId = it }
                 FinanceField("Cantidad de reemplazo", replacementQuantity) { replacementQuantity = it }
-                FinanceSelect("Medio para diferencia", differenceMethodId, paymentMethodOptions.filter(::isManualPaymentMethod).map { it.id to it.name }) { differenceMethodId = it }
+                FinanceSelect("Medio para diferencia", differenceMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { differenceMethodId = it }
                 FinanceField("Diferencia a cobrar (0 si no hay)", differenceAmount) { differenceAmount = it }
                 FinanceButton("Registrar cambio", busy, ("ventas.crear" in permissions || "*" in permissions) && saleId.isNotBlank() && saleDetailId.isNotBlank() && replacementProductId.isNotBlank() && returnReason.isNotBlank() && (differenceAmount.toDoubleOrNull() ?: 0.0) >= 0 && ((differenceAmount.toDoubleOrNull() ?: 0.0) == 0.0 || differenceMethodId.isNotBlank())) {
                     report("Cambio registrado.") {
