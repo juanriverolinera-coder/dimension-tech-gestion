@@ -78,8 +78,9 @@ El técnico debe:
 1. Crear una base y un usuario exclusivos de la instalación.
 2. Aplicar **todas** las migraciones `db/migrations/0001–0075`, en orden, sobre una base vacía.
 3. Ejecutar las pruebas de esquema PostgreSQL y la suite de backend.
-4. Crear o verificar los registros maestros iniciales que la interfaz necesita, incluida la organización del negocio y los perfiles/áreas/puestos iniciales.
-5. Verificar que no se hayan utilizado credenciales de CI ni datos ficticios de demostración.
+4. Preparar los registros maestros que la interfaz necesita: organización del negocio, áreas, perfiles de permisos, permisos y puestos operativos.
+5. **Bloqueo actual:** el repositorio no incluye una carga inicial versionada de esos catálogos ni pantallas para crear la organización, las áreas o los perfiles de permisos. El responsable técnico debe entregar ese proceso y probarlo desde una base vacía antes de que el titular continúe. No pedir al administrador no técnico que ejecute SQL ni invente perfiles.
+6. Verificar que no se hayan utilizado credenciales de CI ni datos ficticios de demostración.
 6. Guardar el número de última migración aplicado y la versión del código.
 
 No detenerse en migraciones antiguas como 0067: la secuencia actual llega a 0075.
@@ -169,6 +170,7 @@ Estas operaciones se realizan desde la Web, con una cuenta administrativa ya hab
 2. Abrir el módulo **Administración del negocio**.
 3. Se muestran las pestañas: **Sucursales, Empleados, Dispositivos, Puestos, Informes e Integraciones**.
 4. Antes de dar altas, verificar que el registro de la organización del negocio ya exista. La pantalla permite elegir una organización al crear una sucursal, pero no crea la organización inicial.
+5. En **Puestos**, verificar que estén cargadas las áreas y los perfiles de permisos. El panel permite crear un puesto usando esos catálogos, pero no permite crear áreas, perfiles ni permisos. Si las listas aparecen vacías, detener la configuración y pedir al responsable técnico que complete la carga inicial.
 
 ![Referencia visual de Administración](./imagenes/administracion-general.svg)
 
@@ -190,7 +192,7 @@ No crear sucursales duplicadas para representar puestos. Recepción, taller y ca
 
 1. Abrir **Puestos**.
 2. Revisar las áreas y perfiles disponibles.
-3. Confirmar que exista un puesto adecuado para cada función: Recepción, Taller técnico, Inventario y compras, Caja y ventas y Tesorería.
+3. Confirmar que exista un puesto adecuado para cada función: Recepción, Taller técnico, Inventario y compras, Caja y ventas y Tesorería. Si no aparecen áreas o perfiles para seleccionarlos, no se puede completar esta pantalla: la carga inicial de catálogos es un pendiente técnico registrado en [issue #45](https://github.com/juanriverolinera-coder/dimension-tech-gestion/issues/45).
 4. Al crear un puesto, seleccionar el área y el perfil de permisos correspondiente, escribir un nombre claro y guardar.
 5. No asignar un perfil por semejanza de nombre: verificar los permisos reales que incluye.
 6. No conceder permisos de administración a personal operativo.
