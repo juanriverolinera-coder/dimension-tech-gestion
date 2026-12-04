@@ -255,6 +255,61 @@ En cada notebook:
 
 ![Notebook con acceso al sistema](./imagenes/notebook-acceso.svg)
 
+### 7.1.1 Preparación detallada de Windows 11
+
+Estos pasos se realizan una vez por notebook. Si el equipo pertenece a una empresa de soporte informático, debe respetarse su política de administración.
+
+**Conectar a la red del local**
+
+1. En la esquina inferior derecha de Windows, pulsar el símbolo de red (Wi-Fi o Ethernet).
+2. Si se utiliza Wi-Fi, seleccionar la red privada indicada por el responsable del local.
+3. Pulsar **Conectar** e ingresar la contraseña de esa red.
+4. Comprobar que Windows indique **Conectado**.
+5. No utilizar redes Wi-Fi públicas para trabajar con información de clientes o caja.
+
+**Crear o comprobar el usuario de Windows**
+
+1. Abrir **Inicio > Configuración > Cuentas**.
+2. Entrar en **Otros usuarios**.
+3. Si la notebook se comparte entre varias personas, solicitar al responsable técnico una cuenta de Windows individual para cada operador. No compartir una misma cuenta de Windows entre turnos.
+4. Cuando el equipo no esté administrado por una organización, el técnico puede elegir **Agregar cuenta > No tengo la información de inicio de sesión de esta persona > Agregar un usuario sin cuenta Microsoft**.
+5. La cuenta diaria del empleado debe ser de usuario estándar, no de administrador de Windows.
+6. El técnico conserva por separado la cuenta de administración del equipo.
+
+**Configurar un PIN y bloqueo de pantalla**
+
+1. Abrir **Inicio > Configuración > Cuentas > Opciones de inicio de sesión**.
+2. Desplegar **PIN (Windows Hello)** y pulsar **Configurar** o **Agregar**.
+3. Seguir las indicaciones de Windows para establecer un PIN personal. No usar el DNI, fecha de nacimiento ni el mismo PIN de otra persona.
+4. Ir a **Inicio > Configuración > Sistema > Energía y batería > Pantalla y suspensión**.
+5. Como punto de partida, configurar que la pantalla se apague después de 5 minutos de inactividad y que el equipo entre en suspensión después de 15 minutos, ajustándolo a la política del local.
+6. Volver a **Cuentas > Opciones de inicio de sesión** y configurar que Windows solicite iniciar sesión nuevamente al volver de la ausencia o suspensión.
+
+**Actualizar el navegador**
+
+- En Chrome: abrir el menú de tres puntos > **Ayuda > Información de Google Chrome**. Esperar la comprobación de actualizaciones y reiniciar si lo solicita.
+- En Edge: abrir el menú de tres puntos > **Ayuda y comentarios > Acerca de Microsoft Edge**. Esperar la comprobación y reiniciar si lo solicita.
+- No instalar extensiones ni programas sugeridos por páginas desconocidas.
+
+**Crear el favorito del sistema**
+
+1. Abrir Chrome o Edge.
+2. Escribir la dirección HTTPS exacta entregada por el responsable técnico.
+3. Verificar el candado de seguridad.
+4. Pulsar **Ctrl + D**.
+5. En el nombre escribir `Dimensión Tech – Sistema` y guardar en la barra de favoritos.
+6. Cerrar la pestaña y abrir el favorito para comprobar que funciona.
+
+**Impresora (si el puesto necesita imprimir)**
+
+1. Encender la impresora y conectarla por USB o a la misma red autorizada, según las instrucciones del fabricante.
+2. Abrir **Inicio > Configuración > Bluetooth y dispositivos > Impresoras y escáneres**.
+3. Pulsar **Agregar dispositivo** y seleccionar la impresora correcta.
+4. Si Windows no la encuentra, no descargar controladores desde sitios de terceros: solicitar al soporte el controlador oficial del fabricante.
+5. Imprimir una página de prueba antes de iniciar la atención. No usar una venta real para probar la impresora.
+
+No desactivar Microsoft Defender, el firewall ni las actualizaciones de Windows para intentar solucionar problemas de conexión.
+
 ### 7.2 Notebook de Recepción
 
 La cuenta debe estar asignada al puesto **Recepción** y a la sucursal correspondiente.
