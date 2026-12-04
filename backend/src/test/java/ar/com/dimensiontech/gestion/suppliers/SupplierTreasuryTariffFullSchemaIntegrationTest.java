@@ -469,7 +469,6 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
         UUID branch = UUID.randomUUID();
         UUID person = UUID.randomUUID();
         UUID user = UUID.randomUUID();
-        UUID role = UUID.randomUUID();
 
         jdbc.update("""
                 INSERT INTO dimension_tech.organizaciones
@@ -501,10 +500,9 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                 VALUES (?, ?, ?, 'HASH-SINTETICO-NO-ES-UNA-CREDENCIAL',
                         'activo', false, now(), now())
                 """, user, person, "supplier-" + tag + "@example.invalid");
-        jdbc.update("""
-                INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
-                VALUES (?, 'ADMIN_PRINCIPAL', 'Administrador sintético CI', 1, true)
-                """, role);
+        UUID role = jdbc.queryForObject("""
+                SELECT id FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL' AND activo = true
+                """, UUID.class);
         jdbc.update("""
                 INSERT INTO dimension_tech.usuario_roles
                     (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
@@ -524,6 +522,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
                     INSERT INTO dimension_tech.rol_permisos
                         (id, rol_id, permiso_id, alcance, creado_en)
                     VALUES (?, ?, ?, 'GLOBAL', now())
+                    ON CONFLICT (rol_id, permiso_id, alcance) DO NOTHING
                     """, UUID.randomUUID(), role, permissionId);
         }
 
