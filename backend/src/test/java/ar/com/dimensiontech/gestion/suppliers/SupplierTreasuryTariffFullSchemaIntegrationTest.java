@@ -346,7 +346,7 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             BankReconciliationService.CreateCommand statement = new BankReconciliationService.CreateCommand(
                     bankA.id(), statementDate, statementDate, "ARS",
                     new BigDecimal("500.00"), new BigDecimal("400.00"),
-                    "CI-STATEMENT-" + f.tag(), "bank-reconciliation-" + f.tag(),
+                    "CI-STATEMENT-" + f.tag(), "bank-reconciliation-transfer-" + f.tag(),
                     "Extracto bancario sintético",
                     List.of(
                             new BankReconciliationService.StatementLine("BANK-REF-" + f.tag(),
