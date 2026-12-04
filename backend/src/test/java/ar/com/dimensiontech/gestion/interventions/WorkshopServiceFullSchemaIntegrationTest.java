@@ -365,11 +365,14 @@ class WorkshopServiceFullSchemaIntegrationTest {
         for (String code : new String[] {"intervenciones.ver", "intervenciones.crear",
                 "intervenciones.asignar", "intervenciones.trabajar", "calidad.ver", "ordenes.cambiar_estado",
                 "calidad.crear", "calidad.registrar", "calidad.finalizar"}) {
-            UUID permission = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso)
                     VALUES (?, ?, 'TALLER', 'GESTIONAR', 'ORDEN')
-                    """, permission, code);
+                    ON CONFLICT (codigo) DO NOTHING
+                    """, UUID.randomUUID(), code);
+            UUID permission = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.permisos WHERE codigo = ?
+                    """, UUID.class, code);
             jdbc.update("""
                     INSERT INTO dimension_tech.rol_permisos
                         (id, rol_id, permiso_id, alcance, creado_en)
