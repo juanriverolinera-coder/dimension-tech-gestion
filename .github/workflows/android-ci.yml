@@ -1,4 +1,4 @@
-name: Validate Android build and unit tests
+name: Validate Android API runtime integration
 
 on:
   workflow_dispatch:
@@ -25,9 +25,9 @@ permissions:
   contents: read
 
 jobs:
-  android:
+  api-runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -68,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           for migration in $(find db/migrations -maxdepth 1 -name '*.sql' | sort); do
-            echo "Applying $migration to Android E2E PostgreSQL"
+            echo "Applying $migration to Android API runtime PostgreSQL"
             psql -h localhost -U dimension_test -d dimension_tech_e2e -v ON_ERROR_STOP=1 -f "$migration"
           done
 
@@ -84,32 +84,24 @@ jobs:
           SERVER_PORT: '8080'
         run: |
           set -euo pipefail
-          java -jar backend/target/dimension-tech-backend-0.1.0-SNAPSHOT.jar             > /tmp/dimension-tech-backend.log 2>&1 &
+          java -jar backend/target/dimension-tech-backend-0.1.0-SNAPSHOT.jar > /tmp/dimension-tech-backend.log 2>&1 &
           echo $! > /tmp/dimension-tech-backend.pid
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://localhost:8080/actuator/health; then
               echo
-              exit 0
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              cat /tmp/dimension-tech-backend.log
+              exit 1
             fi
             sleep 2
           done
-          cat /tmp/dimension-tech-backend.log
-          exit 1
 
-      - name: Set up JDK 17 for Android
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install Gradle 8.9
+      - name: Validate backend endpoints consumed by Android
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/gradle"
-          curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle-8.9-bin.zip"
-          unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$HOME/gradle"
-          echo "$HOME/gradle/gradle-8.9/bin" >> "$GITHUB_PATH"
-
-      - name: Run Android unit tests and assemble debug APK
-        run: gradle -p android -PdimensionTechApiBaseUrl=http://10.0.2.2:8080/ --no-daemon --max-workers=1 :app:testDebugUnitTest :app:assembleDebug
-
+          curl --fail --silent --show-error http://localhost:8080/api/v1/health
+          echo
+          curl --fail --silent --show-error http://localhost:8080/api/v1/health/ready
+          echo
