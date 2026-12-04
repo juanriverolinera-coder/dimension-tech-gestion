@@ -186,7 +186,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         inventoryCatalog = operationsApi.inventoryCatalog(branchId)
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
-                        paymentMethodId = paymentMethodOptions.firstOrNull(PaymentMethodPolicy::isManual)?.id.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull { PaymentMethodPolicy.isManual(it) }?.id.orEmpty()
                         sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
                     }
                 }
@@ -232,9 +232,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         saleLines = saleLines.filterNot { it.productId == line.productId }
                     }
                 }
-                FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { paymentMethodId = it }
+                FinanceSelect("Medio de pago principal", paymentMethodId, paymentMethodOptions.filter { PaymentMethodPolicy.isManual(it) }.map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe cobrado (un solo medio)", saleAmount) { saleAmount = it }
-                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { additionalPaymentMethodId = it }
+                FinanceSelect("Medio del pago adicional", additionalPaymentMethodId, paymentMethodOptions.filter { PaymentMethodPolicy.isManual(it) }.map { it.id to it.name }) { additionalPaymentMethodId = it }
                 FinanceField("Importe de otro medio", additionalPaymentAmount) { additionalPaymentAmount = it }
                 FinanceButton("Agregar otro medio de pago", busy, additionalPaymentMethodId.isNotBlank() && additionalPaymentMethodId != paymentMethodId && (additionalPaymentAmount.toDoubleOrNull() ?: 0.0) > 0) {
                     additionalPayments = additionalPayments + PaymentAllocationInputDto(additionalPaymentMethodId, additionalPaymentAmount.toDouble())
@@ -312,7 +312,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 Text("Cambio de producto", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
                 FinanceSelect("Producto de reemplazo", replacementProductId, inventoryCatalog?.products.orEmpty().map { it.id to (it.sku + " · " + it.name) }) { replacementProductId = it }
                 FinanceField("Cantidad de reemplazo", replacementQuantity) { replacementQuantity = it }
-                FinanceSelect("Medio para diferencia", differenceMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { differenceMethodId = it }
+                FinanceSelect("Medio para diferencia", differenceMethodId, paymentMethodOptions.filter { PaymentMethodPolicy.isManual(it) }.map { it.id to it.name }) { differenceMethodId = it }
                 FinanceField("Diferencia a cobrar (0 si no hay)", differenceAmount) { differenceAmount = it }
                 FinanceButton("Registrar cambio", busy, ("ventas.crear" in permissions || "*" in permissions) && saleId.isNotBlank() && saleDetailId.isNotBlank() && replacementProductId.isNotBlank() && returnReason.isNotBlank() && (differenceAmount.toDoubleOrNull() ?: 0.0) >= 0 && ((differenceAmount.toDoubleOrNull() ?: 0.0) == 0.0 || differenceMethodId.isNotBlank())) {
                     report("Cambio registrado.") {
@@ -330,7 +330,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Sesiones y medios cargados.") {
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
-                        paymentMethodId = paymentMethodOptions.firstOrNull(PaymentMethodPolicy::isManual)?.id.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull { PaymentMethodPolicy.isManual(it) }?.id.orEmpty()
                     }
                 }
                 FinanceField("ID de orden", orderId) { orderId = it; orderPaymentSummary = null }
@@ -344,7 +344,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { sessionId = it }
-                FinanceSelect("Medio de pago", paymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isManual).map { it.id to it.name }) { paymentMethodId = it }
+                FinanceSelect("Medio de pago", paymentMethodId, paymentMethodOptions.filter { PaymentMethodPolicy.isManual(it) }.map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe a cobrar", orderPaymentAmount) { orderPaymentAmount = it }
                 FinanceButton("Registrar cobro de orden", busy,
                     ("ventas.crear" in permissions || "*" in permissions) && orderId.isNotBlank() && sessionId.isNotBlank() && paymentMethodId.isNotBlank()
@@ -366,7 +366,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         cashCatalog = api.cashCatalog(branchId)
                         paymentMethodOptions = cashCatalog?.paymentMethods.orEmpty()
                         sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
-                        paymentMethodId = paymentMethodOptions.firstOrNull(PaymentMethodPolicy::isPoint)?.id.orEmpty()
+                        paymentMethodId = paymentMethodOptions.firstOrNull { PaymentMethodPolicy.isPoint(it) }?.id.orEmpty()
                     }
                 }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { sessionId = it }
@@ -374,7 +374,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to "${it.code} · ${it.name}" }) { warehouseId = it }
                 FinanceSelect("Producto", productId, inventoryCatalog?.products.orEmpty().map { it.id to "${it.sku} · ${it.name}" }) { productId = it }
                 FinanceField("Cantidad", saleQuantity) { saleQuantity = it }
-                FinanceSelect("Medio Point configurado", paymentMethodId, paymentMethodOptions.filter(PaymentMethodPolicy::isPoint).map { it.id to it.name }) { paymentMethodId = it }
+                FinanceSelect("Medio Point configurado", paymentMethodId, paymentMethodOptions.filter { PaymentMethodPolicy.isPoint(it) }.map { it.id to it.name }) { paymentMethodId = it }
                 FinanceField("Importe esperado", pointExpectedAmount) { pointExpectedAmount = it }
                 FinanceButton("Iniciar cobro Point", busy, sessionId.isNotBlank()
                         && warehouseId.isNotBlank() && productId.isNotBlank() && paymentMethodId.isNotBlank()
