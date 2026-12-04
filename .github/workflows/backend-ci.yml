@@ -296,3 +296,38 @@ jobs:
       - name: Run Android unit tests and assemble debug APK
         run: gradle :app:testDebugUnitTest :app:assembleDebug
         working-directory: android
+      - name: Verify release build refuses missing signing credentials
+        shell: bash
+        run: |
+          set +e
+          gradle :app:assembleRelease -PdimensionTechApiBaseUrl=https://api.example.test/ > "$RUNNER_TEMP/release-guard.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/release-guard.log"
+          if [[ "$status" -eq 0 ]] || ! grep -q "Release signing is not configured" "$RUNNER_TEMP/release-guard.log"; then
+            echo "Release build did not fail with the expected signing guard."
+            exit 1
+          fi
+        working-directory: android
+      - name: Create an ephemeral CI-only Android release keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/dimension-tech-ci-release.jks" \
+            -storetype JKS \
+            -storepass "ci-only-store-password" \
+            -alias "dimension-tech-ci" \
+            -keypass "ci-only-key-password" \
+            -dname "CN=Dimensión Tech CI Test, OU=Automation, O=Dimensión Tech, C=AR" \
+            -keyalg RSA -keysize 2048 -validity 2
+      - name: Build signed release APK with ephemeral CI key
+        env:
+          ANDROID_RELEASE_STORE_FILE: ${{ runner.temp }}/dimension-tech-ci-release.jks
+          ANDROID_RELEASE_STORE_PASSWORD: ci-only-store-password
+          ANDROID_RELEASE_KEY_ALIAS: dimension-tech-ci
+          ANDROID_RELEASE_KEY_PASSWORD: ci-only-key-password
+        run: gradle :app:assembleRelease -PdimensionTechApiBaseUrl=https://api.example.test/
+        working-directory: android
+      - name: Verify the CI release APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs \
+            android/app/build/outputs/apk/release/app-release.apk

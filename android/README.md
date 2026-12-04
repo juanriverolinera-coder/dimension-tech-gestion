@@ -104,3 +104,28 @@ La selección de productos, clientes, proveedores y sucursales todavía requiere
 - La vista consolidada debe mostrar indicadores agregados y permitir desglosar por sucursal sin mezclar ni exponer datos operativos a los demás puestos. El acceso multi-sucursal nunca se hereda a recepción, técnicos, caja, finanzas ni inventario.
 - **Offline:** el ámbito local debe derivarse de la identidad de cuenta y de la sucursal fijada por Administración en ese dispositivo. No debe existir cambio de sucursal desde el modo offline ni reutilizar snapshots de otra sucursal. Al modificar la asignación desde Administración, se debe invalidar o separar el ámbito local anterior y volver a validar permisos online.
 - **Criterios de aceptación obligatorios:** (1) un usuario de puesto no puede cambiar la sucursal desde UI ni API; (2) cambiar manualmente el identificador en la petición devuelve rechazo; (3) dos dispositivos de sucursales distintas no comparten datos ni caché; (4) solo Administración puede asignar/reasignar sucursal a un dispositivo; (5) solo el administrador ve indicadores consolidados; (6) las pruebas cubren consultas, escrituras, búsquedas, adjuntos, exportaciones y modo offline.
+
+
+## Firma y generación de APK de distribución
+
+Los APK de distribución deben compilarse como `release`, con una URL HTTPS real y firma propia de la instalación. El proyecto lee exclusivamente estas variables de entorno:
+
+- `ANDROID_RELEASE_STORE_FILE`: ruta absoluta al archivo keystore protegido.
+- `ANDROID_RELEASE_STORE_PASSWORD`: contraseña del keystore.
+- `ANDROID_RELEASE_KEY_ALIAS`: alias de la clave.
+- `ANDROID_RELEASE_KEY_PASSWORD`: contraseña de la clave.
+
+Ejemplo para el responsable técnico (no ejecutar en una notebook compartida; no guardar los valores en Git ni en archivos versionados):
+
+```bash
+export ANDROID_RELEASE_STORE_FILE=/ruta-segura/dimension-tech-release.jks
+export ANDROID_RELEASE_STORE_PASSWORD='(cargar desde el gestor de secretos)'
+export ANDROID_RELEASE_KEY_ALIAS='(alias entregado por el responsable de firma)'
+export ANDROID_RELEASE_KEY_PASSWORD='(cargar desde el gestor de secretos)'
+
+gradle :app:assembleRelease -PdimensionTechApiBaseUrl=https://HOST_DEL_SISTEMA/
+```
+
+El archivo resultante se genera en `app/build/outputs/apk/release/`. Antes de distribuirlo, el responsable debe verificar la firma con `apksigner verify --verbose --print-certs`, probar instalación y actualización en dispositivos autorizados y conservar el keystore con backup cifrado. No regenerar ni reemplazar la clave de firma al actualizar la aplicación.
+
+**Protección incorporada:** cualquier tarea Gradle cuyo nombre solicite una variante `release` falla durante la configuración si falta alguna de las cuatro variables o si la URL API no es HTTPS real/no contiene el host ficticio `.invalid`. Los builds `debug` y sus pruebas no requieren estos secretos.
