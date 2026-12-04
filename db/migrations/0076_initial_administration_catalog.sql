@@ -28,6 +28,28 @@ ON CONFLICT (codigo) DO UPDATE
        nivel = EXCLUDED.nivel,
        activo = true;
 
+INSERT INTO dimension_tech.puestos (id, area_id, nombre, descripcion, activo)
+SELECT gen_random_uuid(), a.id, v.nombre, v.descripcion, true
+  FROM (VALUES
+    ('Recepción', 'Recepción', 'Atención inicial, clientes y órdenes'),
+    ('Taller técnico', 'Técnico de taller', 'Diagnóstico, intervenciones y calidad'),
+    ('Inventario y compras', 'Responsable de inventario y compras', 'Existencias, compras y recepciones'),
+    ('Caja y ventas', 'Caja y ventas', 'Cobros y ventas'),
+    ('Tesorería', 'Tesorería', 'Puesto administrativo reservado')
+  ) AS v(area_nombre, nombre, descripcion)
+  JOIN dimension_tech.areas a ON a.nombre = v.area_nombre
+ WHERE NOT EXISTS (
+   SELECT 1 FROM dimension_tech.puestos p
+    WHERE p.area_id = a.id AND upper(p.nombre) = upper(v.nombre)
+ );
+
+CREATE TABLE IF NOT EXISTS dimension_tech.installation_bootstrap (
+    id SMALLINT PRIMARY KEY CHECK (id = 1),
+    completed_at TIMESTAMPTZ NOT NULL,
+    administrator_user_id UUID NOT NULL REFERENCES dimension_tech.usuarios(id) ON DELETE RESTRICT,
+    organization_id UUID NOT NULL REFERENCES dimension_tech.organizaciones(id) ON DELETE RESTRICT
+);
+
 INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso, descripcion)
 VALUES
   (gen_random_uuid(), 'caja.abrir', 'caja', 'abrir', 'sesion', 'Abrir una sesión de caja'),
