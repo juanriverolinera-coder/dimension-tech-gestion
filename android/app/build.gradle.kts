@@ -8,6 +8,37 @@ plugins {
 val configuredApiBaseUrl = providers.gradleProperty("dimensionTechApiBaseUrl")
     .getOrElse("https://api.dimensiontech.invalid/")
 
+val releaseStoreFile = providers.environmentVariable("ANDROID_RELEASE_STORE_FILE").orNull
+val releaseStorePassword = providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull
+val releaseSigningConfigured = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword
+).all { !it.isNullOrBlank() }
+val releaseTaskRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+
+if (releaseTaskRequested && !releaseSigningConfigured) {
+    throw GradleException(
+        "Release signing is not configured. Set ANDROID_RELEASE_STORE_FILE, " +
+            "ANDROID_RELEASE_STORE_PASSWORD, ANDROID_RELEASE_KEY_ALIAS and " +
+            "ANDROID_RELEASE_KEY_PASSWORD in the secure build environment."
+    )
+}
+
+if (releaseTaskRequested &&
+    (!configuredApiBaseUrl.startsWith("https://", ignoreCase = true) ||
+        configuredApiBaseUrl.contains(".invalid", ignoreCase = true))
+) {
+    throw GradleException(
+        "A real HTTPS dimensionTechApiBaseUrl is required for an Android release build."
+    )
+}
+
 android {
     namespace = "ar.com.dimensiontech.gestion"
     compileSdk = 35
@@ -32,9 +63,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug { manifestPlaceholders["allowCleartextTraffic"] = "true" }
-        release { manifestPlaceholders["allowCleartextTraffic"] = "false" }
+        release {
+            manifestPlaceholders["allowCleartextTraffic"] = "false"
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     kotlinOptions { jvmTarget = "17" }
