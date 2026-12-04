@@ -1,0 +1,423 @@
+# Manual de instalación y puesta en marcha para Dimensión Tech
+
+**Versión documental:** 1.0 · 4 de diciembre de 2026  
+**Público:** titular del negocio, administrador y personal sin conocimientos informáticos.  
+**Aplicación:** Web, Android y servidor central.  
+**Estado:** guía de preparación y operación inicial; **no autoriza por sí sola la puesta en producción**.
+
+> **Importante — bloqueo previo a la primera instalación:** el código actual permite administrar sucursales, puestos, empleados, cuentas operativas y terminales una vez iniciada una sesión administrativa. Sin embargo, no incluye una pantalla ni un procedimiento de bootstrap de un solo uso para crear el primer administrador principal (ni un segundo administrador desde la interfaz). La creación de cuentas de empleados exige que ya exista un administrador y, además, no permite asignarles un perfil administrador. Por seguridad, este manual no inventa una contraseña inicial ni recomienda insertar usuarios directamente en la base. Antes de que el titular pueda realizar la primera instalación sin ayuda técnica, debe resolverse el procedimiento de alta inicial registrado en [issue #45](https://github.com/juanriverolinera-coder/dimension-tech-gestion/issues/45).
+
+## 1. Qué se va a instalar
+
+Dimensión Tech funciona como un sistema central:
+
+- **Servidor:** guarda la base de datos, ejecuta las reglas y administra los archivos.
+- **Aplicación Web:** se abre desde Chrome, Edge o Firefox en las notebooks.
+- **Aplicación Android:** se instala en los teléfonos/tablets habilitados.
+- **Conexión:** Web y Android se conectan al mismo servidor mediante HTTPS. Ningún puesto se conecta directamente a PostgreSQL.
+
+La información se comparte entre recepción, taller, caja, inventario y administración. Cada persona debe usar su propia cuenta. No compartir usuarios ni contraseñas.
+
+### Puestos de trabajo contemplados
+
+| Puesto | Equipo previsto | Uso principal |
+|---|---|---|
+| Recepción | Notebook y, si se autoriza, Android | Clientes, equipos, ingreso, órdenes y consulta |
+| Caja y ventas | Notebook y, si se autoriza, Android | Ventas, cobros, caja y devoluciones permitidas |
+| Taller técnico | Notebook o Android | Cola de trabajo, intervenciones, repuestos y controles |
+| Inventario y compras | Notebook o Android | Existencias, ubicaciones, reservas, compras y recepciones |
+| Tesorería | Notebook o Android | Funciones autorizadas de tesorería |
+| Administración | Notebook | Sucursales, empleados, puestos, dispositivos, informes e integraciones |
+
+El nombre del puesto identifica la tarea, pero **no concede permisos por sí mismo**. Los permisos efectivos pertenecen al perfil asociado al puesto laboral y los valida el servidor.
+
+## 2. Antes de comenzar
+
+El titular debe tener definidos estos datos. No los publique en GitHub, chats ni documentos compartidos:
+
+- Nombre fiscal/comercial que corresponda a la organización.
+- Domicilio y datos de la sucursal.
+- Dominio o dirección HTTPS que se utilizará para abrir el sistema.
+- Lista de empleados, correo individual, legajo y puesto.
+- Persona responsable de custodiar credenciales y aprobar accesos.
+- Responsable de copias de seguridad y recuperación.
+- Lista de notebooks y teléfonos autorizados.
+
+El responsable técnico debe entregar al titular una hoja de instalación con el dominio definitivo, fecha de instalación, versión desplegada, responsable técnico y canal de soporte. Nunca debe incluir contraseñas, tokens, certificados privados ni claves de recuperación.
+
+### Qué no debe hacer el personal
+
+- No instalar programas descargados de enlaces enviados por desconocidos.
+- No aceptar certificados de seguridad vencidos o advertencias del navegador.
+- No compartir contraseñas ni códigos temporales.
+- No cambiar la sucursal o el puesto de otra persona.
+- No realizar operaciones de caja, tesorería o inventario cuando la pantalla indique que no hay conexión.
+- No usar la demostración como si fueran datos reales.
+
+## 3. Instalación del servidor (responsable técnico)
+
+Esta parte se ejecuta una sola vez por instalación y requiere una persona técnica. El administrador del negocio no debe copiar comandos ni modificar archivos del servidor por su cuenta.
+
+### 3.1 Infraestructura recomendada
+
+La guía técnica existente recomienda una VM Ubuntu Server LTS dedicada con:
+
+- PostgreSQL 16, accesible solo desde el propio servidor.
+- Backend Java 21 / Spring Boot, escuchando solo en loopback.
+- Nginx sirviendo la Web y enviando las solicitudes `/api/` al backend.
+- HTTPS válido en el puerto 443.
+- Directorios persistentes protegidos para archivos adjuntos y almacén de secretos.
+- Backups cifrados fuera de la VM y restauración comprobada.
+
+No se deben publicar los puertos PostgreSQL 5432 ni backend 8080 en la red ni en Internet. El único acceso normal de los puestos es HTTPS.
+
+### 3.2 Preparación de la base de datos
+
+El técnico debe:
+
+1. Crear una base y un usuario exclusivos de la instalación.
+2. Aplicar **todas** las migraciones `db/migrations/0001–0075`, en orden, sobre una base vacía.
+3. Ejecutar las pruebas de esquema PostgreSQL y la suite de backend.
+4. Crear o verificar los registros maestros iniciales que la interfaz necesita, incluida la organización del negocio y los perfiles/áreas/puestos iniciales.
+5. Verificar que no se hayan utilizado credenciales de CI ni datos ficticios de demostración.
+6. Guardar el número de última migración aplicado y la versión del código.
+
+No detenerse en migraciones antiguas como 0067: la secuencia actual llega a 0075.
+
+### 3.3 Configuración del backend y la Web
+
+El técnico configura los secretos mediante el entorno seguro del servidor, nunca en archivos públicos del repositorio. Debe verificar:
+
+- Conexión PostgreSQL local.
+- Servicio backend activo.
+- Nginx sirviendo la aplicación.
+- HTTPS con certificado válido y renovación programada.
+- `/api/v1/health` y `/api/v1/health/ready` respondiendo correctamente.
+- Actuator no expuesto públicamente.
+- Integraciones ARCA y Mercado Pago Point deshabilitadas inicialmente.
+- Directorios de archivos y keystore con permisos mínimos.
+
+La configuración exacta está en [Instalación técnica de VM Linux](../deployment/vm-linux-installation.md) y [Plantillas de despliegue](../../deploy/README.md). Esos documentos son para personal técnico, no para el operador del local.
+
+### 3.4 Condiciones antes de entregar el acceso
+
+No entregar el sistema al personal hasta que el responsable técnico confirme por escrito:
+
+- HTTPS válido desde una notebook de la red del local.
+- Base de datos migrada desde cero.
+- Backend y Web disponibles después de reiniciar la VM.
+- Backup y restauración probados.
+- Usuario administrador inicial creado mediante el mecanismo seguro aprobado.
+- Cuentas de prueba por puesto y permisos revisados.
+- Operaciones reales todavía deshabilitadas hasta la aceptación del titular.
+
+## 4. Primer administrador y administradores de respaldo
+
+### 4.1 Primer administrador principal
+
+El primer administrador debe ser creado mediante un procedimiento de bootstrap de instalación protegido, de un solo uso y auditado. Ese mecanismo debe:
+
+- Funcionar solamente cuando todavía no existe ningún administrador.
+- Recibir la credencial inicial por un canal seguro del servidor.
+- No tener una contraseña predeterminada.
+- No imprimir la contraseña en logs ni guardarla en Git.
+- Impedir que el proceso se ejecute otra vez una vez creado el administrador.
+- Obligar a cambiar la credencial inicial al primer ingreso.
+- Dejar evidencia de la creación sin registrar el secreto.
+
+**Estado actual:** este mecanismo no está disponible en la versión inspeccionada. No existe un botón “Crear primer administrador” en la Web ni una ruta pública segura para hacerlo. El alta de usuarios del panel exige que el solicitante ya sea administrador. El técnico debe cerrar este punto antes de la instalación definitiva; no se debe improvisar una inserción SQL.
+
+### 4.2 Administrador secundario
+
+Una vez implementado el bootstrap, el administrador principal debe poder crear o solicitar la provisión segura de una segunda cuenta administrativa individual. La cuenta secundaria no debe compartir correo ni contraseña con la principal. Debe probarse que ambas cuentas tienen acceso administrativo y que una cuenta operativa no puede ejecutar funciones reservadas a administración.
+
+**Estado actual:** el panel de empleados crea cuentas operativas y rechaza perfiles de administrador. Por eso, el segundo administrador tampoco se puede crear desde ese formulario. Este punto está incluido en el bloqueo de [issue #45](https://github.com/juanriverolinera-coder/dimension-tech-gestion/issues/45).
+
+## 5. Primer ingreso a la Web
+
+Una vez que el responsable técnico entregue la dirección HTTPS y la cuenta individual:
+
+1. Encender la notebook y conectarla a la red autorizada.
+2. Abrir Google Chrome o Microsoft Edge.
+3. Escribir en la barra de direcciones la dirección HTTPS entregada por el técnico. No usar direcciones IP o enlaces de pruebas.
+4. Comprobar que el navegador muestre el candado de conexión segura.
+5. Ingresar el correo y la contraseña individual.
+6. Si se trata de una credencial temporal, el sistema solicitará cambiarla antes de continuar.
+7. Elegir una contraseña nueva de al menos 12 caracteres, con mayúscula, minúscula y número. No reutilizar la contraseña de correo.
+8. Confirmar que la pantalla inicial corresponda al puesto y sucursal asignados.
+
+Si aparece “cuenta bloqueada”, “credencial temporal vencida”, “sin permisos” o una pantalla vacía, no intentar crear otra cuenta. Avisar al administrador para que revise el acceso.
+
+### 5.1 Guardar el acceso como favorito
+
+En Chrome o Edge:
+
+1. Con el sistema abierto, pulsar la estrella de la barra de direcciones.
+2. En nombre, escribir `Dimensión Tech – Sistema`.
+3. Guardar en la barra de favoritos.
+4. Cerrar el navegador y volver a abrir el favorito para comprobarlo.
+
+No guardar la contraseña en una notebook compartida. Bloquear la pantalla al alejarse y cerrar sesión al terminar el turno.
+
+## 6. Configurar sucursal, puestos y empleados
+
+Estas operaciones se realizan desde la Web, con una cuenta administrativa ya habilitada.
+
+### 6.1 Abrir Administración
+
+1. Ingresar con la cuenta administrativa.
+2. Abrir el módulo **Administración del negocio**.
+3. Se muestran las pestañas: **Sucursales, Empleados, Dispositivos, Puestos, Informes e Integraciones**.
+4. Antes de dar altas, verificar que el registro de la organización del negocio ya exista. La pantalla permite elegir una organización al crear una sucursal, pero no crea la organización inicial.
+
+![Referencia visual de Administración](./imagenes/administracion-general.svg)
+
+### 6.2 Crear y habilitar la sucursal
+
+1. Entrar en **Sucursales**.
+2. En “Crear sucursal”, elegir la organización correcta.
+3. Escribir un código corto, por ejemplo el código interno acordado por el negocio.
+4. Escribir el nombre de la sucursal.
+5. Completar dirección, localidad y provincia.
+6. Pulsar **Crear sucursal**.
+7. La sucursal queda inicialmente **SUSPENDIDA**.
+8. Revisar el nombre y la dirección en la lista.
+9. Pulsar **Habilitar** únicamente cuando los datos sean correctos.
+
+No crear sucursales duplicadas para representar puestos. Recepción, taller y caja son puestos dentro de la sucursal, no sucursales separadas.
+
+### 6.3 Revisar los puestos y perfiles de permisos
+
+1. Abrir **Puestos**.
+2. Revisar las áreas y perfiles disponibles.
+3. Confirmar que exista un puesto adecuado para cada función: Recepción, Taller técnico, Inventario y compras, Caja y ventas y Tesorería.
+4. Al crear un puesto, seleccionar el área y el perfil de permisos correspondiente, escribir un nombre claro y guardar.
+5. No asignar un perfil por semejanza de nombre: verificar los permisos reales que incluye.
+6. No conceder permisos de administración a personal operativo.
+
+Los permisos se derivan del perfil asociado al puesto. Cambiar el texto del nombre del puesto no cambia los permisos.
+
+![Referencia visual de puestos](./imagenes/administracion-puestos.svg)
+
+### 6.4 Dar de alta a cada empleado
+
+1. Abrir **Empleados**.
+2. En “Alta de empleado y acceso”, escribir nombre y apellido.
+3. Ingresar el DNI correcto.
+4. Asignar un legajo único.
+5. Ingresar un correo individual al que tenga acceso esa persona.
+6. Completar teléfono y fecha de ingreso si corresponde.
+7. Elegir la sucursal activa.
+8. Elegir el puesto laboral correcto.
+9. Pulsar **Crear empleado y acceso**.
+10. Verificar que aparezca el nombre, legajo, sucursal y puesto en “Equipo de trabajo”.
+
+El formulario crea el legajo y la cuenta de acceso. Si falla la creación del acceso después de crear el legajo, **no volver a crear el empleado**. Buscar el legajo ya creado y completar el acceso desde la fila correspondiente.
+
+### 6.5 Entregar la credencial temporal
+
+Al crear el acceso, la pantalla muestra una credencial temporal una sola vez:
+
+1. Comprobar que el correo mostrado corresponda al empleado.
+2. Copiar la credencial temporal.
+3. Entregarla personalmente o por un canal privado y seguro.
+4. No enviarla a grupos de WhatsApp ni dejarla en una hoja visible.
+5. Indicar que debe ingresar y cambiarla antes de operar.
+6. Recordar que la credencial temporal vence a las 24 horas.
+
+Si se pierde o vence, Administración debe usar **Restablecer clave** en la fila del empleado y entregar la nueva credencial temporal. El sistema revoca las sesiones anteriores.
+
+### 6.6 Cambiar de sucursal, puesto o dar de baja
+
+- **Transferir:** elegir la nueva sucursal en la fila del empleado y pulsar Transferir. Las sesiones anteriores se revocan.
+- **Cambiar puesto:** elegir el nuevo puesto y pulsar Cambiar puesto. La persona debe volver a ingresar; los permisos se actualizan según el nuevo puesto.
+- **Dar de baja:** pulsar Dar de baja solo cuando corresponda. Se revocan sus accesos y sesiones; se conserva el historial.
+
+Cada empleado operativo tiene una sola sucursal y un único puesto laboral vigentes. No prestar la cuenta a otro empleado para cubrir un turno.
+
+## 7. Configurar las notebooks de recepción, caja y taller
+
+La aplicación Web no requiere instalar un programa especial en la notebook: se utiliza desde un navegador actualizado y una conexión HTTPS.
+
+### 7.1 Configuración común
+
+En cada notebook:
+
+1. Conectar a la red Wi-Fi o cableada autorizada por el responsable.
+2. Abrir Chrome o Edge y comprobar que esté actualizado.
+3. Abrir el favorito **Dimensión Tech – Sistema**.
+4. Iniciar sesión con el correo individual de la persona asignada a esa notebook/puesto.
+5. Confirmar que la pantalla y las opciones coincidan con su puesto.
+6. No guardar contraseñas en perfiles de navegador compartidos.
+7. Configurar bloqueo automático de pantalla con contraseña/PIN de Windows.
+8. Mantener Windows, navegador y antivirus actualizados.
+9. No instalar extensiones de navegador desconocidas.
+
+![Notebook con acceso al sistema](./imagenes/notebook-acceso.svg)
+
+### 7.2 Notebook de Recepción
+
+La cuenta debe estar asignada al puesto **Recepción** y a la sucursal correspondiente.
+
+Al ingresar, comprobar que puede realizar las tareas autorizadas de atención: localizar o registrar clientes, identificar equipos, registrar la recepción y consultar órdenes. No debe usar la cuenta de caja ni la de un técnico.
+
+Prueba de aceptación: con un cliente de prueba autorizado, consultar o iniciar una recepción de prueba y comprobar que la orden quede asociada a la sucursal correcta. No utilizar datos personales reales para pruebas.
+
+### 7.3 Notebook de Caja y ventas
+
+La cuenta debe estar asignada al puesto **Caja y ventas** y a la sucursal correspondiente.
+
+Al ingresar, comprobar que aparecen únicamente las funciones autorizadas de ventas y caja. La caja debe estar configurada previamente por administración técnica/operativa para la sucursal. Abrir una sesión de caja solo cuando el responsable del negocio haya aprobado la prueba y exista un procedimiento de arqueo.
+
+No registrar cobros de prueba como dinero real. No confirmar pagos externos en una instalación de prueba.
+
+### 7.4 Notebook de Taller técnico
+
+La cuenta debe estar asignada al puesto **Taller técnico** y a la sucursal correspondiente.
+
+Al ingresar, comprobar que se ve la cola de órdenes autorizadas, las intervenciones y las funciones de repuestos que correspondan. El técnico debe confirmar el uso real de un repuesto; una reserva no significa que el repuesto haya sido consumido.
+
+Si una pieza retirada no se usa y está en buen estado, debe devolverse al stock según el flujo correspondiente. Si es defectuosa, debe ir a cuarentena y no quedar disponible para uso.
+
+### 7.5 La notebook no se vincula como Android
+
+La pestaña **Dispositivos** y el código temporal de vinculación documentado en la aplicación están destinados al enrolamiento de terminales Android. La notebook Web se configura con el navegador, la cuenta individual y el puesto laboral asignado. No introducir un código Android en el navegador.
+
+## 8. Instalar y vincular la aplicación Android
+
+### 8.1 Estado de distribución
+
+La aplicación Android compila y tiene pruebas automatizadas aprobadas en CI. Sin embargo, la configuración inspeccionada todavía no incluye una firma de distribución `release`, y el repositorio no contiene el wrapper Gradle `gradlew`. Por ello, **no hay que distribuir el APK debug como aplicación operativa ni instalar un archivo obtenido de una fuente no verificada**.
+
+Antes de entregar los teléfonos, el responsable técnico debe configurar la firma release fuera del repositorio, generar el APK firmado, comprobar su firma, instalarlo en los modelos autorizados y probar la actualización desde una versión anterior. Esta tarea está registrada en [issue #45](https://github.com/juanriverolinera-coder/dimension-tech-gestion/issues/45).
+
+Una vez que el titular reciba el enlace oficial de distribución:
+
+1. Comprobar que el enlace provenga del responsable técnico y use HTTPS.
+2. Descargar el APK únicamente desde esa ubicación.
+3. Si Android solicita permiso para instalar aplicaciones desde esa fuente, revisar que la fuente sea la indicada y permitirlo solo para esa instalación.
+4. Instalar y abrir **Dimensión Tech**.
+5. No instalar APK recibidos por mensajería ni archivos renombrados.
+
+Android 8 o superior administra el permiso de instalación por aplicación de origen (por ejemplo, el navegador utilizado para descargar el archivo). Consultar la [guía oficial de distribución de Android](https://developer.android.com/studio/publish).
+
+### 8.2 Generar un código de vinculación
+
+Antes del primer ingreso Android, el administrador debe:
+
+1. Abrir Administración del negocio en la Web.
+2. Entrar en **Dispositivos**.
+3. En “Vincular una terminal”, elegir la sucursal.
+4. Elegir el puesto físico: Recepción, Taller técnico, Inventario y compras, Caja y ventas o Tesorería.
+5. Dejar la vigencia prevista o seleccionar entre 5 y 120 minutos.
+6. Pulsar **Generar código**.
+7. Entregar el código al responsable del teléfono. El código tiene vencimiento y se utiliza una sola vez.
+
+![Referencia visual de vinculación Android](./imagenes/vinculacion-android.svg)
+
+### 8.3 Primer ingreso Android
+
+1. Abrir la aplicación.
+2. Escribir el correo individual del empleado.
+3. Escribir su contraseña temporal.
+4. Ingresar el código de vinculación entregado por Administración.
+5. Pulsar Ingresar.
+6. Si se solicita cambiar la contraseña, completar el cambio con una contraseña de al menos 12 caracteres, incluyendo mayúscula, minúscula y número.
+7. Comprobar que la aplicación muestre la sucursal y el puesto físico correctos.
+8. Cerrar sesión y volver a ingresar para comprobar que la terminal permanece registrada.
+
+La terminal queda vinculada a una sucursal y puesto físico. Android no permite elegir otra sucursal o cambiar el puesto desde la operación diaria. Para reasignar un equipo, Administración debe hacerlo desde la pestaña Dispositivos; las sesiones anteriores se revocan.
+
+### 8.4 Uso sin conexión
+
+Android puede mostrar información previamente consultada y vigente durante un período limitado. Esa información es de solo lectura. No se deben confirmar sin conexión ventas, caja, pagos, tesorería, conciliaciones ni movimientos definitivos de stock. Los borradores de recepción deben revisarse y confirmarse manualmente cuando vuelva la conexión.
+
+Si la aplicación muestra datos desactualizados, esperar a recuperar Internet y actualizar antes de tomar decisiones.
+
+## 9. Seguridad diaria y cierre de turno
+
+- Cada persona inicia sesión con su propia cuenta.
+- Bloquear la notebook al levantarse.
+- No dejar la pantalla abierta con datos de clientes.
+- Cerrar sesión al terminar el turno o al cambiar de operador.
+- No compartir códigos de vinculación ni credenciales temporales.
+- Avisar inmediatamente si se pierde un teléfono o notebook.
+- Administración debe revocar dispositivos perdidos desde **Dispositivos** y revisar la actividad.
+- La sesión se cierra por inactividad después de 60 minutos y tiene un límite máximo de 12 horas.
+- Las operaciones confirmadas no se corrigen borrando registros: se usan las operaciones de reversa/compensación previstas por el sistema.
+
+## 10. Integraciones: no habilitar por adelantado
+
+### ARCA
+
+La integración fiscal tiene configuración administrativa y ambiente de homologación. El titular debe aportar los certificados y datos fiscales por un canal seguro. No enviar certificado privado, clave privada ni credenciales por correo o chat. La emisión productiva no debe habilitarse hasta completar homologación, pruebas y autorización del titular.
+
+### Mercado Pago Point
+
+La integración Point requiere cuenta, credenciales, webhook y terminal compatibles. La implementación de sandbox no demuestra que la terminal real esté homologada. Mantenerla deshabilitada hasta completar pruebas con el proveedor y autorización expresa.
+
+## 11. Copias de seguridad y recuperación
+
+El responsable técnico debe configurar:
+
+- Backup cifrado diario de PostgreSQL.
+- Copia separada de archivos adjuntos.
+- Resguardo cifrado del keystore y sus claves de recuperación.
+- Copia fuera de la VM y con acceso restringido.
+- Prueba periódica de restauración completa.
+- Registro de fecha, versión del sistema y resultado de cada restauración.
+
+El administrador del local debe saber a quién llamar ante una caída. No debe restaurar una base ni copiar carpetas manualmente.
+
+## 12. Prueba de aceptación antes de abrir el local
+
+Marcar cada punto únicamente después de probarlo en un entorno de staging o con datos de prueba controlados:
+
+- [ ] El dominio HTTPS abre correctamente desde todas las notebooks.
+- [ ] El administrador principal y el secundario ingresan con cuentas individuales.
+- [ ] Recepción ve las funciones que le corresponden y no las de tesorería.
+- [ ] Caja ve las funciones autorizadas y no puede administrar bancos.
+- [ ] Taller ve las órdenes y repuestos de su sucursal.
+- [ ] Un empleado no puede cambiar de sucursal por su cuenta.
+- [ ] Un empleado de una sucursal no puede consultar ni modificar datos de otra.
+- [ ] Las terminales Android quedan vinculadas a la sucursal y puesto correctos.
+- [ ] Las operaciones sin conexión quedan en modo consulta y no confirman dinero ni stock.
+- [ ] Backup y restauración fueron probados.
+- [ ] El titular revisó los procesos y firmó la aceptación.
+- [ ] ARCA y Point permanecen deshabilitados hasta su homologación/autorización.
+
+## 13. Resolución de problemas frecuentes
+
+| Qué aparece | Qué hacer |
+|---|---|
+| No abre la dirección del sistema | Comprobar Internet y la dirección HTTPS. Si continúa, avisar al soporte; no aceptar advertencias del certificado. |
+| Correo o contraseña incorrectos | Revisar el correo escrito. No probar repetidamente; los intentos fallidos pueden bloquear temporalmente la cuenta. |
+| Credencial temporal vencida | Pedir a Administración que restablezca la clave. |
+| No aparecen opciones del puesto | Pedir que revisen el puesto laboral y su perfil de permisos. No usar la cuenta de otra persona. |
+| Código Android vencido | Pedir un código nuevo desde Administración > Dispositivos. |
+| Android muestra otra sucursal/puesto | No operar. Avisar a Administración para revisar la asignación y revocar/reasignar la terminal. |
+| No hay Internet | Usar solo las consultas de lectura que la aplicación permita y esperar la conexión para operaciones definitivas. |
+| Se perdió un teléfono | Avisar de inmediato para revocar el dispositivo y las sesiones. |
+
+## 14. Documentos de referencia utilizados
+
+Este manual se elaboró contrastando la documentación existente en el repositorio:
+
+- [Instalación técnica de VM Linux](../deployment/vm-linux-installation.md): topología, versiones, PostgreSQL, backend, Nginx, Android y backups.
+- [Plantillas de despliegue](../../deploy/README.md): systemd, Nginx, firewall y configuración Android.
+- [Panel de administración](../panel-administracion.md): indicadores, inventario, sugerencias y permisos.
+- [Manual Android](../../android/README.md): autenticación, contexto laboral, vinculación de terminales y modo offline.
+- [Manual de recepción](../recepcion-ingreso.md) y [documentación de inventario](../inventarios.md): reglas operativas.
+- [Cierre técnico y habilitación productiva](../plan/cierre-tecnico-y-habilitacion-produccion.md): diferencia entre CI aprobado y aceptación/despliegue productivo.
+
+### Imágenes incluidas
+
+Las imágenes de esta versión son **esquemas visuales de referencia basados en los nombres y controles reales del código**, no capturas tomadas de una instalación en funcionamiento. Se identifican como esquemas para evitar confundirlas con evidencia de aceptación. Una vez desplegado staging, deben reemplazarse o complementarse con capturas reales anonimizadas de la Web y Android.
+
+## 15. Estado de cierre
+
+El código de Stage 4 está integrado en `main` y las validaciones automatizadas documentadas fueron aprobadas. Eso no acredita una instalación productiva en el local.
+
+Permanecen como condiciones de cierre: bootstrap seguro de administradores, firma y distribución Android release, instalación de VM con TLS, backup/restauración probados, aceptación funcional por puesto y capturas reales anonimizadas. El seguimiento se centraliza en [issue #45](https://github.com/juanriverolinera-coder/dimension-tech-gestion/issues/45).
+
+**No abrir el sistema a operación real hasta cerrar esos puntos y obtener la aceptación expresa del titular.**
