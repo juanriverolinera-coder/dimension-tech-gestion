@@ -8,7 +8,7 @@ Plataforma de gestión para el taller de reparación de celulares y la venta de 
 - **Backend:** Java 21 + Spring Boot + PostgreSQL.
 - **Android:** Kotlin + Jetpack Compose. Aplicación móvil conectada al backend.
 
-## Módulos implementados en la plataforma
+## Módulos integrados
 
 - Clientes y dispositivos.
 - Recepción, órdenes de reparación y evidencias.
@@ -18,27 +18,32 @@ Plataforma de gestión para el taller de reparación de celulares y la venta de 
 - Ventas, caja, cobros, devoluciones y compensaciones.
 - Tesorería, cuentas, transferencias y conciliaciones.
 - Administración de sucursales, empleados, puestos, permisos y dispositivos vinculados.
-- Integraciones fiscales ARCA y Mercado Pago (sujetas a configuración de credenciales y ambiente).
+- Integraciones fiscales ARCA y Mercado Pago Point, sujetas a configuración, homologación y autorización del titular.
 
-## Vista de demostración
+## Manuales
 
-La aplicación web incluye una vista interactiva con información ficticia para recorrer el tablero, órdenes, inventario e informes y para imprimir un comprobante de orden:
+- [Manual de instalación y puesta en marcha para el administrador no técnico](docs/manuales/instalacion-administrador.md).
+- [Instalación técnica de VM Linux](docs/deployment/vm-linux-installation.md).
+- [Plantillas técnicas de despliegue](deploy/README.md).
+- [Documentación Android](android/README.md).
+- [Panel de administración](docs/panel-administracion.md).
+- [Índice de documentación](docs/README.md).
+
+## Demostración
+
+La aplicación Web incluye una vista interactiva con información ficticia:
 
 - Ejecutar el frontend con `npm run dev` desde `frontend/`.
 - Abrir `http://localhost:5173/?demo=1`.
-- Desde la pantalla de acceso también está disponible el enlace **Ver demostración interactiva del sistema**.
+- Desde la pantalla de acceso también está disponible **Ver demostración interactiva del sistema**.
 
-La app Android incluye una entrada **Ver demostración del sistema** en la pantalla de acceso para recorrer un tablero móvil y una orden ficticia sin conectarse a una cuenta real.
-
-> La demostración no escribe ni consulta datos operativos. Las cifras, personas, equipos e identificadores son ficticios.
+La app Android incluye **Ver demostración del sistema** en la pantalla de acceso. La demostración no escribe ni consulta datos operativos; personas, equipos e identificadores son ficticios.
 
 ## Desarrollo local
 
 ### Backend
 
-Requisitos: JDK 21, Maven y PostgreSQL 16.
-
-Configurar `DB_URL`, `DB_USER` y `DB_PASSWORD`, aplicar en orden los archivos de `db/migrations/` y ejecutar:
+Requisitos: JDK 21, Maven y PostgreSQL 16. Configurar `DB_URL`, `DB_USER` y `DB_PASSWORD`, aplicar todas las migraciones en orden y ejecutar:
 
 ```bash
 cd backend
@@ -55,18 +60,12 @@ npm install
 npm run dev
 ```
 
-El proxy de Vite envía `/api` a `http://localhost:8080` por defecto. Se puede cambiar mediante `VITE_BACKEND_TARGET`.
-
 ### Android
 
-Abrir el directorio `android/` en Android Studio con JDK 17 y Gradle 8.9. Configurar la URL del backend mediante `-PdimensionTechApiBaseUrl=https://HOST/`. Para el emulador Android, el host local del equipo suele ser `http://10.0.2.2:8080/` en una configuración de desarrollo que permita HTTP.
+Abrir `android/` en Android Studio con JDK 17, Gradle 8.9 y Android SDK Platform 35. Configurar la URL mediante `dimensionTechApiBaseUrl`. Para el emulador en desarrollo puede utilizarse `http://10.0.2.2:8080/` si el build debug permite HTTP.
 
-## Base de datos
+## Validación y estado de despliegue
 
-Las migraciones versionadas están en `db/migrations/`. Las pruebas SQL de integridad están en `db/tests/`. Aplicar todas las migraciones desde una base vacía y ejecutar las pruebas SQL y de integración antes de usar el sistema con datos reales.
+La integración Stage 4 de Backend, PostgreSQL, Web y Android se fusionó en `main` mediante [PR #43](https://github.com/juanriverolinera-coder/dimension-tech-gestion/pull/43). El registro de cierre está en [PR #44](https://github.com/juanriverolinera-coder/dimension-tech-gestion/pull/44) y [docs/plan/cierre-tecnico-y-habilitacion-produccion.md](docs/plan/cierre-tecnico-y-habilitacion-produccion.md).
 
-## Estado de validación y despliegue
-
-La rama de integración de trabajo es `work/finalization-web-android`; el PR de revisión es [#39](https://github.com/juanriverolinera-coder/dimension-tech-gestion/pull/39). No se considera aprobado un componente hasta que sus pruebas se ejecuten correctamente. La demostración visual es independiente de la base operativa y no constituye una certificación de producción.
-
-La configuración de una VM, dominio, TLS, secretos y firma de APK requiere completar los parámetros de infraestructura y credenciales del entorno de destino.
+**Estado:** código integrado y validaciones automatizadas aprobadas; la instalación productiva, el bootstrap del primer administrador, la firma y distribución release de Android, el backup/restauración en infraestructura real y la aceptación operativa deben completarse antes de abrir el sistema al negocio. Seguimiento: [issue #45](https://github.com/juanriverolinera-coder/dimension-tech-gestion/issues/45).
