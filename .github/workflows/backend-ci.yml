@@ -313,6 +313,7 @@ jobs:
         run: |
           keytool -genkeypair -v \
             -keystore "$RUNNER_TEMP/dimension-tech-ci-release.jks" \
+            -storetype JKS \
             -storepass "ci-only-store-password" \
             -alias "dimension-tech-ci" \
             -keypass "ci-only-key-password" \
