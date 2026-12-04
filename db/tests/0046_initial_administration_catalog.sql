@@ -11,6 +11,10 @@ DECLARE
   v_treasury_permissions INTEGER;
   v_positions INTEGER;
 BEGIN
+  IF to_regclass('dimension_tech.installation_bootstrap') IS NULL THEN
+    RAISE EXCEPTION 'Falta el registro permanente que bloquea la repetición del alta inicial.';
+  END IF;
+
   SELECT count(*) INTO v_areas
     FROM dimension_tech.areas
    WHERE activa = true
