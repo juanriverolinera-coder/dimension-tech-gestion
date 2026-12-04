@@ -62,4 +62,29 @@ class PaymentMethodPolicyTest {
         assertFalse(PaymentMethodPolicy.isManual(pendingCard))
         assertFalse(PaymentMethodPolicy.isPoint(cash))
     }
+
+    @Test
+    fun detectsPointTokensWithoutDependingOnCatalogCapitalization() {
+        val lowerCaseProvider = PaymentMethodOptionDto(
+            id = "point-lower-provider",
+            code = "CARD",
+            name = "Tarjeta",
+            provider = "mercado_pago",
+            requiresConfirmation = false,
+            affectsPhysicalCash = false
+        )
+        val mixedCaseCode = PaymentMethodOptionDto(
+            id = "point-mixed-code",
+            code = "MercadoPago_Point",
+            name = "Point",
+            provider = null,
+            requiresConfirmation = false,
+            affectsPhysicalCash = false
+        )
+
+        assertTrue(PaymentMethodPolicy.isPoint(lowerCaseProvider))
+        assertTrue(PaymentMethodPolicy.isPoint(mixedCaseCode))
+        assertFalse(PaymentMethodPolicy.isManual(lowerCaseProvider))
+        assertFalse(PaymentMethodPolicy.isManual(mixedCaseCode))
+    }
 }
