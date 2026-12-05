@@ -25,6 +25,7 @@ on:
     branches:
       - main
       - work/finalization-web-android
+      - feature/secure-first-admin-bootstrap-20261204
     paths:
       - 'backend/**'
       - 'db/**'
