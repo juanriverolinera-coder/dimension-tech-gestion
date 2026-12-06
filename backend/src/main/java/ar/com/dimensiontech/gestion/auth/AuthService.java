@@ -338,7 +338,9 @@ public class AuthService {
     public void changeOwnPassword(SessionUser actor, String currentPassword, String newPassword) {
         validateNewPassword(newPassword);
         UserRow user = loadUserForUpdate(actor.userId());
-        if (!credentials.matches(currentPassword, user.passwordHash)) throw unauthorized();
+        if (!credentials.matches(currentPassword, user.passwordHash)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La contraseña actual no coincide. Revisá la credencial provisional.");
+        }
         jdbc.update("""
                 UPDATE dimension_tech.usuarios
                    SET hash_credencial = ?, debe_cambiar_credencial = false,
