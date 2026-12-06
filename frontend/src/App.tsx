@@ -28,7 +28,7 @@ const workstations = [
   { id: "inventory", title: "Inventario y compras", description: "Existencias, reservas, reposición, proveedores y recepción de compras.", modules: ["inventario", "compras"] },
   { id: "cash", title: "Caja y ventas", description: "Punto de venta, cobros, pagos mixtos, devoluciones y cierres.", modules: ["ventas", "caja"] },
   { id: "treasury", title: "Tesorería", description: "Cuentas, transferencias, pagos a proveedores y conciliaciones.", modules: ["tesoreria", "compras"] },
-  { id: "management", title: "Administración y supervisión", description: "Visión transversal, aprobaciones, control y seguimiento según permisos.", modules: ["clientes", "equipos", "ordenes", "taller", "inventario", "compras", "ventas", "caja", "tesoreria"] }
+  { id: "management", title: "Administración y supervisión", description: "Indicadores, informes y control central del negocio.", modules: [] }
 ];
 
 type BootstrapResult = {
@@ -285,7 +285,7 @@ function Dashboard() {
   );
   const availableWorkstations = workstations.map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) })).filter((station) => station.availableModules.length > 0);
   const currentWorkstation = workContext?.isAdministrator
-    ? { id: "management", title: "Administración y supervisión", description: "Control central de sucursales, empleados, dispositivos y puestos.", availableModules: visibleModules }
+    ? { id: "management", title: "Administración y supervisión", description: "Indicadores e informes gerenciales, empleados y configuración central.", availableModules: [] }
     : availableWorkstations.find((station) => station.title === workContext?.workstationTitle);
   const workstationModules = currentWorkstation?.availableModules ?? [];
 
@@ -300,7 +300,7 @@ function Dashboard() {
         <div className="sidebar-workstation">{currentWorkstation?.title ?? "Sin puesto disponible"}</div>
         <nav aria-label="Módulos del puesto activo">
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
-          {workContext?.isAdministrator && <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => openModule("administracion")}>Administración central</button>}
+          {workContext?.isAdministrator && <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => openModule("administracion")}>Panel gerencial y administración</button>}
           {workstationModules.map((module) => (
             <button key={module.id}
               className={activeModule === module.id ? "nav-link active" : "nav-link"}
@@ -328,8 +328,8 @@ function Dashboard() {
               <p className="field-hint">Puesto asignado: <strong>{workContext?.positionName ?? "Sin puesto informado"}</strong>. La sucursal y los permisos están fijados por Administración.</p>
             </section>
             <section className="module-section" id="modulos">
-              <div className="section-heading"><div><p className="eyebrow">HERRAMIENTAS DEL PUESTO</p><h2>Accesos de trabajo</h2><p className="muted">Entrá a cada módulo. Las operaciones y autorizaciones continúan verificándose en el servidor.</p></div></div>
-              {workstationModules.length === 0
+              <div className="section-heading"><div><p className="eyebrow">{workContext?.isAdministrator ? "CONTROL GERENCIAL" : "HERRAMIENTAS DEL PUESTO"}</p><h2>{workContext?.isAdministrator ? "Panel de control" : "Accesos de trabajo"}</h2><p className="muted">{workContext?.isAdministrator ? "Consultá los indicadores, informes y la administración central sin duplicar las pantallas operativas." : "Entrá a cada módulo. Las operaciones y autorizaciones continúan verificándose en el servidor."}</p></div></div>
+              {workContext?.isAdministrator ? <div className="module-grid"><button className="module-card module-card-action" onClick={() => openModule("administracion")}><h3>Panel gerencial y administración</h3><p>Indicadores por sucursal, informes, empleados y configuración.</p><span className="module-status">Abrir panel →</span></button></div> : workstationModules.length === 0
                 ? <div className="empty-state">{!workContext?.isAdministrator && !currentWorkstation
                     ? "El puesto asignado no coincide con un puesto operativo habilitado. Solicitá a Administración que revise la asignación; no se habilitaron módulos."
                     : "Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos."}</div>
