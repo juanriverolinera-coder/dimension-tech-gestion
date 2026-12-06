@@ -25,6 +25,7 @@ on:
     branches:
       - main
       - work/finalization-web-android
+      - feature/secure-first-admin-bootstrap-20261204
     paths:
       - 'backend/**'
       - 'db/**'
@@ -116,6 +117,12 @@ jobs:
               psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0036_employee_position_backfill_assertions.sql
             fi
           done
+      - name: Validate initial administration catalog
+        env:
+          PGPASSWORD: dimension_test_password
+        run: |
+          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0046_initial_administration_catalog.sql
+
       - name: Validate versioned tariff integrity and temporal rules
         env:
           PGPASSWORD: dimension_test_password

@@ -137,7 +137,6 @@ class WorkshopServiceFullSchemaIntegrationTest {
         tx.executeWithoutResult(status -> {
             Fixture f = seed(jdbc);
             UUID roleWithoutWorkshop = UUID.randomUUID();
-            UUID permission = UUID.randomUUID();
             UUID user = UUID.randomUUID();
             UUID person = UUID.randomUUID();
             jdbc.update("""
@@ -162,7 +161,11 @@ class WorkshopServiceFullSchemaIntegrationTest {
             jdbc.update("""
                     INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso)
                     VALUES (?, 'clientes.ver', 'CLIENTES', 'VER', 'CLIENTES')
-                    """, permission);
+                    ON CONFLICT (codigo) DO NOTHING
+                    """, UUID.randomUUID());
+            UUID permission = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.permisos WHERE codigo = 'clientes.ver'
+                    """, UUID.class);
             jdbc.update("""
                     INSERT INTO dimension_tech.rol_permisos
                         (id, rol_id, permiso_id, alcance, creado_en)
@@ -365,11 +368,14 @@ class WorkshopServiceFullSchemaIntegrationTest {
         for (String code : new String[] {"intervenciones.ver", "intervenciones.crear",
                 "intervenciones.asignar", "intervenciones.trabajar", "calidad.ver", "ordenes.cambiar_estado",
                 "calidad.crear", "calidad.registrar", "calidad.finalizar"}) {
-            UUID permission = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.permisos (id, codigo, modulo, accion, recurso)
                     VALUES (?, ?, 'TALLER', 'GESTIONAR', 'ORDEN')
-                    """, permission, code);
+                    ON CONFLICT (codigo) DO NOTHING
+                    """, UUID.randomUUID(), code);
+            UUID permission = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.permisos WHERE codigo = ?
+                    """, UUID.class, code);
             jdbc.update("""
                     INSERT INTO dimension_tech.rol_permisos
                         (id, rol_id, permiso_id, alcance, creado_en)

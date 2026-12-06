@@ -3,6 +3,7 @@
 *{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh}button,input{font:inherit}button{cursor:pointer}
 .eyebrow{margin:0 0 10px;color:#2469c9;font-size:10px;font-weight:800;letter-spacing:.18em}.muted{color:#718096;line-height:1.65}
 .login-layout{min-height:100vh;display:grid;grid-template-columns:minmax(300px,1fr) minmax(360px,520px);background:#fff}
+.setup-layout{grid-template-columns:minmax(0,1fr)}.setup-layout .setup-panel{max-width:680px;max-height:calc(100vh - 48px);overflow-y:auto}
 .login-brand{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:center;padding:clamp(36px,8vw,120px);background:linear-gradient(145deg,#071326,#102b50 72%,#174d88);color:#fff}
 .brand-symbol{width:58px;height:58px;display:grid;place-items:center;border:1px solid #67b3ff;border-radius:16px;background:linear-gradient(135deg,#1765c7,#54b4ff);font-size:20px;font-weight:800;box-shadow:0 12px 35px #001a3c88;margin-bottom:48px}
 .login-brand .eyebrow{color:#80c2ff}.login-brand h1{font-size:clamp(34px,5vw,58px);line-height:1.08;margin:0 0 16px;max-width:520px}.login-brand .muted{color:#bdcce0;max-width:420px}

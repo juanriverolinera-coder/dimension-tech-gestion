@@ -46,6 +46,8 @@ dimension-tech:
     session-max-hours: ${AUTH_SESSION_MAX_HOURS:12}
     session-idle-minutes: ${AUTH_SESSION_IDLE_MINUTES:60}
     temporary-credential-hours: ${AUTH_TEMPORARY_CREDENTIAL_HOURS:24}
+  bootstrap:
+    token: ${DIMENSION_TECH_BOOTSTRAP_TOKEN:}
 
 integrations:
   secrets:
