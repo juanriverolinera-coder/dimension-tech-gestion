@@ -38,7 +38,7 @@ describe("administración central Web", () => {
     expect(screen.getByRole("heading", { name: "Alta de empleado y acceso" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Abrir ficha de Empleado Prueba" }));
     expect(screen.getByRole("heading", { name: "Ficha del empleado: Empleado Prueba" })).toBeInTheDocument();
-    expect(screen.getByText("LEG-1")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Ficha de Empleado Prueba" })).toHaveTextContent("LEG-1");
     fireEvent.click(screen.getByRole("button", { name: "Cerrar ficha" }));
     expect(screen.queryByRole("heading", { name: "Ficha del empleado: Empleado Prueba" })).not.toBeInTheDocument();
 
