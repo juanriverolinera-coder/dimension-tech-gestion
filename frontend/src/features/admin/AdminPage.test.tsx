@@ -12,7 +12,7 @@ describe("administración central Web", () => {
     const payloads: Record<string, unknown> = {
       "/admin/organizations": [{ id: "org-1", name: "Dimensión Tech" }],
       "/admin/branches": [{ id: "branch-1", code: "CAS", name: "Caseros", status: "ACTIVO", employeeCount: 2, deviceCount: 3 }],
-      "/admin/employees": [],
+      "/admin/employees": [{ employeeId: "emp-1", personId: "person-1", userId: "user-1", name: "Empleado Prueba", employeeCode: "LEG-1", email: "empleado@example.test", status: "ACTIVO", branchId: "branch-1", branchName: "Caseros", positionId: "position-1", positionName: "Recepción" }],
       "/admin/devices": [],
       "/admin/positions": [{ id: "position-1", code: "position-1", name: "Recepción", areaName: "Atención", roleCode: "RECEPCION", roleName: "Recepción" }],
       "/admin/areas": [{ id: "area-1", name: "Atención" }],
@@ -30,11 +30,17 @@ describe("administración central Web", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<AdminPage onBack={() => undefined} />);
-    await waitFor(() => expect(screen.getByText("Caseros")).toBeInTheDocument());
-    expect(screen.getByText(/Órdenes 4/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Indicadores gerenciales por sucursal" })).toBeInTheDocument());
+    expect(screen.getByText("Órdenes abiertas")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Caseros: 4 órdenes abiertas/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Empleados" }));
     expect(screen.getByRole("heading", { name: "Alta de empleado y acceso" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir ficha de Empleado Prueba" }));
+    expect(screen.getByRole("heading", { name: "Ficha del empleado: Empleado Prueba" })).toBeInTheDocument();
+    expect(screen.getByText("LEG-1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar ficha" }));
+    expect(screen.queryByRole("heading", { name: "Ficha del empleado: Empleado Prueba" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Dispositivos" }));
     expect(screen.getByRole("heading", { name: "Vincular una terminal" })).toBeInTheDocument();
