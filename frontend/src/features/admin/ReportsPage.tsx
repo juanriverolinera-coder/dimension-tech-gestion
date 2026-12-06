@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 
 type BranchOption = { id: string; name: string };
+type ReportKind = "general" | "workshop" | "inventory" | "sales" | "purchases" | "treasury";
+const reportNames: Record<ReportKind, string> = { general: "Informe general", workshop: "Órdenes y taller", inventory: "Inventario y alertas", sales: "Ventas", purchases: "Compras", treasury: "Tesorería" };
 type CurrencySales = { currency: string; operations: number; revenue: number; averageTicket: number };
 type CurrencyPurchases = { currency: string; orders: number; issuedTotal: number };
 type CurrencyTreasury = { currency: string; inflows: number; outflows: number; net: number; movements: number };
@@ -46,6 +48,8 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(today);
   const [branchId, setBranchId] = useState("");
+  const [reportKind, setReportKind] = useState<ReportKind>("general");
+  const show = (kind: ReportKind) => reportKind === "general" || reportKind === kind;
   const [report, setReport] = useState<ManagementReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -89,7 +93,14 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
       ...report.treasuryByCurrency.map(item => ["Tesorería", "Egresos", item.currency, String(item.outflows)]),
       ...report.treasuryByCurrency.map(item => ["Tesorería", "Flujo neto", item.currency, String(item.net)])
     ];
-    const csv = rows.map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(";")).join("\n");
+    const filteredRows = reportKind === "general" ? rows : rows.filter((row, index) =>
+      index === 0 || row[0] === "General" || (reportKind === "workshop" && row[0] === "Taller") ||
+      (reportKind === "inventory" && row[0] === "Inventario") ||
+      (reportKind === "sales" && row[0] === "Ventas") ||
+      (reportKind === "purchases" && row[0] === "Compras") ||
+      (reportKind === "treasury" && row[0] === "Tesorería")
+    );
+    const csv = filteredRows.map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(";")).join("\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
@@ -102,6 +113,7 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
     <div className="data-panel">
       <div className="data-panel-heading"><strong>Generador de informes</strong><span>Datos del sistema · Solo administración</span></div>
       <div className="form-grid report-filters">
+        <label>Informe<select aria-label="Tipo de informe" value={reportKind} onChange={e => setReportKind(e.target.value as ReportKind)}>{(Object.keys(reportNames) as ReportKind[]).map(kind => <option key={kind} value={kind}>{reportNames[kind]}</option>)}</select></label>
         <label>Desde<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
         <label>Hasta<input type="date" value={to} min={from} max={today()} onChange={e => setTo(e.target.value)} /></label>
         <label>Sucursal<select value={branchId} onChange={e => setBranchId(e.target.value)}><option value="">Todas las sucursales</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
@@ -111,15 +123,15 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
     {error && <p className="form-error" role="alert">{error}</p>}
     {loading && !report && <div className="empty-state">Consultando los movimientos del período…</div>}
     {report && <>
-      <div className="report-heading"><div><p className="eyebrow">INFORME DE GESTIÓN</p><h2>{report.branchName}</h2><p className="field-hint">Período: {report.from} al {report.to}</p></div><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir</button><button type="button" onClick={exportCsv}>Exportar CSV</button></div></div>
-      <div className="admin-metrics report-metrics">
+      <div className="report-heading"><div><p className="eyebrow">{reportNames[reportKind].toUpperCase()}</p><h2>{report.branchName}</h2><p className="field-hint">Período: {report.from} al {report.to}</p></div><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir</button><button type="button" onClick={exportCsv}>Exportar CSV</button></div></div>
+      {(show("workshop") || show("inventory")) && <div className="admin-metrics report-metrics">
         <article><span>Órdenes ingresadas</span><strong>{report.ordersReceived}</strong><small>Recepcionadas en el período</small></article>
         <article><span>Órdenes cerradas</span><strong>{report.ordersClosed}</strong><small>Estado actual de las ingresadas</small></article>
         <article><span>Órdenes abiertas</span><strong>{report.ordersOpen}</strong><small>{report.ordersOverdue} vencidas al consultar</small></article>
         <article><span>Productos bajo mínimo</span><strong>{report.lowStockProducts}</strong><small>Stock disponible actual</small></article>
       </div>
 
-      <div className="data-panel report-data-panel">
+      {show("sales") && <div className="data-panel report-data-panel">
         <div className="data-panel-heading"><strong>Ventas confirmadas</strong><span>Separadas por moneda · No incluye ventas anuladas</span></div>
         {report.salesByCurrency.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Moneda</th><th>Operaciones</th><th>Facturación</th><th>Ticket promedio</th></tr></thead><tbody>
           {report.salesByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b></td><td>{item.operations}</td><td>{currency(item.revenue, item.currency)}</td><td>{currency(item.averageTicket, item.currency)}</td></tr>)}
@@ -127,14 +139,14 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
       </div>
 
       <div className="report-two-columns">
-        <div className="data-panel report-data-panel">
+        {show("purchases") && <div className="data-panel report-data-panel">
           <div className="data-panel-heading"><strong>Compras emitidas</strong><span>Órdenes de compra por moneda</span></div>
           {report.purchasesByCurrency.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Moneda</th><th>Órdenes</th><th>Total emitido</th></tr></thead><tbody>
             {report.purchasesByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b></td><td>{item.orders}</td><td>{currency(item.issuedTotal, item.currency)}</td></tr>)}
           </tbody></table></div> : <p className="empty-state">No hay órdenes de compra emitidas en el período.</p>}
           <p className="field-hint">Importes de órdenes emitidas; no equivalen necesariamente a pagos realizados ni a gastos devengados.</p>
         </div>
-        <div className="data-panel report-data-panel">
+        {show("treasury") && <div className="data-panel report-data-panel">
           <div className="data-panel-heading"><strong>Movimientos de tesorería</strong><span>Ingresos y egresos registrados</span></div>
           {report.treasuryByCurrency.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Moneda</th><th>Ingresos</th><th>Egresos</th><th>Neto</th></tr></thead><tbody>
             {report.treasuryByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b><small>{item.movements} movimientos</small></td><td>{currency(item.inflows, item.currency)}</td><td>{currency(item.outflows, item.currency)}</td><td><b>{currency(item.net, item.currency)}</b></td></tr>)}
@@ -142,7 +154,7 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
           {branchId && <p className="field-hint">Al filtrar por sucursal se consideran las cuentas de tesorería asignadas a esa sucursal; las cuentas centrales sin sucursal no se atribuyen.</p>}
         </div>
       </div>
-      <div className="data-panel report-data-panel">
+      {(show("workshop") || show("inventory")) && <div className="data-panel report-data-panel">
         <div className="data-panel-heading"><strong>Resumen operativo</strong><span>Órdenes e inventario</span></div>
         <div className="report-summary-list">
           <div><span>Órdenes ingresadas en el período</span><b>{report.ordersReceived}</b></div>
