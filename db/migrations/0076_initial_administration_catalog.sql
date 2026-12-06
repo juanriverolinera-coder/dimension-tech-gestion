@@ -104,7 +104,7 @@ INSERT INTO dimension_tech.rol_permisos (id, rol_id, permiso_id, alcance, creado
 SELECT gen_random_uuid(), r.id, p.id, 'SUCURSAL', now()
   FROM dimension_tech.roles r
   JOIN dimension_tech.permisos p ON p.codigo IN
-    ('clientes.crear','clientes.editar','clientes.ver','ordenes.crear','ordenes.ver','presupuestos.crear','presupuestos.ver','presupuestos.autorizar')
+    ('clientes.crear','clientes.editar','clientes.ver','ordenes.crear','ordenes.ver','presupuestos.crear','presupuestos.ver')
  WHERE r.codigo = 'RECEPCION'
 ON CONFLICT (rol_id, permiso_id, alcance) DO NOTHING;
 
