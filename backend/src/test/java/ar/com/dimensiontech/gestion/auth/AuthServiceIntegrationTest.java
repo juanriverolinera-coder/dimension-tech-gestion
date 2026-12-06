@@ -1614,6 +1614,12 @@ class AuthServiceIntegrationTest {
         assertEquals(branch, context.branchId());
         assertEquals("Taller técnico", context.workstationTitle());
         assertDoesNotThrow(() -> auth.authenticate(login.accessToken()));
+        auth.logout(auth.authenticate(login.accessToken()));
+        AuthService.LoginResult repeatLogin = auth.login("pairing@dimension.test", "ClavePairingNueva-2026",
+                "browser-device-fingerprint-01", "PC Taller", "WEB", null);
+        assertFalse(repeatLogin.mustChangeCredential());
+        assertEquals(deviceId, jdbc.queryForObject("SELECT dispositivo_id FROM dimension_tech.sesiones WHERE id = ?", UUID.class, repeatLogin.sessionId()));
+        assertDoesNotThrow(() -> auth.authenticate(repeatLogin.accessToken()));
 
         assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
                 "ClavePairingNueva-2026", "second-device-fingerprint", "Otra PC", "WEB", "PAIRING-CODE-01"));
@@ -1624,7 +1630,7 @@ class AuthServiceIntegrationTest {
                 """, otherBranch);
         jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET sucursal_id = ? WHERE id = ?",
                 otherBranch, deviceId);
-        assertThrows(ResponseStatusException.class, () -> auth.authenticate(login.accessToken()));
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(repeatLogin.accessToken()));
     }
 
     @Test
