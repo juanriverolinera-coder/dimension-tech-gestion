@@ -98,10 +98,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState((current) => current
         ? { ...current, mustChangeCredential: false, permissions, workContext }
         : current);
-    } catch {
-      // La contraseña ya cambió en el servidor: se fuerza un nuevo login en lugar de repetir la clave provisional.
+    } catch (error) {
+      // El cambio de clave fue confirmado por el servidor. Un fallo posterior al
+      // consultar permisos no debe confundirse con un fallo del cambio de clave.
+      // El usuario puede iniciar sesión con la nueva clave en el mismo equipo.
       clearAccessToken();
       setState(null);
+      throw new Error("La contraseña se actualizó correctamente, pero no se pudo cargar el puesto. Ingresá nuevamente con la contraseña nueva.");
     }
   }, []);
 
