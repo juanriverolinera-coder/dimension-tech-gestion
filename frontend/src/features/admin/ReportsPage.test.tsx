@@ -37,6 +37,16 @@ describe("informes de administración", () => {
     expect(screen.getByText("Neto")).toBeInTheDocument();
     expect(screen.getByText(/2\.845\.000/)).toBeInTheDocument();
 
+    fireEvent.change(screen.getByLabelText("Tipo de informe"), { target: { value: "sales" } });
+    expect(screen.getByText("Ventas confirmadas")).toBeInTheDocument();
+    expect(screen.queryByText("Compras emitidas")).not.toBeInTheDocument();
+    expect(screen.queryByText("Movimientos de tesorería")).not.toBeInTheDocument();
+    expect(screen.queryByText("Resumen operativo")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Tipo de informe"), { target: { value: "treasury" } });
+    expect(screen.getByText("Movimientos de tesorería")).toBeInTheDocument();
+    expect(screen.queryByText("Ventas confirmadas")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Tipo de informe"), { target: { value: "general" } });
+
     fireEvent.change(screen.getByLabelText("Sucursal"), { target: { value: "branch-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Generar informe" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
