@@ -8,6 +8,10 @@ import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -381,6 +385,73 @@ class InventoryServiceFullSchemaIntegrationTest {
             assertEquals(replacement.id(), locations.resolveQr(actor, replacement.qrPayload()).id());
             status.setRollbackOnly();
         });
+    }
+
+    @Test
+    void concurrentReservationsCannotOversubscribeAvailableStock() throws Exception {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank(),
+                "SCHEMA_TEST_DB_URL is configured by backend CI");
+        String user = System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres");
+        String password = System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres");
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(url, user, password);
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        AuthService auth = new AuthService(jdbc, new CredentialEncoder(), new SessionTokenGenerator());
+        InventoryService inventory = new InventoryService(jdbc, auth);
+
+        // Commit only synthetic setup so two independent PostgreSQL transactions can see it.
+        // This test runs only against SCHEMA_TEST_DB_URL, a disposable CI database;
+        // SQL lifecycle suites separately use BEGIN/ROLLBACK for fixture isolation.
+        Fixture f = seed(jdbc);
+        AuthService.SessionUser actor = new AuthService.SessionUser(
+                UUID.randomUUID(), f.userId(), "inventory-concurrency-ci@example.invalid", false);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Boolean> reserveThree = () -> {
+                ready.countDown();
+                if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent reservation barrier timed out");
+                }
+                try {
+                    transaction.execute(status -> inventory.reserve(actor,
+                            new InventoryService.ReserveCommand(f.productId(), f.warehouseId(), f.orderId(),
+                                    null, new BigDecimal("3.0000"), null,
+                                    "concurrent-reserve-" + UUID.randomUUID())));
+                    return true;
+                } catch (ResponseStatusException expected) {
+                    if (expected.getStatusCode().value() != 409) throw expected;
+                    return false;
+                }
+            };
+            Future<Boolean> first = pool.submit(reserveThree);
+            Future<Boolean> second = pool.submit(reserveThree);
+            assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS),
+                    "Both PostgreSQL workers must reach the start barrier");
+            start.countDown();
+            boolean firstReserved = first.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            boolean secondReserved = second.get(30, java.util.concurrent.TimeUnit.SECONDS);
+
+            assertNotEquals(firstReserved, secondReserved,
+                    "Exactly one 3-unit reservation may succeed against 5 available units");
+            assertEquals(new BigDecimal("3.0000"), jdbc.queryForObject("""
+                    SELECT cantidad_reservada FROM dimension_tech.inventario_existencias
+                     WHERE producto_id = ? AND deposito_id = ?
+                    """, BigDecimal.class, f.productId(), f.warehouseId()));
+            assertEquals(new BigDecimal("2.0000"), jdbc.queryForObject("""
+                    SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                     WHERE producto_id = ? AND deposito_id = ?
+                    """, BigDecimal.class, f.productId(), f.warehouseId()));
+            assertEquals(1, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_reservas
+                     WHERE producto_id = ? AND deposito_id = ? AND estado = 'activa'
+                    """, Integer.class, f.productId(), f.warehouseId()));
+        } finally {
+            start.countDown();
+            pool.shutdownNow();
+        }
     }
 
     private Fixture seed(JdbcTemplate jdbc) {
