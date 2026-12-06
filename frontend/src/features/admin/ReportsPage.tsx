@@ -125,10 +125,10 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
     {report && <>
       <div className="report-heading"><div><p className="eyebrow">{reportNames[reportKind].toUpperCase()}</p><h2>{report.branchName}</h2><p className="field-hint">Período: {report.from} al {report.to}</p></div><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir</button><button type="button" onClick={exportCsv}>Exportar CSV</button></div></div>
       {(show("workshop") || show("inventory")) && <div className="admin-metrics report-metrics">
-        <article><span>Órdenes ingresadas</span><strong>{report.ordersReceived}</strong><small>Recepcionadas en el período</small></article>
-        <article><span>Órdenes cerradas</span><strong>{report.ordersClosed}</strong><small>Estado actual de las ingresadas</small></article>
-        <article><span>Órdenes abiertas</span><strong>{report.ordersOpen}</strong><small>{report.ordersOverdue} vencidas al consultar</small></article>
-        <article><span>Productos bajo mínimo</span><strong>{report.lowStockProducts}</strong><small>Stock disponible actual</small></article>
+        {show("workshop") && <article><span>Órdenes ingresadas</span><strong>{report.ordersReceived}</strong><small>Recepcionadas en el período</small></article>}
+        {show("workshop") && <article><span>Órdenes cerradas</span><strong>{report.ordersClosed}</strong><small>Estado actual de las ingresadas</small></article>}
+        {show("workshop") && <article><span>Órdenes abiertas</span><strong>{report.ordersOpen}</strong><small>{report.ordersOverdue} vencidas al consultar</small></article>}
+        {show("inventory") && <article><span>Productos bajo mínimo</span><strong>{report.lowStockProducts}</strong><small>Stock disponible actual</small></article>}
       </div>}
 
       {show("sales") && <div className="data-panel report-data-panel">
@@ -157,11 +157,11 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
       {(show("workshop") || show("inventory")) && <div className="data-panel report-data-panel">
         <div className="data-panel-heading"><strong>Resumen operativo</strong><span>Órdenes e inventario</span></div>
         <div className="report-summary-list">
-          <div><span>Órdenes ingresadas en el período</span><b>{report.ordersReceived}</b></div>
-          <div><span>Órdenes cerradas actualmente</span><b>{report.ordersClosed}</b></div>
-          <div><span>Órdenes abiertas actualmente</span><b>{report.ordersOpen}</b></div>
-          <div><span>Órdenes vencidas al momento de consulta</span><b>{report.ordersOverdue}</b></div>
-          <div><span>Productos con stock disponible igual o inferior al mínimo</span><b>{report.lowStockProducts}</b></div>
+          {show("workshop") && <div><span>Órdenes ingresadas en el período</span><b>{report.ordersReceived}</b></div>}
+          {show("workshop") && <div><span>Órdenes cerradas actualmente</span><b>{report.ordersClosed}</b></div>}
+          {show("workshop") && <div><span>Órdenes abiertas actualmente</span><b>{report.ordersOpen}</b></div>}
+          {show("workshop") && <div><span>Órdenes vencidas al momento de consulta</span><b>{report.ordersOverdue}</b></div>}
+          {show("inventory") && <div><span>Productos con stock disponible igual o inferior al mínimo</span><b>{report.lowStockProducts}</b></div>}
         </div>
         <p className="field-hint">El estado de las órdenes y el stock son valores actuales consultados al generar el informe, no una reconstrucción histórica al cierre del período. La facturación no representa utilidad neta. El flujo de tesorería refleja movimientos registrados, no una conciliación bancaria.</p>
       </div>}
