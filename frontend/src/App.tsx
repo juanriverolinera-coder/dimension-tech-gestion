@@ -207,8 +207,8 @@ function LoginScreen() {
           <input id="password" type="password" autoComplete="current-password" required maxLength={128}
             value={password} onChange={(event) => setPassword(event.target.value)} />
           <label htmlFor="pairing-code">Código de vinculación del equipo (solo empleados)</label>
-          <input id="pairing-code" type="text" autoComplete="one-time-code" maxLength={32}
-            value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())}
+          <input id="pairing-code" type="text" autoComplete="one-time-code" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={32}
+            value={pairingCode} onChange={(event) => setPairingCode(event.target.value)}
             placeholder="Ingresá el código entregado por Administración" />
           {error && <p className="form-error" role="alert">{error}</p>}
           <button type="submit" disabled={busy}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
