@@ -23,7 +23,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Runs the real InventoryService against the database populated by all ordered
- * PostgreSQL migrations. Fixtures are synthetic and the entire scenario rolls back.
+ * PostgreSQL migrations. Sequential lifecycle scenarios run in a transaction
+ * that rolls back. The concurrent reservation scenario uses independent committed
+ * synthetic fixtures and is restricted to the disposable SCHEMA_TEST_DB_URL
+ * database created by backend CI.
  */
 class InventoryServiceFullSchemaIntegrationTest {
 
