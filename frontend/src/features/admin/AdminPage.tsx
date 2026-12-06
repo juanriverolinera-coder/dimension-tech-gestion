@@ -25,7 +25,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function AdminPage({ onBack }: { onBack: () => void }) {
-  const [tab, setTab] = useState<"branches" | "employees" | "devices" | "positions" | "reports" | "integrations">("branches");
+  const [tab, setTab] = useState<"dashboard" | "branches" | "employees" | "devices" | "positions" | "reports" | "integrations">("dashboard");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -244,7 +244,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
 
   const activeBranches = branches.filter((branch) => branch.status === "ACTIVO");
   const tabs = [
-    ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"], ["reports", "Informes"], ["integrations", "Integraciones"]
+    ["dashboard", "Indicadores"], ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"], ["reports", "Informes"], ["integrations", "Integraciones"]
   ] as const;
 
   return <section className="workspace-page admin-management">
@@ -261,6 +261,35 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
       <button type="button" className="button-secondary compact" onClick={() => void refresh()} disabled={loading || busy}>Actualizar</button>
     </nav>
     {tab === "reports" ? <ReportsPage branches={branches} /> : tab === "integrations" ? <IntegrationsPage /> : loading ? <div className="empty-state">Cargando información administrativa…</div> : <>
+      {tab === "dashboard" && <div className="data-panel">
+        <h2>Indicadores gerenciales por sucursal</h2>
+        <p className="field-hint">Datos actuales del servidor. Los indicadores de ventas corresponden al día de hoy; las órdenes y el stock reflejan su estado actual.</p>
+        {indicators.length === 0 ? <p className="empty-state">No hay indicadores disponibles todavía.</p> : <>
+          <div className="module-grid">
+            {([
+              ["Órdenes abiertas", "openOrders"],
+              ["Órdenes vencidas", "overdueOrders"],
+              ["Ventas de hoy", "salesToday"],
+              ["Cajas abiertas", "openCashSessions"],
+              ["Productos bajo mínimo", "lowStockProducts"]
+            ] as const).map(([label, key]) => <div key={key} className="module-card">
+              <h3>{label}</h3>
+              <p><strong>{indicators.reduce((total, item) => total + item[key], 0)}</strong> en todas las sucursales</p>
+              {indicators.map((item) => {
+                const maximum = Math.max(1, ...indicators.map((row) => row[key]));
+                return <div key={item.branchId} style={{ marginTop: 12 }}>
+                  <small>{item.branchName}: {item[key]}</small>
+                  <div role="img" aria-label={`${item.branchName}: ${item[key]} ${label.toLowerCase()}`}
+                    style={{ height: 9, background: "#e5eaf3", borderRadius: 8, overflow: "hidden" }}>
+                    <div style={{ height: "100%", width: `${item[key] / maximum * 100}%`, background: "#1766d5" }} />
+                  </div>
+                </div>;
+              })}
+            </div>)}
+          </div>
+          <p className="field-hint">Para períodos históricos, facturación y comparaciones detalladas, consultá la pestaña Informes.</p>
+        </>}
+      </div>}
       {tab === "branches" && <>
         <div className="data-panel">
           <h2>Crear sucursal</h2><p className="field-hint">Las sucursales nuevas quedan suspendidas hasta su habilitación explícita.</p>
