@@ -129,14 +129,14 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
         <article><span>Órdenes cerradas</span><strong>{report.ordersClosed}</strong><small>Estado actual de las ingresadas</small></article>
         <article><span>Órdenes abiertas</span><strong>{report.ordersOpen}</strong><small>{report.ordersOverdue} vencidas al consultar</small></article>
         <article><span>Productos bajo mínimo</span><strong>{report.lowStockProducts}</strong><small>Stock disponible actual</small></article>
-      </div>
+      </div>}
 
       {show("sales") && <div className="data-panel report-data-panel">
         <div className="data-panel-heading"><strong>Ventas confirmadas</strong><span>Separadas por moneda · No incluye ventas anuladas</span></div>
         {report.salesByCurrency.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Moneda</th><th>Operaciones</th><th>Facturación</th><th>Ticket promedio</th></tr></thead><tbody>
           {report.salesByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b></td><td>{item.operations}</td><td>{currency(item.revenue, item.currency)}</td><td>{currency(item.averageTicket, item.currency)}</td></tr>)}
         </tbody></table></div> : <p className="empty-state">No hay ventas confirmadas en el período.</p>}
-      </div>
+      </div>}
 
       <div className="report-two-columns">
         {show("purchases") && <div className="data-panel report-data-panel">
@@ -145,14 +145,14 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
             {report.purchasesByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b></td><td>{item.orders}</td><td>{currency(item.issuedTotal, item.currency)}</td></tr>)}
           </tbody></table></div> : <p className="empty-state">No hay órdenes de compra emitidas en el período.</p>}
           <p className="field-hint">Importes de órdenes emitidas; no equivalen necesariamente a pagos realizados ni a gastos devengados.</p>
-        </div>
+        </div>}
         {show("treasury") && <div className="data-panel report-data-panel">
           <div className="data-panel-heading"><strong>Movimientos de tesorería</strong><span>Ingresos y egresos registrados</span></div>
           {report.treasuryByCurrency.length ? <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Moneda</th><th>Ingresos</th><th>Egresos</th><th>Neto</th></tr></thead><tbody>
             {report.treasuryByCurrency.map(item => <tr key={item.currency}><td><b>{item.currency}</b><small>{item.movements} movimientos</small></td><td>{currency(item.inflows, item.currency)}</td><td>{currency(item.outflows, item.currency)}</td><td><b>{currency(item.net, item.currency)}</b></td></tr>)}
           </tbody></table></div> : <p className="empty-state">No hay movimientos de tesorería en el período.</p>}
           {branchId && <p className="field-hint">Al filtrar por sucursal se consideran las cuentas de tesorería asignadas a esa sucursal; las cuentas centrales sin sucursal no se atribuyen.</p>}
-        </div>
+        </div>}
       </div>
       {(show("workshop") || show("inventory")) && <div className="data-panel report-data-panel">
         <div className="data-panel-heading"><strong>Resumen operativo</strong><span>Órdenes e inventario</span></div>
@@ -164,7 +164,7 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
           <div><span>Productos con stock disponible igual o inferior al mínimo</span><b>{report.lowStockProducts}</b></div>
         </div>
         <p className="field-hint">El estado de las órdenes y el stock son valores actuales consultados al generar el informe, no una reconstrucción histórica al cierre del período. La facturación no representa utilidad neta. El flujo de tesorería refleja movimientos registrados, no una conciliación bancaria.</p>
-      </div>
+      </div>}
     </>}
   </section>;
 }
