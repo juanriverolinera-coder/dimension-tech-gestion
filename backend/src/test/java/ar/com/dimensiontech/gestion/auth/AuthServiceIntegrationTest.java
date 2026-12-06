@@ -840,7 +840,7 @@ class AuthServiceIntegrationTest {
                     id UUID PRIMARY KEY,
                     usuario_id UUID NOT NULL,
                     token_hash BYTEA NOT NULL,
-                    dispositivo_id UUID,
+                    dispositivo_id UUID REFERENCES dimension_tech.dispositivos_terminales(id) ON DELETE RESTRICT,
                     creada_en TIMESTAMPTZ NOT NULL,
                     expira_en TIMESTAMPTZ NOT NULL,
                     ultima_actividad_en TIMESTAMPTZ NOT NULL,
