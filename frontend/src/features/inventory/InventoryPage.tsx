@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock, linkWorkshopQuarantineToSupplierReceipt } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
+import { labelPaperOptions, printLocationLabel, type LabelPaper } from "./printLocationLabel";
 
 export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
   const client = useQueryClient();
@@ -28,6 +29,8 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [locationName, setLocationName] = useState("");
   const [qrPayload, setQrPayload] = useState("");
   const [qrLookupPayload, setQrLookupPayload] = useState("");
+  const [labelPaper, setLabelPaper] = useState<LabelPaper>("LABEL_70_40");
+  const [labelCopies, setLabelCopies] = useState(1);
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
@@ -69,6 +72,11 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
     {permissions.includes("inventario.ver") && <div className="data-panel">
       <div className="data-panel-heading"><strong>Compartimientos internos y QR</strong><span>{locations.data?.length ?? "—"} ubicaciones</span></div>
       <p className="muted">Cada compartimiento contiene un único SKU. El depósito es único por sucursal; almacenamiento y cuarentena son zonas internas. Las unidades en cuarentena permanecen bloqueadas y no se pueden reservar.</p>
+      <div className="form-grid">
+        <div><label htmlFor="inventory-label-paper">Formato de impresión</label><select id="inventory-label-paper" value={labelPaper} onChange={(e) => setLabelPaper(e.target.value as LabelPaper)}>{labelPaperOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
+        <div><label htmlFor="inventory-label-copies">Cantidad de etiquetas</label><input id="inventory-label-copies" type="number" min={1} max={50} value={labelCopies} onChange={(e) => setLabelCopies(Number(e.target.value))} /></div>
+      </div>
+      <p className="field-hint">Elegí el formato y luego imprimí desde cada ubicación. Windows permite seleccionar impresora, bandeja, escala y papel. El identificador se imprime como texto legible; el QR gráfico todavía no está incorporado.</p>
       {locations.isPending && <p className="empty-state">Consultando ubicaciones…</p>}
       {locations.isError && <p className="form-error">No se pudieron consultar los compartimientos de esta sucursal.</p>}
       {locations.data?.map((item) => <article className="operation-row" key={item.id}>
@@ -82,6 +90,11 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
             setMessage("Identificador QR copiado. Un lector QR tipo teclado puede ingresarlo en la consulta.");
             setError("");
           }}>Copiar identificador QR</button>
+          <button type="button" className="button-secondary" onClick={() => {
+            if (!printLocationLabel(item, { paper: labelPaper, copies: labelCopies })) {
+              setError("El navegador bloqueó la ventana de impresión. Permití las ventanas emergentes para este sitio.");
+            }
+          }}>Imprimir etiqueta</button>
         </div>
       </article>)}
       <form className="customer-form" onSubmit={(e) => {
