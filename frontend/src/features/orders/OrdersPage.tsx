@@ -69,6 +69,21 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       setError(e instanceof ApiError ? e.message : "No se pudo descargar el archivo.");
     }
   }
+  function printDeviceLabel() {
+    if (!receipt) return;
+    const page = window.open("", "_blank");
+    if (!page) { setError("Habilitá las ventanas emergentes para imprimir la etiqueta."); return; }
+    const doc = page.document;
+    doc.title = "Etiqueta de equipo";
+    const style = doc.createElement("style");
+    style.textContent = "body { margin: 0; color: black; font: bold 16pt Arial, sans-serif; overflow-wrap: anywhere; }";
+    doc.head.appendChild(style);
+    const number = doc.createElement("div");
+    number.textContent = receipt.number;
+    doc.body.appendChild(number);
+    page.focus();
+    page.print();
+  }
   function update<K extends keyof CreateOrderInput>(key: K, value: CreateOrderInput[K]) { setForm((v) => ({ ...v, [key]: value })); }
   function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate({ input: form, key: idempotencyKey }); }
   const branchName = catalog.data?.branches.find((x) => x.id === branch)?.name ?? "";
@@ -106,7 +121,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       </details>}
     </>}
     {selectedOrderId && canView && <section className="data-panel reception-detail" aria-label="Ficha de recepción">
-      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()} disabled={!receipt}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
+      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()} disabled={!receipt}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
       {detail.isPending && <p className="empty-state">Cargando ficha…</p>}
       {detail.isError && <p className="form-error">{detail.error instanceof ApiError ? detail.error.message : "No se pudo consultar la ficha."}</p>}
       {receipt && <div className="reception-print">
