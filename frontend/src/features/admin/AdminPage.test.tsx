@@ -30,8 +30,9 @@ describe("administración central Web", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<AdminPage onBack={() => undefined} />);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Indicadores gerenciales por sucursal" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Panel de control" })).toBeInTheDocument());
     expect(screen.getByText("Órdenes abiertas")).toBeInTheDocument();
+    expect(screen.getByText("Actividad por sucursal")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Caseros: 4 órdenes abiertas/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Empleados" }));
