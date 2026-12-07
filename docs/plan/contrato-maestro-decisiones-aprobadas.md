@@ -66,3 +66,7 @@ Odoo (Reparaciones/Inventario), Tango Gestión (operaciones comerciales), aplica
 7. Actualizar la matriz con archivo/commit, evidencia de prueba y estado. Solo marcar VALIDADO EN EQUIPOS REALES tras comprobarlo físicamente.
 
 **Condición de cierre:** todos los requisitos aprobados deben estar verificados, sin datos simulados en producción, con artefactos reproducibles y manual de instalación. El trabajo pendiente no se oculta ni se convierte en un requisito nuevo.
+
+## 5. Continuidad autónoma — decisión aprobada el 2026-12-07
+
+El propietario aprueba una ejecución autónoma por hora, todos los días, durante la auditoría y corrección integral. Esta frecuencia sustituye la programación diaria anterior, sin modificar los requisitos R01–R18 ni las condiciones de aceptación y cierre. Cada ejecución debe retomar el último estado verificable, realizar trabajo concreto, registrar evidencia y pendientes, y continuar sin requerir mensajes de «continuar» del propietario. No se autorizan fusiones a main ni despliegues sin validación. La frecuencia programada no implica ejecución ininterrumpida ni garantiza que cada ejecución finalice dentro de una hora.
