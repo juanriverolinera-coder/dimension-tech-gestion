@@ -11,7 +11,7 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } }
 });
 
-const isDemo = new URLSearchParams(window.location.search).get("demo") === "1";
+const isDemo = import.meta.env.DEV && new URLSearchParams(window.location.search).get("demo") === "1";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
