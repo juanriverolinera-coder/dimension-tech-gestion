@@ -35,6 +35,25 @@ class ManagementReportsControllerTest {
     }
 
     @Test
+    void nonAdministratorCannotReadManagementReportsEvenForValidPeriod() {
+        JdbcTemplate jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
+        AuthService auth = org.mockito.Mockito.mock(AuthService.class);
+        AuthService.SessionUser actor = new AuthService.SessionUser(
+                UUID.randomUUID(), UUID.randomUUID(), "employee@example.invalid", false);
+        when(auth.authenticate("employee-token")).thenReturn(actor);
+        org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+                .when(auth).requireAdministrator(actor);
+        ManagementReportsController controller = new ManagementReportsController(jdbc, auth);
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> controller.summary("Bearer employee-token",
+                        LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7), UUID.randomUUID()));
+
+        assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
     void rejectsInvertedDateRange() {
         JdbcTemplate jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
         AuthService auth = org.mockito.Mockito.mock(AuthService.class);
