@@ -122,7 +122,7 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
     {loading && !report && <div className="empty-state">Consultando los movimientos del período…</div>}
-    {report && <>
+    {report && <div className="report-print-content">
       <div className="report-heading"><div><p className="eyebrow">{reportNames[reportKind].toUpperCase()}</p><h2>{report.branchName}</h2><p className="field-hint">Período: {report.from} al {report.to}</p></div><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir</button><button type="button" onClick={exportCsv}>Exportar CSV</button></div></div>
       {(show("workshop") || show("inventory")) && <div className="admin-metrics report-metrics">
         {show("workshop") && <article><span>Órdenes ingresadas</span><strong>{report.ordersReceived}</strong><small>Recepcionadas en el período</small></article>}
@@ -165,6 +165,6 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
         </div>
         <p className="field-hint">El estado de las órdenes y el stock son valores actuales consultados al generar el informe, no una reconstrucción histórica al cierre del período. La facturación no representa utilidad neta. El flujo de tesorería refleja movimientos registrados, no una conciliación bancaria.</p>
       </div>}
-    </>}
+    </div>}
   </section>;
 }
