@@ -54,6 +54,16 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  function selectPeriod(period: "today" | "week" | "month") {
+    const end = new Date();
+    const start = new Date(end);
+    if (period === "week") start.setDate(start.getDate() - 6);
+    if (period === "month") start.setDate(1);
+    setFrom(localDate(start));
+    setTo(localDate(end));
+    setReport(null);
+  }
+
   async function generate() {
     setReport(null);
     setLoading(true);
@@ -115,6 +125,11 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
       <div className="data-panel-heading"><strong>Generador de informes</strong><span>Datos del sistema · Solo administración</span></div>
       <div className="form-grid report-filters">
         <label>Informe<select aria-label="Tipo de informe" value={reportKind} onChange={e => setReportKind(e.target.value as ReportKind)}>{(Object.keys(reportNames) as ReportKind[]).map(kind => <option key={kind} value={kind}>{reportNames[kind]}</option>)}</select></label>
+        <div className="action-row" aria-label="Períodos predefinidos">
+          <button type="button" className="button-secondary" disabled={loading} onClick={() => selectPeriod("today")}>Hoy</button>
+          <button type="button" className="button-secondary" disabled={loading} onClick={() => selectPeriod("week")}>Últimos 7 días</button>
+          <button type="button" className="button-secondary" disabled={loading} onClick={() => selectPeriod("month")}>Mes actual</button>
+        </div>
         <label>Desde<input type="date" value={from} max={to} onChange={e => { setFrom(e.target.value); setReport(null); }} /></label>
         <label>Hasta<input type="date" value={to} min={from} max={today()} onChange={e => { setTo(e.target.value); setReport(null); }} /></label>
         <label>Sucursal<select value={branchId} onChange={e => { setBranchId(e.target.value); setReport(null); }}><option value="">Todas las sucursales</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
