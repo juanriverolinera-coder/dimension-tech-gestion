@@ -55,6 +55,7 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
   const [error, setError] = useState("");
 
   async function generate() {
+    setReport(null);
     setLoading(true);
     setError("");
     try {
@@ -114,9 +115,9 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
       <div className="data-panel-heading"><strong>Generador de informes</strong><span>Datos del sistema · Solo administración</span></div>
       <div className="form-grid report-filters">
         <label>Informe<select aria-label="Tipo de informe" value={reportKind} onChange={e => setReportKind(e.target.value as ReportKind)}>{(Object.keys(reportNames) as ReportKind[]).map(kind => <option key={kind} value={kind}>{reportNames[kind]}</option>)}</select></label>
-        <label>Desde<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
-        <label>Hasta<input type="date" value={to} min={from} max={today()} onChange={e => setTo(e.target.value)} /></label>
-        <label>Sucursal<select value={branchId} onChange={e => setBranchId(e.target.value)}><option value="">Todas las sucursales</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+        <label>Desde<input type="date" value={from} max={to} onChange={e => { setFrom(e.target.value); setReport(null); }} /></label>
+        <label>Hasta<input type="date" value={to} min={from} max={today()} onChange={e => { setTo(e.target.value); setReport(null); }} /></label>
+        <label>Sucursal<select value={branchId} onChange={e => { setBranchId(e.target.value); setReport(null); }}><option value="">Todas las sucursales</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
         <div className="report-filter-actions"><button type="button" onClick={() => void generate()} disabled={loading || !from || !to || to < from}>{loading ? "Generando…" : "Generar informe"}</button></div>
       </div>
     </div>
