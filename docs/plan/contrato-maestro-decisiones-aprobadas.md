@@ -70,3 +70,12 @@ Odoo (Reparaciones/Inventario), Tango Gestión (operaciones comerciales), aplica
 ## 5. Continuidad autónoma — decisión aprobada el 2026-12-07
 
 El propietario aprueba una ejecución autónoma por hora, todos los días, durante la auditoría y corrección integral. Esta frecuencia sustituye la programación diaria anterior, sin modificar los requisitos R01–R18 ni las condiciones de aceptación y cierre. Cada ejecución debe retomar el último estado verificable, realizar trabajo concreto, registrar evidencia y pendientes, y continuar sin requerir mensajes de «continuar» del propietario. No se autorizan fusiones a main ni despliegues sin validación. La frecuencia programada no implica ejecución ininterrumpida ni garantiza que cada ejecución finalice dentro de una hora.
+
+## 6. Evidencia de auditoría — 2026-12-07
+
+| Referencia | Evidencia y alcance | Estado |
+|---|---|---|
+| R05/R07 | Commit `beee7dbcbef97f85c8c7e1753e2ea6673f137699`: prueba unitaria de denegación de informes gerenciales a empleado no administrador. [Backend CI 47816405197](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/47816405197) (incluye migraciones, integración PostgreSQL y Android), [frontend 47816405219](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/47816405219), [Android API 47816405192](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/47816405192): SUCCESS. | VALIDADO AUTOMÁTICAMENTE solo para el alcance unitario; permisos integrales pendientes |
+| R05 | Inspección de ManagementReportsController en el mismo commit: el resumen ofrece órdenes, ventas agregadas por moneda, compras, tesorería y conteo de stock bajo; no acredita rankings de consumo confirmado, ventas netas por producto ni comparación de períodos. | PENDIENTE aceptación de analítica |
+
+No se acredita una ejecución PostgreSQL independiente para ese SHA ni validación física. Los resultados anteriores no se trasladan automáticamente a commits posteriores.
