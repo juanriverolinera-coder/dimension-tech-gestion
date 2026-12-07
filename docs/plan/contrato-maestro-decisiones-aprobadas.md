@@ -1,0 +1,68 @@
+# Contrato maestro de decisiones aprobadas — Dimensión Tech
+
+**Prioridad:** este registro reúne las decisiones aprobadas por el responsable del proyecto. No habilita rediseñar, simplificar ni inventar funciones. Si una referencia comercial contradice una decisión aprobada, prevalece la decisión. Los documentos específicos enlazados son la fuente detallada; esta matriz es el índice de control.
+
+**Estados permitidos:** PENDIENTE, IMPLEMENTADO SIN VALIDAR, VALIDADO AUTOMÁTICAMENTE, VALIDADO EN EQUIPOS REALES. Nunca inferir validación de la mera existencia de una pantalla, migración o prueba compilada.
+
+## 1. Referencias obligatorias
+
+| Código | Fuente aprobada | Alcance |
+|---|---|---|
+| R01 | [Mapa integral de 16 módulos](../arquitectura/00-mapa-modulos-y-cierre-funcional.md) | Fronteras, datos canónicos, dependencias y operación web/Android |
+| R02 | [Propuesta visual B](../ux/sistema-visual-web-propuesta-b.md) y demostración `frontend/src/features/demo/DemoPreview.tsx` | Navegación azul marino, superficies blancas, identidad premium, verde solo para éxito |
+| R03 | [Recepción](../recepcion-ingreso.md) | Relato del cliente separado del diagnóstico, fotos, orden, etiqueta solo número, entrega |
+| R04 | [Inventarios](../inventarios.md) | Dos inventarios, reservas distintas de consumo, trazabilidad, alertas |
+| R05 | [Panel gerencial](../panel-administracion.md) | Rankings, filtros, tendencias, alertas, reposición orientativa |
+| R06 | [Diccionario de RRHH, reportes y seguridad](../diccionario/05-agenda-comunicaciones-rrhh-reportes-seguridad.md) | Legajos, historial, asistencia, licencias, auditoría y permisos |
+| R07 | [Diccionario de identidad](../diccionario/01-identidad-organizaciones-dispositivos.md) | Usuarios, organizaciones, sucursales y dispositivos |
+| R08 | [Diccionario de reparaciones](../diccionario/02-recepcion-reparaciones-garantias.md) | Diagnóstico, presupuestos, reparación, garantía |
+| R09 | [Diccionario de inventario](../diccionario/03-productos-inventario-costos.md) | SKU, depósitos, movimientos y costos |
+| R10 | [Diccionario de compras y ventas](../diccionario/04-compras-ventas-devoluciones.md) | Transacciones, compras, devoluciones |
+| R11 | [Diccionario de caja y fiscal](../diccionario/06-caja-fiscal-integraciones-archivos.md) | Cobros, caja, comprobantes e integraciones |
+| R12 | [Diccionario de organización y cuenta corriente](../diccionario/07-organizacion-tarifas-cuenta-corriente.md) | Tarifas, cuentas y sucursales |
+| R13 | [Integridad y auditoría](../diccionario/08-auditoria-integridad-relacional.md) | Transacciones, referencias, auditoría |
+| R14 | [Política de secretos](../seguridad/politica-privacidad-y-secretos.md) | Sin datos ni claves reales en repositorio |
+| R15 | [Primer administrador](../deployment/first-administrator-bootstrap.md) | Alta inicial segura y primer ingreso |
+| R16 | [Despliegue](../deployment/vm-linux-installation.md) y `deploy/README.md` | Instalación reproducible y pruebas en servidor |
+| R17 | [Verificación de pantallas e impresión](verificacion-pantallas-impresion-administracion.md) | Comprobantes, QR, formatos y personal |
+| R18 | [Integraciones](../integraciones/00-indice.md) | ARCA, Point y demás adaptadores condicionados a configuración |
+
+## 2. Matriz de aceptación obligatoria
+
+| Área | Condición verificable | Estado al crear este contrato |
+|---|---|---|
+| Arquitectura | Web y Android usan solo API central; PostgreSQL canónico; transacciones y permisos efectivos | IMPLEMENTADO SIN VALIDAR integralmente |
+| Acceso | Primer administrador, credencial temporal, cambio obligatorio, bloqueo, recuperación, vinculación inicial y reingreso | IMPLEMENTADO SIN VALIDAR integralmente |
+| Recepción | Cliente, equipo, falla declarada, inspección, fotos, consentimiento, número único, comprobante | IMPLEMENTADO SIN VALIDAR integralmente |
+| Taller | Diagnóstico, presupuesto, autorización, intervención, controles, garantía, entrega, historial | IMPLEMENTADO SIN VALIDAR integralmente |
+| Etiqueta de equipo | Solo número de orden, legible, sin datos personales | IMPLEMENTADO SIN VALIDAR impresión física |
+| Inventarios | Repuestos y accesorios separados; reserva, retiro, consumo, retorno, cuarentena, auditoría | IMPLEMENTADO SIN VALIDAR integralmente |
+| Ubicación QR | Un SKU por contenedor, sucursal + SKU, QR gráfico escaneable, formatos de impresión | PENDIENTE |
+| Compras | Solicitudes, aprobación, proveedor, orden, recepción, cuentas por pagar y devoluciones | IMPLEMENTADO SIN VALIDAR integralmente |
+| Ventas y caja | Ventas, pagos, anulaciones, devoluciones, cierre y conciliación según permisos | IMPLEMENTADO SIN VALIDAR integralmente |
+| Tesorería | Cuentas, movimientos, transferencias, conciliación y permisos administrativos | IMPLEMENTADO SIN VALIDAR integralmente |
+| Fiscal e integraciones | ARCA desactivada hasta homologación/configuración; Point sin credenciales reales | IMPLEMENTADO SIN VALIDAR integralmente |
+| Panel aprobado | Misma dirección visual de la demo; métricas en cero sin operaciones, no datos ficticios | IMPLEMENTADO SIN VALIDAR integralmente |
+| Analítica | Rankings de repuestos consumidos confirmados y ventas netas; más/menos, períodos, sin movimientos | PENDIENTE |
+| Alertas y reposición | Mínimos, disponibilidad neta, sugerencias informativas sin compras automáticas | PENDIENTE validación integral |
+| Informes | Consultas por período y sucursal, impresión/exportación, datos históricos correctos | IMPLEMENTADO SIN VALIDAR integralmente |
+| Empleados | Ficha completa, contacto, sucursal, puesto, historia, asistencia, vacaciones, licencias y sanciones | PENDIENTE |
+| Documentos | Modelos y configuración aprobados, vista previa, impresoras y formatos reales | PENDIENTE validación integral |
+| Android | Paridad funcional autorizada, compilación, pruebas, APK instalable y acceso a servidor | PENDIENTE validación integral |
+| Instalación | Migraciones completas, frontend, backend, HTTPS, backups, restauración y prueba de punta a punta | PENDIENTE |
+
+## 3. Comparación externa: uso limitado
+
+Odoo (Reparaciones/Inventario), Tango Gestión (operaciones comerciales), aplicaciones de órdenes de servicio y El Monitor son **referencias de procesos y usabilidad**, no fuentes de requisitos nuevos. Los repositorios de GitHub se consultan para patrones técnicos comprobables, solo con licencia compatible y sin incorporar código por similitud visual. Registrar por cada comparación: URL exacta, función comparable, licencia cuando corresponda, decisión aprobada relacionada y conclusión. Si no se verificó la fuente, escribir **NO VERIFICADA**, nunca atribuirle funciones.
+
+## 4. Procedimiento obligatorio para cada cambio
+
+1. Identificar requisito R01–R18 y decisión exacta; si hay ambigüedad, no inventar.
+2. Localizar interfaz, servicio, autorización, tabla/migración y aplicación Android involucrados.
+3. Corregir sobre integración, preservando pantallas y flujos aprobados.
+4. Agregar prueba funcional de casos sin datos (cero), casos normales, permisos y errores; probar datos persistentes.
+5. Ejecutar CI frontend y backend, pruebas PostgreSQL desde cero y Android; no aceptar una ejecución cancelada como éxito.
+6. Revisar impresión real y lectura QR, credenciales iniciales, migraciones y despliegue en el servidor de ensayo.
+7. Actualizar la matriz con archivo/commit, evidencia de prueba y estado. Solo marcar VALIDADO EN EQUIPOS REALES tras comprobarlo físicamente.
+
+**Condición de cierre:** todos los requisitos aprobados deben estar verificados, sin datos simulados en producción, con artefactos reproducibles y manual de instalación. El trabajo pendiente no se oculta ni se convierte en un requisito nuevo.
