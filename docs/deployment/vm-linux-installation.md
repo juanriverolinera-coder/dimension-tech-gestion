@@ -117,7 +117,16 @@ gradle :app:testDebugUnitTest :app:assembleDebug -PdimensionTechApiBaseUrl=https
 
 El workflow usa Gradle 8.9, JDK 17 y Android SDK Platform 35. La URL debe ser la URL HTTPS real de la VM, no localhost ni la IP del emulador.
 
-El build `debug` permite HTTP sin TLS; no usarlo para operar con credenciales/datos reales en una red no confiable. El build `release` bloquea cleartext, pero el proyecto inspeccionado no declara configuración de firma release. Para distribuir un APK de producción falta configurar firma segura fuera del repositorio (keystore y contraseñas mediante secretos), generar el APK firmado y verificar su instalación/actualización. No subir el keystore a GitHub.
+El build `debug` permite HTTP sin TLS; no usarlo para operar con credenciales/datos reales en una red no confiable. El build `release` bloquea cleartext y ya exige firma configurada mediante estas cuatro variables de entorno:
+
+- `ANDROID_RELEASE_STORE_FILE`: ruta absoluta al keystore permanente de esta instalación.
+- `ANDROID_RELEASE_STORE_PASSWORD`: contraseña del keystore.
+- `ANDROID_RELEASE_KEY_ALIAS`: alias de la clave.
+- `ANDROID_RELEASE_KEY_PASSWORD`: contraseña de la clave.
+
+La tarea de release falla si falta alguna variable o si la URL de la API no es HTTPS real. La CI ya comprobó la compilación y verificación de firma con una clave temporal descartable; esa clave de CI **no** sirve para distribuir ni actualizar la aplicación de Dimensión Tech.
+
+Antes de generar el APK definitivo, el responsable de la instalación debe crear y custodiar una única clave permanente, guardar una copia cifrada independiente y cargar sus datos desde un gestor seguro. Nunca subir el keystore ni sus contraseñas a GitHub. Después se debe generar el APK release con la URL HTTPS definitiva, verificar su firma e instalarlo y actualizarlo en teléfonos físicos autorizados. No reemplazar la clave al publicar actualizaciones.
 
 ## 8. Firewall y red
 
