@@ -239,7 +239,7 @@ function PasswordChangeScreen() {
     try {
       await changePassword(current, next);
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "No se pudo actualizar la contraseña.");
+      setError(reason instanceof Error ? reason.message : "No se pudo actualizar la contraseña.");
     } finally {
       setBusy(false);
     }
