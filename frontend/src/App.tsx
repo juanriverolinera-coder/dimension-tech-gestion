@@ -214,7 +214,7 @@ function LoginScreen() {
           <button type="submit" disabled={busy}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
         </form>
         <p className="security-note">Conexión segura · Acceso según permisos de usuario</p>
-        <a className="demo-login-link" href="/?demo=1">Ver demostración interactiva del sistema →</a>
+        {import.meta.env.DEV && <a className="demo-login-link" href="/?demo=1">Ver demostración interactiva del sistema →</a>}
       </section>
     </main>
   );
