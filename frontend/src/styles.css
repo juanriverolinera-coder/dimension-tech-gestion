@@ -74,3 +74,25 @@ form button,.primary-button{height:48px;margin-top:18px;border:0;border-radius:9
 @media(max-width:1000px){.demo-shell{grid-template-columns:210px minmax(0,1fr)}.demo-content{padding:20px}.demo-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.demo-grid-main{grid-template-columns:1fr}.demo-topbar{padding:0 20px}}
 @media(max-width:700px){.demo-shell{grid-template-columns:1fr}.demo-sidebar{position:relative;height:auto;padding:13px}.demo-branch,.demo-nav-label,.demo-side-bottom{display:none}.demo-sidebar nav{display:flex;overflow-x:auto;margin-top:12px}.demo-sidebar nav button{white-space:nowrap;padding:0 10px}.demo-sidebar nav button i{width:18px}.demo-content{padding:14px}.demo-topbar{height:62px;padding:0 14px}.demo-heading{align-items:flex-start;flex-direction:column}.demo-heading h1{font-size:23px}.demo-banner{align-items:flex-start;flex-direction:column}.demo-metrics{gap:8px}.demo-metrics article{padding:13px}.demo-metrics article>b{font-size:21px}.demo-filter{flex-wrap:wrap}.demo-filter input{flex-basis:100%}.demo-order-sheet{padding:17px}.demo-order-brand{align-items:flex-start;flex-direction:column}.demo-order-number{text-align:left}.demo-order-fields{grid-template-columns:1fr 1fr}.demo-order-fields .span-two{grid-column:span 2}.demo-report-toolbar{align-items:flex-start;flex-direction:column;gap:12px}.demo-report-toolbar label{align-items:flex-start;flex-direction:column}}
 @media print{body *{visibility:hidden!important}.demo-order-sheet,.demo-order-sheet *{visibility:visible!important}.demo-order-sheet{position:absolute!important;left:0!important;top:0!important;width:100%!important;padding:0!important;border:0!important;box-shadow:none!important}.demo-order-actions{display:none!important}.demo-order-section{break-inside:avoid}.demo-cost-table{break-inside:avoid}}
+
+/* Impresión operativa: aislar el documento solicitado, sin navegación ni formularios.
+   No alterar la hoja de ruta ni el diseño aprobado de la orden. */
+@media print {
+  body:has(.reception-print) * { visibility: hidden !important; }
+  body:has(.reception-print) .reception-print,
+  body:has(.reception-print) .reception-print * { visibility: visible !important; }
+  body:has(.reception-print) .reception-print {
+    position: absolute !important; left: 0 !important; top: 0 !important;
+    width: 100% !important; background: white !important;
+    box-shadow: none !important; border: 0 !important;
+  }
+  body:has(.management-reports):not(:has(.reception-print)) * { visibility: hidden !important; }
+  body:has(.management-reports):not(:has(.reception-print)) .report-print-content,
+  body:has(.management-reports):not(:has(.reception-print)) .report-print-content * { visibility: visible !important; }
+  body:has(.management-reports):not(:has(.reception-print)) .report-print-content {
+    position: absolute !important; left: 0 !important; top: 0 !important;
+    width: 100% !important; background: white !important;
+  }
+  .report-print-content .action-row { display: none !important; }
+  .report-data-panel, .report-metrics article, .reception-print section { break-inside: avoid; }
+}
