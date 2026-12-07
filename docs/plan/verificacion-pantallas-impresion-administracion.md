@@ -34,3 +34,17 @@ Fuente de requisitos: docs/recepcion-ingreso.md, docs/panel-administracion.md, d
 **Moderno:** A4 blanco, banda azul lateral o superior, tipografía jerarquizada, tarjetas de estado, código de orden destacado, QR en bloque reservado; mantiene impresión en blanco y negro y accesibilidad.
 
 La selección de estilo afecta únicamente la presentación: no altera la información legal, la autorización, la auditoría ni los permisos.
+
+## Auditoría cruzada inicial (2026-12-06; abierta)
+
+| Decisión aprobada | Fuente | Implementación contrastada | Resultado y acción |
+|---|---|---|---|
+| Propuesta visual B: azul/blanco/negro; verde solo éxito | docs/ux/sistema-visual-web-propuesta-b.md | frontend/src/features/demo/DemoPreview.tsx y frontend/src/features/admin/AdminPage.tsx | **Diferencia**: panel de demostración y administración real tienen estructuras distintas; pendiente reutilizar diseño sin cifras ficticias |
+| Comprobante de recepción imprimible y etiqueta del equipo con solo número | docs/recepcion-ingreso.md | frontend/src/features/orders/OrdersPage.tsx | **Defecto confirmado**: CSS de impresión original solo habilitaba la hoja de demostración; corregida visibilidad de comprobante real; falta prueba física y etiqueta de equipo |
+| Repuestos y accesorios separados; reserva ≠ consumo | docs/inventarios.md | frontend/src/features/inventory/InventoryPage.tsx; backend y migraciones por contrastar | **Pendiente**: validar permisos, trazabilidad y transacciones contra datos reales |
+| Contenedor asociado a un SKU; QR legible por lector | Decisiones de inventario y API /inventory/locations | frontend/src/features/inventory/printLocationLabel.ts | **Diferencia**: imprime texto del identificador, no QR gráfico; no aprobado |
+| Informes gerenciales elegibles por área | Solicitud de administración central | frontend/src/features/admin/ReportsPage.tsx | **Parcial**: selector por área implementado; el backend devuelve agregado; corregido aislamiento de la impresión; falta detalle por entidad y pruebas físicas |
+| Ficha laboral completa | docs/diccionario/05-agenda-comunicaciones-rrhh-reportes-seguridad.md | frontend/src/features/admin/AdminPage.tsx | **Diferencia**: ficha básica sin asistencia, licencias, vacaciones, sanciones ni historial completo |
+| Acceso de empleado: clave provisional, vinculación una vez y reingreso | Manuales de acceso y reglas de seguridad | frontend/src/auth/AuthContext.tsx y frontend/src/App.tsx | **Pendiente**: prueba integral en navegador y Android, incluidos bloqueo y recuperación |
+
+No confundir la aprobación de compilación con la validación funcional. La matriz se ampliará hasta abarcar las 398 entradas de archivos del árbol (incluye 77 migraciones), contrastando cada requisito aplicable y evitando marcar como probado lo no ejecutado.
