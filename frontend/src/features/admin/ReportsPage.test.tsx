@@ -48,6 +48,7 @@ describe("informes de administración", () => {
     fireEvent.change(screen.getByLabelText("Tipo de informe"), { target: { value: "general" } });
 
     fireEvent.change(screen.getByLabelText("Sucursal"), { target: { value: "branch-1" } });
+    expect(screen.queryByRole("button", { name: "Imprimir" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Generar informe" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(requestedUrls[1]).toContain("branchId=branch-1");
