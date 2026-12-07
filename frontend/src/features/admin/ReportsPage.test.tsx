@@ -5,9 +5,32 @@ import { ReportsPage } from "./ReportsPage";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("informes de administración", () => {
+  it("selecciona períodos inclusivos y conserva la edición personalizada", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 7, 12));
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ReportsPage branches={[]} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Hoy" })).toBeEnabled());
+    const from = screen.getByLabelText("Desde");
+    const to = screen.getByLabelText("Hasta");
+    fireEvent.click(screen.getByRole("button", { name: "Hoy" }));
+    expect(from).toHaveValue("2026-12-07");
+    expect(to).toHaveValue("2026-12-07");
+    fireEvent.click(screen.getByRole("button", { name: "Últimos 7 días" }));
+    expect(from).toHaveValue("2026-12-01");
+    fireEvent.click(screen.getByRole("button", { name: "Mes actual" }));
+    expect(from).toHaveValue("2026-12-01");
+    fireEvent.change(from, { target: { value: "2026-11-25" } });
+    expect(from).toHaveValue("2026-11-25");
+    fireEvent.click(screen.getByRole("button", { name: "Generar informe" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("from=2026-11-25");
+  });
   it("consulta el período seleccionado y presenta indicadores del servidor", async () => {
     const report = {
       from: "2026-11-01", to: "2026-11-27", branchId: null,
