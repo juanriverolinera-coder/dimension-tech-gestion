@@ -269,7 +269,8 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           <button type="button" className="demo-primary" onClick={() => setTab("reports")}>Ver informes</button>
         </div>
         <p className="field-hint">Las ventas corresponden al día de hoy; las órdenes y el inventario reflejan su estado actual. Los importes y períodos históricos se consultan en Informes.</p>
-        {indicators.length === 0 ? <p className="empty-state">No hay indicadores disponibles todavía. No se muestran valores de demostración.</p> : <>
+        {indicators.length === 0 && <p className="field-hint">Sin operaciones registradas todavía. Los indicadores comienzan en cero.</p>}
+        {<>
           <div className="demo-metrics">
             {([
               ["Órdenes abiertas", "openOrders", "▤"],
@@ -287,6 +288,7 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           <div className="data-panel">
             <h2>Actividad por sucursal</h2>
             <p className="field-hint">Órdenes abiertas actuales. No se presenta actividad diaria sin registros históricos.</p>
+            {indicators.length === 0 && <p className="field-hint">Sin actividad registrada para graficar.</p>}
             {indicators.map((item) => {
               const maximum = Math.max(1, ...indicators.map((row) => row.openOrders));
               return <div key={item.branchId} style={{ marginTop: 14 }}>
