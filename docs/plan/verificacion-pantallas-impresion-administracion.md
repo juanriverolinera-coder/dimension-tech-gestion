@@ -48,3 +48,6 @@ La selección de estilo afecta únicamente la presentación: no altera la inform
 | Acceso de empleado: clave provisional, vinculación una vez y reingreso | Manuales de acceso y reglas de seguridad | frontend/src/auth/AuthContext.tsx y frontend/src/App.tsx | **Pendiente**: prueba integral en navegador y Android, incluidos bloqueo y recuperación |
 
 No confundir la aprobación de compilación con la validación funcional. La matriz se ampliará hasta abarcar las 398 entradas de archivos del árbol (incluye 77 migraciones), contrastando cada requisito aplicable y evitando marcar como probado lo no ejecutado.
+
+### Corrección del panel administrativo — 2026-12-07
+Se sustituyó el bloque de indicadores gerenciales por una composición que reutiliza las clases visuales aprobadas de la demostración (encabezado, tarjetas, colores y jerarquía). Se conservan los cinco indicadores reales provistos por /admin/indicators y el desglose por sucursal. No se inventan órdenes listas, gráficos históricos, facturación mensual ni últimas órdenes porque el contrato actual no aporta esos datos. **Pendiente**: validar la nueva compilación y las pantallas en navegador; completar los endpoints históricos antes de reproducir las demás secciones de la demostración.
