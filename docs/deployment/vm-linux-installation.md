@@ -37,7 +37,7 @@ Versiones alineadas con el código/CI inspeccionado:
 - Node.js 22 para Web.
 - Android SDK Platform 35 y Gradle 8.9 para generar APK.
 
-El repositorio no contiene wrapper Gradle `gradlew`; la CI instala Gradle 8.9. Tampoco contiene lockfile npm, por lo que la instalación Web no es reproducible byte a byte todavía.
+El repositorio no contiene wrapper Gradle `gradlew`; la CI instala Gradle 8.9. La rama de auditoría contiene `frontend/package-lock.json`; usar `npm ci` para instalar las dependencias fijadas. Esto no garantiza por sí solo reproducibilidad byte a byte del build.
 
 ## 4. PostgreSQL
 
@@ -89,7 +89,8 @@ No incluir secretos en Git, en el APK ni en el frontend.
 El frontend tiene scripts `npm run lint`, `npm test` y `npm run build`. En una copia de trabajo:
 ```bash
 cd frontend
-npm install --no-audit --no-fund
+npm ci --no-audit --no-fund
+npm audit --audit-level=high
 npm run lint
 npm test
 npm run build
