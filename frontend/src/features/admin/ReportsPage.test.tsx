@@ -76,4 +76,20 @@ describe("informes de administración", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(requestedUrls[1]).toContain("branchId=branch-1");
   });
+
+  it("consulta rankings separados y permite ordenar incluyendo cero", async () => {
+    const row = { sku: "REP-1", name: "Pantalla", units: 3, available: 1, minimum: 2, currency: null, amount: null };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input).includes("/rankings?")
+      ? new Response(JSON.stringify({ consumption: [row, { ...row, sku: "REP-2", name: "Batería", units: 0 }], sales: [{ ...row, sku: "ACC-1", name: "Funda", units: 2, currency: "ARS", amount: 100 }] }), { status: 200, headers: { "Content-Type": "application/json" } })
+      : new Response("{}", { status: 500 })));
+    render(<ReportsPage branches={[]} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generar informe" })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Tipo de informe"), { target: { value: "rankings" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generar informe" }));
+    await screen.findByText("Consumo real de repuestos");
+    expect(screen.getByText("Ventas netas")).toBeInTheDocument();
+    expect(screen.getByText("Funda")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Orden"), { target: { value: "asc" } });
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("Batería");
+  });
 });
