@@ -37,3 +37,10 @@ jobs:
         run: npm test
       - name: Build frontend
         run: npm run build
+
+      - name: Preserve compiled frontend
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist-${{ github.sha }}
+          path: frontend/dist/
+          if-no-files-found: error
