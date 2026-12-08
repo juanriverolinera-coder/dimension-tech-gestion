@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 
 type BranchOption = { id: string; name: string };
-type ReportKind = "general" | "workshop" | "inventory" | "sales" | "purchases" | "treasury";
-const reportNames: Record<ReportKind, string> = { general: "Informe general", workshop: "Órdenes y taller", inventory: "Inventario y alertas", sales: "Ventas", purchases: "Compras", treasury: "Tesorería" };
+type RankingRow = { sku: string; name: string; units: number; available: number; minimum: number; currency: string | null; amount: number | null };
+type Rankings = { consumption: RankingRow[]; sales: RankingRow[] };
+type ReportKind = "general" | "workshop" | "inventory" | "sales" | "purchases" | "treasury" | "rankings";
+const reportNames: Record<ReportKind, string> = { general: "Informe general", workshop: "Órdenes y taller", inventory: "Inventario y alertas", sales: "Ventas", purchases: "Compras", treasury: "Tesorería", rankings: "Rankings de consumo real y ventas netas" };
 type CurrencySales = { currency: string; operations: number; revenue: number; averageTicket: number };
 type CurrencyPurchases = { currency: string; orders: number; issuedTotal: number };
 type CurrencyTreasury = { currency: string; inflows: number; outflows: number; net: number; movements: number };
@@ -51,6 +53,8 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
   const [reportKind, setReportKind] = useState<ReportKind>("general");
   const show = (kind: ReportKind) => reportKind === "general" || reportKind === kind;
   const [report, setReport] = useState<ManagementReport | null>(null);
+  const [rankings, setRankings] = useState<Rankings | null>(null);
+  const [ascending, setAscending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -62,15 +66,21 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
     setFrom(localDate(start));
     setTo(localDate(end));
     setReport(null);
+    setRankings(null);
   }
 
   async function generate() {
     setReport(null);
+    setRankings(null);
     setLoading(true);
     setError("");
     try {
       const params = new URLSearchParams({ from, to });
       if (branchId) params.set("branchId", branchId);
+      if (reportKind === "rankings") {
+        setRankings(await apiRequest<Rankings>(`/admin/reports/rankings?${params.toString()}`));
+        return;
+      }
       const result = await apiRequest<ManagementReport>(`/admin/reports?${params.toString()}`);
       setReport(result);
     } catch (reason) {
@@ -124,13 +134,13 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
     <div className="data-panel">
       <div className="data-panel-heading"><strong>Generador de informes</strong><span>Datos del sistema · Solo administración</span></div>
       <div className="form-grid report-filters">
-        <label>Informe<select aria-label="Tipo de informe" value={reportKind} onChange={e => setReportKind(e.target.value as ReportKind)}>{(Object.keys(reportNames) as ReportKind[]).map(kind => <option key={kind} value={kind}>{reportNames[kind]}</option>)}</select></label>
+        <label>Informe<select aria-label="Tipo de informe" value={reportKind} onChange={e => { setReportKind(e.target.value as ReportKind); setRankings(null); }}>{(Object.keys(reportNames) as ReportKind[]).map(kind => <option key={kind} value={kind}>{reportNames[kind]}</option>)}</select></label>
         <div className="action-row" aria-label="Períodos predefinidos">
           <button type="button" className="button-secondary" disabled={loading} onClick={() => selectPeriod("today")}>Hoy</button>
           <button type="button" className="button-secondary" disabled={loading} onClick={() => selectPeriod("week")}>Últimos 7 días</button>
           <button type="button" className="button-secondary" disabled={loading} onClick={() => selectPeriod("month")}>Mes actual</button>
         </div>
-        <label>Desde<input type="date" value={from} max={to} onChange={e => { setFrom(e.target.value); setReport(null); }} /></label>
+        <label>Desde<input type="date" value={from} max={to} onChange={e => { setFrom(e.target.value); setReport(null); setRankings(null); }} /></label>
         <label>Hasta<input type="date" value={to} min={from} max={today()} onChange={e => { setTo(e.target.value); setReport(null); }} /></label>
         <label>Sucursal<select value={branchId} onChange={e => { setBranchId(e.target.value); setReport(null); }}><option value="">Todas las sucursales</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
         <div className="report-filter-actions"><button type="button" onClick={() => void generate()} disabled={loading || !from || !to || to < from}>{loading ? "Generando…" : "Generar informe"}</button></div>
@@ -138,7 +148,16 @@ export function ReportsPage({ branches }: { branches: BranchOption[] }) {
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
     {loading && !report && <div className="empty-state">Consultando los movimientos del período…</div>}
-    {report && <div className="report-print-content">
+    {reportKind === "rankings" && rankings && <div className="report-print-content">
+      <label>Orden<select value={ascending ? "asc" : "desc"} onChange={e => setAscending(e.target.value === "asc")}><option value="desc">Mayor movimiento</option><option value="asc">Menor movimiento</option></select></label>
+      {([["Consumo real de repuestos", rankings.consumption], ["Ventas netas", rankings.sales]] as const).map(([heading, rows]) => <div className="data-panel report-data-panel" key={heading}>
+        <div className="data-panel-heading"><strong>{heading}</strong></div>
+        <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidades</th><th>Importe</th><th>Disponible</th><th>Mínimo</th><th>Estado</th></tr></thead><tbody>
+        {[...rows].sort((a,b) => (ascending ? a.units-b.units : b.units-a.units) || a.sku.localeCompare(b.sku)).map(row => <tr key={`${row.sku}-${row.currency ?? ""}`}><td>{row.sku}</td><td>{row.name}</td><td>{row.units}</td><td>{row.currency && row.amount !== null ? currency(row.amount,row.currency) : "—"}</td><td>{row.available}</td><td>{row.minimum}</td><td>{row.available <= row.minimum ? "Stock bajo" : "Disponible"}</td></tr>)}
+        </tbody></table></div>{!rows.length && <p className="empty-state">No hay productos para mostrar.</p>}
+      </div>)}
+    </div>}
+    {reportKind !== "rankings" && report && <div className="report-print-content">
       <div className="report-heading"><div><p className="eyebrow">{reportNames[reportKind].toUpperCase()}</p><h2>{report.branchName}</h2><p className="field-hint">Período: {report.from} al {report.to}</p></div><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir</button><button type="button" onClick={exportCsv}>Exportar CSV</button></div></div>
       {(show("workshop") || show("inventory")) && <div className="admin-metrics report-metrics">
         {show("workshop") && <article><span>Órdenes ingresadas</span><strong>{report.ordersReceived}</strong><small>Recepcionadas en el período</small></article>}
