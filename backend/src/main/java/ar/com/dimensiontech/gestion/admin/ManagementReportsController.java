@@ -123,14 +123,18 @@ public class ManagementReportsController {
 
         Integer lowStock = jdbc.queryForObject("""
                 SELECT count(*) FROM (
-                    SELECT ie.producto_id
-                      FROM dimension_tech.inventario_existencias ie
-                      JOIN dimension_tech.depositos d ON d.id = ie.deposito_id
-                      JOIN dimension_tech.productos p ON p.id = ie.producto_id
-                     WHERE d.activo = true AND p.controla_stock = true
-                       AND (?::uuid IS NULL OR d.sucursal_id = ?)
-                     GROUP BY ie.producto_id, p.stock_minimo
-                    HAVING sum(ie.cantidad_disponible) <= p.stock_minimo
+                    SELECT p.id
+                      FROM dimension_tech.productos p
+                      LEFT JOIN (
+                          SELECT ie.producto_id, sum(ie.cantidad_disponible) AS disponible
+                            FROM dimension_tech.inventario_existencias ie
+                            JOIN dimension_tech.depositos d ON d.id = ie.deposito_id
+                           WHERE d.activo = true
+                             AND (?::uuid IS NULL OR d.sucursal_id = ?)
+                           GROUP BY ie.producto_id
+                      ) saldo ON saldo.producto_id = p.id
+                     WHERE p.controla_stock = true
+                       AND COALESCE(saldo.disponible, 0) <= p.stock_minimo
                 ) stock_bajo
                 """, Integer.class, branchId, branchId);
 
