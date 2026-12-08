@@ -5,7 +5,6 @@ on:
     branches:
       - main
       - 'integration/**'
-      - feature/admin-gerencial-accesos-empleados
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-ci.yml"
@@ -37,9 +36,8 @@ jobs:
           key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package-lock.json', 'frontend/package.json') }}
           restore-keys: |
             ${{ runner.os }}-npm-
-      - name: Generate candidate lockfile if missing
-        if: ${{ hashFiles('frontend/package-lock.json') == '' }}
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Require committed dependency lockfile
+        run: test -s package-lock.json
       - name: Preserve dependency lockfile
         uses: actions/upload-artifact@v4
         with:
@@ -48,6 +46,8 @@ jobs:
           if-no-files-found: error
       - name: Install frontend dependencies
         run: npm ci --no-audit --no-fund
+      - name: Audit production and development dependencies
+        run: npm audit --audit-level=high
       - name: Type-check frontend
         run: npm run lint
       - name: Run frontend unit tests
@@ -55,9 +55,18 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Record compiled frontend integrity and size
+        run: |
+          tar -czf frontend-dist.tar.gz -C dist .
+          sha256sum frontend-dist.tar.gz > frontend-dist.tar.gz.sha256
+          wc -c frontend-dist.tar.gz
+          printf '%s\n' "$GITHUB_SHA" > frontend-dist.commit
       - name: Preserve compiled frontend
         uses: actions/upload-artifact@v4
         with:
           name: frontend-dist-${{ github.sha }}
-          path: frontend/dist/
+          path: |
+            frontend/frontend-dist.tar.gz
+            frontend/frontend-dist.tar.gz.sha256
+            frontend/frontend-dist.commit
           if-no-files-found: error
