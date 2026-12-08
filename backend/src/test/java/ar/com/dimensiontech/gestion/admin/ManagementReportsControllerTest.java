@@ -70,4 +70,20 @@ class ManagementReportsControllerTest {
         verify(auth).requireAdministrator(actor);
         verifyNoInteractions(jdbc);
     }
+
+    @Test
+    void rankingsRejectNonAdministratorBeforeQueryingDatabase() {
+        JdbcTemplate jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
+        AuthService auth = org.mockito.Mockito.mock(AuthService.class);
+        AuthService.SessionUser actor = new AuthService.SessionUser(
+                UUID.randomUUID(), UUID.randomUUID(), "employee@example.invalid", false);
+        when(auth.authenticate("employee-token")).thenReturn(actor);
+        org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+                .when(auth).requireAdministrator(actor);
+        ManagementReportsController controller = new ManagementReportsController(jdbc, auth);
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> controller.rankings("Bearer employee-token", LocalDate.of(2026,12,1),
+                        LocalDate.of(2026,12,7), null)).getStatusCode());
+        verifyNoInteractions(jdbc);
+    }
 }
