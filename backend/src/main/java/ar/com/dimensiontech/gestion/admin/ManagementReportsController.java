@@ -151,6 +151,89 @@ public class ManagementReportsController {
                 lowStock == null ? 0 : lowStock, sales, purchases, treasury);
     }
 
+    @GetMapping("/rankings")
+    public Rankings rankings(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam("from") LocalDate from, @RequestParam("to") LocalDate to,
+            @RequestParam(value = "branchId", required = false) UUID branchId) {
+        auth.requireAdministrator(auth.authenticate(bearer(authorization)));
+        if (from == null || to == null || to.isBefore(from) || to.isAfter(from.plusDays(366))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Período inválido");
+        }
+        if (branchId != null && Integer.valueOf(0).equals(jdbc.queryForObject(
+                "SELECT count(*) FROM dimension_tech.sucursales WHERE id = ?", Integer.class, branchId))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sucursal inexistente");
+        }
+        Timestamp start = Timestamp.from(from.atStartOfDay(BUSINESS_ZONE).toInstant());
+        Timestamp end = Timestamp.from(to.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant());
+        List<RankingRow> consumption = jdbc.query("""
+                WITH usage AS (
+                    SELECT m.producto_id, sum(m.cantidad) AS units
+                    FROM dimension_tech.inventario_movimientos m
+                    JOIN dimension_tech.ordenes o ON o.id = m.orden_id
+                    WHERE m.tipo_movimiento IN ('consumo_reparacion','consumo_custodia')
+                      AND m.confirmado_en >= ? AND m.confirmado_en < ?
+                      AND (?::uuid IS NULL OR o.sucursal_id = ?)
+                    GROUP BY m.producto_id
+                ), stock AS (
+                    SELECT e.producto_id, sum(e.cantidad_disponible) AS available
+                    FROM dimension_tech.inventario_existencias e
+                    JOIN dimension_tech.depositos d ON d.id=e.deposito_id
+                    WHERE d.activo AND d.tipo='principal' AND (?::uuid IS NULL OR d.sucursal_id=?)
+                    GROUP BY e.producto_id
+                )
+                SELECT p.sku, p.nombre, COALESCE(u.units,0) AS units,
+                       COALESCE(s.available,0) AS available, p.stock_minimo
+                FROM dimension_tech.productos p
+                LEFT JOIN usage u ON u.producto_id=p.id
+                LEFT JOIN stock s ON s.producto_id=p.id
+                WHERE p.tipo_producto='repuesto' AND (p.estado='activo' OR u.producto_id IS NOT NULL)
+                ORDER BY units DESC,p.sku
+                """, (rs,n) -> new RankingRow(rs.getString("sku"),rs.getString("nombre"),
+                    rs.getBigDecimal("units"),rs.getBigDecimal("available"),rs.getBigDecimal("stock_minimo"),
+                    null,null), start,end,branchId,branchId,branchId,branchId);
+        List<RankingRow> sales = jdbc.query("""
+                WITH events AS (
+                    SELECT l.producto_id,v.moneda,l.cantidad AS units,l.subtotal AS amount
+                    FROM dimension_tech.ventas_detalles l JOIN dimension_tech.ventas v ON v.id=l.venta_id
+                    WHERE v.confirmado_en >= ? AND v.confirmado_en < ? AND v.anulada_en IS NULL
+                      AND upper(v.estado) IN ('CONFIRMADA','PARCIALMENTE_PAGADA','PAGADA','DEVUELTA_PARCIAL','DEVUELTA_TOTAL')
+                      AND (?::uuid IS NULL OR v.sucursal_id=?)
+                    UNION ALL
+                    SELECT l.producto_id,v.moneda,-dl.cantidad,-dl.importe_reintegrado
+                    FROM dimension_tech.ventas_devoluciones_detalles dl
+                    JOIN dimension_tech.ventas_devoluciones dv ON dv.id=dl.devolucion_id
+                    JOIN dimension_tech.ventas_detalles l ON l.id=dl.venta_detalle_id
+                    JOIN dimension_tech.ventas v ON v.id=dv.venta_id
+                    WHERE upper(dv.estado)='EJECUTADA' AND v.anulada_en IS NULL
+                      AND dv.ejecutada_en >= ? AND dv.ejecutada_en < ?
+                      AND (?::uuid IS NULL OR v.sucursal_id=?)
+                ), totals AS (
+                    SELECT producto_id,moneda,sum(units) AS units,sum(amount) AS amount
+                    FROM events GROUP BY producto_id,moneda
+                ), stock AS (
+                    SELECT e.producto_id,sum(e.cantidad_disponible) AS available
+                    FROM dimension_tech.inventario_existencias e JOIN dimension_tech.depositos d ON d.id=e.deposito_id
+                    WHERE d.activo AND d.permite_venta AND (?::uuid IS NULL OR d.sucursal_id=?)
+                    GROUP BY e.producto_id
+                )
+                SELECT p.sku,p.nombre,COALESCE(t.units,0) AS units,COALESCE(s.available,0) AS available,
+                       p.stock_minimo,t.moneda,COALESCE(t.amount,0) AS amount
+                FROM dimension_tech.productos p LEFT JOIN totals t ON t.producto_id=p.id
+                LEFT JOIN stock s ON s.producto_id=p.id
+                WHERE (p.tipo_producto='accesorio' AND p.estado='activo') OR t.producto_id IS NOT NULL
+                ORDER BY units DESC,p.sku,t.moneda
+                """, (rs,n) -> new RankingRow(rs.getString("sku"),rs.getString("nombre"),
+                    rs.getBigDecimal("units"),rs.getBigDecimal("available"),rs.getBigDecimal("stock_minimo"),
+                    rs.getString("moneda"),rs.getBigDecimal("amount")),
+                start,end,branchId,branchId,start,end,branchId,branchId,branchId,branchId);
+        return new Rankings(consumption,sales);
+    }
+
+    public record RankingRow(String sku,String name,BigDecimal units,BigDecimal available,
+                             BigDecimal minimum,String currency,BigDecimal amount) {}
+    public record Rankings(List<RankingRow> consumption,List<RankingRow> sales) {}
+
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
         return authorization.substring(7).trim();
