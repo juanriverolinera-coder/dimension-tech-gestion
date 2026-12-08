@@ -96,3 +96,9 @@ Sin sustituir R01–R18 ni postergar su cumplimiento: navegación web por URL co
 
 - SHA `5c050ed0ade9284eea6557dbd29cf4988f9b7985`: enlace y acceso directo condicionados a desarrollo. CI [web](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/47915384958), [backend](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/47915384913), [Android](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/47915385105) completados con éxito. No acredita prueba específica de acceso directo.
 - SHA `44d0f7e0829b84c1894b52f935780d716ce80e5e`: política aislada y pruebas de regresión para URL directa en producción y acceso explícito en desarrollo. IMPLEMENTADO SIN VALIDAR hasta confirmar CI de este SHA o descendiente. Pendiente prueba de navegador sobre compilación de producción.
+
+## 8. Control obligatorio de cumplimiento — decisión aprobada el 2026-12-08
+
+**Establecer controles objetivos que permitan detectar incumplimientos, exigir evidencias y evitar aprobaciones injustificadas.**
+
+Esta decisión complementa las secciones 2, 4 y 5 sin sustituir R01–R18 ni modificar funcionalidades aprobadas. Antes de cada intervención e informe, registrar la versión del contrato consultada, requisitos afectados, cambios y pruebas asociados al SHA correspondiente y actualizar la matriz. Todo requisito sin evidencia suficiente permanece no validado conforme a los estados permitidos. No declarar satisfactoria una ejecución sin cumplimiento acreditado. Implementar y verificar controles automatizables en GitHub, incluyendo casos de rechazo ante evidencia ausente o insuficiente; no confundir su aprobación con aceptación funcional o física. No fusionar main ni desplegar sin validación. Estado de implementación de los controles: PENDIENTE hasta acreditar su funcionamiento.
