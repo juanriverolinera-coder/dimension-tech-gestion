@@ -124,3 +124,19 @@ R16: utilizar `dimensiontech.lan` como nombre de acceso local sin depender del D
 ### Evidencia 2026-12-09 — R05/R10, rankings
 
 Contrato consultado: blob `5d6d07b2b840aef59ea1ca4d99a09b35bd2aa90a`. PR #56, SHA `0f1ae9c4b3446cda845c0b5baba692183bc8cbb1`: [frontend](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48191312929), [backend](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48191312860), [Android API](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48191312937), SUCCESS según consulta por SHA. No acredita ejecución SQL específica del ranking ni aceptación integral. Corrección `fb737954bb5a3209223d0efd0b03a0fd937d6e53`: totales netos separados ARS/USD, cero inicial y preservación del contrato existente. Prueba `ea51fbe1f7186b6f20a41f6ed6fa3b76c424b8e5`: monedas separadas, importe negativo y ausencia de datos. IMPLEMENTADO SIN VALIDAR hasta verificar CI de la nueva versión; pendiente presentación de totales, comparación, reposición y prueba PostgreSQL con datos reales. No se acredita instalación ni validación física.
+
+
+## 11. Contrato de auditoría y finalización v2 — aprobado por el propietario el 2026-12-09
+
+Estas decisiones operativas prevalecen sobre pantallas previas e instrucciones de ejecución incompatibles; conservar R01–R18 y demás requisitos compatibles.
+
+| ID | Criterio de aceptación | Estado inicial |
+|---|---|---|
+| UX-01 | Fichas interactivas en todos los listados de Administración y Recepción: seleccionar empleado, dispositivo, cliente o equipo abre detalle y acciones permitidas, editar, revocar/vincular dispositivo, desbloquear cuenta 423 y resetear intentos fallidos. | PENDIENTE de validación |
+| UX-02 | Administrador vincula terminal una única vez a CASEROS, independientemente del empleado. Terminal reconocida en navegador o Android oculta código de vinculación; acceso con correo y contraseña. Errores claros en español: DNI ya registrado, Dispositivo no autorizado, Cuenta bloqueada. | PENDIENTE de validación |
+| UX-03 | Recepción continua en una pantalla Web y Android: búsqueda universal DNI, teléfono, nombre o IMEI; cliente existente muestra ficha y equipos asignados, selección en un clic o alta de equipo; cliente nuevo permite alta rápida cliente + equipo y salto directo a orden precargada. | PENDIENTE de validación |
+| INFRA-01 | Ubuntu 4GB RAM, 192.168.0.31 / dimensiontech.lan, PostgreSQL 16, Java 21 -Xmx1536m, Nginx HTTPS local, systemd; tarifas reales privadas fuera de GitHub mediante .gitignore. | PENDIENTE de validación |
+
+### Ejecución atómica
+
+Una única subtarea por corrida horaria, sin auditar ni compilar todo el repositorio de golpe. Prioridad A: UX-01, UX-02, UX-03 en Web, backend y Android. Prioridad B: pendientes PR #56, rankings ARS/USD, comparación de períodos, alertas y reposición, cuarentena y QR gráfico imprimible, legajos/RRHH, panel demo con cero inicial. Prioridad C: guía y scripts de actualización Ubuntu y APK firmado. Modificar código real, ejecutar únicamente pruebas unitarias correspondientes, actualizar matriz y hacer commit y push antes de cerrar la corrida. GitHub Actions ejecutará CI integral por cada push; comprobar cobertura de disparadores y evidencia por SHA. No inventar funciones comerciales externas, no desplegar ni fusionar main sin validación integral. Informe de tres párrafos breves: commit y cambio concreto, CI del commit anterior, única subtarea siguiente. No inventar resultados si falta evidencia. Esta regla sustituye las instrucciones previas de ejecución simultánea de múltiples bloques por corrida.
