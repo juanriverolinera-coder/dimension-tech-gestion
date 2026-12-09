@@ -227,12 +227,27 @@ public class ManagementReportsController {
                     rs.getBigDecimal("units"),rs.getBigDecimal("available"),rs.getBigDecimal("stock_minimo"),
                     rs.getString("moneda"),rs.getBigDecimal("amount")),
                 start,end,branchId,branchId,start,end,branchId,branchId,branchId,branchId);
-        return new Rankings(consumption,sales);
+        return new Rankings(consumption,sales, totalsByCurrency(sales));
     }
 
     public record RankingRow(String sku,String name,BigDecimal units,BigDecimal available,
                              BigDecimal minimum,String currency,BigDecimal amount) {}
-    public record Rankings(List<RankingRow> consumption,List<RankingRow> sales) {}
+    static List<CurrencyRankingTotal> totalsByCurrency(List<RankingRow> sales) {
+        java.util.Map<String, BigDecimal> totals = new java.util.LinkedHashMap<>();
+        totals.put("ARS", BigDecimal.ZERO);
+        totals.put("USD", BigDecimal.ZERO);
+        for (RankingRow row : sales) {
+            if (row.currency() != null && row.amount() != null) {
+                totals.merge(row.currency().trim(), row.amount(), BigDecimal::add);
+            }
+        }
+        return totals.entrySet().stream()
+                .map(entry -> new CurrencyRankingTotal(entry.getKey(), entry.getValue())).toList();
+    }
+
+    public record CurrencyRankingTotal(String currency, BigDecimal amount) {}
+    public record Rankings(List<RankingRow> consumption,List<RankingRow> sales,
+                           List<CurrencyRankingTotal> salesTotalsByCurrency) {}
 
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
