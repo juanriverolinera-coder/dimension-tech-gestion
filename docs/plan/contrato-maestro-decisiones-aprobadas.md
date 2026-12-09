@@ -43,7 +43,7 @@
 | Tesorería | Cuentas, movimientos, transferencias, conciliación y permisos administrativos | IMPLEMENTADO SIN VALIDAR integralmente |
 | Fiscal e integraciones | ARCA desactivada hasta homologación/configuración; Point sin credenciales reales | IMPLEMENTADO SIN VALIDAR integralmente |
 | Panel aprobado | Misma dirección visual de la demo; métricas en cero sin operaciones, no datos ficticios | IMPLEMENTADO SIN VALIDAR integralmente |
-| Analítica | Rankings de repuestos consumidos confirmados y ventas netas; más/menos, períodos, sin movimientos | PENDIENTE |
+| Analítica | Rankings de repuestos consumidos confirmados y ventas netas; más/menos, períodos, sin movimientos | IMPLEMENTADO SIN VALIDAR parcialmente; comparación pendiente |
 | Alertas y reposición | Mínimos, disponibilidad neta, sugerencias informativas sin compras automáticas | PENDIENTE validación integral |
 | Informes | Consultas por período y sucursal, impresión/exportación, datos históricos correctos | IMPLEMENTADO SIN VALIDAR integralmente |
 | Empleados | Ficha completa, contacto, sucursal, puesto, historia, asistencia, vacaciones, licencias y sanciones | PENDIENTE |
@@ -119,3 +119,8 @@ Contrato consultado: blob `5bc64ed881441a5a71f7ca2d80a217a0e5f194d5`. SHA `1bfb9
 ## 11. Nombre local de instalación — decisión aprobada 2026-12-08
 
 R16: utilizar `dimensiontech.lan` como nombre de acceso local sin depender del DNS del proveedor de Internet. Alojar DNS en Ubuntu, conservar DHCP de la interfaz para adaptación a redes distintas, documentar distribución del DNS a clientes y cambios de subred; no prometer descubrimiento automático al cambiar router. Nginx y Android deben usar el mismo origen HTTPS con certificado de confianza local; no desactivar validación TLS. Restringir DNS a redes autorizadas, evitar conflictos con systemd-resolved y comprobar resolución desde equipos reales. Estado: IMPLEMENTADO SIN VALIDAR parcialmente en servidor de ensayo; pendiente distribución DNS, HTTPS, cambio de red y acceso funcional. Contrato previo: blob `1f99356872342c3eb5fcb6e0929902da020964ae`. SHA `cbbc632c062c5cf97be6fe3c2fe8d55618be4592`: CI [web](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48124066157), [backend](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48124066478), [Android API](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48124066165) SUCCESS; no acredita aceptación integral ni DNS físico.
+
+
+### Evidencia 2026-12-09 — R05/R10, rankings
+
+Contrato consultado: blob `5d6d07b2b840aef59ea1ca4d99a09b35bd2aa90a`. PR #56, SHA `0f1ae9c4b3446cda845c0b5baba692183bc8cbb1`: [frontend](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48191312929), [backend](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48191312860), [Android API](https://github.com/juanriverolinera-coder/dimension-tech-gestion/actions/runs/48191312937), SUCCESS según consulta por SHA. No acredita ejecución SQL específica del ranking ni aceptación integral. Corrección `fb737954bb5a3209223d0efd0b03a0fd937d6e53`: totales netos separados ARS/USD, cero inicial y preservación del contrato existente. Prueba `ea51fbe1f7186b6f20a41f6ed6fa3b76c424b8e5`: monedas separadas, importe negativo y ausencia de datos. IMPLEMENTADO SIN VALIDAR hasta verificar CI de la nueva versión; pendiente presentación de totales, comparación, reposición y prueba PostgreSQL con datos reales. No se acredita instalación ni validación física.
