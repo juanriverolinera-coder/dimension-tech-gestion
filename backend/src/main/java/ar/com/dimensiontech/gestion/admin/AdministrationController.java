@@ -274,6 +274,25 @@ public class AdministrationController {
         return new EmployeeCreated(employeeId, personId, employeeCode, firstName + " " + lastName, "ACTIVO");
     }
 
+    @PostMapping("/employees/{employeeId}/unlock")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void unlockEmployee(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID employeeId) {
+        AuthService.SessionUser actor = administrator(authorization);
+        int updated = jdbc.update("""
+                UPDATE dimension_tech.usuarios
+                   SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_intento_fallido_en = NULL
+                 WHERE empleado_id = ?
+                """, employeeId);
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "El empleado no tiene una cuenta de acceso");
+        }
+        audit(actor.userId(), "CUENTA_EMPLEADO_DESBLOQUEADA", "empleados", employeeId,
+                "Restablecimiento administrativo del bloqueo por intentos fallidos");
+    }
+
     @PostMapping("/employees/{employeeId}/deactivate")
     @Transactional
     public EmployeeStatus deactivateEmployee(

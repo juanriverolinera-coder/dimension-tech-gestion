@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AdminPage } from "./AdminPage";
 
 afterEach(() => {
@@ -29,7 +29,7 @@ describe("administración central Web", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<AdminPage onBack={() => undefined} />);
+    render(<AdminPage isAdministrator onBack={() => undefined} />);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Panel de control" })).toBeInTheDocument());
     expect(screen.getByText("Órdenes abiertas")).toBeInTheDocument();
     expect(screen.getByText("Actividad por sucursal")).toBeInTheDocument();
@@ -50,5 +50,41 @@ describe("administración central Web", () => {
     expect(screen.getByRole("heading", { name: "Crear puesto laboral" })).toBeInTheDocument();
     expect(screen.getByText("Recepción", { selector: "strong" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(8);
+  });
+
+  it.each([true, false])("muestra la acción según el permiso de administrador (%s)", async (isAdministrator) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/unlock")) return new Response(null, { status: 204 });
+      const payload = url.endsWith("/admin/employees") ? [
+        { employeeId: "emp-1", personId: "person-1", userId: "user-1", name: "Ana Pérez", employeeCode: "LEG-1", status: "ACTIVO" }
+      ] : [];
+      return Response.json(payload);
+    });
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("confirm", confirm);
+    render(<AdminPage isAdministrator={isAdministrator} onBack={() => undefined} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Empleados" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir ficha de Ana Pérez" }));
+    const ficha = within(screen.getByRole("region", { name: "Ficha de Ana Pérez" }));
+    if (!isAdministrator) {
+      expect(ficha.queryByRole("button", { name: "Desbloquear cuenta" })).not.toBeInTheDocument();
+      expect(confirm).not.toHaveBeenCalled();
+      return;
+    }
+
+    const unlock = ficha.getByRole("button", { name: "Desbloquear cuenta" });
+    expect(ficha.getByRole("button", { name: "Restablecer credencial" })).toBeInTheDocument();
+    fireEvent.click(unlock);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("¿Desbloquear la cuenta de Ana Pérez?"));
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/unlock"), expect.anything());
+
+    fireEvent.click(unlock);
+    expect(await screen.findByRole("status")).toHaveTextContent("Cuenta de Ana Pérez desbloqueada");
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/admin/employees/emp-1/unlock",
+      expect.objectContaining({ method: "POST" }));
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/reset-credential"), expect.anything());
   });
 });

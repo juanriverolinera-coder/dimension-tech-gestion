@@ -6,6 +6,10 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.com.dimensiontech.gestion.admin.AdministrationController;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
@@ -19,6 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
@@ -39,6 +44,7 @@ import org.springframework.web.server.ResponseStatusException;
 class AuthServiceIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AuthService auth;
+    @Autowired private AdministrationController administration;
     @Autowired private CredentialEncoder encoder;
     @Autowired private SessionTokenGenerator sessionTokens;
     @Autowired private ar.com.dimensiontech.gestion.customers.CustomerService customers;
@@ -1631,6 +1637,90 @@ class AuthServiceIntegrationTest {
         jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET sucursal_id = ? WHERE id = ?",
                 otherBranch, deviceId);
         assertThrows(ResponseStatusException.class, () -> auth.authenticate(repeatLogin.accessToken()));
+    }
+
+    @Test
+    void administratorUnlocksEmployeeOverHttpAndPreservesCredentialAndDevice() throws Exception {
+        String token = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID user = UUID.randomUUID();
+        UUID device = UUID.randomUUID();
+        UUID terminal = UUID.randomUUID();
+        String email = "empleado@dimension.test";
+        String password = "ClaveEmpleado-2026";
+        String originalCredential = encoder.encode(password);
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                employee, person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuarios
+                    (id, persona_id, empleado_id, email_login, hash_credencial, estado,
+                     mfa_obligatorio, credencial_actualizada_en, creado_en)
+                VALUES (?, ?, ?, ?, ?, 'ACTIVO', false, now(), now())
+                """, user, person, employee, email, originalCredential);
+        jdbc.update("""
+                INSERT INTO dimension_tech.dispositivos_acceso
+                    (id, usuario_id, identificador_hash, plataforma, confianza, registrado_en, terminal_id)
+                VALUES (?, ?, ?, 'WEB', 'CONFIABLE', now(), ?)
+                """, device, user, sessionTokens.digest("unlock-test-device"), terminal);
+        lockEmployeeAccountForUnlockTest(user);
+        assertEquals(423, assertThrows(ResponseStatusException.class,
+                () -> auth.login(email, password)).getStatusCode().value());
+
+        MockMvcBuilders.standaloneSetup(administration).build()
+                .perform(post("/api/v1/admin/employees/{employeeId}/unlock", employee)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        assertTrue(jdbc.queryForObject("""
+                SELECT intentos_fallidos = 0 AND bloqueado_hasta IS NULL
+                    AND ultimo_intento_fallido_en IS NULL AND hash_credencial = ? AND estado = 'ACTIVO'
+                  FROM dimension_tech.usuarios WHERE id = ?
+                """, Boolean.class, originalCredential, user));
+        assertEquals(terminal, jdbc.queryForObject("""
+                SELECT terminal_id FROM dimension_tech.dispositivos_acceso
+                 WHERE id = ? AND usuario_id = ? AND revocado_en IS NULL
+                """, UUID.class, device, user));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.auditoria_eventos
+                 WHERE actor_usuario_id = ? AND entidad = 'empleados' AND entidad_id = ?
+                   AND accion = 'CUENTA_EMPLEADO_DESBLOQUEADA' AND resultado = 'EXITO'
+                """, Integer.class, adminUser, employee));
+        assertDoesNotThrow(() -> auth.login(email, password));
+    }
+
+    @Test
+    void employeeWithoutAdministratorRoleCannotUnlockAccountOverHttp() throws Exception {
+        String token = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id = ?", adminUser);
+        lockEmployeeAccountForUnlockTest(adminUser);
+        var http = MockMvcBuilders.standaloneSetup(administration).build();
+
+        http.perform(post("/api/v1/admin/employees/{employeeId}/unlock", adminEmployee)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+        http.perform(post("/api/v1/admin/employees/{employeeId}/unlock", adminEmployee))
+                .andExpect(status().isUnauthorized());
+
+        assertTrue(jdbc.queryForObject("""
+                SELECT intentos_fallidos = 5 AND bloqueado_hasta > now()
+                    AND ultimo_intento_fallido_en IS NOT NULL
+                  FROM dimension_tech.usuarios WHERE id = ?
+                """, Boolean.class, adminUser));
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.auditoria_eventos
+                 WHERE accion = 'CUENTA_EMPLEADO_DESBLOQUEADA'
+                """, Integer.class));
+    }
+
+    private void lockEmployeeAccountForUnlockTest(UUID userId) {
+        jdbc.update("""
+                UPDATE dimension_tech.usuarios
+                   SET intentos_fallidos = 5, bloqueado_hasta = now() + interval '15 minutes',
+                       ultimo_intento_fallido_en = now()
+                 WHERE id = ?
+                """, userId);
     }
 
     @Test

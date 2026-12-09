@@ -22,6 +22,7 @@ Fuente de requisitos: docs/recepcion-ingreso.md, docs/panel-administracion.md, d
 ## Administración y personal
 - [ ] Panel gerencial: indicadores y rankings de repuestos consumidos (sin contar reservas), ventas netas de devoluciones, períodos y alertas.
 - [ ] Ficha individual: datos de contacto, fecha de ingreso, sucursal, puesto, historial laboral y permisos de acceso.
+- [x] A1.1: desbloqueo por intentos fallidos desde la ficha del empleado. Pruebas automáticas locales verifican la restricción al administrador, la conservación de la credencial y la vinculación, y la auditoría.
 - [ ] Horarios y asistencia con fechas y responsables.
 - [ ] Vacaciones, licencias y sanciones con registro histórico, autorización y auditoría.
 - [ ] Credencial temporal, cambio de contraseña, bloqueo, vinculación de dispositivo y reingreso sin repetir código: pruebas de Recepción y Taller.

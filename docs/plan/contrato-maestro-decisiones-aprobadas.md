@@ -21,6 +21,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | Orden | ID | Subtarea concreta a implementar y probar | Estado |
 | :--- | :--- | :--- | :--- |
 | **1** | **A1 (UX-01)** | Fichas interactivas de empleados, dispositivos, clientes y equipos con acciones de edición y desbloqueo `423`. | `PENDIENTE` |
+| **1.1** | **A1.1 (UX-01)** | Desbloqueo administrativo de la cuenta desde la ficha del empleado. Restablece los intentos fallidos y las marcas temporales del bloqueo, conserva la contraseña y la vinculación y registra la auditoría. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **2** | **A2 (UX-02)** | Autorización única de terminal por sucursal, ocultamiento de código de equipo en login reconocido y mensajes de error claros en español. | `PENDIENTE` |
 | **3** | **A3 (UX-03)** | Circuito continuo de Recepción en 1 pantalla (buscador universal + equipos del cliente + alta rápida + salto a orden precargada) en Web y Android. | `PENDIENTE` |
 | **4** | **B1 (Analítica)** | Completar en Panel Gerencial: presentación ARS/USD en rankings, comparación contra período anterior y alertas/sugerencias de reposición por mínimo. | `IMPLEMENTADO SIN VALIDAR` (parcial) |
@@ -28,6 +29,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **6** | **B3 (RRHH/Demo)** | Ficha laboral completa (legajo, historial, licencias, adjuntos) y panel demo con métricas iniciales en cero sin datos ficticios. | `PENDIENTE` |
 | **7** | **C1 (Infra)** | Optimización CI (sin duplicados, `npm ci`, descubrimiento SQL `LC_ALL=C`) y `scripts/deploy-linux.sh` + `init-db-prod.sh` idempotentes para Ubuntu 4GB RAM (`dimensiontech.lan`). | `IMPLEMENTADO SIN VALIDAR` (parcial) |
 | **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `PENDIENTE` |
+
+### Evidencia de A1.1
+
+- Backend: `POST /api/v1/admin/employees/{employeeId}/unlock` responde `204` al administrador, `403` a una cuenta autenticada sin rol de administrador y `401` sin sesión. `AdministrationControllerTest` cubre además el caso sin cuenta de acceso. `AuthServiceIntegrationTest` comprueba el desbloqueo de otro empleado en PostgreSQL, la conservación de la credencial y la vinculación, y la auditoría con actor y legajo.
+- Web: `AdminPage.test.tsx` verifica la visibilidad según el rol, la cancelación, el envío de la acción independiente y el mensaje de éxito.
+- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (238 pruebas) y, en `frontend/`, `npm run lint && npm test && npm run build` (30 pruebas). CI de esta entrega y prueba en equipos reales pendientes.
 
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.

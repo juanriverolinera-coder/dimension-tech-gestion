@@ -340,7 +340,7 @@ function Dashboard() {
             <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
           </>
         )}
-        {visitedModules.includes("administracion") && <div hidden={activeModule !== "administracion"}><AdminPage onBack={() => setActiveModule(null)} /></div>}
+        {visitedModules.includes("administracion") && <div hidden={activeModule !== "administracion"}><AdminPage isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("clientes") && <div hidden={activeModule !== "clientes"}><CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("equipos") && <div hidden={activeModule !== "equipos"}><EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("ordenes") && <div hidden={activeModule !== "ordenes"}><OrdersPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}

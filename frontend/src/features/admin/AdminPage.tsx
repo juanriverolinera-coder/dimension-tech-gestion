@@ -24,7 +24,7 @@ function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : error instanceof Error ? error.message : "No se pudo completar la operación.";
 }
 
-export function AdminPage({ onBack }: { onBack: () => void }) {
+export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isAdministrator: boolean }) {
   const [tab, setTab] = useState<"dashboard" | "branches" | "employees" | "devices" | "positions" | "reports" | "integrations">("dashboard");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -183,6 +183,14 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
     }, "Empleado dado de baja y accesos revocados.");
   }
 
+  async function unlockEmployee(employee: Employee) {
+    if (!isAdministrator || !employee.userId) return;
+    if (!window.confirm(`¿Desbloquear la cuenta de ${employee.name}? Se restablecerán los intentos fallidos y se conservarán su contraseña y dispositivo vinculado.`)) return;
+    await run(async () => {
+      await apiRequest(`/admin/employees/${employee.employeeId}/unlock`, { method: "POST" });
+    }, `Cuenta de ${employee.name} desbloqueada. Conserva su contraseña y su dispositivo vinculado.`);
+  }
+
   async function resetCredential(employee: Employee) {
     if (!employee.userId) return;
     await run(async () => {
@@ -336,6 +344,8 @@ export function AdminPage({ onBack }: { onBack: () => void }) {
           </dl>
           <p className="field-hint">La asistencia, las horas trabajadas, las licencias, las vacaciones y las sanciones requieren registros laborales auditables. No se muestran datos inexistentes.</p>
           {selectedEmployee.userId && <button type="button" className="button-secondary compact" disabled={busy} onClick={() => void resetCredential(selectedEmployee)}>Restablecer credencial</button>}
+          {isAdministrator && selectedEmployee.userId && <button type="button" className="button-secondary compact"
+            disabled={busy} onClick={() => void unlockEmployee(selectedEmployee)}>Desbloquear cuenta</button>}
         </section>}
 
         <div className="data-panel"><h2>Alta de empleado y acceso</h2><p className="field-hint">El legajo se crea junto con su única sucursal y puesto laboral. Después se provisiona la cuenta; la clave temporal se muestra una sola vez.</p>
