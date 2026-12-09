@@ -86,4 +86,25 @@ class ManagementReportsControllerTest {
                         LocalDate.of(2026,12,7), null)).getStatusCode());
         verifyNoInteractions(jdbc);
     }
+
+    @Test
+    void rankingTotalsNeverAddDifferentCurrencies() {
+        var rows = java.util.List.of(
+                rankingAmount("ARS", "100"), rankingAmount("USD", "20"),
+                rankingAmount("ARS", "-30"), rankingAmount(null, "0"));
+        var totals = ManagementReportsController.totalsByCurrency(rows);
+        assertEquals(java.util.List.of(
+                new ManagementReportsController.CurrencyRankingTotal("ARS", new java.math.BigDecimal("70")),
+                new ManagementReportsController.CurrencyRankingTotal("USD", new java.math.BigDecimal("20"))), totals);
+        assertEquals(java.util.List.of(
+                new ManagementReportsController.CurrencyRankingTotal("ARS", java.math.BigDecimal.ZERO),
+                new ManagementReportsController.CurrencyRankingTotal("USD", java.math.BigDecimal.ZERO)),
+                ManagementReportsController.totalsByCurrency(java.util.List.of()));
+    }
+
+    private ManagementReportsController.RankingRow rankingAmount(String currency, String amount) {
+        return new ManagementReportsController.RankingRow("SKU", "Producto",
+                java.math.BigDecimal.ONE, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                currency, new java.math.BigDecimal(amount));
+    }
 }
