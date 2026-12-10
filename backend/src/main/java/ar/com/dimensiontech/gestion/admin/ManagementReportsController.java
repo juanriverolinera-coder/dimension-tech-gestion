@@ -2,13 +2,22 @@ package ar.com.dimensiontech.gestion.admin;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,25 +48,24 @@ public class ManagementReportsController {
             @RequestParam("from") LocalDate from,
             @RequestParam("to") LocalDate to,
             @RequestParam(value = "branchId", required = false) UUID branchId) {
-        AuthService.SessionUser actor = auth.authenticate(bearer(authorization));
-        auth.requireAdministrator(actor);
+        branchId = auth.managementReportBranch(auth.authenticate(bearer(authorization)), branchId);
+        Period current = checkedPeriod(from, to);
+        String branchName = branchName(branchId);
+        Totals totals = totals(current, branchId);
+        Period previous = current.previous();
+        Totals prior = totals(previous, branchId);
+        List<StockAlert> alerts = stockAlerts(current, branchId);
+        int lowStock = (int) alerts.stream().map(StockAlert::sku).distinct().count();
 
-        if (from == null || to == null || to.isBefore(from) || to.isAfter(from.plusDays(366))) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "El período debe ser válido y no puede superar 367 días");
-        }
-        if (branchId != null) {
-            Integer branchExists = jdbc.queryForObject(
-                    "SELECT count(*) FROM dimension_tech.sucursales WHERE id = ?",
-                    Integer.class, branchId);
-            if (branchExists == null || branchExists == 0) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La sucursal indicada no existe");
-            }
-        }
+        return new ManagementReport(from, to, branchId, branchName,
+                totals.orders().received(), totals.orders().closed(), totals.orders().open(), totals.orders().overdue(),
+                totals.sales().stream().mapToLong(CurrencySales::operations).sum(), lowStock,
+                totals.sales(), totals.purchases(), totals.treasury(), comparison(previous, totals, prior), alerts);
+    }
 
-        Timestamp start = Timestamp.from(from.atStartOfDay(BUSINESS_ZONE).toInstant());
-        Timestamp end = Timestamp.from(to.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant());
-
+    private Totals totals(Period period, UUID branchId) {
+        Timestamp start = period.start();
+        Timestamp end = period.end();
         OrderTotals orders = jdbc.queryForObject("""
                 SELECT count(*) AS ingresadas,
                        count(*) FILTER (WHERE eo.es_final = true) AS cerradas,
@@ -79,7 +87,8 @@ public class ManagementReportsController {
                        COALESCE(avg(v.total), 0) AS ticket_promedio
                   FROM dimension_tech.ventas v
                  WHERE (?::uuid IS NULL OR v.sucursal_id = ?)
-                   AND v.estado = 'CONFIRMADA' AND v.anulada_en IS NULL
+                   AND upper(v.estado) IN ('CONFIRMADA','PARCIALMENTE_PAGADA','PAGADA','DEVUELTA_PARCIAL','DEVUELTA_TOTAL')
+                   AND v.anulada_en IS NULL
                    AND v.confirmado_en >= ? AND v.confirmado_en < ?
                  GROUP BY v.moneda
                  ORDER BY v.moneda
@@ -121,35 +130,15 @@ public class ManagementReportsController {
                     rs.getLong("movimientos")),
                 start, end, branchId, branchId);
 
-        Integer lowStock = jdbc.queryForObject("""
-                SELECT count(*) FROM (
-                    SELECT p.id
-                      FROM dimension_tech.productos p
-                      LEFT JOIN (
-                          SELECT ie.producto_id, sum(ie.cantidad_disponible) AS disponible
-                            FROM dimension_tech.inventario_existencias ie
-                            JOIN dimension_tech.depositos d ON d.id = ie.deposito_id
-                           WHERE d.activo = true
-                             AND (?::uuid IS NULL OR d.sucursal_id = ?)
-                           GROUP BY ie.producto_id
-                      ) saldo ON saldo.producto_id = p.id
-                     WHERE p.controla_stock = true
-                       AND (?::uuid IS NULL OR p.sucursal_id = ? OR saldo.producto_id IS NOT NULL)
-                       AND COALESCE(saldo.disponible, 0) <= p.stock_minimo
-                ) stock_bajo
-                """, Integer.class, branchId, branchId, branchId, branchId);
+        return new Totals(orders, sales, purchases, treasury);
+    }
 
-        String branchName = branchId == null ? "Todas las sucursales" : jdbc.queryForObject(
-                "SELECT nombre FROM dimension_tech.sucursales WHERE id = ?",
-                String.class, branchId);
-
-        return new ManagementReport(from, to, branchId, branchName,
-                orders == null ? 0 : orders.received(),
-                orders == null ? 0 : orders.closed(),
-                orders == null ? 0 : orders.open(),
-                orders == null ? 0 : orders.overdue(),
-                sales.stream().mapToLong(CurrencySales::operations).sum(),
-                lowStock == null ? 0 : lowStock, sales, purchases, treasury);
+    private String branchName(UUID branchId) {
+        if (branchId == null) return "Todas las sucursales";
+        return jdbc.query("SELECT nombre FROM dimension_tech.sucursales WHERE id = ?",
+                        (rs, row) -> rs.getString("nombre"), branchId)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "La sucursal indicada no existe"));
     }
 
     @GetMapping("/rankings")
@@ -157,16 +146,23 @@ public class ManagementReportsController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam("from") LocalDate from, @RequestParam("to") LocalDate to,
             @RequestParam(value = "branchId", required = false) UUID branchId) {
-        auth.requireAdministrator(auth.authenticate(bearer(authorization)));
-        if (from == null || to == null || to.isBefore(from) || to.isAfter(from.plusDays(366))) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Período inválido");
-        }
-        if (branchId != null && Integer.valueOf(0).equals(jdbc.queryForObject(
-                "SELECT count(*) FROM dimension_tech.sucursales WHERE id = ?", Integer.class, branchId))) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sucursal inexistente");
-        }
-        Timestamp start = Timestamp.from(from.atStartOfDay(BUSINESS_ZONE).toInstant());
-        Timestamp end = Timestamp.from(to.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant());
+        branchId = auth.managementReportBranch(auth.authenticate(bearer(authorization)), branchId);
+        Period current = checkedPeriod(from, to);
+        branchName(branchId);
+        RankingData rankings = rankingData(current, branchId);
+        Period previous = current.previous();
+        RankingData prior = rankingData(previous, branchId);
+        List<MetricChange> changes = new ArrayList<>();
+        changes.add(change("Repuestos consumidos", null, units(rankings.consumption()), units(prior.consumption())));
+        addCurrencyChanges(changes, "Ventas netas", totalsByCurrency(rankings.sales()), totalsByCurrency(prior.sales()),
+                CurrencyRankingTotal::currency, CurrencyRankingTotal::amount);
+        return new Rankings(rankings.consumption(), rankings.sales(), totalsByCurrency(rankings.sales()),
+                new Comparison(previous.from(), previous.to(), changes));
+    }
+
+    private RankingData rankingData(Period period, UUID branchId) {
+        Timestamp start = period.start();
+        Timestamp end = period.end();
         List<RankingRow> consumption = jdbc.query("""
                 WITH usage AS (
                     SELECT m.producto_id, sum(m.cantidad) AS units
@@ -188,7 +184,7 @@ public class ManagementReportsController {
                 FROM dimension_tech.productos p
                 LEFT JOIN usage u ON u.producto_id=p.id
                 LEFT JOIN stock s ON s.producto_id=p.id
-                WHERE p.tipo_producto='repuesto' AND (p.estado='activo' OR u.producto_id IS NOT NULL)
+                WHERE p.tipo_item='REPUESTO' AND (p.estado='activo' OR u.producto_id IS NOT NULL)
                   AND (?::uuid IS NULL OR p.sucursal_id = ? OR s.producto_id IS NOT NULL OR u.producto_id IS NOT NULL)
                 ORDER BY units DESC,p.sku
                 """, (rs,n) -> new RankingRow(rs.getString("sku"),rs.getString("nombre"),
@@ -223,15 +219,159 @@ public class ManagementReportsController {
                        p.stock_minimo,t.moneda,COALESCE(t.amount,0) AS amount
                 FROM dimension_tech.productos p LEFT JOIN totals t ON t.producto_id=p.id
                 LEFT JOIN stock s ON s.producto_id=p.id
-                WHERE ((p.tipo_producto='accesorio' AND p.estado='activo') OR t.producto_id IS NOT NULL)
+                WHERE ((p.tipo_item='PRODUCTO' AND p.estado='activo') OR t.producto_id IS NOT NULL)
                   AND (?::uuid IS NULL OR p.sucursal_id = ? OR s.producto_id IS NOT NULL OR t.producto_id IS NOT NULL)
                 ORDER BY units DESC,p.sku,t.moneda
                 """, (rs,n) -> new RankingRow(rs.getString("sku"),rs.getString("nombre"),
                     rs.getBigDecimal("units"),rs.getBigDecimal("available"),rs.getBigDecimal("stock_minimo"),
                     rs.getString("moneda"),rs.getBigDecimal("amount")),
                 start,end,branchId,branchId,start,end,branchId,branchId,branchId,branchId,branchId,branchId);
-        return new Rankings(consumption,sales, totalsByCurrency(sales));
+        return new RankingData(consumption, sales);
     }
+
+    private List<StockAlert> stockAlerts(Period period, UUID branchId) {
+        return jdbc.query("""
+                WITH relevant AS (
+                    SELECT producto_id, deposito_id FROM dimension_tech.inventario_existencias
+                    UNION ALL
+                    SELECT p.id, d.id
+                      FROM dimension_tech.productos p
+                      JOIN dimension_tech.depositos d ON p.sucursal_id = d.sucursal_id AND d.tipo = 'principal'
+                     WHERE p.controla_stock AND lower(p.estado) = 'activo'
+                       AND NOT EXISTS (SELECT 1 FROM dimension_tech.inventario_existencias e
+                                        WHERE e.producto_id = p.id AND e.deposito_id = d.id)
+                ), balances AS (
+                    SELECT p.id, p.sku, p.nombre, p.tipo_item, p.stock_minimo,
+                           d.id AS deposito_id, d.nombre AS deposito, b.id AS sucursal_id, b.nombre AS sucursal,
+                           COALESCE(e.cantidad_disponible, 0) AS disponible,
+                           COALESCE(e.cantidad_reservada, 0) AS reservado
+                      FROM relevant r
+                      JOIN dimension_tech.depositos d ON d.id = r.deposito_id
+                      JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
+                      JOIN dimension_tech.productos p ON p.id = r.producto_id
+                      LEFT JOIN dimension_tech.inventario_existencias e ON e.producto_id = p.id AND e.deposito_id = d.id
+                     WHERE d.activo AND upper(b.estado) IN ('ACTIVA', 'ACTIVO')
+                       AND (?::uuid IS NULL OR b.id = ?)
+                       AND p.controla_stock AND lower(p.estado) = 'activo'
+                       AND ((p.tipo_item = 'REPUESTO' AND d.tipo = 'principal')
+                            OR (p.tipo_item = 'PRODUCTO' AND d.permite_venta))
+                       AND (p.sucursal_id IS NULL OR p.sucursal_id = b.id)
+                       AND (COALESCE(e.cantidad_disponible, 0) = 0
+                            OR COALESCE(e.cantidad_disponible, 0) <= p.stock_minimo)
+                ), demand AS (
+                    SELECT m.producto_id, m.deposito_id, sum(m.cantidad) AS unidades
+                      FROM dimension_tech.inventario_movimientos m
+                      JOIN balances b ON b.id = m.producto_id AND b.deposito_id = m.deposito_id
+                     WHERE b.tipo_item = 'REPUESTO' AND m.orden_id IS NOT NULL
+                       AND m.tipo_movimiento IN ('consumo_reparacion', 'consumo_custodia')
+                       AND m.confirmado_en >= ? AND m.confirmado_en < ?
+                     GROUP BY m.producto_id, m.deposito_id
+                    UNION ALL
+                    SELECT l.producto_id, l.deposito_id, sum(l.cantidad)
+                      FROM dimension_tech.ventas_detalles l
+                      JOIN dimension_tech.ventas v ON v.id = l.venta_id
+                      JOIN balances b ON b.id = l.producto_id AND b.deposito_id = l.deposito_id
+                     WHERE b.tipo_item = 'PRODUCTO' AND v.anulada_en IS NULL
+                       AND upper(v.estado) IN ('CONFIRMADA','PARCIALMENTE_PAGADA','PAGADA','DEVUELTA_PARCIAL','DEVUELTA_TOTAL')
+                       AND v.confirmado_en >= ? AND v.confirmado_en < ?
+                     GROUP BY l.producto_id, l.deposito_id
+                    UNION ALL
+                    SELECT l.producto_id, l.deposito_id, -sum(dl.cantidad)
+                      FROM dimension_tech.ventas_devoluciones_detalles dl
+                      JOIN dimension_tech.ventas_devoluciones dv ON dv.id = dl.devolucion_id
+                      JOIN dimension_tech.ventas_detalles l ON l.id = dl.venta_detalle_id
+                      JOIN dimension_tech.ventas v ON v.id = dv.venta_id
+                      JOIN balances b ON b.id = l.producto_id AND b.deposito_id = l.deposito_id
+                     WHERE b.tipo_item = 'PRODUCTO' AND v.anulada_en IS NULL AND upper(dv.estado) = 'EJECUTADA'
+                       AND dv.ejecutada_en >= ? AND dv.ejecutada_en < ?
+                     GROUP BY l.producto_id, l.deposito_id
+                ), movement AS (
+                    SELECT producto_id, deposito_id, sum(unidades) AS unidades
+                      FROM demand GROUP BY producto_id, deposito_id
+                )
+                SELECT b.*, COALESCE(m.unidades, 0) AS movimiento,
+                       GREATEST(0, b.stock_minimo - b.disponible) AS faltante
+                  FROM balances b
+                  LEFT JOIN movement m ON m.producto_id = b.id AND m.deposito_id = b.deposito_id
+                 ORDER BY (b.disponible <= 0) DESC, faltante DESC, movimiento DESC, b.sku, b.sucursal_id, b.deposito_id
+                """, (rs, row) -> new StockAlert(rs.getString("sku"), rs.getString("nombre"), rs.getString("tipo_item"),
+                rs.getObject("sucursal_id", UUID.class), rs.getString("sucursal"),
+                rs.getObject("deposito_id", UUID.class), rs.getString("deposito"), rs.getBigDecimal("disponible"),
+                rs.getBigDecimal("stock_minimo"), rs.getBigDecimal("reservado"), rs.getBigDecimal("movimiento"),
+                rs.getBigDecimal("faltante")), branchId, branchId,
+                period.start(), period.end(), period.start(), period.end(), period.start(), period.end());
+    }
+
+    private static Comparison comparison(Period previous, Totals now, Totals prior) {
+        List<MetricChange> changes = new ArrayList<>();
+        changes.add(change("Órdenes ingresadas", null, BigDecimal.valueOf(now.orders().received()),
+                BigDecimal.valueOf(prior.orders().received())));
+        changes.add(change("Operaciones de venta", null, BigDecimal.valueOf(now.sales().stream().mapToLong(CurrencySales::operations).sum()),
+                BigDecimal.valueOf(prior.sales().stream().mapToLong(CurrencySales::operations).sum())));
+        addCurrencyChanges(changes, "Facturación", now.sales(), prior.sales(), CurrencySales::currency, CurrencySales::revenue);
+        addCurrencyChanges(changes, "Compras emitidas", now.purchases(), prior.purchases(),
+                CurrencyPurchases::currency, CurrencyPurchases::issuedTotal);
+        addCurrencyChanges(changes, "Flujo neto de tesorería", now.treasury(), prior.treasury(),
+                CurrencyTreasury::currency, CurrencyTreasury::net);
+        return new Comparison(previous.from(), previous.to(), changes);
+    }
+
+    private static <T> void addCurrencyChanges(List<MetricChange> result, String metric, List<T> now, List<T> prior,
+            Function<T, String> currency, Function<T, BigDecimal> value) {
+        Map<String, BigDecimal> current = now.stream().collect(Collectors.toMap(currency, value));
+        Map<String, BigDecimal> previous = prior.stream().collect(Collectors.toMap(currency, value));
+        var currencies = new TreeSet<>(current.keySet());
+        currencies.addAll(previous.keySet());
+        for (String code : currencies) {
+            result.add(change(metric, code, current.getOrDefault(code, BigDecimal.ZERO),
+                    previous.getOrDefault(code, BigDecimal.ZERO)));
+        }
+    }
+
+    private static BigDecimal units(List<RankingRow> rows) {
+        return rows.stream().map(RankingRow::units).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    static MetricChange change(String metric, String currency, BigDecimal current, BigDecimal previous) {
+        BigDecimal delta = current.subtract(previous);
+        BigDecimal percent = previous.signum() == 0
+                ? (current.signum() == 0 ? BigDecimal.ZERO : null)
+                : delta.movePointRight(2).divide(previous.abs(), 2, RoundingMode.HALF_UP);
+        return new MetricChange(metric, currency, current, previous, delta, percent);
+    }
+
+    private static Period checkedPeriod(LocalDate from, LocalDate to) {
+        if (from == null || to == null || to.isBefore(from) || ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El período debe ser válido y no puede superar 367 días");
+        }
+        return new Period(from, to);
+    }
+
+    record Period(LocalDate from, LocalDate to) {
+        Timestamp start() { return Timestamp.from(from.atStartOfDay(BUSINESS_ZONE).toInstant()); }
+        Timestamp end() { return Timestamp.from(to.plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant()); }
+
+        Period previous() {
+            if (from.getDayOfMonth() == 1 && from.withDayOfMonth(1).equals(to.withDayOfMonth(1))) {
+                LocalDate start = from.minusMonths(1);
+                LocalDate end = to.getDayOfMonth() == to.lengthOfMonth()
+                        ? from.minusDays(1) : start.withDayOfMonth(Math.min(to.getDayOfMonth(), start.lengthOfMonth()));
+                return new Period(start, end);
+            }
+            return new Period(from.minusDays(ChronoUnit.DAYS.between(from, to) + 1), from.minusDays(1));
+        }
+    }
+
+    private record Totals(OrderTotals orders, List<CurrencySales> sales, List<CurrencyPurchases> purchases,
+                          List<CurrencyTreasury> treasury) {}
+    private record RankingData(List<RankingRow> consumption, List<RankingRow> sales) {}
+    public record StockAlert(String sku, String name, String itemType, UUID branchId, String branchName,
+                             UUID depotId, String depotName, BigDecimal available, BigDecimal minimum,
+                             BigDecimal reserved, BigDecimal movement, BigDecimal suggestedQuantity) {}
+    public record MetricChange(String metric, String currency, BigDecimal current, BigDecimal previous,
+                               BigDecimal delta, BigDecimal percent) {}
+    public record Comparison(LocalDate from, LocalDate to, List<MetricChange> metrics) {}
 
     public record RankingRow(String sku,String name,BigDecimal units,BigDecimal available,
                              BigDecimal minimum,String currency,BigDecimal amount) {}
@@ -250,7 +390,13 @@ public class ManagementReportsController {
 
     public record CurrencyRankingTotal(String currency, BigDecimal amount) {}
     public record Rankings(List<RankingRow> consumption,List<RankingRow> sales,
-                           List<CurrencyRankingTotal> salesTotalsByCurrency) {}
+                           List<CurrencyRankingTotal> salesTotalsByCurrency, Comparison comparison) {}
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> error(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders())
+                .body(Map.of("message", error.getReason() == null ? "No se pudo consultar el panel gerencial" : error.getReason()));
+    }
 
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
@@ -267,5 +413,6 @@ public class ManagementReportsController {
                                    long ordersOverdue, long salesCount, int lowStockProducts,
                                    List<CurrencySales> salesByCurrency,
                                    List<CurrencyPurchases> purchasesByCurrency,
-                                   List<CurrencyTreasury> treasuryByCurrency) {}
+                                   List<CurrencyTreasury> treasuryByCurrency,
+                                   Comparison comparison, List<StockAlert> stockAlerts) {}
 }

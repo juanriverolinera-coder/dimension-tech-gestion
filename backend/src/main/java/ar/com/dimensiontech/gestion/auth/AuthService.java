@@ -314,6 +314,31 @@ public class AuthService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public UUID managementReportBranch(SessionUser actor, UUID requestedBranch) {
+        ensureCredentialChanged(actor);
+        List<UUID> adminBranches = jdbc.query("""
+                SELECT DISTINCT ur.sucursal_id
+                  FROM dimension_tech.usuario_roles ur
+                  JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
+                 WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
+                   AND upper(r.codigo) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                                           'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
+                """, (rs, row) -> rs.getObject("sucursal_id", UUID.class), actor.userId());
+        if (adminBranches.contains(null)) return requestedBranch;
+        if (requestedBranch != null && adminBranches.contains(requestedBranch)) return requestedBranch;
+        if (requestedBranch == null && adminBranches.size() == 1) return adminBranches.getFirst();
+        if (adminBranches.isEmpty()) {
+            WorkContext context = workContext(actor);
+            if ("GERENCIA".equals(context.roleCode())
+                    && (requestedBranch == null || requestedBranch.equals(context.branchId()))) {
+                return context.branchId();
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "No tenés permiso para consultar el panel gerencial de esta sucursal");
+    }
+
     @Transactional
     public void logout(SessionUser actor) {
         jdbc.update("""

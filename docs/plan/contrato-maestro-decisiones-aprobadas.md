@@ -27,7 +27,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **1.4** | **A1.4 (UX-01)** | Ficha de equipos con búsqueda por marca, modelo, IMEI o serie, último estado visible, clientes e historial autorizado. Edición confirmada y aviso de identificador duplicado. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **2** | **A2 (UX-02)** | Autorización única de terminal por sucursal, ocultamiento de código de equipo en login reconocido y mensajes de error claros en español. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **3** | **A3 (UX-03)** | Circuito continuo de Recepción en 1 pantalla (buscador universal + equipos del cliente + alta rápida + salto a orden precargada) en Web y Android. | `PENDIENTE` |
-| **4** | **B1 (Analítica)** | Completar en Panel Gerencial: presentación ARS/USD en rankings, comparación contra período anterior y alertas/sugerencias de reposición por mínimo. | `IMPLEMENTADO SIN VALIDAR` (parcial) |
+| **4** | **B1 (Analítica)** | Completar en Panel Gerencial: presentación ARS/USD en rankings, comparación contra período anterior y alertas/sugerencias de reposición por mínimo. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **5** | **B2 (Inventario)** | Gestión completa de cuarentena/devoluciones y generación/impresión de etiquetas QR gráficas escaneables (sucursal + SKU). | `PENDIENTE` |
 | **5.1** | **B2, paso 1** | Clasificación del catálogo y servicios transaccionales para alta, cuarentena, devolución, reingreso y baja RMA. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **5.2** | **B2, paso 2** | API de altas, catálogo y cuarentena, historial auditable, etiquetas QR y resolución por sucursal. | `VALIDADO AUTOMÁTICAMENTE` (local) |
@@ -69,6 +69,15 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Web: `App.test.tsx` cubre el campo oculto en una terminal reconocida, su apertura manual y la solicitud del código en una terminal sin autorización.
 - Android: `AccessErrorsTest` cubre los mensajes de acceso y `TerminalLoginScreenTest` comprueba la visibilidad del código en Compose.
 - Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (241 pruebas), `npm run lint && npm test && npm run build` en `frontend/` (40 pruebas) y `gradle :app:testDebugUnitTest :app:assembleDebug` en `android/` (15 pruebas unitarias y APK debug). El APK de pruebas de interfaz se compiló con una selección local que excluyó `AuthBranchTransferIntegrationTest.kt` y `WorkshopOfflineFlowTest.kt`, que ya tenían errores de compilación. La ejecución en equipo o emulador sigue pendiente.
+
+### Evidencia de B1
+
+- Los informes conservan los filtros por sucursal y fechas. La facturación y los rankings de ventas netas separan ARS y USD. Los importes se mantienen en la moneda de origen.
+- La comparativa muestra período actual, anterior y variaciones absolutas y porcentuales. Los rangos mensuales usan el mes calendario previo y los demás rangos el tramo inmediatamente anterior de igual duración. Una actividad nueva frente a una base cero se presenta como «Sin base anterior».
+- Las alertas ordenan los faltantes por criticidad y se pueden filtrar por depósito, tipo de inventario y ausencia de stock. El disponible incorpora el efecto de reservas y bloqueos. La sugerencia muestra las unidades que faltan para llegar al mínimo y es informativa.
+- Administración central puede consultar el consolidado. Los roles con alcance de sucursal, incluida Gerencia, quedan limitados a sus sucursales autorizadas. Los perfiles operativos quedan fuera de los informes gerenciales.
+
+- `mvn test` pasó 255 pruebas sin omisiones sobre PostgreSQL 16.16 con las 81 migraciones. `ManagementReportsPostgresIntegrationTest` cubre ARS/USD, consolidación, comparación y permisos por sucursal, y alertas al mínimo y sin stock. `npm run lint && npm test && npm run build` pasó con 51 pruebas web.
 
 ### Evidencia de B2, paso 1
 

@@ -30,7 +30,7 @@ class ManagementReportsControllerTest {
                         LocalDate.of(2026, 1, 1), LocalDate.of(2027, 1, 3), null));
 
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
-        verify(auth).requireAdministrator(actor);
+        verify(auth).managementReportBranch(actor, null);
         verifyNoInteractions(jdbc);
     }
 
@@ -41,8 +41,8 @@ class ManagementReportsControllerTest {
         AuthService.SessionUser actor = new AuthService.SessionUser(
                 UUID.randomUUID(), UUID.randomUUID(), "employee@example.invalid", false);
         when(auth.authenticate("employee-token")).thenReturn(actor);
-        org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
-                .when(auth).requireAdministrator(actor);
+        when(auth.managementReportBranch(org.mockito.ArgumentMatchers.eq(actor), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
         ManagementReportsController controller = new ManagementReportsController(jdbc, auth);
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
@@ -67,7 +67,7 @@ class ManagementReportsControllerTest {
                         LocalDate.of(2026, 11, 28), LocalDate.of(2026, 11, 27), null));
 
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
-        verify(auth).requireAdministrator(actor);
+        verify(auth).managementReportBranch(actor, null);
         verifyNoInteractions(jdbc);
     }
 
@@ -78,8 +78,8 @@ class ManagementReportsControllerTest {
         AuthService.SessionUser actor = new AuthService.SessionUser(
                 UUID.randomUUID(), UUID.randomUUID(), "employee@example.invalid", false);
         when(auth.authenticate("employee-token")).thenReturn(actor);
-        org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
-                .when(auth).requireAdministrator(actor);
+        when(auth.managementReportBranch(org.mockito.ArgumentMatchers.eq(actor), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
         ManagementReportsController controller = new ManagementReportsController(jdbc, auth);
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
                 () -> controller.rankings("Bearer employee-token", LocalDate.of(2026,12,1),
@@ -100,6 +100,28 @@ class ManagementReportsControllerTest {
                 new ManagementReportsController.CurrencyRankingTotal("ARS", java.math.BigDecimal.ZERO),
                 new ManagementReportsController.CurrencyRankingTotal("USD", java.math.BigDecimal.ZERO)),
                 ManagementReportsController.totalsByCurrency(java.util.List.of()));
+    }
+
+    @Test
+    void handlesZeroAndNegativeBaselinesWithoutChangingDirection() {
+        var zero = java.math.BigDecimal.ZERO;
+        var ten = java.math.BigDecimal.TEN;
+        assertEquals(null, ManagementReportsController.change("Ventas", "USD", ten, zero).percent());
+        assertEquals(zero, ManagementReportsController.change("Ventas", "USD", zero, zero).percent());
+        assertEquals(new java.math.BigDecimal("100.00"),
+                ManagementReportsController.change("Flujo", "ARS", zero, ten.negate()).percent());
+    }
+
+    @Test
+    void comparesCalendarMonthsAndAdjacentCustomRanges() {
+        var march = new ManagementReportsController.Period(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31));
+        assertEquals(new ManagementReportsController.Period(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)),
+                march.previous());
+        var partial = new ManagementReportsController.Period(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 10));
+        assertEquals(LocalDate.of(2026, 2, 10), partial.previous().to());
+        var custom = new ManagementReportsController.Period(LocalDate.of(2026, 3, 4), LocalDate.of(2026, 3, 7));
+        assertEquals(new ManagementReportsController.Period(LocalDate.of(2026, 2, 28), LocalDate.of(2026, 3, 3)),
+                custom.previous());
     }
 
     private ManagementReportsController.RankingRow rankingAmount(String currency, String amount) {

@@ -52,6 +52,7 @@ describe("inicio de sesión web", () => {
     expect(screen.queryByLabelText("Cambiar puesto de trabajo")).not.toBeInTheDocument();
     expect(screen.queryByText("Cambiar de área")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mi Legajo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Panel gerencial/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "RRHH / Personal" })).not.toBeInTheDocument();
     const customerEntry = screen.getAllByRole("button", { name: /Clientes/ })[0];
     expect(customerEntry).toBeInTheDocument();
@@ -109,7 +110,8 @@ describe("inicio de sesión web", () => {
         isAdministrator: false, branchId: "caseros", branchName: "Caseros",
         positionName: "Gerencia", roleCode: "GERENCIA", workstationTitle: "Gerencia",
       }))
-      .mockResolvedValueOnce(Response.json([]));
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({ branchName: "Caseros", salesByCurrency: [], purchasesByCurrency: [], treasuryByCurrency: [] }));
     vi.stubGlobal("fetch", fetchMock);
 
     renderApp();
@@ -121,6 +123,11 @@ describe("inicio de sesión web", () => {
     expect(await screen.findByText("No hay empleados que coincidan con la búsqueda.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mi Legajo" })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls[3][0]).toBe("/api/v1/rrhh/empleados?sucursalId=caseros");
+    fireEvent.click(screen.getByRole("button", { name: "Panel gerencial" }));
+    expect(await screen.findByText("Generador de informes")).toBeInTheDocument();
+    expect(screen.getByLabelText("Sucursal")).toBeDisabled();
+    expect(String(fetchMock.mock.calls[4][0])).toContain("branchId=caseros");
+    expect(screen.queryByRole("button", { name: "Panel gerencial y administración" })).not.toBeInTheDocument();
   });
 
   it("presenta el cambio obligatorio de contraseña sin consultar permisos", async () => {
