@@ -1,3 +1,4 @@
+import { PrintableDocument } from "../branding/Branding";
 import { useState } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
 import { WorkshopCustodyPanel } from "./WorkshopCustodyPanel";
@@ -142,7 +143,7 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
         </>}
       </div>}
       {hasPermission("presupuestos.ver") && <div className="data-panel"><div className="data-panel-heading"><strong>Presupuesto vigente</strong><span>{budget.data?.status ?? "Sin presupuesto"}</span></div>
-        {budget.isError && budget.error instanceof ApiError && budget.error.status === 404 ? <p className="empty-state">Todavía no hay presupuesto registrado para esta orden.</p> : budget.isError ? <p className="form-error">{budget.error instanceof ApiError ? budget.error.message : "No se pudo consultar el presupuesto."}</p> : budget.data && <><p><strong>{budget.data.number} · versión {budget.data.version}</strong></p><h2>{budget.data.total.toLocaleString("es-AR", { style: "currency", currency: budget.data.currency })}</h2><ul>{budget.data.lines.map((line, i) => <li key={i}>{line.description} · {line.quantity} × {line.price}</li>)}</ul>
+        {budget.isError && budget.error instanceof ApiError && budget.error.status === 404 ? <p className="empty-state">Todavía no hay presupuesto registrado para esta orden.</p> : budget.isError ? <p className="form-error">{budget.error instanceof ApiError ? budget.error.message : "No se pudo consultar el presupuesto."}</p> : budget.data && <><PrintableDocument label="Imprimir presupuesto"><p><strong>{budget.data.number} · versión {budget.data.version}</strong></p><h2>{budget.data.total.toLocaleString("es-AR", { style: "currency", currency: budget.data.currency })}</h2><ul>{budget.data.lines.map((line, i) => <li key={i}>{line.description} · {line.quantity} × {line.price}</li>)}</ul></PrintableDocument>
           {hasPermission("presupuestos.autorizar") && budget.data.status !== "AUTORIZADO" && <div className="operation-actions"><button onClick={() => void run(() => authorizeBudget(budget.data!.id, budget.data!.versionId, true), "Presupuesto autorizado.")} disabled={busyAction}>Autorizar</button><button className="button-secondary" onClick={() => void run(() => authorizeBudget(budget.data!.id, budget.data!.versionId, false), "Presupuesto rechazado.")} disabled={busyAction}>Rechazar</button></div>}
         </>}
       </div>}

@@ -19,6 +19,8 @@ data class LoginResponse(
     val expiresAt: String,
     val mustChangeCredential: Boolean
 )
+data class TerminalStatusRequest(val deviceFingerprint: String, val devicePlatform: String = "ANDROID")
+data class TerminalStatusResponse(val recognized: Boolean)
 data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
 data class WorkContextResponse(
     val isAdministrator: Boolean,
@@ -34,6 +36,9 @@ data class WorkContextResponse(
 interface AuthApi {
     @POST("api/v1/auth/login")
     suspend fun login(@Body request: LoginRequest): LoginResponse
+
+    @POST("api/v1/auth/terminal-status")
+    suspend fun terminalStatus(@Body request: TerminalStatusRequest): TerminalStatusResponse
 
     @GET("api/v1/auth/me/context")
     suspend fun workContext(): WorkContextResponse

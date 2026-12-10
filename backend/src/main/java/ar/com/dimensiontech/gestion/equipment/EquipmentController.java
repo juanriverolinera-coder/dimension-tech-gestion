@@ -4,8 +4,11 @@ import ar.com.dimensiontech.gestion.auth.AuthService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -60,6 +63,19 @@ public class EquipmentController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable UUID equipmentId) {
         return equipment.get(auth.authenticate(bearer(authorization)), equipmentId);
+    }
+
+    @GetMapping("/{equipmentId}/detail")
+    public EquipmentService.EquipmentDetail detail(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID equipmentId) {
+        return equipment.detail(auth.authenticate(bearer(authorization)), equipmentId);
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> equipmentError(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders()).body(
+                Map.of("message", error.getReason() == null ? "No se pudo completar la operación" : error.getReason()));
     }
 
     private String bearer(String authorization) {

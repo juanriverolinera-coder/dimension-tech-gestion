@@ -1,8 +1,13 @@
 spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 11MB
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:10MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:11MB}
+      resolve-lazily: true
   application:
     name: workshop-management-backend
   datasource:
@@ -17,6 +22,7 @@ spring:
       pool-name: workshop-management-pool
 
 server:
+  address: "${SERVER_ADDRESS:0.0.0.0}"
   port: ${SERVER_PORT:8080}
   shutdown: graceful
   error:
@@ -38,6 +44,8 @@ spring.lifecycle:
   timeout-per-shutdown-phase: 20s
 
 dimension-tech:
+  rrhh:
+    storage-root: ${DIMENSION_TECH_RRHH_STORAGE_ROOT:${dimension-tech.storage.root}/rrhh}
   storage:
     root: ${DIMENSION_TECH_STORAGE_ROOT:./var/files}
   auth:

@@ -1,0 +1,25 @@
+.rrhh-maestro { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1rem; margin-top: 1rem; }
+.rrhh-sucursal { display: grid; gap: .35rem; max-width: 26rem; }
+.rrhh-lista, .rrhh-ficha { border: 1px solid #d9e3ef; border-radius: 12px; padding: 1rem; background: #fff; min-width: 0; }
+.rrhh-lista input { width: 100%; margin-top: .35rem; }
+.rrhh-lista ul, .rrhh-registros { list-style: none; padding: 0; display: grid; gap: .6rem; }
+.rrhh-lista button, .rrhh-registros li { display: grid; gap: .35rem; text-align: left; overflow-wrap: anywhere; }
+.rrhh-lista button { width: 100%; justify-items: start; }
+.rrhh-pestanas, .rrhh-acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rrhh-pestanas { margin: 1rem 0; }
+.rrhh button[aria-pressed="true"] { background: #142e50; color: white; }
+.rrhh button[aria-pressed="true"] .status-pill { color: #142e50; background: #eef5ff; }
+.rrhh-campos { display: grid; gap: .8rem; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-wrap: anywhere; }
+fieldset.rrhh-campos { border: 0; padding: 0; margin: 0; min-width: 0; }
+.rrhh-campos label { display: grid; gap: .35rem; align-content: start; }
+.rrhh-campos input, .rrhh-campos select, .rrhh-campos textarea { width: 100%; min-width: 0; }
+.rrhh-campos legend { font-weight: 700; margin-bottom: .7rem; }
+.rrhh-campos dd { margin: .25rem 0 0; white-space: pre-wrap; }
+.rrhh-campos dt { font-weight: 700; }
+.rrhh-ancho { grid-column: 1 / -1; }
+.rrhh-registros li { border-bottom: 1px solid #d9e3ef; padding-bottom: .6rem; }
+.rrhh-registros p { margin: 0; white-space: pre-wrap; }
+.rrhh-campos button { justify-self: start; align-self: end; }
+@media (max-width: 800px) {
+  .rrhh-maestro, .rrhh-campos { grid-template-columns: minmax(0, 1fr); }
+}

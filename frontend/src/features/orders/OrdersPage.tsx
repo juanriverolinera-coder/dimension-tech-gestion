@@ -1,3 +1,4 @@
+import { DocumentBrand, DocumentFooter } from "../branding/Branding";
 import { useEffect, useState, type FormEvent } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
 import { OrderPaymentPanel } from "./OrderPaymentPanel";
@@ -69,6 +70,21 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       setError(e instanceof ApiError ? e.message : "No se pudo descargar el archivo.");
     }
   }
+  function printDeviceLabel() {
+    if (!receipt) return;
+    const page = window.open("", "_blank");
+    if (!page) { setError("Habilitá las ventanas emergentes para imprimir la etiqueta."); return; }
+    const doc = page.document;
+    doc.title = "Etiqueta de equipo";
+    const style = doc.createElement("style");
+    style.textContent = "body { margin: 0; color: black; font: bold 16pt Arial, sans-serif; overflow-wrap: anywhere; }";
+    doc.head.appendChild(style);
+    const number = doc.createElement("div");
+    number.textContent = receipt.number;
+    doc.body.appendChild(number);
+    page.focus();
+    page.print();
+  }
   function update<K extends keyof CreateOrderInput>(key: K, value: CreateOrderInput[K]) { setForm((v) => ({ ...v, [key]: value })); }
   function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate({ input: form, key: idempotencyKey }); }
   const branchName = catalog.data?.branches.find((x) => x.id === branch)?.name ?? "";
@@ -106,11 +122,11 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       </details>}
     </>}
     {selectedOrderId && canView && <section className="data-panel reception-detail" aria-label="Ficha de recepción">
-      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()} disabled={!receipt}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
+      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()} disabled={!receipt}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
       {detail.isPending && <p className="empty-state">Cargando ficha…</p>}
       {detail.isError && <p className="form-error">{detail.error instanceof ApiError ? detail.error.message : "No se pudo consultar la ficha."}</p>}
       {receipt && <div className="reception-print">
-        <div className="receipt-heading"><h2>Dimensión Tech · Comprobante de recepción</h2><strong>{receipt.number}</strong></div>
+        <DocumentBrand /><div className="receipt-heading"><h2>Comprobante de recepción</h2><strong>{receipt.number}</strong></div>
         <p><strong>Sucursal:</strong> {receipt.branchName} · <strong>Canal:</strong> {receipt.channel} · <strong>Estado:</strong> {receipt.statusName}</p>
         <p><strong>Recepción:</strong> {new Date(receipt.receivedAt).toLocaleString("es-AR")} · <strong>Entrega prometida:</strong> {receipt.promisedAt ? new Date(receipt.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</p>
         <p><strong>Recibido por:</strong> {receipt.receivedByLastName}, {receipt.receivedByFirstName}</p>
@@ -123,6 +139,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <h3>Inspección física</h3><ul>{detailData!.physicalConditions.map(x => <li key={x.id}>{x.zone}: {x.condition}{x.detail ? ` · ${x.detail}` : ""}</li>)}</ul>
         <h3>Documentación y evidencia adjunta</h3><ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {x.mimeType}</li>)}</ul>
         <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
+        <DocumentFooter />
       </div>}
       {selectedOrderId && branch && <OrderPaymentPanel orderId={selectedOrderId} branchId={branch} permissions={effectivePermissions} />}
       {receipt && effectivePermissions.includes("ordenes.cambiar_estado") && (receipt.statusCode === "ENTREGADA" || !catalog.data?.statuses.some(status => status.code === receipt.statusCode && status.finalState)) && <div className="data-panel no-print">

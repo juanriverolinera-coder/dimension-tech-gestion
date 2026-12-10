@@ -39,13 +39,26 @@ export function createCustomer(input: CreateCustomerInput): Promise<Customer> {
   });
 }
 
-export function updateCustomer(id: string, input: CreateCustomerInput): Promise<Customer> {
-  return apiRequest<Customer>(`/customers/${id}`, {
-    method: "PUT",
-    body: JSON.stringify({
-      ...input,
-      email: input.email.trim() || null,
-      phone: input.phone.trim() || null
-    })
+export type CustomerProfile = Pick<CreateCustomerInput, "firstName" | "lastName" | "email" | "phone"> & {
+  notes: string;
+};
+
+type CustomerEquipment = { id: string; name: string };
+export type CustomerDetail = {
+  customer: Customer;
+  documentCountry: string | null;
+  notes: string | null;
+  equipment: CustomerEquipment[];
+  orders: { id: string; number: string; receivedAt: string; status: string; equipment: CustomerEquipment }[];
+};
+
+export function getCustomerDetail(id: string): Promise<CustomerDetail> {
+  return apiRequest<CustomerDetail>(`/customers/${id}/detail`);
+}
+
+export function updateCustomerProfile(id: string, input: CustomerProfile): Promise<void> {
+  return apiRequest<void>(`/customers/${id}/profile`, {
+    method: "PATCH",
+    body: JSON.stringify({ ...input, email: input.email.trim() || null, phone: input.phone.trim() || null })
   });
 }

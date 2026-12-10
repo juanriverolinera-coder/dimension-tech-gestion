@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
+import { InventarioB2Panel } from "./InventarioB2Panel";
 import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock, linkWorkshopQuarantineToSupplierReceipt } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
+import { labelPaperOptions, printLocationLabel, type LabelPaper } from "./printLocationLabel";
 
-export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+export function InventoryPage({ permissions, isAdministrator = false, initialBranchId = "", onBack }: { permissions: string[]; isAdministrator?: boolean; initialBranchId?: string; onBack(): void }) {
   const client = useQueryClient();
   const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
-  const [branchId, setBranchId] = useState("");
-  const activeBranch = branchId || branches.data?.[0]?.id || "";
+  const [branchId, setBranchId] = useState(initialBranchId);
+  const activeBranch = branches.data?.some((branch) => branch.id === branchId) ? branchId : branches.data?.[0]?.id ?? "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", activeBranch], queryFn: () => inventoryCatalog(activeBranch), enabled: Boolean(activeBranch) });
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
@@ -28,6 +30,8 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
   const [locationName, setLocationName] = useState("");
   const [qrPayload, setQrPayload] = useState("");
   const [qrLookupPayload, setQrLookupPayload] = useState("");
+  const [labelPaper, setLabelPaper] = useState<LabelPaper>("LABEL_70_40");
+  const [labelCopies, setLabelCopies] = useState(1);
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
@@ -54,6 +58,13 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
     {branches.isError && <p className="form-error">No se pudieron consultar las sucursales de inventario.</p>}
     {branches.data && <div className="data-panel"><div className="form-grid">
       <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); setOrderId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div>
+    </div></div>}
+    {activeBranch && permissions.includes("inventario.ver") && <InventarioB2Panel key={activeBranch}
+      sucursalId={activeBranch} depositos={catalog.data?.warehouses ?? []} esAdministrador={isAdministrator}
+      puedeAjustar={permissions.includes("inventario.ajustar")} />}
+    <details className="customer-create">
+      <summary>Reservas, ubicaciones y operaciones de proveedor</summary>
+    {branches.data && <div className="data-panel"><div className="form-grid">
       <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div>
       <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
     </div></div>}
@@ -69,6 +80,11 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
     {permissions.includes("inventario.ver") && <div className="data-panel">
       <div className="data-panel-heading"><strong>Compartimientos internos y QR</strong><span>{locations.data?.length ?? "—"} ubicaciones</span></div>
       <p className="muted">Cada compartimiento contiene un único SKU. El depósito es único por sucursal; almacenamiento y cuarentena son zonas internas. Las unidades en cuarentena permanecen bloqueadas y no se pueden reservar.</p>
+      <div className="form-grid">
+        <div><label htmlFor="inventory-label-paper">Formato de impresión</label><select id="inventory-label-paper" value={labelPaper} onChange={(e) => setLabelPaper(e.target.value as LabelPaper)}>{labelPaperOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
+        <div><label htmlFor="inventory-label-copies">Cantidad de etiquetas</label><input id="inventory-label-copies" type="number" min={1} max={50} value={labelCopies} onChange={(e) => setLabelCopies(Number(e.target.value))} /></div>
+      </div>
+      <p className="field-hint">Elegí el formato y luego imprimí desde cada ubicación. Windows permite seleccionar impresora, bandeja, escala y papel. El identificador se imprime como texto legible; el QR gráfico todavía no está incorporado.</p>
       {locations.isPending && <p className="empty-state">Consultando ubicaciones…</p>}
       {locations.isError && <p className="form-error">No se pudieron consultar los compartimientos de esta sucursal.</p>}
       {locations.data?.map((item) => <article className="operation-row" key={item.id}>
@@ -82,6 +98,11 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
             setMessage("Identificador QR copiado. Un lector QR tipo teclado puede ingresarlo en la consulta.");
             setError("");
           }}>Copiar identificador QR</button>
+          <button type="button" className="button-secondary" onClick={() => {
+            if (!printLocationLabel(item, { paper: labelPaper, copies: labelCopies })) {
+              setError("El navegador bloqueó la ventana de impresión. Permití las ventanas emergentes para este sitio.");
+            }
+          }}>Imprimir etiqueta</button>
         </div>
       </article>)}
       <form className="customer-form" onSubmit={(e) => {
@@ -244,5 +265,6 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
     </div>}
 
     {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}
+    </details>
   </section>;
 }

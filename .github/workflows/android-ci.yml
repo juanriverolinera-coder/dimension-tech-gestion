@@ -15,11 +15,6 @@ on:
     branches:
       - main
       - work/finalization-web-android
-    paths:
-      - 'android/**'
-      - 'backend/**'
-      - 'db/**'
-      - '.github/workflows/android-ci.yml'
 
 permissions:
   contents: read
@@ -67,7 +62,8 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           set -euo pipefail
-          for migration in $(find db/migrations -maxdepth 1 -name '*.sql' | sort); do
+          export LC_ALL=C
+          for migration in db/migrations/*.sql; do
             echo "Applying $migration to Android API runtime PostgreSQL"
             psql -h localhost -U dimension_test -d dimension_tech_e2e -v ON_ERROR_STOP=1 -f "$migration"
           done

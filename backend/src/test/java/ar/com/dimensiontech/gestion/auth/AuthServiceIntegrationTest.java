@@ -6,6 +6,11 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.com.dimensiontech.gestion.admin.AdministrationController;
+import ar.com.dimensiontech.gestion.equipment.EquipmentService;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
@@ -19,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
@@ -39,6 +45,7 @@ import org.springframework.web.server.ResponseStatusException;
 class AuthServiceIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AuthService auth;
+    @Autowired private AdministrationController administration;
     @Autowired private CredentialEncoder encoder;
     @Autowired private SessionTokenGenerator sessionTokens;
     @Autowired private ar.com.dimensiontech.gestion.customers.CustomerService customers;
@@ -87,6 +94,7 @@ class AuthServiceIntegrationTest {
                     pais_documento CHAR(2),
                     email_principal VARCHAR(254),
                     telefono_principal VARCHAR(32),
+                    observaciones TEXT,
                     estado VARCHAR(16),
                     creado_en TIMESTAMPTZ,
                     actualizado_en TIMESTAMPTZ
@@ -530,6 +538,7 @@ class AuthServiceIntegrationTest {
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.productos (
+                    sucursal_id UUID,
                     id UUID PRIMARY KEY, sku VARCHAR(48), nombre VARCHAR(180), categoria_id UUID,
                     tipo_producto VARCHAR(24), unidad_medida VARCHAR(16), controla_stock BOOLEAN,
                     permite_stock_negativo BOOLEAN, requiere_numero_serie BOOLEAN,
@@ -1562,7 +1571,7 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
-    void employeeLoginRequiresOneTimeAdministratorDevicePairingAndBindsSession() {
+    void employeeDevicePairingAndAdministrativeLifecycleControlSessions() throws Exception {
         UUID person = UUID.randomUUID();
         UUID employee = UUID.randomUUID();
         UUID role = UUID.randomUUID();
@@ -1623,6 +1632,80 @@ class AuthServiceIntegrationTest {
 
         assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
                 "ClavePairingNueva-2026", "second-device-fingerprint", "Otra PC", "WEB", "PAIRING-CODE-01"));
+        UUID secondPerson = UUID.randomUUID();
+        UUID secondEmployee = UUID.randomUUID();
+        UUID receptionRole = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", secondPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                secondEmployee, secondPerson);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'RECEPCION', true)", receptionRole);
+        UUID receptionPosition = createPositionForRole(receptionRole, "Recepción");
+        auth.assignEmployeeAtHire(adminSession, secondEmployee, branch, receptionPosition,
+                java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).minusDays(1));
+        var second = auth.createEmployeeUser(adminSession, new AuthService.CreateUserCommand(
+                secondPerson, secondEmployee, "recepcion@dimension.test", receptionPosition, branch));
+        var secondLogin = auth.login("recepcion@dimension.test", second.temporaryCredential(),
+                "browser-device-fingerprint-01", "PC Taller", "WEB", null);
+        assertEquals(second.userId(), auth.authenticate(secondLogin.accessToken()).userId());
+        assertEquals(deviceId, jdbc.queryForObject("SELECT dispositivo_id FROM dimension_tech.sesiones WHERE id = ?",
+                UUID.class, secondLogin.sessionId()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.dispositivos_terminales", Integer.class));
+        assertTrue(auth.isTerminalRecognized("browser-device-fingerprint-01", "WEB"));
+        assertFalse(auth.isTerminalRecognized("browser-device-fingerprint-01", "ANDROID"));
+
+        String adminToken = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        var http = MockMvcBuilders.standaloneSetup(administration,
+                new ar.com.dimensiontech.gestion.auth.AuthController(auth)).build();
+        String statusRequest = """
+                {"deviceFingerprint":"browser-device-fingerprint-01","devicePlatform":"WEB"}
+                """;
+        http.perform(post("/api/v1/auth/terminal-status").contentType("application/json").content(statusRequest))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.recognized").value(true));
+        http.perform(post("/api/v1/admin/devices/{deviceId}/revoke", deviceId)
+                        .header("Authorization", "Bearer " + repeatLogin.accessToken()))
+                .andExpect(status().isForbidden());
+        assertDoesNotThrow(() -> auth.authenticate(repeatLogin.accessToken()));
+
+        var listedDevice = administration.devices("Bearer " + adminToken).getFirst();
+        assertEquals(deviceId, listedDevice.id());
+        assertEquals("PAIR-01", listedDevice.branchCode());
+        assertEquals(second.userId(), listedDevice.userId());
+        assertNotNull(listedDevice.registeredAt());
+        assertNotNull(listedDevice.lastSeenAt());
+        assertFalse(listedDevice.revoked());
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            http.perform(post("/api/v1/admin/devices/{deviceId}/revoke", deviceId)
+                            .header("Authorization", "Bearer " + adminToken))
+                    .andExpect(status().isNoContent());
+        }
+        assertTrue(administration.devices("Bearer " + adminToken).getFirst().revoked());
+        http.perform(post("/api/v1/auth/terminal-status").contentType("application/json").content(statusRequest))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.recognized").value(false));
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(secondLogin.accessToken()));
+        assertEquals("DISPOSITIVO_REVOCADO", jdbc.queryForObject("""
+                SELECT motivo_revocacion FROM dimension_tech.sesiones WHERE id = ?
+                """, String.class, repeatLogin.sessionId()));
+        assertEquals(403, assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
+                "ClavePairingNueva-2026", "browser-device-fingerprint-01", "PC Taller", "WEB", null))
+                .getStatusCode().value());
+
+        http.perform(post("/api/v1/admin/devices/{deviceId}/reactivate", deviceId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(repeatLogin.accessToken()));
+        AuthService.LoginResult freshLogin = auth.login("pairing@dimension.test", "ClavePairingNueva-2026",
+                "browser-device-fingerprint-01", "PC Taller", "WEB", null);
+        assertEquals(deviceId, jdbc.queryForObject("SELECT dispositivo_id FROM dimension_tech.sesiones WHERE id = ?",
+                UUID.class, freshLogin.sessionId()));
+        assertEquals(List.of("DISPOSITIVO_REACTIVADO", "DISPOSITIVO_REVOCADO"), jdbc.queryForList("""
+                SELECT accion FROM dimension_tech.auditoria_eventos
+                 WHERE entidad = 'dispositivos_terminales' AND entidad_id = ? AND actor_usuario_id = ?
+                 ORDER BY accion
+                """, String.class, deviceId, adminUser));
+
         UUID otherBranch = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
@@ -1630,7 +1713,91 @@ class AuthServiceIntegrationTest {
                 """, otherBranch);
         jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET sucursal_id = ? WHERE id = ?",
                 otherBranch, deviceId);
-        assertThrows(ResponseStatusException.class, () -> auth.authenticate(repeatLogin.accessToken()));
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(freshLogin.accessToken()));
+    }
+
+    @Test
+    void administratorUnlocksEmployeeOverHttpAndPreservesCredentialAndDevice() throws Exception {
+        String token = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        UUID person = UUID.randomUUID();
+        UUID employee = UUID.randomUUID();
+        UUID user = UUID.randomUUID();
+        UUID device = UUID.randomUUID();
+        UUID terminal = UUID.randomUUID();
+        String email = "empleado@dimension.test";
+        String password = "ClaveEmpleado-2026";
+        String originalCredential = encoder.encode(password);
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                employee, person);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuarios
+                    (id, persona_id, empleado_id, email_login, hash_credencial, estado,
+                     mfa_obligatorio, credencial_actualizada_en, creado_en)
+                VALUES (?, ?, ?, ?, ?, 'ACTIVO', false, now(), now())
+                """, user, person, employee, email, originalCredential);
+        jdbc.update("""
+                INSERT INTO dimension_tech.dispositivos_acceso
+                    (id, usuario_id, identificador_hash, plataforma, confianza, registrado_en, terminal_id)
+                VALUES (?, ?, ?, 'WEB', 'CONFIABLE', now(), ?)
+                """, device, user, sessionTokens.digest("unlock-test-device"), terminal);
+        lockEmployeeAccountForUnlockTest(user);
+        assertEquals(423, assertThrows(ResponseStatusException.class,
+                () -> auth.login(email, password)).getStatusCode().value());
+
+        MockMvcBuilders.standaloneSetup(administration).build()
+                .perform(post("/api/v1/admin/employees/{employeeId}/unlock", employee)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        assertTrue(jdbc.queryForObject("""
+                SELECT intentos_fallidos = 0 AND bloqueado_hasta IS NULL
+                    AND ultimo_intento_fallido_en IS NULL AND hash_credencial = ? AND estado = 'ACTIVO'
+                  FROM dimension_tech.usuarios WHERE id = ?
+                """, Boolean.class, originalCredential, user));
+        assertEquals(terminal, jdbc.queryForObject("""
+                SELECT terminal_id FROM dimension_tech.dispositivos_acceso
+                 WHERE id = ? AND usuario_id = ? AND revocado_en IS NULL
+                """, UUID.class, device, user));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.auditoria_eventos
+                 WHERE actor_usuario_id = ? AND entidad = 'empleados' AND entidad_id = ?
+                   AND accion = 'CUENTA_EMPLEADO_DESBLOQUEADA' AND resultado = 'EXITO'
+                """, Integer.class, adminUser, employee));
+        assertDoesNotThrow(() -> auth.login(email, password));
+    }
+
+    @Test
+    void employeeWithoutAdministratorRoleCannotUnlockAccountOverHttp() throws Exception {
+        String token = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id = ?", adminUser);
+        lockEmployeeAccountForUnlockTest(adminUser);
+        var http = MockMvcBuilders.standaloneSetup(administration).build();
+
+        http.perform(post("/api/v1/admin/employees/{employeeId}/unlock", adminEmployee)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+        http.perform(post("/api/v1/admin/employees/{employeeId}/unlock", adminEmployee))
+                .andExpect(status().isUnauthorized());
+
+        assertTrue(jdbc.queryForObject("""
+                SELECT intentos_fallidos = 5 AND bloqueado_hasta > now()
+                    AND ultimo_intento_fallido_en IS NOT NULL
+                  FROM dimension_tech.usuarios WHERE id = ?
+                """, Boolean.class, adminUser));
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.auditoria_eventos
+                 WHERE accion = 'CUENTA_EMPLEADO_DESBLOQUEADA'
+                """, Integer.class));
+    }
+
+    private void lockEmployeeAccountForUnlockTest(UUID userId) {
+        jdbc.update("""
+                UPDATE dimension_tech.usuarios
+                   SET intentos_fallidos = 5, bloqueado_hasta = now() + interval '15 minutes',
+                       ultimo_intento_fallido_en = now()
+                 WHERE id = ?
+                """, userId);
     }
 
     @Test
@@ -2801,7 +2968,79 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
-    void customerCreationAndSearchRequireRolePermissions() {
+    void equipmentRecordFiltersOrdersAndRejectsDuplicateIdentifiers() {
+        UUID visibleBranch = UUID.randomUUID();
+        UUID hiddenBranch = UUID.randomUUID();
+        for (UUID branch : List.of(visibleBranch, hiddenBranch)) {
+            jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, estado) VALUES (?, ?, 'Caseros', 'ACTIVO')",
+                    branch, branch.toString().substring(0, 8));
+        }
+        for (String code : List.of("equipos.ver", "equipos.crear", "equipos.editar", "ordenes.ver")) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso)
+                    VALUES (?, ?, 'EQUIPOS', 'VER', 'EQUIPO')
+                    """, permission, code);
+            if (!code.equals("equipos.editar")) {
+                jdbc.update("""
+                        INSERT INTO dimension_tech.usuario_permisos
+                            (id, usuario_id, permiso_id, efecto, sucursal_id, asignado_por, asignado_en)
+                        VALUES (?, ?, ?, 'PERMITIR', ?, ?, now())
+                        """, UUID.randomUUID(), adminUser, permission, code.equals("ordenes.ver") ? visibleBranch : null,
+                        adminUser);
+            }
+        }
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Samsung', 'ACTIVO', now())", brand);
+        var imei = new EquipmentService.CreateEquipment(
+                type, brand, null, "Galaxy", "Negro", null, "12345678-123456-7", null);
+        var serial = new EquipmentService.CreateEquipment(
+                type, brand, null, "Galaxy", "Rojo", null, "SER-123", null);
+        var first = equipment.create(adminSession, imei);
+        var second = equipment.create(adminSession, serial);
+
+        assertEquals(List.of(first.id()), equipment.list(adminSession, "123456781234567", 50).stream()
+                .map(item -> item.id()).toList());
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> equipment.update(adminSession, first.id(), imei)).getStatusCode().value());
+        jdbc.update("""
+                INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en)
+                SELECT ?, ?, id, 'GLOBAL', now() FROM dimension_tech.permisos WHERE codigo = 'equipos.editar'
+                """, UUID.randomUUID(), adminRole);
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> equipment.update(adminSession, second.id(), imei)).getStatusCode().value());
+        assertEquals("SER-123", equipment.get(adminSession, second.id()).serialNumber());
+        EquipmentService.CreateEquipment changed = new EquipmentService.CreateEquipment(
+                type, brand, null, "Galaxy", "Azul", null, "123456781234567", null);
+        assertEquals("Azul", equipment.update(adminSession, first.id(), changed).color());
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> equipment.create(adminSession,
+                new EquipmentService.CreateEquipment(type, brand, null, "Galaxy", null, null,
+                        "ser-123", null))).getStatusCode().value());
+
+        UUID customer = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.clientes(id, codigo_cliente) VALUES (?, 'CLI-1')", customer);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden(id, codigo, nombre) VALUES (?, 'RECIBIDA', 'Recibida')", status);
+        for (UUID branch : List.of(visibleBranch, hiddenBranch)) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ordenes(id, numero_orden, sucursal_id, cliente_id,
+                        equipo_id, estado_orden_id, fecha_recepcion)
+                    VALUES (?, ?, ?, ?, ?, ?, now())
+                    """, UUID.randomUUID(), branch.equals(visibleBranch) ? "ORD-VISIBLE" : "ORD-OCULTA", branch,
+                    customer, first.id(), status);
+        }
+        var detail = equipment.detail(adminSession, first.id());
+        assertEquals("Azul", detail.equipment().color());
+        assertEquals(List.of("ORD-VISIBLE"), detail.orders().stream().map(order -> order.number()).toList());
+        assertEquals("Recibida", detail.orders().getFirst().status());
+        assertEquals("CLI-1", detail.customers().getFirst().code());
+        assertNull(detail.customers().getFirst().name());
+    }
+
+    @Test
+    void customerCreationAndSearchRequireRolePermissions() throws Exception {
         UUID createPermission = UUID.randomUUID();
         UUID viewPermission = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'clientes.crear', 'CLIENTES', 'CREAR', 'CLIENTE')",
@@ -2819,9 +3058,76 @@ class AuthServiceIntegrationTest {
         assertTrue(created.code().startsWith("CLI-"));
         assertEquals(1, customers.list(adminSession, "Pérez", 20).size());
         assertEquals(created.id(), customers.get(adminSession, created.id()).id());
-        assertThrows(ResponseStatusException.class, () -> customers.create(adminSession,
-                new ar.com.dimensiontech.gestion.customers.CustomerService.CreateCustomer(
-                        "Ana", "Duplicada", "DNI", "30111222", "AR", null, null)));
+        String token = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        MockMvcBuilders.standaloneSetup(new ar.com.dimensiontech.gestion.customers.CustomerController(customers, auth)).build()
+                .perform(post("/api/v1/customers").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"firstName":"Ana","lastName":"Duplicada","documentType":"DNI",
+                                 "documentNumber":"30111222","documentCountry":"AR"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value("Ya existe un cliente registrado con ese número de documento"));
+    }
+
+    @Test
+    void customerRecordRestrictsHistoryAndOnlyUpdatesEditableProfile() {
+        UUID knownBranch = UUID.randomUUID();
+        UUID hiddenBranch = UUID.randomUUID();
+        for (UUID branch : List.of(knownBranch, hiddenBranch)) {
+            jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, estado) VALUES (?, ?, ?, 'ACTIVO')",
+                    branch, branch.toString().substring(0, 8), "Sucursal de prueba");
+        }
+        for (String code : List.of("clientes.crear", "clientes.ver", "clientes.editar", "ordenes.ver")) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso)
+                    VALUES (?, ?, 'CLIENTES', 'VER', 'CLIENTE')
+                    """, permission, code);
+            if (!code.equals("clientes.editar")) {
+                jdbc.update("""
+                        INSERT INTO dimension_tech.usuario_permisos(id, usuario_id, permiso_id, efecto, sucursal_id, asignado_por, asignado_en)
+                        VALUES (?, ?, ?, 'PERMITIR', ?, ?, now())
+                        """, UUID.randomUUID(), adminUser, permission, code.equals("ordenes.ver") ? knownBranch : null, adminUser);
+            }
+        }
+        var customer = customers.create(adminSession, new ar.com.dimensiontech.gestion.customers.CustomerService.CreateCustomer(
+                "Ana", "Pérez", "DNI", "30111222", "UY", null, null));
+        UUID brand = UUID.randomUUID();
+        UUID device = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.marcas(id, nombre) VALUES (?, 'Marca demo')", brand);
+        jdbc.update("INSERT INTO dimension_tech.equipos(id, marca_id, fabricante_modelo_texto) VALUES (?, ?, 'Modelo demo')",
+                device, brand);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden(id, codigo, nombre) VALUES (?, 'RECIBIDA', 'Recibida')", status);
+        for (UUID branch : List.of(knownBranch, hiddenBranch)) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ordenes(id, numero_orden, sucursal_id, cliente_id, equipo_id,
+                        estado_orden_id, fecha_recepcion)
+                    VALUES (?, ?, ?, ?, ?, ?, now())
+                    """, UUID.randomUUID(), branch.equals(knownBranch) ? "ORD-VISIBLE" : "ORD-OCULTA",
+                    branch, customer.id(), device, status);
+        }
+
+        var profile = new ar.com.dimensiontech.gestion.customers.CustomerService.UpdateProfile(
+                "Ana María", "Pérez", "ana@example.test", "1122334455", "Prefiere correo");
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> customers.updateProfile(adminSession, customer.id(), profile)).getStatusCode().value());
+        jdbc.update("""
+                INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en)
+                SELECT ?, ?, id, 'GLOBAL', now() FROM dimension_tech.permisos WHERE codigo = 'clientes.editar'
+                """, UUID.randomUUID(), adminRole);
+        customers.updateProfile(adminSession, customer.id(), profile);
+
+        var detail = customers.detail(adminSession, customer.id());
+        assertEquals("Ana María", detail.customer().firstName());
+        assertEquals("ana@example.test", detail.customer().email());
+        assertEquals("1122334455", detail.customer().phone());
+        assertEquals("Prefiere correo", detail.notes());
+        assertEquals("30111222", detail.customer().documentNumber());
+        assertEquals("UY", detail.documentCountry());
+        assertEquals(List.of("ORD-VISIBLE"), detail.orders().stream().map(order -> order.number()).toList());
+        assertEquals("Marca demo Modelo demo", detail.equipment().getFirst().name());
     }
 
     @Test

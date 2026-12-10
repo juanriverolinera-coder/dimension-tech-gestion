@@ -142,7 +142,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column { Text("Operaciones comerciales", style = MaterialTheme.typography.headlineSmall); Text("Ventas · Caja · Compras · Proveedores · Tesorería", color = Color(0xFF718096)) }
+            Column { Text("Operaciones comerciales", style = MaterialTheme.typography.headlineSmall); Text("Ventas · Caja · Compras · Proveedores · Tesorería", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -168,7 +168,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
             }
         }
-        Text(if (isAdministrator) "Sucursal de tesorería seleccionada: $branchId" else "Sucursal asignada: $branchId", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+        Text(if (isAdministrator) "Sucursal de tesorería seleccionada: $branchId" else "Sucursal asignada: $branchId", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         FinanceButton("Cargar proveedores", busy, true) { report("Proveedores cargados.") { if ("compras.ver" in permissions || "*" in permissions) supplierOptions = api.suppliers() } }
         when (area) {
             FinanceArea.SALES -> {
@@ -190,7 +190,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         sessionId = cashCatalog?.openSessions?.firstOrNull()?.id.orEmpty()
                     }
                 }
-                cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = Color(0xFF718096)) }
+                cashCatalog?.let { Text("Medios: " + it.paymentMethods.joinToString { m -> m.name + " (" + m.id + ")" }, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to (it.boxCode + " · " + it.posCode + " · " + it.currency) }) { sessionId = it }
                 FinanceSelect("Cliente", customerId, customerOptions.map { it.id to (it.lastName + ", " + it.firstName + " · " + it.code) }) { customerId = it; customerCredits = emptyList(); creditDocumentId = ""; customerAccount = null }
                 FinanceButton("Consultar saldos a favor", busy, customerId.isNotBlank() && sessionId.isNotBlank()) {
@@ -209,11 +209,11 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 customerAccount?.let { account ->
                     Text("Cuenta del cliente", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                     account.balances.forEach { balance ->
-                        Text("${balance.currency} · Deuda: ${balance.receivableOutstanding} · Crédito disponible: ${balance.availableCredit} · Neto: ${balance.netBalance}", color = Color(0xFF475569))
+                        Text("${balance.currency} · Deuda: ${balance.receivableOutstanding} · Crédito disponible: ${balance.availableCredit} · Neto: ${balance.netBalance}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!account.complete) Text("Vista parcial: algunos documentos pertenecen a sucursales sin permiso de consulta.", color = Color(0xFFB45309))
                     account.documents.forEach { doc ->
-                        Text("${doc.issueDate} · ${doc.type} · ${doc.number} · original ${doc.originalAmount} · pagos ${doc.paymentsApplied} · compensado ${doc.compensationsApplied} · saldo ${doc.balance} ${doc.currency} · ${doc.status}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                        Text("${doc.issueDate} · ${doc.type} · ${doc.number} · original ${doc.originalAmount} · pagos ${doc.paymentsApplied} · compensado ${doc.compensationsApplied} · saldo ${doc.balance} ${doc.currency} · ${doc.status}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 FinanceSelect("Depósito", warehouseId, inventoryCatalog?.warehouses.orEmpty().map { it.id to (it.code + " · " + it.name) }) { warehouseId = it }
@@ -241,7 +241,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     additionalPaymentAmount = ""
                     additionalPaymentMethodId = ""
                 }
-                additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = Color(0xFF475569)) }
+                additionalPayments.forEachIndexed { index, row -> Text((paymentMethodOptions.firstOrNull { it.id == row.paymentMethodId }?.name ?: row.paymentMethodId) + " · " + row.amount + "  [" + (index + 1) + "]", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 FinanceButton("Confirmar venta", busy, ("ventas.crear" in permissions || "*" in permissions) && sessionId.isNotBlank() && warehouseId.isNotBlank() && saleLines.isNotEmpty() && saleAmount.toDoubleOrNull() != null && saleAmount.toDouble() >= 0 && (saleAmount.toDouble() > 0 || (creditAmount.toDoubleOrNull() ?: 0.0) > 0) && (saleAmount.toDouble() == 0.0 || paymentMethodId.isNotBlank())) {
                     val key = UUID.randomUUID().toString()
                     report("Venta registrada.") {
@@ -274,13 +274,13 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
                 saleDetails?.let { detail ->
-                    Text("Venta ${detail.number} · ${detail.state} · total ${detail.total} ${detail.currency}", color = Color(0xFF475569))
+                    Text("Venta ${detail.number} · ${detail.state} · total ${detail.total} ${detail.currency}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     detail.lines.forEach { line ->
-                        Text("${line.sku} · ${line.description} · cantidad ${line.quantity} · subtotal ${line.subtotal}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                        Text("${line.sku} · ${line.description} · cantidad ${line.quantity} · subtotal ${line.subtotal}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 cancellationLines.forEach { line ->
-                    Text("Pendiente de cancelación: ${line.sku} · ${line.description} · ${line.remainingQuantity}", color = Color(0xFF475569), style = MaterialTheme.typography.bodySmall)
+                    Text("Pendiente de cancelación: ${line.sku} · ${line.description} · ${line.remainingQuantity}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 FinanceField("ID detalle vendido", saleDetailId) { saleDetailId = it }
                 FinanceField("Motivo", returnReason) { returnReason = it }
@@ -338,9 +338,9 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     report("Saldo de orden consultado.") { orderPaymentSummary = api.orderPaymentSummary(orderId.trim()) }
                 }
                 orderPaymentSummary?.let { summary ->
-                    Text("Estado: ${summary.state} · Total: ${summary.total} ${summary.currency.orEmpty()} · Cobrado: ${summary.paid} · Pendiente: ${summary.outstanding}", color = Color(0xFF475569))
+                    Text("Estado: ${summary.state} · Total: ${summary.total} ${summary.currency.orEmpty()} · Cobrado: ${summary.paid} · Pendiente: ${summary.outstanding}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     summary.payments.forEach { payment ->
-                        Text("${payment.reference} · ${payment.amount} ${payment.currency} · ${payment.paymentMethod}", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                        Text("${payment.reference} · ${payment.amount} ${payment.currency} · ${payment.paymentMethod}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 FinanceSelect("Sesión de caja", sessionId, cashCatalog?.openSessions.orEmpty().map { it.id to "${it.boxCode} · ${it.posCode} · ${it.currency}" }) { sessionId = it }
@@ -392,7 +392,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceButton("Consultar estado Point", busy, pointOperationId.isNotBlank()) {
                     report("Estado Point actualizado.") { pointStatus = api.pointPaymentStatus(pointOperationId.trim()) }
                 }
-                pointStatus?.let { Text("Estado: ${it.state} · venta: ${it.saleState} · importe: ${it.amount} ${it.currency} · terminal: ${it.providerOrderId.orEmpty()}", color = Color(0xFF475569)) }
+                pointStatus?.let { Text("Estado: ${it.state} · venta: ${it.saleState} · importe: ${it.amount} ${it.currency} · terminal: ${it.providerOrderId.orEmpty()}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 FinanceField("Motivo de cancelación Point", returnReason) { returnReason = it }
                 FinanceButton("Cancelar operación Point", busy, pointOperationId.isNotBlank() && returnReason.isNotBlank()) {
                     report("Solicitud de cancelación Point procesada; verificar el estado final.") {
@@ -407,7 +407,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 FinanceButton("Cargar cajas y puestos POS", busy, branchId.isNotBlank()) {
                     report("Catálogo de caja cargado.") { cashCatalog = api.cashCatalog(branchId); boxId = cashCatalog?.boxes?.firstOrNull()?.id.orEmpty(); posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == boxId }?.id.orEmpty(); paymentMethodId = cashCatalog?.paymentMethods?.firstOrNull()?.id.orEmpty() }
                 }
-                cashCatalog?.let { Text("Cajas: " + it.boxes.joinToString { b -> b.name + " (" + b.id + ")" } + "\\nPuestos: " + it.positions.joinToString { p -> p.name + " (" + p.id + ")" }, color = Color(0xFF718096)) }
+                cashCatalog?.let { Text("Cajas: " + it.boxes.joinToString { b -> b.name + " (" + b.id + ")" } + "\\nPuestos: " + it.positions.joinToString { p -> p.name + " (" + p.id + ")" }, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 FinanceSelect("Caja", boxId, cashCatalog?.boxes.orEmpty().map { it.id to (it.code + " · " + it.name) }) { boxId = it; posId = cashCatalog?.positions?.firstOrNull { p -> p.boxId == it }?.id.orEmpty() }
                 FinanceSelect("Puesto POS", posId, cashCatalog?.positions.orEmpty().filter { it.boxId == boxId }.map { it.id to (it.code + " · " + it.name) }) { posId = it }
                 FinanceField("Fondo inicial", initialFund) { initialFund = it }
@@ -500,7 +500,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                 }
                 supplierPayables.forEach { payable ->
-                    Text("${payable.type} ${payable.number} · Pagado ${payable.paid} ${payable.currency} · Créditos ${payable.credited} ${payable.currency} · Saldo ${payable.balance} ${payable.currency}", color = Color(0xFF718096))
+                    Text("${payable.type} ${payable.number} · Pagado ${payable.paid} ${payable.currency} · Créditos ${payable.credited} ${payable.currency} · Saldo ${payable.balance} ${payable.currency}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FinanceField("Número de factura", invoiceNumber) { invoiceNumber = it }
                 FinanceField("Neto", invoiceNet) { invoiceNet = it }
@@ -529,7 +529,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
 
                 Text("Devoluciones a proveedores", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
-                Text("Solo se pueden devolver unidades rechazadas durante una recepción confirmada. No se descuenta nuevamente el stock vendible.", color = Color(0xFF718096))
+                Text("Solo se pueden devolver unidades rechazadas durante una recepción confirmada. No se descuenta nuevamente el stock vendible.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FinanceButton("Consultar unidades rechazadas y devoluciones", busy, supplierId.isNotBlank() && ("compras.ver" in permissions || "*" in permissions)) {
                     report("Devoluciones y unidades rechazadas cargadas.") {
                         supplierReturnableLines = api.supplierReturnableLines(supplierId)
@@ -616,7 +616,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                     }
                     if (selectedSupplierReturn.state == "CONFIRMADA" && "*" in permissions) {
                         Text("Nota de crédito del proveedor", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                        Text("La nota se registra contra una factura validada. El saldo solo cambia al validarla.", color = Color(0xFF718096))
+                        Text("La nota se registra contra una factura validada. El saldo solo cambia al validarla.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FinanceSelect("Factura a acreditar", supplierCreditInvoiceId,
                             supplierPayables.filter { it.balance > 0.0 }.map { it.invoiceId to "${it.type} ${it.number} · pendiente ${it.balance} ${it.currency}" }
                         ) { supplierCreditInvoiceId = it }
@@ -654,7 +654,7 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                             }
                         }
                         if (selectedCreditNote?.state == "VALIDADA" && "*" in permissions) {
-                            Text("La reversión conserva la nota original y genera un débito compensatorio. No modifica pagos ni tesorería.", color = Color(0xFF718096))
+                            Text("La reversión conserva la nota original y genera un débito compensatorio. No modifica pagos ni tesorería.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FinanceButton("Reversar nota de crédito", busy, true) {
                                 report("Nota de crédito reversada; se recuperó el saldo de la factura.") {
                                     api.reverseSupplierCreditNote(selectedCreditNote.id, UUID.randomUUID().toString())
@@ -764,14 +764,14 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                         message = "Estado: " + result.state + " · pendientes: " + result.unmatchedCount
                     }
                 }
-                Text(if (reconciliationDetailId.isBlank()) "No quedan renglones pendientes." else "Renglón pendiente: $reconciliationDetailId", color = Color(0xFF718096))
+                Text(if (reconciliationDetailId.isBlank()) "No quedan renglones pendientes." else "Renglón pendiente: $reconciliationDetailId", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FinanceSelect(
                     "Movimiento interno compatible",
                     treasuryMovementId,
                     treasuryMovementOptions.map { it.id to "${it.date} · ${it.direction} · ${it.amount} · ${it.reference ?: it.type}" }
                 ) { treasuryMovementId = it }
                 if (treasuryMovementOptions.isEmpty() && reconciliationDetailId.isNotBlank()) {
-                    Text("No hay movimientos internos con coincidencia exacta para este renglón.", color = Color(0xFF718096))
+                    Text("No hay movimientos internos con coincidencia exacta para este renglón.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FinanceButton("Emparejar renglón", busy, reconId.isNotBlank() && reconciliationDetailId.isNotBlank() && treasuryMovementId.isNotBlank()) {
                     report("Renglón emparejado.") {
@@ -791,10 +791,10 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
                 }
             }
         }
-        if (error != null) Text(error!!, color = Color(0xFFB42318), modifier = Modifier.padding(top = 12.dp))
+        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
         if (message != null) Text(message!!, color = Color(0xFF168052), modifier = Modifier.padding(top = 12.dp))
-        if (busy) Text("Procesando operación…", color = Color(0xFF718096), modifier = Modifier.padding(top = 8.dp))
-        Text("Las operaciones financieras se validan en el servidor. No se simulan confirmaciones de proveedores externos.", color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 22.dp))
+        if (busy) Text("Procesando operación…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        Text("Las operaciones financieras se validan en el servidor. No se simulan confirmaciones de proveedores externos.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 22.dp))
     }
 }
 

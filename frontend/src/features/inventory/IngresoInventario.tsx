@@ -1,0 +1,100 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import type { FormEvent } from "react";
+import { ApiError } from "../../api/client";
+import { crearProducto, crearRepuesto, listarCategorias, type Alta, type TipoItem } from "./inventarioB2Api";
+import type { Warehouse } from "./inventoryApi";
+
+export function mensajeInventario(error: unknown, fallback: string) {
+  return error instanceof ApiError ? error.message : fallback;
+}
+
+export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador, onCreated }: {
+  tipo: TipoItem;
+  sucursalId: string;
+  depositos: Warehouse[];
+  esAdministrador: boolean;
+  onCreated(item: { itemId: string; sku: string; depositoId: string }): void;
+}) {
+  const repuesto = tipo === "REPUESTO";
+  const categorias = useQuery({
+    queryKey: ["inventario-b2-categorias", sucursalId],
+    queryFn: () => listarCategorias(sucursalId),
+    enabled: esAdministrador
+  });
+  const alta = useMutation({
+    mutationFn: (data: FormData) => {
+      function text(key: string) {
+        const value = data.get(key);
+        return typeof value === "string" ? value.trim() || undefined : undefined;
+      }
+      function number(key: string) {
+        const value = text(key);
+        return value === undefined ? undefined : Number(value);
+      }
+      const costoUnitario = esAdministrador ? number("costoUnitario") : undefined;
+      const common: Alta = {
+        sucursalId, depositoId: text("depositoId") ?? "", categoriaId: text("categoriaId") ?? "",
+        nombre: text("nombre") ?? "", descripcion: text("descripcion"), sku: text("sku"),
+        stockInicial: Number(text("stockInicial")), stockMinimo: number("stockMinimo"),
+        costoUnitario, monedaCosto: costoUnitario === undefined ? undefined : text("monedaCosto"),
+        precioVentaArs: number("precioVentaArs"), precioVentaUsd: number("precioVentaUsd")
+      };
+      return repuesto
+        ? crearRepuesto({ ...common, marcaDispositivo: text("marcaDispositivo"), modeloCompatible: text("modeloCompatible"),
+          calidadRepuesto: text("calidadRepuesto"), ubicacionGaveta: text("ubicacionGaveta") })
+        : crearProducto({ ...common, categoriaComercial: text("categoriaComercial"),
+          codigoBarrasFabricante: text("codigoBarrasFabricante") });
+    },
+    onSuccess: onCreated
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (esAdministrador && !alta.isPending) alta.mutate(new FormData(event.currentTarget));
+  }
+
+  const titulo = repuesto ? "Ingresar repuesto (Taller)" : "Ingresar producto / accesorio (Mostrador)";
+  return <section className="b2-ingreso" aria-label={titulo}>
+    <h3>{titulo}</h3>
+    {!esAdministrador ? <p>El alta de inventario está reservada a Administración.</p> :
+      <form className="customer-form" onSubmit={submit}>
+        <fieldset disabled={alta.isPending}>
+          <div className="form-grid">
+            <label>{repuesto ? "Nombre del repuesto" : "Nombre comercial"}<input name="nombre" required maxLength={180} /></label>
+            <label>Descripción<input name="descripcion" maxLength={2000} /></label>
+            <label>Categoría de inventario<select name="categoriaId" required defaultValue="">
+              <option value="">Seleccionar</option>
+              {categorias.data?.map((item) => <option key={item.id} value={item.id}>{item.nombre} · {item.codigo}</option>)}
+            </select></label>
+            <label>Depósito<select name="depositoId" required defaultValue={depositos.length === 1 ? depositos[0].id : ""}>
+              <option value="">Seleccionar</option>
+              {depositos.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>
+            {repuesto ? <>
+              <label>Marca del dispositivo<input name="marcaDispositivo" maxLength={100} /></label>
+              <label>Modelo compatible<input name="modeloCompatible" maxLength={150} /></label>
+              <label>Calidad<input name="calidadRepuesto" maxLength={80} placeholder="Original, OLED, Incell o Genérico" /></label>
+              <label>Ubicación en gaveta<input name="ubicacionGaveta" maxLength={80} /></label>
+            </> : <>
+              <label>Categoría comercial<input name="categoriaComercial" maxLength={100} placeholder="Fundas, cargadores, audio…" /></label>
+              <label>Código de barras fabricante<input name="codigoBarrasFabricante" maxLength={100}
+                onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /></label>
+            </>}
+            <label>SKU (opcional)<input name="sku" maxLength={48} placeholder={repuesto ? "Automático: REP-…" : "Automático: PROD-…"} /></label>
+            <label>Stock inicial<input name="stockInicial" type="number" min={1} max={2147483647} step={1} defaultValue={1} required /></label>
+            <label>Stock mínimo<input name="stockMinimo" type="number" min={0} step="0.0001" defaultValue={0} /></label>
+            <label>Costo unitario<input name="costoUnitario" type="number" min={0} step="0.01" /></label>
+            <label>Moneda del costo<select name="monedaCosto"><option>ARS</option><option>USD</option></select></label>
+            <label>{repuesto ? "Precio de referencia ARS" : "Precio de venta ARS"}<input name="precioVentaArs" type="number" min={0} step="0.01" /></label>
+            <label>{repuesto ? "Precio de referencia USD" : "Precio de venta USD"}<input name="precioVentaUsd" type="number" min={0} step="0.01" /></label>
+          </div>
+          {categorias.isPending && <p role="status">Cargando categorías…</p>}
+          {categorias.isError && <p role="alert" className="form-error">{mensajeInventario(categorias.error, "No se pudieron cargar las categorías.")}</p>}
+          {categorias.data?.length === 0 && <p className="field-hint">La sucursal no tiene categorías activas disponibles.</p>}
+          {depositos.length === 0 && <p className="field-hint">Seleccioná una sucursal con depósitos habilitados.</p>}
+          {alta.isError && <p role="alert" className="form-error">{mensajeInventario(alta.error, "No se pudo registrar el ítem.")}</p>}
+          <button type="submit" disabled={!categorias.data?.length || !depositos.length}>{alta.isPending ? "Guardando…" : repuesto ? "Guardar repuesto" : "Guardar producto"}</button>
+        </fieldset>
+      </form>}
+  </section>;
+}

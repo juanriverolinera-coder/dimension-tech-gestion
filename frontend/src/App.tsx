@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "./api/client";
 import { CustomerPage } from "./features/customers/CustomerPage";
 import { EquipmentPage } from "./features/equipment/EquipmentPage";
@@ -7,7 +7,10 @@ import { WorkshopPage } from "./features/workshop/WorkshopPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
 import { SalesCashPage } from "./features/sales/SalesCashPage";
 import { ProcurementTreasuryPage } from "./features/procurement/ProcurementTreasuryPage";
-import { useAuth } from "./auth/AuthContext";
+import { isWebTerminalRecognized, useAuth } from "./auth/AuthContext";
+import { MiLegajoPage, RrhhPage } from "./features/rrhh/RrhhPage";
+import { ReportsPage } from "./features/admin/ReportsPage";
+import { BrandLogo, useBranding } from "./features/branding/Branding";
 import { AdminPage } from "./features/admin/AdminPage";
 
 const modules = [
@@ -24,11 +27,11 @@ const modules = [
 
 const workstations = [
   { id: "reception", title: "Recepción", description: "Clientes, equipos, ingreso, fotografías, presupuestos y entregas.", modules: ["clientes", "equipos", "ordenes"] },
-  { id: "technical", title: "Taller técnico", description: "Órdenes asignadas, diagnóstico, reparación y control de calidad.", modules: ["taller", "ordenes"] },
+  { id: "technical", title: "Taller técnico", description: "Órdenes asignadas, diagnóstico, reparación y control de calidad.", modules: ["taller", "ordenes", "equipos"] },
   { id: "inventory", title: "Inventario y compras", description: "Existencias, reservas, reposición, proveedores y recepción de compras.", modules: ["inventario", "compras"] },
   { id: "cash", title: "Caja y ventas", description: "Punto de venta, cobros, pagos mixtos, devoluciones y cierres.", modules: ["ventas", "caja"] },
   { id: "treasury", title: "Tesorería", description: "Cuentas, transferencias, pagos a proveedores y conciliaciones.", modules: ["tesoreria", "compras"] },
-  { id: "management", title: "Administración y supervisión", description: "Visión transversal, aprobaciones, control y seguimiento según permisos.", modules: ["clientes", "equipos", "ordenes", "taller", "inventario", "compras", "ventas", "caja", "tesoreria"] }
+  { id: "management", title: "Administración y supervisión", description: "Indicadores, informes y control central del negocio.", modules: [] }
 ];
 
 type BootstrapResult = {
@@ -171,14 +174,30 @@ function LoginScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [recognized, setRecognized] = useState<boolean | null>(null);
+  const [showPairing, setShowPairing] = useState(false);
+  const showPairingField = recognized === false || showPairing;
+
+  useEffect(() => {
+    let active = true;
+    void isWebTerminalRecognized()
+      .then((result) => { if (active) setRecognized(result); })
+      .catch(() => { if (active) setRecognized(false); });
+    return () => { active = false; };
+  }, []);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setBusy(true);
     try {
-      await login(email.trim(), password, pairingCode);
+      await login(email.trim(), password, showPairingField ? pairingCode : "");
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "No se pudo iniciar sesión.");
+      setError(reason instanceof ApiError && reason.status === 401 ? "Credenciales incorrectas."
+        : reason instanceof ApiError ? reason.message : "No se pudo iniciar sesión.");
+      if (reason instanceof ApiError && reason.status === 403 && recognized) {
+        setRecognized(await isWebTerminalRecognized().catch(() => false));
+      }
     } finally {
       setBusy(false);
     }
@@ -187,11 +206,9 @@ function LoginScreen() {
   return (
     <main className="login-layout">
       <section className="login-brand">
-        <div className="brand-symbol">DT</div>
-        <p className="eyebrow">DIMENSIÓN TECH</p>
+        <BrandLogo />
         <h1>Gestión central</h1>
-        <p className="muted">Todo el taller, conectado en un solo lugar.</p>
-        <div className="login-decoration" aria-hidden="true"><span /><span /><span /></div>
+        <LoginSlogan />
       </section>
       <section className="login-panel">
         <div className="panel-heading">
@@ -206,15 +223,19 @@ function LoginScreen() {
           <label htmlFor="password">Contraseña</label>
           <input id="password" type="password" autoComplete="current-password" required maxLength={128}
             value={password} onChange={(event) => setPassword(event.target.value)} />
-          <label htmlFor="pairing-code">Código de vinculación del equipo (solo empleados)</label>
-          <input id="pairing-code" type="text" autoComplete="one-time-code" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={32}
-            value={pairingCode} onChange={(event) => setPairingCode(event.target.value)}
-            placeholder="Ingresá el código entregado por Administración" />
+          {showPairingField && <>
+            <label htmlFor="pairing-code">Código de vinculación del equipo (solo empleados)</label>
+            <input id="pairing-code" type="text" autoComplete="one-time-code" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={32}
+              value={pairingCode} onChange={(event) => setPairingCode(event.target.value)}
+              placeholder="Ingresá el código entregado por Administración" />
+          </>}
+          {recognized && !showPairing && <button type="button" className="button-secondary compact"
+            onClick={() => setShowPairing(true)}>Vincular otro dispositivo</button>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button type="submit" disabled={busy}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
+          <button type="submit" disabled={busy || recognized === null}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
         </form>
         <p className="security-note">Conexión segura · Acceso según permisos de usuario</p>
-        <a className="demo-login-link" href="/?demo=1">Ver demostración interactiva del sistema →</a>
+        {import.meta.env.DEV && <a className="demo-login-link" href="/?demo=1">Ver demostración interactiva del sistema →</a>}
       </section>
     </main>
   );
@@ -239,7 +260,7 @@ function PasswordChangeScreen() {
     try {
       await changePassword(current, next);
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "No se pudo actualizar la contraseña.");
+      setError(reason instanceof Error ? reason.message : "No se pudo actualizar la contraseña.");
     } finally {
       setBusy(false);
     }
@@ -271,36 +292,71 @@ function PasswordChangeScreen() {
   );
 }
 
+function LoginSlogan() {
+  const { branding } = useBranding();
+  return branding.slogan ? <p>{branding.slogan}</p> : null;
+}
+
 function Dashboard() {
   const { email, permissions, workContext, logout } = useAuth();
+  const { branding } = useBranding();
+  const isAdmin = workContext?.isAdministrator === true;
+  const [branches, setBranches] = useState<{ id: string; name: string; status: string }[]>([]);
+  const [selectedBranch, setSelectedBranch] = useState("");
+  useEffect(() => {
+    if (!isAdmin) return;
+    const controller = new AbortController();
+    void apiRequest<typeof branches>("/admin/branches", { signal: controller.signal }).then(
+      rows => { if (!controller.signal.aborted) setBranches(rows.filter(row => /^ACTIV[AO]$/i.test(row.status))); }, () => {},
+    );
+    return () => controller.abort();
+  }, [isAdmin]);
   const [activeModule, setActiveModule] = useState<string | null>(null);
   const [visitedModules, setVisitedModules] = useState<string[]>([]);
   function openModule(moduleId: string) {
     setVisitedModules((current) => current.includes(moduleId) ? current : [...current, moduleId]);
     setActiveModule(moduleId);
   }
+  const esGerencia = workContext?.roleCode === "GERENCIA" && Boolean(workContext.branchId);
+  const puedeGestionarRrhh = workContext?.isAdministrator === true || esGerencia;
+  const moduloRrhh = puedeGestionarRrhh ? "rrhh" : "mi-legajo";
+  const tituloRrhh = puedeGestionarRrhh ? "RRHH / Personal" : "Mi Legajo";
   const visibleModules = modules.filter((module) =>
     (workContext?.isAdministrator || permissions.includes(module.permission))
     && (module.id !== "tesoreria" || workContext?.isAdministrator)
   );
   const availableWorkstations = workstations.map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) })).filter((station) => station.availableModules.length > 0);
   const currentWorkstation = workContext?.isAdministrator
-    ? { id: "management", title: "Administración y supervisión", description: "Control central de sucursales, empleados, dispositivos y puestos.", availableModules: visibleModules }
+    ? { id: "management", title: "Administración y supervisión", description: "Indicadores e informes gerenciales, empleados y configuración central.",
+        availableModules: visibleModules.filter((module) => ["clientes", "inventario"].includes(module.id) && permissions.includes(module.permission)) }
     : availableWorkstations.find((station) => station.title === workContext?.workstationTitle);
   const workstationModules = currentWorkstation?.availableModules ?? [];
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <button type="button" className="brand" aria-label="Dimensión Tech inicio" onClick={() => setActiveModule(null)}>
-          <span className="brand-mark">DT</span>
-          <span><strong>Dimensión Tech</strong><small>GESTIÓN CENTRAL</small></span>
+        <button type="button" className="brand" aria-label={`${branding.commercialName} inicio`} onClick={() => setActiveModule(null)}>
+          <BrandLogo />
         </button>
+        {workContext && <label className="dt-branch-select">Sucursal activa
+          <select value={isAdmin ? selectedBranch : workContext.branchId ?? ""} disabled={!isAdmin}
+            onChange={event => setSelectedBranch(event.target.value)}>
+            {isAdmin ? <><option value="">Todas las sucursales</option>{branches.map(branch =>
+              <option key={branch.id} value={branch.id}>{branch.name}</option>)}</>
+              : <option value={workContext.branchId ?? ""}>{workContext.branchName}</option>}
+          </select>
+        </label>}
         <div className="nav-caption">PUESTO ACTIVO</div>
         <div className="sidebar-workstation">{currentWorkstation?.title ?? "Sin puesto disponible"}</div>
         <nav aria-label="Módulos del puesto activo">
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
-          {workContext?.isAdministrator && <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => openModule("administracion")}>Administración central</button>}
+          {isAdmin && <div className="nav-caption">ADMINISTRACIÓN</div>}
+          {workContext?.isAdministrator && <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => openModule("administracion")}>Panel gerencial y administración</button>}
+          {esGerencia && !workContext?.isAdministrator && <button className={activeModule === "informes" ? "nav-link active" : "nav-link"}
+            onClick={() => setActiveModule("informes")}>Panel gerencial</button>}
+          {workContext && <button className={activeModule === moduloRrhh ? "nav-link active" : "nav-link"}
+            onClick={() => setActiveModule(moduloRrhh)}>{tituloRrhh}</button>}
+          {!!workstationModules.length && <div className="nav-caption">OPERACIÓN</div>}
           {workstationModules.map((module) => (
             <button key={module.id}
               className={activeModule === module.id ? "nav-link active" : "nav-link"}
@@ -316,20 +372,20 @@ function Dashboard() {
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <div><span className="topbar-label">{workContext?.branchName ?? "SUCURSAL NO ASIGNADA"}</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
+          <div><span className="topbar-label">{workContext?.branchName ?? "SUCURSAL NO ASIGNADA"}</span><strong>{activeModule === "informes" ? "Panel gerencial" : activeModule === moduloRrhh ? tituloRrhh : activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
         </header>
         {activeModule === null && (
           <>
             <section className="welcome">
-              <p className="eyebrow">DIMENSIÓN TECH · {workContext?.branchName ?? "CASEROS"}</p>
+              <p className="eyebrow">{branding.commercialName} · {workContext?.branchName ?? "CASEROS"}</p>
               <h1>{currentWorkstation?.title ?? "Gestión del taller"}</h1>
               <p className="muted">{currentWorkstation?.description ?? "La plataforma está conectada al backend central."} Los accesos visibles respetan los permisos de tu cuenta.</p>
               <p className="field-hint">Puesto asignado: <strong>{workContext?.positionName ?? "Sin puesto informado"}</strong>. La sucursal y los permisos están fijados por Administración.</p>
             </section>
             <section className="module-section" id="modulos">
-              <div className="section-heading"><div><p className="eyebrow">HERRAMIENTAS DEL PUESTO</p><h2>Accesos de trabajo</h2><p className="muted">Entrá a cada módulo. Las operaciones y autorizaciones continúan verificándose en el servidor.</p></div></div>
-              {workstationModules.length === 0
+              <div className="section-heading"><div><p className="eyebrow">{workContext?.isAdministrator ? "CONTROL GERENCIAL" : "HERRAMIENTAS DEL PUESTO"}</p><h2>{workContext?.isAdministrator ? "Panel de control" : "Accesos de trabajo"}</h2><p className="muted">{workContext?.isAdministrator ? "Consultá los indicadores, informes y la administración central sin duplicar las pantallas operativas." : "Entrá a cada módulo. Las operaciones y autorizaciones continúan verificándose en el servidor."}</p></div></div>
+              {workContext?.isAdministrator ? <div className="module-grid"><button className="module-card module-card-action" onClick={() => openModule("administracion")}><h3>Panel gerencial y administración</h3><p>Indicadores por sucursal, informes, empleados y configuración.</p><span className="module-status">Abrir panel →</span></button></div> : workstationModules.length === 0
                 ? <div className="empty-state">{!workContext?.isAdministrator && !currentWorkstation
                     ? "El puesto asignado no coincide con un puesto operativo habilitado. Solicitá a Administración que revise la asignación; no se habilitaron módulos."
                     : "Tu cuenta inició sesión, pero todavía no tiene permisos asignados a los módulos operativos."}</div>
@@ -340,12 +396,18 @@ function Dashboard() {
             <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
           </>
         )}
-        {visitedModules.includes("administracion") && <div hidden={activeModule !== "administracion"}><AdminPage onBack={() => setActiveModule(null)} /></div>}
+        {activeModule === "informes" && esGerencia && workContext?.branchId &&
+          <ReportsPage branches={[{ id: workContext.branchId, name: workContext.branchName }]} fixedBranchId={workContext.branchId} />}
+        {activeModule === "rrhh" && puedeGestionarRrhh &&
+          <RrhhPage key={selectedBranch} sucursalAsignada={workContext?.branchId || selectedBranch} onBack={() => setActiveModule(null)} />}
+        {activeModule === "mi-legajo" && workContext && !puedeGestionarRrhh &&
+          <MiLegajoPage onBack={() => setActiveModule(null)} />}
+        {visitedModules.includes("administracion") && <div hidden={activeModule !== "administracion"}><AdminPage selectedBranch={selectedBranch} isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("clientes") && <div hidden={activeModule !== "clientes"}><CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("equipos") && <div hidden={activeModule !== "equipos"}><EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("ordenes") && <div hidden={activeModule !== "ordenes"}><OrdersPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("taller") && <div hidden={activeModule !== "taller"}><WorkshopPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
-        {visitedModules.includes("inventario") && <div hidden={activeModule !== "inventario"}><InventoryPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
+        {visitedModules.includes("inventario") && <div hidden={activeModule !== "inventario"}><InventoryPage key={selectedBranch} initialBranchId={selectedBranch} permissions={permissions} isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
         {(visitedModules.includes("ventas") || visitedModules.includes("caja")) && <div hidden={activeModule !== "ventas" && activeModule !== "caja"}><SalesCashPage permissions={permissions} onBack={() => setActiveModule(null)} initialSection={activeModule === "caja" ? "cash" : "sales"} /></div>}
         {(visitedModules.includes("compras") || visitedModules.includes("tesoreria")) && <div hidden={activeModule !== "compras" && activeModule !== "tesoreria"}><ProcurementTreasuryPage permissions={permissions} isAdministrator={Boolean(workContext?.isAdministrator)} onBack={() => setActiveModule(null)} initialSection={activeModule === "tesoreria" ? "treasury" : "purchases"} /></div>}
 

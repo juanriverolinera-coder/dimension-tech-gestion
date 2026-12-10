@@ -1,0 +1,244 @@
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { EtiquetaQrPrintModal, preciosEtiqueta } from "./EtiquetaQrPrintModal";
+import { IngresoInventario, mensajeInventario } from "./IngresoInventario";
+import { InventarioDialog } from "./InventarioDialog";
+import {
+  enviarACuarentena, escanearCodigo, listarInventario, listarMovimientosCuarentena,
+  registrarDevolucion, resolverCuarentena, type Item, type Sucursal
+} from "./inventarioB2Api";
+import type { Warehouse } from "./inventoryApi";
+import "./inventarioB2.css";
+
+const PAGE_SIZE = 25;
+const filtros = [
+  ["TODOS", "Todos"], ["REPUESTO", "Repuestos"], ["PRODUCTO", "Productos"], ["CUARENTENA", "En Cuarentena"]
+] as const;
+type Filtro = (typeof filtros)[number][0];
+type Accion = "cuarentena" | "devolucion" | "resolver";
+const acciones: Record<Accion, string> = {
+  cuarentena: "Enviar a cuarentena", devolucion: "Registrar devolución", resolver: "Resolver cuarentena"
+};
+const movimientoNombre: Record<string, string> = {
+  ENVIO_CUARENTENA: "Envío a cuarentena", DEVOLUCION_CLIENTE: "Devolución de cliente",
+  REINGRESO_APROBADO: "Reingreso aprobado", BAJA_RMA: "Baja definitiva RMA"
+};
+
+function Paginador({ page, total, onPage }: { page: number; total: number; onPage(value: number): void }) {
+  if (total <= PAGE_SIZE && page === 0) return null;
+  return <div className="b2-actions">
+    <button type="button" className="button-secondary compact" disabled={page === 0} onClick={() => onPage(page - 1)}>Anterior</button>
+    <span>Página {page + 1}</span>
+    <button type="button" className="button-secondary compact" disabled={(page + 1) * PAGE_SIZE >= total}
+      onClick={() => onPage(page + 1)}>Siguiente</button>
+  </div>;
+}
+
+function MovimientoDialog({ item, accion, scope, depositos, onClose, onSaved }: {
+  item: Item; accion: Accion; scope: Sucursal; depositos: Warehouse[]; onClose(): void; onSaved(message: string): void;
+}) {
+  const mutation = useMutation({
+    mutationFn: (data: FormData) => {
+      const deposito = String(data.get("depositoId") ?? "");
+      const request = { sucursalId: scope.sucursalId, depositoId: deposito || undefined,
+        cantidad: Number(data.get("cantidad")), motivo: String(data.get("motivo")).trim() };
+      const referenciaExterna = String(data.get("referenciaExterna") ?? "").trim() || undefined;
+      switch (accion) {
+        case "cuarentena": return enviarACuarentena(item.itemId, { ...request, referenciaExterna });
+        case "devolucion": return registrarDevolucion(item.itemId, { ...request, referenciaExterna });
+        case "resolver": return resolverCuarentena(item.itemId, { ...request, aprobarReingreso: data.get("resultado") === "reingresar" });
+      }
+    },
+    onSuccess: (saldo, data) => onSaved(
+      accion === "cuarentena" ? `${saldo.sku}: envío a cuarentena registrado.`
+        : accion === "devolucion" ? `${saldo.sku}: devolución registrada en cuarentena.`
+          : data.get("resultado") === "reingresar" ? `${saldo.sku}: reingreso aprobado.` : `${saldo.sku}: baja definitiva RMA registrada.`
+    )
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!mutation.isPending) mutation.mutate(new FormData(event.currentTarget));
+  }
+
+  const max = accion === "resolver" ? item.stockCuarentena : accion === "cuarentena" ? Math.floor(item.stockDisponible) : undefined;
+  return <InventarioDialog title={acciones[accion]} busy={mutation.isPending} onClose={onClose}>
+    <p>{item.nombre} · {item.sku}</p>
+    <form className="customer-form" onSubmit={submit}>
+      <fieldset disabled={mutation.isPending}>
+        <div className="form-grid">
+          <label>Depósito<select name="depositoId" defaultValue={scope.depositoId ?? ""}>
+            <option value="">Detectar depósito del ítem</option>
+            {depositos.map((deposito) => <option key={deposito.id} value={deposito.id}>{deposito.name}</option>)}
+          </select></label>
+          <label>Cantidad<input name="cantidad" type="number" min={1} max={max} step={1} defaultValue={1} required /></label>
+          <label>Motivo<input name="motivo" required maxLength={2000} /></label>
+          {accion === "resolver" ? <label>Resolución<select name="resultado" required defaultValue="">
+            <option value="">Seleccionar</option>
+            <option value="reingresar">Reingresar a stock disponible</option>
+            <option value="baja">Dar de baja definitiva RMA</option>
+          </select></label> : <label>Referencia de venta u orden<input name="referenciaExterna" maxLength={120} /></label>}
+        </div>
+        {mutation.isError && <p role="alert" className="form-error">{mensajeInventario(mutation.error, "No se pudo registrar el movimiento.")}</p>}
+        <button type="submit">{mutation.isPending ? "Registrando…" : "Confirmar movimiento"}</button>
+      </fieldset>
+    </form>
+  </InventarioDialog>;
+}
+
+export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, puedeAjustar }: {
+  sucursalId: string; depositos: Warehouse[]; esAdministrador: boolean; puedeAjustar: boolean;
+}) {
+  const cache = useQueryClient();
+  const [vista, setVista] = useState<"catalogo" | "ingreso" | "historial">("catalogo");
+  const [tipoAlta, setTipoAlta] = useState<"REPUESTO" | "PRODUCTO" | null>(null);
+  const [depositoId, setDepositoId] = useState("");
+  const [filtro, setFiltro] = useState<Filtro>("TODOS");
+  const [texto, setTexto] = useState("");
+  const [q, setQ] = useState("");
+  const [codigo, setCodigo] = useState("");
+  const [lectura, setLectura] = useState("");
+  const [page, setPage] = useState(0);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [alta, setAlta] = useState<{ sku: string; itemId: string; depositoId: string } | null>(null);
+  const [notice, setNotice] = useState("");
+  const [etiqueta, setEtiqueta] = useState<{ itemId: string; scope: Sucursal } | null>(null);
+  const [movimiento, setMovimiento] = useState<{ item: Item; accion: Accion } | null>(null);
+  const scope = { sucursalId, depositoId: depositoId || undefined };
+
+  const filtrosCatalogo = {
+    ...scope, page, size: PAGE_SIZE, q,
+    tipoItem: filtro === "REPUESTO" || filtro === "PRODUCTO" ? filtro : undefined,
+    soloEnCuarentena: filtro === "CUARENTENA"
+  };
+  const listado = useQuery({
+    queryKey: ["inventario-b2", filtrosCatalogo],
+    queryFn: () => listarInventario(filtrosCatalogo), enabled: vista === "catalogo", retry: false
+  });
+  const scan = useQuery({
+    queryKey: ["inventario-b2-escaneo", scope, lectura],
+    queryFn: () => escanearCodigo(lectura, scope), enabled: vista === "catalogo" && Boolean(lectura), retry: false
+  });
+  const historial = useQuery({
+    queryKey: ["inventario-b2-historial", scope, historyPage],
+    queryFn: () => listarMovimientosCuarentena({ ...scope, page: historyPage, size: PAGE_SIZE }),
+    enabled: vista === "historial", retry: false
+  });
+
+  function actualizar() {
+    for (const key of ["inventario-b2", "inventario-b2-escaneo", "inventario-b2-historial", "inventory-catalog", "stock", "inventory-locations"]) {
+      void cache.invalidateQueries({ queryKey: [key] });
+    }
+  }
+
+  function imprimir(itemId: string, deposito?: string) {
+    setEtiqueta({ itemId, scope: { sucursalId, depositoId: deposito || scope.depositoId } });
+  }
+
+  function botones(item: Item) {
+    return <div className="b2-actions">
+      <button type="button" className="button-secondary compact" onClick={() => imprimir(item.itemId)}>Imprimir QR</button>
+      {puedeAjustar && (Object.entries(acciones) as [Accion, string][]).map(([accion, label]) =>
+        <button key={accion} type="button" className="button-secondary compact"
+          disabled={accion === "resolver" ? item.stockCuarentena === 0 : accion === "cuarentena" && item.stockDisponible < 1}
+          onClick={() => setMovimiento({ item, accion })}>{label}</button>)}
+    </div>;
+  }
+
+  return <div className="b2-inventario">
+    <nav className="module-tabs" aria-label="Operaciones de inventario">
+      <button type="button" className={vista === "catalogo" ? "tab active" : "tab"} aria-pressed={vista === "catalogo"} onClick={() => setVista("catalogo")}>Catálogo</button>
+      {esAdministrador && <button type="button" className={vista === "ingreso" ? "tab active" : "tab"} aria-pressed={vista === "ingreso"}
+        onClick={() => setVista("ingreso")}>Ingreso a Inventario</button>}
+      <button type="button" className={vista === "historial" ? "tab active" : "tab"} aria-pressed={vista === "historial"}
+        onClick={() => setVista("historial")}>Movimientos de cuarentena</button>
+    </nav>
+    {vista !== "ingreso" && <div className="b2-deposito form-grid"><label>Filtrar por depósito<select value={depositoId} onChange={(event) => {
+      setDepositoId(event.target.value); setPage(0); setHistoryPage(0); setLectura("");
+    }}><option value="">Todos los depósitos</option>{depositos.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>}
+    {notice && <p role="status" className="success-note">{notice}</p>}
+    {vista === "ingreso" && esAdministrador && <section className="data-panel">
+      <h2>Ingreso a Inventario</h2>
+      <div className="b2-ramas">
+        <button type="button" className="button-secondary" aria-pressed={tipoAlta === "REPUESTO"}
+          onClick={() => { setTipoAlta("REPUESTO"); setAlta(null); }}>Ingresar repuesto (Taller)</button>
+        <button type="button" className="button-secondary" aria-pressed={tipoAlta === "PRODUCTO"}
+          onClick={() => { setTipoAlta("PRODUCTO"); setAlta(null); }}>Ingresar producto / accesorio (Mostrador)</button>
+      </div>
+      {alta ? <div className="success-note"><p role="status">Ítem registrado. SKU: <strong>{alta.sku}</strong></p>
+        <div className="b2-actions">
+          <button type="button" className="button-secondary" onClick={() => imprimir(alta.itemId, alta.depositoId)}>Imprimir etiqueta QR</button>
+          <button type="button" className="button-secondary" onClick={() => setAlta(null)}>Registrar otro ítem</button>
+        </div>
+      </div> : tipoAlta && <IngresoInventario key={tipoAlta} tipo={tipoAlta} sucursalId={sucursalId} depositos={depositos}
+        esAdministrador={esAdministrador} onCreated={(item) => { setAlta(item); actualizar(); }} />}
+    </section>}
+    {vista === "catalogo" && <>
+      <section className="data-panel">
+        <h2>Catálogo, cuarentena y devoluciones</h2>
+        <div className="module-tabs" aria-label="Filtros del catálogo">{filtros.map(([id, label]) =>
+          <button type="button" className={filtro === id ? "tab active" : "tab"} key={id} aria-pressed={filtro === id}
+            onClick={() => { setFiltro(id); setPage(0); }}>{label}</button>)}</div>
+        <div className="b2-searches">
+          <form className="search-bar" onSubmit={(event) => { event.preventDefault(); setQ(texto.trim()); setPage(0); }}>
+            <label htmlFor="b2-buscar">Buscar por nombre, modelo, SKU o código de barras</label>
+            <div className="search-controls"><input id="b2-buscar" value={texto} maxLength={180}
+              onChange={(event) => setTexto(event.target.value)} /><button type="submit">Buscar</button></div>
+          </form>
+          <form className="search-bar" onSubmit={(event) => {
+            event.preventDefault();
+            if (codigo.trim() === lectura) void scan.refetch();
+            else setLectura(codigo.trim());
+          }}>
+            <label htmlFor="b2-escanear">QR, SKU o código de barras</label>
+            <div className="search-controls"><input id="b2-escanear" required value={codigo} maxLength={640}
+              onChange={(event) => setCodigo(event.target.value)} /><button type="submit" disabled={!codigo.trim()}>Escanear / Validar QR</button></div>
+          </form>
+        </div>
+        {lectura && scan.isFetching && <p role="status">Validando código…</p>}
+        {lectura && scan.isError && <p role="alert" className="form-error">{mensajeInventario(scan.error, "No se pudo validar el código.")}</p>}
+        {lectura && scan.data && <section className="b2-ficha" aria-label="Ficha escaneada">
+          <h3>{scan.data.nombre} · {scan.data.sku}</h3>
+          <p>{scan.data.tipoItem} · {scan.data.sucursalNombre}</p>
+          {scan.data.descripcion && <p>{scan.data.descripcion}</p>}
+          <p>{[scan.data.marcaDispositivo, scan.data.modeloCompatible, scan.data.calidadRepuesto, scan.data.ubicacionGaveta,
+            scan.data.categoriaComercial, preciosEtiqueta(scan.data)].filter(Boolean).join(" · ")}</p>
+          <p>Disponible: {scan.data.stockDisponible} · En cuarentena: {scan.data.stockCuarentena}</p>
+          {botones(scan.data)}
+        </section>}
+        {listado.isPending && <p role="status">Cargando inventario…</p>}
+        {listado.isError && <p role="alert" className="form-error">{mensajeInventario(listado.error, "No se pudo consultar el catálogo.")}</p>}
+        {listado.data?.items.length === 0 && <p>No hay ítems con los filtros seleccionados.</p>}
+        {!!listado.data?.items.length && <div className="table-scroll"><table className="data-table">
+          <thead><tr><th>Ítem</th><th>Tipo</th><th>Detalle</th><th>Stock disponible</th><th>Stock en cuarentena</th><th>Acciones</th></tr></thead>
+          <tbody>{listado.data.items.map((item) => <tr key={item.itemId}>
+            <td><strong>{item.nombre}</strong><small>{item.sku}</small></td><td><span className="status-pill">{item.tipoItem}</span></td>
+            <td>{(item.tipoItem === "REPUESTO" ? [item.modeloCompatible, item.ubicacionGaveta] :
+              [item.categoriaComercial, preciosEtiqueta(item)]).filter(Boolean).join(" · ") || "—"}</td>
+            <td>{item.stockDisponible}</td><td><span className={item.stockCuarentena > 0 ? "b2-cuarentena" : undefined}>{item.stockCuarentena}</span></td>
+            <td>{botones(item)}</td>
+          </tr>)}</tbody>
+        </table></div>}
+        {listado.data && <Paginador page={page} total={listado.data.total} onPage={setPage} />}
+      </section>
+    </>}
+    {vista === "historial" && <section className="data-panel">
+      <h2>Historial de movimientos de cuarentena</h2>
+      {historial.isPending && <p role="status">Cargando movimientos…</p>}
+      {historial.isError && <p role="alert" className="form-error">{mensajeInventario(historial.error, "No se pudo consultar el historial.")}</p>}
+      {historial.data?.items.length === 0 && <p>No hay movimientos de cuarentena en este depósito o sucursal.</p>}
+      {!!historial.data?.items.length && <div className="table-scroll"><table className="data-table">
+        <thead><tr><th>Fecha</th><th>Ítem</th><th>Movimiento</th><th>Cantidad</th><th>Motivo</th><th>Referencia</th><th>Usuario</th></tr></thead>
+        <tbody>{historial.data.items.map((item) => <tr key={item.id}>
+          <td>{new Date(item.creadoEn).toLocaleString("es-AR")}</td><td>{item.sku}</td>
+          <td>{movimientoNombre[item.tipoMovimiento] ?? item.tipoMovimiento}</td><td>{item.cantidad}</td>
+          <td>{item.motivo}</td><td>{item.referenciaExterna || "—"}</td><td>{item.usuarioId || "—"}</td>
+        </tr>)}</tbody>
+      </table></div>}
+      {historial.data && <Paginador page={historyPage} total={historial.data.total} onPage={setHistoryPage} />}
+    </section>}
+    {etiqueta && <EtiquetaQrPrintModal itemId={etiqueta.itemId} scope={etiqueta.scope} onClose={() => setEtiqueta(null)} />}
+    {movimiento && <MovimientoDialog item={movimiento.item} accion={movimiento.accion} scope={scope} depositos={depositos}
+      onClose={() => setMovimiento(null)} onSaved={(message) => { setMovimiento(null); setNotice(message); actualizar(); }} />}
+  </div>;
+}

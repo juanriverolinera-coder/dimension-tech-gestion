@@ -45,7 +45,6 @@ class PointSettlementReconciliationPostgresIntegrationTest {
             String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
             UUID personId = UUID.randomUUID();
             UUID userId = UUID.randomUUID();
-            UUID roleId = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.personas
                         (id, nombres, apellidos, tipo_documento, numero_documento,
@@ -59,10 +58,9 @@ class PointSettlementReconciliationPostgresIntegrationTest {
                     VALUES (?, ?, ?, 'SYNTHETIC-CI-NOT-A-CREDENTIAL',
                             'activo', false, now(), now())
                     """, userId, personId, "mp-settlement-" + tag + "@example.invalid");
-            jdbc.update("""
-                    INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
-                    VALUES (?, 'ADMIN', 'Administrador sintético CI', 1, true)
-                    """, roleId);
+            UUID roleId = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL' AND activo = true
+                    """, UUID.class);
             jdbc.update("""
                     INSERT INTO dimension_tech.usuario_roles
                         (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)

@@ -12,9 +12,6 @@ on:
     branches:
       - main
       - work/finalization-web-android
-    paths:
-      - "frontend/**"
-      - ".github/workflows/frontend-ci.yml"
 
 jobs:
   validate-frontend:
@@ -29,11 +26,39 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Require committed dependency lockfile
+        run: test -s package-lock.json
+      - name: Preserve dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-lock-${{ github.sha }}
+          path: frontend/package-lock.json
+          if-no-files-found: error
       - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+      - name: Audit production and development dependencies
+        run: npm audit --audit-level=high
       - name: Type-check frontend
         run: npm run lint
       - name: Run frontend unit tests
         run: npm test
       - name: Build frontend
         run: npm run build
+
+      - name: Record compiled frontend integrity and size
+        run: |
+          tar -czf frontend-dist.tar.gz -C dist .
+          sha256sum frontend-dist.tar.gz > frontend-dist.tar.gz.sha256
+          wc -c frontend-dist.tar.gz
+          printf '%s\n' "$GITHUB_SHA" > frontend-dist.commit
+      - name: Preserve compiled frontend
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist-${{ github.sha }}
+          path: |
+            frontend/frontend-dist.tar.gz
+            frontend/frontend-dist.tar.gz.sha256
+            frontend/frontend-dist.commit
+          if-no-files-found: error

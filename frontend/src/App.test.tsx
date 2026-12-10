@@ -18,6 +18,7 @@ function renderApp() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.removeItem("dimension-tech-web-device");
 });
 
 describe("inicio de sesión web", () => {
@@ -42,14 +43,17 @@ describe("inicio de sesión web", () => {
     renderApp();
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
-    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
+    fireEvent.change(await screen.findByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Recepción" })).toBeInTheDocument());
     expect(screen.getByText(/Puesto asignado:/)).toHaveTextContent("Recepción");
-    expect(screen.getByText("Caseros")).toBeInTheDocument();
+    expect(screen.getByLabelText("Sucursal activa")).toHaveDisplayValue("Caseros");
     expect(screen.queryByLabelText("Cambiar puesto de trabajo")).not.toBeInTheDocument();
     expect(screen.queryByText("Cambiar de área")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mi Legajo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Panel gerencial/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "RRHH / Personal" })).not.toBeInTheDocument();
     const customerEntry = screen.getAllByRole("button", { name: /Clientes/ })[0];
     expect(customerEntry).toBeInTheDocument();
     expect(screen.queryByText("Inventario")).not.toBeInTheDocument();
@@ -90,12 +94,40 @@ describe("inicio de sesión web", () => {
     renderApp();
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "empleado@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
-    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
+    fireEvent.change(await screen.findByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     expect(await screen.findByText(/El puesto asignado no coincide con un puesto operativo habilitado/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Clientes/ })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("abre RRHH para Gerencia usando su sucursal asignada", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ accessToken: "token-gerencia", mustChangeCredential: false }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({
+        isAdministrator: false, branchId: "caseros", branchName: "Caseros",
+        positionName: "Gerencia", roleCode: "GERENCIA", workstationTitle: "Gerencia",
+      }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({ branchName: "Caseros", salesByCurrency: [], purchasesByCurrency: [], treasuryByCurrency: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "gerencia@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    fireEvent.change(await screen.findByLabelText(/Código de vinculación del equipo/), { target: { value: "PAIRING12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RRHH / Personal" }));
+    expect(await screen.findByText("No hay empleados que coincidan con la búsqueda.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mi Legajo" })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/v1/rrhh/empleados?sucursalId=caseros");
+    fireEvent.click(screen.getByRole("button", { name: "Panel gerencial" }));
+    expect(await screen.findByText("Generador de informes")).toBeInTheDocument();
+    expect(screen.getByLabelText("Sucursal")).toBeDisabled();
+    expect(String(fetchMock.mock.calls[4][0])).toContain("branchId=caseros");
+    expect(screen.queryByRole("button", { name: "Panel gerencial y administración" })).not.toBeInTheDocument();
   });
 
   it("presenta el cambio obligatorio de contraseña sin consultar permisos", async () => {
@@ -110,10 +142,39 @@ describe("inicio de sesión web", () => {
     render(<AuthProvider><App /></AuthProvider>);
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Temporary123!" } });
-    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
+    fireEvent.change(await screen.findByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Actualizá tu contraseña" })).toBeInTheDocument());
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("oculta el código en una terminal reconocida y envía solo las credenciales y su identificación", async () => {
+    localStorage.setItem("dimension-tech-web-device", "terminal-de-prueba");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ recognized: true }))
+      .mockResolvedValueOnce(Response.json({ message: "Credenciales incorrectas." }, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp();
+
+    const link = await screen.findByRole("button", { name: "Vincular otro dispositivo" });
+    expect(screen.queryByLabelText(/Código de vinculación del equipo/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "empleado@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Incorrecta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Credenciales incorrectas.");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+      deviceFingerprint: "terminal-de-prueba", pairingCode: null
+    });
+    fireEvent.click(link);
+    expect(screen.getByLabelText(/Código de vinculación del equipo/)).toBeInTheDocument();
+  });
+
+  it("solicita el código si el servidor desconoce o revocó la terminal guardada", async () => {
+    localStorage.setItem("dimension-tech-web-device", "terminal-no-autorizada");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ recognized: false })));
+    renderApp();
+    expect(await screen.findByLabelText(/Código de vinculación del equipo/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Vincular otro dispositivo" })).not.toBeInTheDocument();
   });
 });

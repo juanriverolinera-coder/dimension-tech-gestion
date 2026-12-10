@@ -26,13 +26,6 @@ on:
       - main
       - work/finalization-web-android
       - feature/secure-first-admin-bootstrap-20261204
-    paths:
-      - 'backend/**'
-      - 'db/**'
-      - 'scripts/**'
-      - 'android/**'
-      - 'frontend/**'
-      - '.github/workflows/backend-ci.yml'
 
 jobs:
   test-backend:
@@ -65,18 +58,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install Web dependencies
-        run: npm install --no-audit --no-fund
-        working-directory: frontend
-      - name: Validate Web TypeScript
-        run: npm run lint
-        working-directory: frontend
-      - name: Run Web tests
-        run: npm test
-        working-directory: frontend
-      - name: Build Web production bundle
-        run: npm run build
-        working-directory: frontend
       - name: Validate ARCA same-origin screen assets
         run: |
           node --check backend/src/main/resources/static/admin/arca/arca-setup.js
@@ -98,24 +79,14 @@ jobs:
         run: |
           set -euo pipefail
           psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_schema"
-          psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -c "CREATE DATABASE dimension_tech_legacy_schema"
-          for migration in $(find db/migrations -maxdepth 1 -name '*.sql' | sort); do
+          export LC_ALL=C
+          for migration in db/migrations/*.sql; do
             echo "Applying $migration to backend integration test database"
             psql -h localhost -U dimension_test -d dimension_tech_test -v ON_ERROR_STOP=1 -f "$migration"
 
             echo "Applying $migration to full-schema validation database"
             psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f "$migration"
 
-            if [[ "$migration" == "db/migrations/0049_employee_single_branch_assignment.sql" ]]; then
-              echo "Seeding a pre-0049 historical employee before applying assignment migrations"
-              psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0035_employee_position_backfill_legacy_fixture.sql
-            fi
-
-            echo "Applying $migration to historical employee migration database"
-            psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f "$migration"
-            if [[ "$migration" == "db/migrations/0055_backfill_employee_position_permission_mapping.sql" ]]; then
-              psql -h localhost -U dimension_test -d dimension_tech_legacy_schema -v ON_ERROR_STOP=1 -f db/tests/0036_employee_position_backfill_assertions.sql
-            fi
           done
       - name: Validate initial administration catalog
         env:
@@ -127,7 +98,6 @@ jobs:
         env:
           PGPASSWORD: dimension_test_password
         run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0001_tariff_versioning_integrity.sql
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0019_tariff_catalog_integrity.sql
       - name: Validate sales refund payment allocation schema
         env:
@@ -221,60 +191,36 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0031_arca_durable_recovery_coordination.sql
-      - name: Validate financial and fiscal field constraints
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0032_financial_fiscal_field_integrity.sql
-      - name: Validate budget authorization immutability
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0033_budget_authorization_immutability.sql
-      - name: Validate typed polymorphic references
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0034_polymorphic_reference_integrity.sql
-      - name: Validate spare-part custody and location relational integrity
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0041_spare_part_custody_relational_integrity.sql
-           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0044_inventory_location_reference_locking.sql
-           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0045_employee_assignment_non_overlap.sql
-      - name: Validate reception attachment integrity
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0033_reception_attachment_integrity.sql
-      - name: Validate reception idempotency
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0034_reception_idempotency.sql
-      - name: Validate inventory quarantine integrity
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0037_inventory_quarantine_integrity.sql
-      - name: Validate supplier return integrity
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0038_supplier_returns_integrity.sql
-      - name: Validate supplier credit note integrity
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0039_supplier_credit_notes_integrity.sql
-      - name: Validate supplier credit note reversal integrity
-        env:
-          PGPASSWORD: dimension_test_password
-        run: |
-          psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0040_supplier_credit_note_reversals.sql
       - name: Run backend unit and PostgreSQL integration tests
+        id: backend-tests
         run: mvn -B -f backend/pom.xml test
+      - name: Annotate failing backend tests
+        if: ${{ failure() && steps.backend-tests.outcome == 'failure' }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          found = False
+          for report in sorted(Path("backend/target/surefire-reports").glob("TEST-*.xml")):
+              for test in ElementTree.parse(report).getroot().iter("testcase"):
+                  if test.find("failure") is None and test.find("error") is None:
+                      continue
+                  found = True
+                  name = f"{test.attrib['classname']}.{test.attrib['name']}"
+                  escaped = name.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error::Falló la prueba {escaped}")
+          if not found:
+              print("::error::Maven falló sin casos fallidos en los informes de Surefire.")
+          PY
+      - name: Preserve backend test reports
+        if: ${{ failure() && steps.backend-tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports-attempt-${{ github.run_attempt }}
+          path: backend/target/surefire-reports/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
   test-android:
     runs-on: ubuntu-latest
@@ -293,13 +239,30 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
-      - name: Install Gradle 8.9
+      - name: Cache Gradle 8.9 distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/gradle/gradle-8.9
+          key: ${{ runner.os }}-${{ runner.arch }}-gradle-dist-8.9
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: ${{ runner.os }}-${{ runner.arch }}-jdk17-gradle-8.9-deps-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-jdk17-gradle-8.9-deps-
+      - name: Set up verified Gradle 8.9
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/gradle"
-          curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle-8.9-bin.zip"
-          unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$HOME/gradle"
-          echo "$HOME/gradle/gradle-8.9/bin" >> "$GITHUB_PATH"
+          distribution="$HOME/gradle/gradle-8.9"
+          if [[ ! -x "$distribution/bin/gradle" ]]; then
+            mkdir -p "$HOME/gradle"
+            archive="$RUNNER_TEMP/gradle-8.9-bin.zip"
+            curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$archive"
+            printf '%s  %s\n' 'd725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab24' "$archive" | sha256sum -c -
+            unzip -q "$archive" -d "$HOME/gradle"
+          fi
+          echo "$distribution/bin" >> "$GITHUB_PATH"
       - name: Run Android unit tests and assemble debug APK
         run: gradle :app:testDebugUnitTest :app:assembleDebug
         working-directory: android

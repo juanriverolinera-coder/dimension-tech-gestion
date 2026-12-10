@@ -1,0 +1,41 @@
+.b2-inventario .data-panel { margin-block: 16px; }
+.b2-inventario h2, .b2-dialog h2 { margin: 0 0 14px; }
+.b2-deposito { margin-block: 12px; }
+.b2-searches, .b2-ramas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.b2-ramas button { min-height: 60px; text-align: left; }
+.b2-ramas button[aria-pressed="true"] { border-color: #1769c2; color: #114780; background: #eef5ff; }
+.b2-ingreso { margin-top: 18px; }
+.b2-ingreso fieldset, .b2-dialog fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.b2-actions, .b2-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.b2-heading { justify-content: space-between; align-items: start; }
+.b2-ficha { background: #f4f7fb; border: 1px solid #dbe6f1; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+.b2-ficha h3 { margin-top: 0; }
+.b2-cuarentena { background: #fff2d7; color: #704c0a; padding: 4px 9px; border-radius: 12px; font-weight: 700; }
+.b2-dialog { width: min(720px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; border: 1px solid #dbe6f1;
+  border-radius: 12px; padding: 20px; background: #fff; color: #17263d; box-shadow: 0 16px 50px #10243f33; }
+.b2-dialog::backdrop { background: #10243f99; }
+.b2-dialog label, .b2-deposito label { display: grid; gap: 6px; font-weight: 700; font-size: 13px; }
+.b2-etiqueta-preview { overflow: auto; max-height: 260px; background: #f4f7fb; padding: 12px; margin-block: 12px; }
+.b2-hoja { display: grid; grid-template-columns: 50mm; width: max-content; gap: 0; }
+.b2-hoja-a4 { grid-template-columns: repeat(4, 50mm); }
+.b2-etiqueta-preview .b2-hoja { margin-bottom: 6px; }
+.b2-etiqueta-preview .b2-etiqueta { outline: 1px solid #dbe6f1; outline-offset: -1px; }
+.b2-etiqueta { box-sizing: border-box; width: 50mm; height: 25mm; padding: 1.5mm; overflow: hidden;
+  display: grid; grid-template-columns: 17mm minmax(0, 1fr); gap: 1mm; align-items: center; background: #fff; color: #111; }
+.b2-etiqueta img { width: 17mm; height: 17mm; display: block; }
+.b2-etiqueta strong, .b2-etiqueta span, .b2-etiqueta small { display: block; overflow-wrap: anywhere; line-height: 1.1; }
+.b2-etiqueta strong { font-size: 8pt; }
+.b2-etiqueta span { font-size: 8pt; margin-block: .7mm; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.b2-etiqueta small { font-size: 7pt; }
+.b2-print-button { background: #1769c2; color: white; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 700; }
+.b2-print-output { display: none; }
+@media (max-width: 720px) {
+  .b2-searches, .b2-ramas { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  body:has(> .b2-print-output) { margin: 0 !important; padding: 0 !important; min-width: 0; background: white; }
+  body:has(> .b2-print-output) > :not(.b2-print-output) { display: none !important; }
+  .b2-print-output { display: block; }
+  .b2-print-output .b2-hoja { break-inside: avoid; }
+  .b2-print-output .b2-hoja:not(:last-child) { break-after: page; }
+}

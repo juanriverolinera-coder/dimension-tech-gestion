@@ -1,0 +1,314 @@
+package ar.com.dimensiontech.gestion.rrhh;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureMockMvc
+@EnabledIfEnvironmentVariable(named = "SCHEMA_TEST_DB_URL", matches = ".+")
+class RrhhB3IntegrationTest {
+    private static final String BASE = "/api/v1/rrhh";
+    private static final String AUTH = "Authorization";
+    private static final String DENEGADO = "No tenés permiso para acceder o modificar este legajo";
+    private static final byte[] PDF = "%PDF-1.7\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
+
+    @TempDir static Path storage;
+
+    @LocalServerPort int port;
+    @Autowired MockMvc http;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired ObjectMapper json;
+    @Autowired SessionTokenGenerator tokens;
+
+    private final UUID organizacion = UUID.randomUUID();
+    private final UUID area = UUID.randomUUID();
+    private final UUID puesto = UUID.randomUUID();
+    private final UUID caseros = UUID.randomUUID();
+    private final UUID otraSucursal = UUID.randomUUID();
+    private Cuenta admin;
+    private Cuenta gerente;
+    private Cuenta tecnico;
+    private Cuenta recepcion;
+
+    @DynamicPropertySource
+    static void schema(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> System.getenv("SCHEMA_TEST_DB_URL"));
+        registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres"));
+        registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres"));
+        registry.add("dimension-tech.rrhh.storage-root", () -> storage.toString());
+    }
+
+    @BeforeEach
+    void preparar() {
+        jdbc.update("""
+                INSERT INTO dimension_tech.organizaciones (id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en)
+                VALUES (?, 'RRHH integración', 'empresa', 'AR', 'activa', now(), now())
+                """, organizacion);
+        sucursal(caseros, "Caseros integración");
+        sucursal(otraSucursal, "Otra sucursal integración");
+        jdbc.update("INSERT INTO dimension_tech.areas (id, nombre, activa) VALUES (?, ?, true)", area, "RRHH " + area);
+        jdbc.update("INSERT INTO dimension_tech.puestos (id, area_id, nombre, activo) VALUES (?, ?, 'Prueba RRHH', true)",
+                puesto, area);
+        admin = cuenta(null, "ADMIN_PRINCIPAL");
+        gerente = cuenta(caseros, "GERENCIA");
+        tecnico = cuenta(caseros, null);
+        recepcion = cuenta(otraSucursal, null);
+    }
+
+    @AfterEach
+    void limpiar() throws IOException {
+        for (Cuenta cuenta : new Cuenta[]{tecnico, recepcion, gerente, admin}) {
+            if (cuenta == null) continue;
+            jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ? AND modulo = 'RRHH'", cuenta.usuario());
+            for (String tabla : new String[]{"rrhh_adjuntos", "rrhh_licencias", "rrhh_historial_laboral", "rrhh_legajos"}) {
+                jdbc.update("DELETE FROM dimension_tech." + tabla + " WHERE empleado_id = ?", cuenta.empleado());
+            }
+        }
+        for (Cuenta cuenta : new Cuenta[]{tecnico, recepcion, gerente, admin}) {
+            if (cuenta == null) continue;
+            for (String tabla : new String[]{"sesiones", "usuario_roles", "usuario_sucursal_asignaciones"}) {
+                jdbc.update("DELETE FROM dimension_tech." + tabla + " WHERE usuario_id = ?", cuenta.usuario());
+            }
+            jdbc.update("DELETE FROM dimension_tech.usuarios WHERE id = ?", cuenta.usuario());
+            jdbc.update("DELETE FROM dimension_tech.asignaciones_laborales WHERE empleado_id = ?", cuenta.empleado());
+            jdbc.update("DELETE FROM dimension_tech.empleados WHERE id = ?", cuenta.empleado());
+            jdbc.update("DELETE FROM dimension_tech.personas WHERE id = ?", cuenta.persona());
+        }
+        jdbc.update("DELETE FROM dimension_tech.puestos WHERE id = ?", puesto);
+        jdbc.update("DELETE FROM dimension_tech.areas WHERE id = ?", area);
+        jdbc.update("DELETE FROM dimension_tech.sucursales WHERE id IN (?, ?)", caseros, otraSucursal);
+        jdbc.update("DELETE FROM dimension_tech.organizaciones WHERE id = ?", organizacion);
+        try (var files = Files.list(storage)) {
+            for (Path file : files.toList()) Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void guardaLegajoHistorialYLicenciaConAuditoria() throws Exception {
+        http.perform(get(BASE + "/empleados").header(AUTH, gerente.token()).param("sucursalId", caseros.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        http.perform(get(tecnico.path() + "/ficha").header(AUTH, gerente.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.legajo").isEmpty());
+        String numero = "F-" + tecnico.empleado();
+        guardar(gerente, tecnico, numero, "Inicial")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.numeroLegajo").value(numero));
+        guardar(admin, tecnico, numero, "Actualizado")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.observaciones").value("Actualizado"));
+        guardar(admin, recepcion, numero, "Duplicado").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Ya existe un empleado con ese número de legajo"));
+        http.perform(post(tecnico.path() + "/historial").header(AUTH, gerente.token()).contentType("application/json")
+                        .content("""
+                                {"tipoEvento":"INGRESO","titulo":"Ingreso al taller","fechaEvento":"2026-01-01"}
+                                """))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.registradoPor").value(gerente.usuario().toString()));
+        licencia(gerente, "2026-01-01", "2025-12-31").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", org.hamcrest.Matchers.containsString("fecha de fin")));
+        String licencia = id(licencia(gerente, "2026-01-01", "2026-01-03").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.diasTotales").value(3)).andExpect(jsonPath("$.estado").value("PENDIENTE")));
+        resolver(tecnico, licencia).andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(DENEGADO));
+        resolver(gerente, licencia).andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("APROBADA"))
+                .andExpect(jsonPath("$.aprobadoPor").value(gerente.usuario().toString()));
+        resolver(gerente, licencia).andExpect(status().isConflict());
+        String otraLicencia = id(licencia(gerente, "2026-02-01", "2026-02-01").andExpect(status().isCreated()));
+        http.perform(patch(BASE + "/licencias/" + otraLicencia + "/estado").header(AUTH, gerente.token())
+                        .contentType("application/json").content("{\"estado\":\"RECHAZADA\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("RECHAZADA"));
+        http.perform(get(BASE + "/mi-ficha").header(AUTH, tecnico.token()))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.legajo.observaciones").value("Actualizado"))
+                .andExpect(jsonPath("$.historial[0].titulo").value("Ingreso al taller"))
+                .andExpect(jsonPath("$.licencias[1].estado").value("APROBADA"));
+        assertEquals(7, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.auditoria_eventos
+                WHERE modulo = 'RRHH' AND actor_usuario_id IN (?, ?)
+                """, Integer.class, admin.usuario(), gerente.usuario()));
+    }
+
+    @Test
+    void adjuntoPrivadoConLecturaPropiaYEscrituraRestringida() throws Exception {
+        http.perform(get(tecnico.path() + "/ficha")).andExpect(status().isUnauthorized());
+        http.perform(get(tecnico.path() + "/ficha").header(AUTH, tecnico.token())).andExpect(status().isOk());
+        http.perform(get(gerente.path() + "/ficha").header(AUTH, tecnico.token()))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(DENEGADO));
+        http.perform(get(recepcion.path() + "/ficha").header(AUTH, gerente.token())).andExpect(status().isForbidden());
+        http.perform(get(BASE + "/empleados").header(AUTH, gerente.token()).param("sucursalId", otraSucursal.toString()))
+                .andExpect(status().isForbidden());
+        guardar(tecnico, tecnico, "AUTOCAMBIO", "No permitido").andExpect(status().isForbidden());
+        http.perform(post(tecnico.path() + "/historial").header(AUTH, tecnico.token()).contentType("application/json")
+                        .content("{\"tipoEvento\":\"INGRESO\",\"titulo\":\"No permitido\",\"fechaEvento\":\"2026-01-01\"}"))
+                .andExpect(status().isForbidden());
+        licencia(tecnico, "2026-01-01", "2026-01-02").andExpect(status().isForbidden());
+
+        subir(tecnico, PDF).andExpect(status().isForbidden());
+        subir(gerente, "<html>".getBytes(StandardCharsets.US_ASCII)).andExpect(status().isUnsupportedMediaType());
+        String adjunto = id(subir(gerente, PDF).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nombreArchivo").value("contrato.pdf"))
+                .andExpect(jsonPath("$.storageKey").doesNotExist()));
+        String ruta = BASE + "/adjuntos/" + adjunto;
+        http.perform(get(ruta + "/descargar").header(AUTH, tecnico.token())).andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf")).andExpect(content().bytes(PDF))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+        http.perform(get(ruta + "/descargar").header(AUTH, recepcion.token())).andExpect(status().isForbidden());
+        http.perform(delete(ruta).header(AUTH, tecnico.token())).andExpect(status().isForbidden());
+        String key = jdbc.queryForObject("SELECT storage_key FROM dimension_tech.rrhh_adjuntos WHERE id = ?",
+                String.class, UUID.fromString(adjunto));
+        byte[] modificado = PDF.clone();
+        modificado[5] = '2';
+        Files.write(storage.resolve(key), modificado);
+        http.perform(get(ruta + "/descargar").header(AUTH, tecnico.token()))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("No se pudo acceder al archivo del legajo"));
+        http.perform(delete(ruta).header(AUTH, admin.token())).andExpect(status().isNoContent());
+        http.perform(get(ruta + "/descargar").header(AUTH, tecnico.token())).andExpect(status().isForbidden());
+        try (var files = Files.list(storage)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    @Test
+    void servidorRechazaAdjuntoSobredimensionadoEnEspanol() throws Exception {
+        String cabecera = "--rrhh-test\r\nContent-Disposition: form-data; name=\"archivo\"; filename=\"prueba.pdf\""
+                + "\r\nContent-Type: application/pdf\r\n\r\n";
+        var body = HttpRequest.BodyPublishers.ofByteArrays(List.of(cabecera.getBytes(StandardCharsets.US_ASCII),
+                new byte[10 * 1024 * 1024 + 1], "\r\n--rrhh-test--\r\n".getBytes(StandardCharsets.US_ASCII)));
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + tecnico.path()
+                        + "/adjuntos?tipoDocumento=CONTRATO"))
+                .header(AUTH, gerente.token()).header("Content-Type", "multipart/form-data; boundary=rrhh-test")
+                .POST(body).build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(413, response.statusCode());
+            assertEquals("El archivo supera el límite de 10 MB", json.readTree(response.body()).path("message").asText());
+        }
+    }
+
+    @Test
+    void panelGerencialDeSucursalSinActividadDevuelveCerosYSinFilas() throws Exception {
+        var report = "/api/v1/admin/reports";
+        http.perform(get(report).header(AUTH, admin.token()).param("from", "2026-01-01").param("to", "2026-01-31")
+                        .param("branchId", caseros.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ordersReceived").value(0))
+                .andExpect(jsonPath("$.ordersClosed").value(0)).andExpect(jsonPath("$.ordersOpen").value(0))
+                .andExpect(jsonPath("$.ordersOverdue").value(0)).andExpect(jsonPath("$.salesCount").value(0))
+                .andExpect(jsonPath("$.lowStockProducts").value(0)).andExpect(jsonPath("$.salesByCurrency").isEmpty())
+                .andExpect(jsonPath("$.purchasesByCurrency").isEmpty()).andExpect(jsonPath("$.treasuryByCurrency").isEmpty());
+        http.perform(get(report + "/rankings").header(AUTH, admin.token()).param("from", "2026-01-01").param("to", "2026-01-31")
+                        .param("branchId", caseros.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.consumption").isEmpty()).andExpect(jsonPath("$.sales").isEmpty())
+                .andExpect(jsonPath("$.salesTotalsByCurrency[*].amount", org.hamcrest.Matchers.everyItem(
+                        org.hamcrest.Matchers.comparesEqualTo(0))));
+    }
+
+    private ResultActions guardar(Cuenta actor, Cuenta empleado, String numero, String observaciones) throws Exception {
+        return http.perform(put(empleado.path() + "/legajo").header(AUTH, actor.token()).contentType("application/json")
+                .content("""
+                        {"numeroLegajo":"%s","fechaIngreso":"2026-01-01","estadoLaboral":"ACTIVO","observaciones":"%s"}
+                        """.formatted(numero, observaciones)));
+    }
+
+    private ResultActions licencia(Cuenta actor, String desde, String hasta) throws Exception {
+        return http.perform(post(tecnico.path() + "/licencias").header(AUTH, actor.token()).contentType("application/json")
+                .content("{\"tipoLicencia\":\"VACACIONES\",\"fechaInicio\":\"%s\",\"fechaFin\":\"%s\"}".formatted(desde, hasta)));
+    }
+
+    private ResultActions resolver(Cuenta actor, String licencia) throws Exception {
+        return http.perform(patch(BASE + "/licencias/" + licencia + "/estado").header(AUTH, actor.token())
+                .contentType("application/json").content("{\"estado\":\"APROBADA\"}"));
+    }
+
+    private ResultActions subir(Cuenta actor, byte[] bytes) throws Exception {
+        return http.perform(multipart(tecnico.path() + "/adjuntos")
+                .file(new MockMultipartFile("archivo", "../../contrato.pdf", "application/pdf", bytes))
+                .header(AUTH, actor.token()).param("tipoDocumento", "CONTRATO"));
+    }
+
+    private String id(ResultActions response) throws Exception {
+        return json.readTree(response.andReturn().getResponse().getContentAsByteArray()).get("id").asText();
+    }
+
+    private void sucursal(UUID id, String nombre) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.sucursales
+                    (id, organizacion_id, codigo, nombre, tipo, pais, zona_horaria, estado, creada_en, actualizada_en)
+                VALUES (?, ?, ?, ?, 'principal', 'AR', 'America/Argentina/Buenos_Aires', 'activa', now(), now())
+                """, id, organizacion, id.toString().substring(0, 12), nombre);
+    }
+
+    private Cuenta cuenta(UUID sucursal, String rol) {
+        UUID persona = UUID.randomUUID();
+        UUID empleado = sucursal == null ? null : UUID.randomUUID();
+        UUID usuario = UUID.randomUUID();
+        String tag = persona.toString().substring(0, 12);
+        jdbc.update("""
+                INSERT INTO dimension_tech.personas (id, nombres, apellidos, tipo_documento, numero_documento,
+                    pais_documento, estado, creado_en, actualizado_en)
+                VALUES (?, 'Prueba', 'RRHH', 'OTRO', ?, 'AR', 'activo', now(), now())
+                """, persona, tag);
+        if (empleado != null) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.empleados (id, persona_id, legajo, fecha_ingreso, estado_laboral, creado_en)
+                    VALUES (?, ?, ?, current_date, 'ACTIVO', now())
+                    """, empleado, persona, tag);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.asignaciones_laborales (empleado_id, sucursal_id, area_id, puesto_id, vigente_desde)
+                    VALUES (?, ?, ?, ?, (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+                    """, empleado, sucursal, area, puesto);
+        }
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuarios (id, persona_id, empleado_id, email_login, hash_credencial, estado,
+                    mfa_obligatorio, credencial_actualizada_en, creado_en)
+                VALUES (?, ?, ?, ?, 'HASH-SINTETICO', 'ACTIVO', false, now(), now())
+                """, usuario, persona, empleado, tag + "@example.invalid");
+        if (sucursal != null) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuario_sucursal_asignaciones (id, usuario_id, sucursal_id, asignado_por, asignado_en)
+                    VALUES (gen_random_uuid(), ?, ?, ?, now())
+                    """, usuario, sucursal, usuario);
+        }
+        if (rol != null) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuario_roles (usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
+                    SELECT ?, id, ?, ?, now() FROM dimension_tech.roles WHERE codigo = ?
+                    """, usuario, sucursal, usuario, rol);
+        }
+        String token = tokens.generate();
+        jdbc.update("""
+                INSERT INTO dimension_tech.sesiones (usuario_id, token_hash, creada_en, expira_en, ultima_actividad_en)
+                VALUES (?, ?, now(), now() + interval '30 minutes', now())
+                """, usuario, tokens.digest(token));
+        return new Cuenta(persona, empleado, usuario, "Bearer " + token);
+    }
+
+    private record Cuenta(UUID persona, UUID empleado, UUID usuario, String token) {
+        String path() { return BASE + "/empleados/" + empleado; }
+    }
+}

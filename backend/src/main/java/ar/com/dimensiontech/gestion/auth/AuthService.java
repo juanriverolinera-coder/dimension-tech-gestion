@@ -78,17 +78,17 @@ public class AuthService {
         byte[] loginHash = tokens.digest(normalized);
         if (rows.isEmpty()) {
             recordAttempt(loginHash, null, "FALLIDO", now);
-            throw unauthorized();
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales incorrectas.");
         }
 
         UserRow user = rows.get(0);
         if (!ACTIVE.equalsIgnoreCase(user.state)) {
             recordAttempt(loginHash, user.id, "CUENTA_INACTIVA", now);
-            throw unauthorized();
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales incorrectas.");
         } 
         if (user.employeeId != null && !isActiveEmployee(user.employeeId)) {
             recordAttempt(loginHash, user.id, "EMPLEADO_INACTIVO", now);
-            throw unauthorized();
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales incorrectas.");
         }
         if (user.mfaRequired) {
             recordAttempt(loginHash, user.id, "MFA_REQUERIDO", now);
@@ -97,7 +97,7 @@ public class AuthService {
         }
         if (user.lockedUntil != null && user.lockedUntil.isAfter(now)) {
             recordAttempt(loginHash, user.id, "BLOQUEADO", now);
-            throw new ResponseStatusException(HttpStatus.LOCKED, "Cuenta temporalmente bloqueada");
+            throw lockedUntil(user.lockedUntil);
         }
         if (user.mustChange && (user.temporaryUntil == null || !user.temporaryUntil.isAfter(now))) {
             recordAttempt(loginHash, user.id, "CREDENCIAL_TEMPORAL_VENCIDA", now);
@@ -116,9 +116,9 @@ public class AuthService {
             recordAttempt(loginHash, user.id, "FALLIDO", now);
             audit(user.id, "LOGIN_FALLIDO", "SEGURIDAD", "usuarios", user.id, "FALLIDO", null);
             if (lockedUntil != null) {
-                throw new ResponseStatusException(HttpStatus.LOCKED, "Cuenta bloqueada por intentos fallidos");
+                throw lockedUntil(lockedUntil);
             }
-            throw unauthorized();
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales incorrectas.");
         }
 
         jdbc.update("""
@@ -187,16 +187,6 @@ public class AuthService {
                           AND d.revocado_en IS NULL
                           AND d.sucursal_id = a.sucursal_id
                           AND d.sucursal_id = ur.sucursal_id
-                          AND (
-                            (upper(d.puesto_codigo) = 'RECEPCION' AND upper(r.codigo) = 'RECEPCION')
-                            OR (upper(d.puesto_codigo) = 'TALLER_TECNICO'
-                                AND upper(r.codigo) IN ('TALLER_TECNICO', 'TECNICO', 'TALLER'))
-                            OR (upper(d.puesto_codigo) = 'INVENTARIO_COMPRAS'
-                                AND upper(r.codigo) IN ('INVENTARIO_COMPRAS', 'INVENTARIO', 'COMPRAS'))
-                            OR (upper(d.puesto_codigo) = 'CAJA_VENTAS'
-                                AND upper(r.codigo) IN ('CAJA_VENTAS', 'CAJA', 'VENTAS'))
-                            OR (upper(d.puesto_codigo) = 'TESORERIA' AND upper(r.codigo) = 'TESORERIA')
-                          )
                           AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
                      )
                    )
@@ -322,6 +312,31 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Esta operación está reservada a administradores");
         }
+    }
+
+    @Transactional(readOnly = true)
+    public UUID managementReportBranch(SessionUser actor, UUID requestedBranch) {
+        ensureCredentialChanged(actor);
+        List<UUID> adminBranches = jdbc.query("""
+                SELECT DISTINCT ur.sucursal_id
+                  FROM dimension_tech.usuario_roles ur
+                  JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
+                 WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
+                   AND upper(r.codigo) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                                           'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
+                """, (rs, row) -> rs.getObject("sucursal_id", UUID.class), actor.userId());
+        if (adminBranches.contains(null)) return requestedBranch;
+        if (requestedBranch != null && adminBranches.contains(requestedBranch)) return requestedBranch;
+        if (requestedBranch == null && adminBranches.size() == 1) return adminBranches.getFirst();
+        if (adminBranches.isEmpty()) {
+            WorkContext context = workContext(actor);
+            if ("GERENCIA".equals(context.roleCode())
+                    && (requestedBranch == null || requestedBranch.equals(context.branchId()))) {
+                return context.branchId();
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "No tenés permiso para consultar el panel gerencial de esta sucursal");
     }
 
     @Transactional
@@ -818,6 +833,25 @@ public class AuthService {
         return branches.size() == 1 ? branches.get(0) : null;
     }
 
+    @Transactional(readOnly = true)
+    public boolean isTerminalRecognized(String fingerprint, String platform) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM dimension_tech.dispositivos_terminales d
+                    JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
+                    WHERE d.identificador_hash = ? AND upper(d.plataforma) = upper(?)
+                      AND d.revocado_en IS NULL AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
+                )
+                """, Boolean.class, tokens.digest(fingerprint), platform));
+    }
+
+    private ResponseStatusException lockedUntil(Instant until) {
+        String time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                .withZone(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).format(until);
+        return new ResponseStatusException(HttpStatus.LOCKED,
+                "Cuenta bloqueada temporalmente por intentos fallidos hasta " + time + " (hora de Argentina).");
+    }
+
     private UUID resolveEmployeeDevice(UUID userId, String fingerprint, String deviceName,
                                        String platform, String pairingCode, Instant now) {
         if (fingerprint == null || fingerprint.isBlank() || fingerprint.length() > 160) {
@@ -838,24 +872,27 @@ public class AuthService {
                    AND la.puesto_id = ur.puesto_id AND la.sucursal_id = ur.sucursal_id
                   JOIN dimension_tech.puesto_roles pr
                     ON pr.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id AND pr.activo = true
-                 WHERE ur.usuario_id = ? AND ur.es_puesto = true AND ur.revocado_en IS NULL
+                 WHERE ur.usuario_id = ? AND ur.sucursal_id = ? AND ur.es_puesto = true AND ur.revocado_en IS NULL
                 """, (rs, row) -> rs.getString(1),
                 jdbc.queryForObject("SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ?", UUID.class, userId),
-                userId);
+                userId, branchId);
         if (branchId == null || roleCodes.size() != 1) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "La cuenta no tiene una única sucursal y un puesto activo asignados");
         }
-        String roleCode = roleCodes.get(0);
+        byte[] fingerprintHash = tokens.digest(fingerprint);
+        // Serialize first enrollment for this fingerprint, including concurrent requests with distinct codes.
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null,
+                "terminal:" + java.util.HexFormat.of().formatHex(fingerprintHash));
         List<DeviceBinding> existing = jdbc.query("""
-                SELECT id, sucursal_id, puesto_codigo, revocado_en
+                SELECT id, sucursal_id, plataforma, revocado_en
                   FROM dimension_tech.dispositivos_terminales
                  WHERE identificador_hash = ?
                  FOR UPDATE
                 """, (rs, row) -> new DeviceBinding(
                     rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
-                    rs.getString("puesto_codigo"), rs.getTimestamp("revocado_en") != null),
-                tokens.digest(fingerprint));
+                    rs.getString("plataforma"), rs.getTimestamp("revocado_en") != null),
+                fingerprintHash);
         if (existing.size() > 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El identificador del equipo está duplicado; requiere revisión administrativa");
@@ -864,10 +901,13 @@ public class AuthService {
         if (binding != null && binding.revoked()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Este equipo fue revocado por Administración");
         }
-        if (binding != null && (!branchId.equals(binding.branchId())
-                || !roleMatchesDevice(roleCode, binding.workstationCode()))) {
+        if (binding != null && !branchId.equals(binding.branchId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Esta computadora está asignada a otra sucursal o puesto. Solo Administración puede reasignarla.");
+                    "Esta terminal está autorizada para otra sucursal. Solicitá ayuda a Administración.");
+        }
+        if (binding != null && !normalizedPlatform.equalsIgnoreCase(binding.platform())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "La plataforma no coincide con la terminal autorizada. Solicitá ayuda a Administración.");
         }
         if (binding != null) {
             recordDeviceAccess(userId, binding.deviceId(), fingerprint, deviceName, platform, now);
@@ -875,7 +915,7 @@ public class AuthService {
         }
         if (pairingCode == null || pairingCode.isBlank()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Equipo pendiente de habilitación. Solicitá a Administración un código de vinculación.");
+                    "Terminal no autorizada. Solicitá un código a Administración.");
         }
         List<DevicePairing> pairings = jdbc.query("""
                 SELECT id, sucursal_id, puesto_codigo, creado_por
@@ -892,9 +932,9 @@ public class AuthService {
                     "El código de vinculación es inválido, venció o ya fue utilizado");
         }
         DevicePairing pairing = pairings.get(0);
-        if (!branchId.equals(pairing.branchId()) || !roleMatchesDevice(roleCode, pairing.workstationCode())) {
+        if (!branchId.equals(pairing.branchId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "El código corresponde a otra sucursal o puesto. Solicitá el código correcto a Administración.");
+                    "El código corresponde a otra sucursal. Solicitá el código correcto a Administración.");
         }
         UUID deviceId = UUID.randomUUID();
         String name = deviceName == null || deviceName.isBlank() ? "Equipo registrado" : deviceName.trim();
@@ -903,7 +943,7 @@ public class AuthService {
                     (id, identificador_hash, nombre, plataforma, confianza, sucursal_id,
                      puesto_codigo, asignado_por, asignado_en, registrado_en, ultimo_acceso_en)
                 VALUES (?, ?, ?, ?, 'CONFIABLE', ?, ?, ?, ?, ?, ?)
-                """, deviceId, tokens.digest(fingerprint), name, normalizedPlatform,
+                """, deviceId, fingerprintHash, name, normalizedPlatform,
                 branchId, pairing.workstationCode(), pairing.createdBy(),
                 timestamp(now), timestamp(now), timestamp(now));
         recordDeviceAccess(userId, deviceId, fingerprint, deviceName, platform, now);
@@ -944,19 +984,6 @@ public class AuthService {
         }
         jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET ultimo_acceso_en = ? WHERE id = ?",
                 timestamp(now), terminalId);
-    }
-
-    private boolean roleMatchesDevice(String roleCode, String workstationCode) {
-        if (roleCode == null || workstationCode == null) return false;
-        String role = roleCode.toUpperCase(java.util.Locale.ROOT);
-        return switch (workstationCode.toUpperCase(java.util.Locale.ROOT)) {
-            case "RECEPCION" -> List.of("RECEPCION").contains(role);
-            case "TALLER_TECNICO" -> List.of("TALLER_TECNICO", "TECNICO", "TALLER").contains(role);
-            case "INVENTARIO_COMPRAS" -> List.of("INVENTARIO_COMPRAS", "INVENTARIO", "COMPRAS").contains(role);
-            case "CAJA_VENTAS" -> List.of("CAJA_VENTAS", "CAJA", "VENTAS").contains(role);
-            case "TESORERIA" -> List.of("TESORERIA").contains(role);
-            default -> false;
-        };
     }
 
     @Transactional(readOnly = true)
@@ -1172,7 +1199,7 @@ public class AuthService {
     public record LoginResult(String accessToken, UUID sessionId, Instant expiresAt, boolean mustChangeCredential) {}
     public record SessionUser(UUID sessionId, UUID userId, String email, boolean mustChangeCredential) {}
     private record ExpiredSession(UUID sessionId, UUID userId, String reason) {}
-    private record DeviceBinding(UUID deviceId, UUID branchId, String workstationCode, boolean revoked) {}
+    private record DeviceBinding(UUID deviceId, UUID branchId, String platform, boolean revoked) {}
     private record DevicePairing(UUID id, UUID branchId, String workstationCode, UUID createdBy) {}
     private record PositionMapping(UUID positionId, UUID areaId, UUID roleId, String positionName,
                                    String roleCode, String roleName) {}

@@ -13,14 +13,10 @@ on:
     branches:
       - research/integraciones-arca-mercadopago
       - main
-    paths:
-      - 'db/migrations/**'
-      - 'db/tests/**'
-      - '.github/workflows/validate-postgres-schema.yml'
 
 jobs:
   validate-postgres:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -48,6 +44,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           set -euo pipefail
+          export LC_ALL=C
           for migration in db/migrations/*.sql; do
             echo "Applying $migration to the empty-schema database"
             psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f "$migration"
@@ -223,3 +220,16 @@ jobs:
         run: |
           psql -h localhost -U postgres -d dimension_tech_test -v ON_ERROR_STOP=1 -f db/tests/0040_supplier_credit_note_reversals.sql
 
+      - name: Verify installation and recover a complete data backup
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: |
+          if [[ ! -x /usr/lib/postgresql/16/bin/pg_dump ]]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client-16
+          fi
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          bash scripts/test-deploy-linux.sh

@@ -44,7 +44,6 @@ class TreasuryConcurrentBankTransferIntegrationTest {
         UUID branchId = UUID.randomUUID();
         UUID personId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        UUID roleId = UUID.randomUUID();
         UUID sourceId = UUID.randomUUID();
         UUID destinationAId = UUID.randomUUID();
         UUID destinationBId = UUID.randomUUID();
@@ -75,18 +74,14 @@ class TreasuryConcurrentBankTransferIntegrationTest {
                     VALUES (?, ?, ?, 'SYNTHETIC-CI-NOT-A-CREDENTIAL',
                             'activo', false, now(), now())
                     """, userId, personId, "treasury-race-" + tag + "@example.invalid");
-            jdbc.update("""
-                    INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
-                    VALUES (?, 'ADMIN', 'Administrador sintético CI', 1, true)
-                    ON CONFLICT (codigo) DO NOTHING
-                    """, roleId);
-            UUID effectiveRoleId = jdbc.queryForObject(
-                    "SELECT id FROM dimension_tech.roles WHERE codigo = 'ADMIN'", UUID.class);
+            UUID roleId = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL' AND activo = true
+                    """, UUID.class);
             jdbc.update("""
                     INSERT INTO dimension_tech.usuario_roles
                         (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
                     VALUES (?, ?, ?, NULL, ?, now())
-                    """, UUID.randomUUID(), userId, effectiveRoleId, userId);
+                    """, UUID.randomUUID(), userId, roleId, userId);
 
             for (var account : List.of(
                     new Object[] {sourceId, "SRC"},

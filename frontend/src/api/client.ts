@@ -38,13 +38,18 @@ type ErrorPayload = {
   title?: string;
 };
 
+export function resolveApiPath(path: string): string {
+  if (path.startsWith("/api/config/")) return API_BASE_URL.replace(/\/api\/v1$/, "") + path;
+  return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blob> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "*/*");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`, {
+    response = await fetch(resolveApiPath(path), {
       ...init, headers, credentials: "same-origin"
     });
   } catch {
@@ -100,7 +105,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`, {
+    response = await fetch(resolveApiPath(path), {
       ...init,
       body: requestBody,
       headers,
@@ -118,7 +123,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     }
     throw new ApiError(
       response.status,
-      payload?.detail ?? payload?.message ?? payload?.title ?? (response.status === 423 ? "Cuenta temporalmente bloqueada por intentos fallidos." : response.status === 401 ? "Correo o contraseña incorrectos, o sesión vencida." : response.status === 403 ? "Acceso no autorizado. Revisá la habilitación del equipo con Administración." : "No se pudo completar la operación"),
+      payload?.detail ?? payload?.message ?? payload?.title ?? (response.status === 423 ? "Cuenta temporalmente bloqueada por intentos fallidos." : response.status === 401 ? "Correo o contraseña incorrectos, o sesión vencida." : response.status === 403 ? "Acceso no autorizado. Consultá a Administración." : response.status === 409 ? "Los datos ingresados entran en conflicto con un registro existente." : "No se pudo completar la operación"),
       payload?.code
     );
   }

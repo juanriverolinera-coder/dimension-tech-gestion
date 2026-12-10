@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { createCustomer, listCustomers, updateCustomer, type CreateCustomerInput } from "./customerApi";
+import { createCustomer, getCustomerDetail, listCustomers, updateCustomerProfile,
+  type CreateCustomerInput, type CustomerProfile } from "./customerApi";
 
 const emptyForm: CreateCustomerInput = {
   firstName: "",
@@ -13,6 +14,89 @@ const emptyForm: CreateCustomerInput = {
   phone: ""
 };
 
+function customerError(error: unknown, fallback: string) {
+  if (!(error instanceof ApiError)) return fallback;
+  if (error.status === 409) return "Ya existe un cliente registrado con ese número de documento.";
+  if (error.status === 403) return "No tenés permiso para realizar esta operación.";
+  return error.message;
+}
+
+function CustomerRecord({ id, canEdit, onClose }: { id: string; canEdit: boolean; onClose(): void }) {
+  const queryClient = useQueryClient();
+  const queryKey = ["customer-detail", id];
+  const detail = useQuery({ queryKey, queryFn: () => getCustomerDetail(id) });
+  const [profile, setProfile] = useState<CustomerProfile | null>(null);
+  const [notice, setNotice] = useState("");
+  const save = useMutation({
+    mutationFn: (input: CustomerProfile) => updateCustomerProfile(id, input),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["customers"] })
+      ]);
+      setProfile(null);
+      setNotice("Los datos del cliente se actualizaron correctamente.");
+    }
+  });
+
+  function updateField(key: keyof CustomerProfile, value: string) {
+    setProfile((current) => current && { ...current, [key]: value });
+  }
+
+  const data = detail.data;
+  const customer = data?.customer;
+  return <section className="data-panel" aria-labelledby="customer-record-heading">
+    <div className="data-panel-heading">
+      <h2 id="customer-record-heading">{customer ? `Ficha de ${customer.firstName} ${customer.lastName}` : "Ficha del cliente"}</h2>
+      <button type="button" className="button-secondary compact" disabled={save.isPending} onClick={onClose}>Cerrar ficha</button>
+    </div>
+    {detail.isPending && <p>Cargando ficha…</p>}
+    {detail.isError && <p role="alert" className="form-error">{customerError(detail.error, "No se pudo cargar la ficha.")}</p>}
+    {notice && <p role="status" className="success-note">{notice}</p>}
+    {data && customer && <>
+      <dl>
+        <dt>Código</dt><dd>{customer.code}</dd>
+        <dt>Documento</dt><dd>{customer.documentType} {customer.documentNumber} {data.documentCountry}</dd>
+        <dt>Estado</dt><dd>{customer.status}</dd>
+        <dt>Teléfono</dt><dd>{customer.phone || "Sin teléfono"}</dd>
+        <dt>Correo electrónico</dt><dd>{customer.email || "Sin correo"}</dd>
+        <dt>Observaciones</dt><dd>{data.notes || "Sin observaciones"}</dd>
+      </dl>
+      {canEdit && (profile ? <form className="customer-form" onSubmit={(event) => {
+        event.preventDefault();
+        if (window.confirm(`¿Guardar los cambios de ${customer.firstName} ${customer.lastName}?`)) save.mutate(profile);
+      }}>
+        <div className="form-grid">
+          <label>Nombre <input required maxLength={120} value={profile.firstName} onChange={(e) => updateField("firstName", e.target.value)} /></label>
+          <label>Apellido <input required maxLength={120} value={profile.lastName} onChange={(e) => updateField("lastName", e.target.value)} /></label>
+          <label>Teléfono <input maxLength={32} value={profile.phone} onChange={(e) => updateField("phone", e.target.value)} /></label>
+          <label>Correo electrónico <input type="email" maxLength={254} value={profile.email} onChange={(e) => updateField("email", e.target.value)} /></label>
+          <label>Observaciones <textarea maxLength={2000} value={profile.notes} onChange={(e) => updateField("notes", e.target.value)} /></label>
+        </div>
+        {save.isError && <p role="alert" className="form-error">{customerError(save.error, "No se pudieron guardar los cambios.")}</p>}
+        <button type="submit" disabled={save.isPending}>{save.isPending ? "Guardando…" : "Guardar cambios"}</button>
+        <button type="button" className="button-secondary" disabled={save.isPending} onClick={() => setProfile(null)}>Cancelar edición</button>
+      </form> : <button type="button" className="button-secondary" onClick={() => {
+        save.reset();
+        setNotice("");
+        setProfile({ firstName: customer.firstName, lastName: customer.lastName,
+          email: customer.email ?? "", phone: customer.phone ?? "", notes: data.notes ?? "" });
+      }}>Editar cliente</button>)}
+      <h3>Equipos asociados</h3>
+      {data.equipment.length ? <ul>{data.equipment.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
+        : <p>No hay equipos en el historial disponible.</p>}
+      <h3>Historial de órdenes</h3>
+      {data.orders.length ? <div className="table-scroll"><table className="data-table">
+        <thead><tr><th>Orden</th><th>Fecha de recepción</th><th>Equipo</th><th>Estado</th></tr></thead>
+        <tbody>{data.orders.map((order) => <tr key={order.id}>
+          <td>{order.number}</td><td>{new Date(order.receivedAt).toLocaleDateString("es-AR")}</td>
+          <td>{order.equipment.name}</td><td>{order.status}</td>
+        </tr>)}</tbody>
+      </table></div> : <p>No hay órdenes en el historial disponible.</p>}
+    </>}
+  </section>;
+}
+
 export function CustomerPage({
   permissions,
   onBack
@@ -23,7 +107,7 @@ export function CustomerPage({
   const queryClient = useQueryClient();
   const canCreate = permissions.includes("clientes.crear");
   const canEdit = permissions.includes("clientes.editar");
-  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<CreateCustomerInput>(emptyForm);
@@ -36,16 +120,15 @@ export function CustomerPage({
   });
 
   const createMutation = useMutation({
-    mutationFn: ({ id, input }: { id: string | null; input: CreateCustomerInput }) => id ? updateCustomer(id, input) : createCustomer(input),
+    mutationFn: createCustomer,
     onSuccess: async (customer) => {
       setForm(emptyForm);
-      setEditingCustomerId(null);
       setFormError("");
-      setNotice(`Cliente ${customer.code} ${editingCustomerId ? "actualizado" : "registrado"} correctamente.`);
+      setNotice(`Cliente ${customer.code} registrado correctamente.`);
       await queryClient.invalidateQueries({ queryKey: ["customers"] });
     },
     onError: (error) => {
-      setFormError(error instanceof ApiError ? error.message : "No se pudo registrar el cliente.");
+      setFormError(customerError(error, "No se pudo registrar el cliente."));
     }
   });
 
@@ -58,7 +141,7 @@ export function CustomerPage({
     event.preventDefault();
     setFormError("");
     setNotice("");
-    createMutation.mutate({ id: editingCustomerId, input: form });
+    createMutation.mutate(form);
   }
 
   function updateField<K extends keyof CreateCustomerInput>(key: K, value: CreateCustomerInput[K]) {
@@ -85,9 +168,9 @@ export function CustomerPage({
         </div>
       </form>
 
-      {(canCreate || canEdit) && (
+      {canCreate && (
         <details className="customer-create" open>
-          <summary>{editingCustomerId ? "Editar cliente" : "Registrar nuevo cliente"}</summary>
+          <summary>Registrar nuevo cliente</summary>
           <form onSubmit={submitCustomer} className="customer-form">
             <div className="form-grid">
               <div><label htmlFor="customer-first-name">Nombre *</label><input id="customer-first-name" required maxLength={120}
@@ -108,12 +191,14 @@ export function CustomerPage({
             </div>
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <button type="submit" disabled={createMutation.isPending}>
-              {createMutation.isPending ? "Guardando…" : editingCustomerId ? "Guardar cambios" : "Guardar cliente"}
+              {createMutation.isPending ? "Guardando…" : "Guardar cliente"}
             </button>
           </form>
         </details>
       )}
 
+      {selectedCustomerId && <CustomerRecord key={selectedCustomerId} id={selectedCustomerId} canEdit={canEdit}
+        onClose={() => setSelectedCustomerId(null)} />}
       {notice && <p className="success-note" role="status">{notice}</p>}
       {customersQuery.isPending && <p className="empty-state">Cargando clientes…</p>}
       {customersQuery.isError && <p className="form-error" role="alert">
@@ -125,14 +210,15 @@ export function CustomerPage({
           {customersQuery.data.length === 0
             ? <p className="empty-state">No hay clientes que coincidan con la búsqueda.</p>
             : <div className="table-scroll"><table className="data-table">
-              <thead><tr><th>Cliente</th><th>Documento</th><th>Contacto</th><th>Estado</th>{canEdit && <th>Acciones</th>}</tr></thead>
+              <thead><tr><th>Cliente</th><th>Documento</th><th>Contacto</th><th>Estado</th></tr></thead>
               <tbody>{customersQuery.data.map((customer) => (
                 <tr key={customer.id}>
-                  <td><strong>{customer.lastName}, {customer.firstName}</strong><small>{customer.code}</small></td>
+                  <td><button type="button" className="button-secondary compact" onClick={() => setSelectedCustomerId(customer.id)}>
+                    {customer.lastName}, {customer.firstName}
+                  </button><small>{customer.code}</small></td>
                   <td>{customer.documentType} {customer.documentNumber}</td>
                   <td>{customer.phone || "—"}<small>{customer.email || "Sin correo"}</small></td>
                   <td><span className={customer.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{customer.status}</span></td>
-                  {canEdit && <td><button type="button" className="button-secondary compact" onClick={() => { setEditingCustomerId(customer.id); setForm({ firstName: customer.firstName, lastName: customer.lastName, documentType: customer.documentType, documentNumber: customer.documentNumber, documentCountry: "AR", email: customer.email ?? "", phone: customer.phone ?? "" }); setFormError(""); setNotice(""); }}>Editar</button></td>}
                 </tr>
               ))}</tbody>
             </table></div>}

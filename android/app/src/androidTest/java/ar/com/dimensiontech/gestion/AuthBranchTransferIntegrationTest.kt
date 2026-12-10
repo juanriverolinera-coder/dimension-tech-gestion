@@ -6,10 +6,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import ar.com.dimensiontech.gestion.data.remote.NetworkModule
 import ar.com.dimensiontech.gestion.data.session.TokenStore
 import com.google.gson.Gson
-import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -60,13 +60,13 @@ class AuthBranchTransferIntegrationTest {
     private fun postJson(client: OkHttpClient, path: String, bearerToken: String?): String {
         val builder = Request.Builder()
             .url(BuildConfig.API_BASE_URL + "__test/offline-workshop/" + path)
-            .post(RequestBody.create(MediaType.parse("application/json"), ByteArray(0)))
+            .post(ByteArray(0).toRequestBody("application/json".toMediaType()))
         if (bearerToken != null) builder.header("Authorization", "Bearer $bearerToken")
         client.newCall(builder.build()).execute().use { response ->
             check(response.isSuccessful) {
-                "HTTP ${response.code()} en $path: ${response.body()?.string()}"
+                "HTTP ${response.code} en $path: ${response.body?.string()}"
             }
-            return response.body()?.string().orEmpty()
+            return response.body?.string().orEmpty()
         }
     }
 
