@@ -1,5 +1,5 @@
 # Contrato Maestro Consolidado (v3) — Dimensión Tech
-**Rama activa:** `feature/admin-gerencial-accesos-empleados` (PR #56) | **Sucursal:** Caseros, Buenos Aires.
+**Rama activa de A3:** `feature/a3-recepcion-continua` (base del PR #56, `874c69c`) | **Sucursal:** Caseros, Buenos Aires.
 **Estados permitidos:** `PENDIENTE`, `IMPLEMENTADO SIN VALIDAR`, `VALIDADO AUTOMÁTICAMENTE`, `VALIDADO EN EQUIPOS REALES`.
 
 ## 1. Reglas de Jerarquía y Arquitectura (Inmutables)
@@ -32,7 +32,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **1.3** | **A1.3 (UX-01)** | Ficha de clientes con contacto, observaciones, equipos y órdenes de sucursales autorizadas. Edición confirmada del perfil y mensaje claro para documentos duplicados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **1.4** | **A1.4 (UX-01)** | Ficha de equipos con búsqueda por marca, modelo, IMEI o serie, último estado visible, clientes e historial autorizado. Edición confirmada y aviso de identificador duplicado. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **2** | **A2 (UX-02)** | Autorización única de terminal por sucursal, ocultamiento de código de equipo en login reconocido y mensajes de error claros en español. | `VALIDADO AUTOMÁTICAMENTE` (local) |
-| **3** | **A3 (UX-03)** | Circuito continuo de Recepción en 1 pantalla (buscador universal + equipos del cliente + alta rápida + salto a orden precargada) en Web y Android. | `PENDIENTE` |
+| **3** | **A3 (UX-03)** | Circuito continuo de Recepción en 1 pantalla (buscador universal + equipos del cliente + alta rápida + salto a orden precargada) en Web y Android. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **4** | **B1 (Analítica)** | Completar en Panel Gerencial: presentación ARS/USD en rankings, comparación contra período anterior y alertas/sugerencias de reposición por mínimo. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **5** | **B2 (Inventario)** | Gestión completa de cuarentena/devoluciones y generación/impresión de etiquetas QR gráficas escaneables (sucursal + SKU). | `VALIDADO AUTOMÁTICAMENTE` (local, backend y Web) |
 | **5.1** | **B2, paso 1** | Clasificación del catálogo y servicios transaccionales para alta, cuarentena, devolución, reingreso y baja RMA. | `VALIDADO AUTOMÁTICAMENTE` (local) |
@@ -132,6 +132,13 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 
 - Validación automática local: `mvn test` pasó 257 pruebas con las 83 migraciones y Maven generó el JAR. Web pasó lint, 53 pruebas y build. Android pasó `lintDebug`, 16 pruebas unitarias y compilación de APK de aplicación y de pruebas instrumentadas. Queda pendiente ejecutar las pruebas de interfaz en un dispositivo o emulador.
 
+### Evidencia de A3 (UX-03)
+
+- `GET /api/v1/reception/search` busca por DNI, teléfono, nombre, apellido o IMEI/serie con normalización de espacios y guiones. Devuelve la ficha básica, los equipos asociados en la sucursal consultada y hasta cinco órdenes recientes de esa sucursal.
+- `POST /api/v1/reception/registrations` registra cliente y equipo, o agrega un equipo a un cliente activo, en una sola transacción. Ambos endpoints verifican la sesión y los permisos de sucursal de A2. La migración `0084_recepcion_continua.sql` guarda la relación antes de la primera orden. Los duplicados de documento o IMEI devuelven un conflicto en español y revierten el alta.
+- Web y Android abren la orden con cliente, equipo y sucursal precargados. Android utiliza el lector de cámara para códigos e IMEI.
+- Validación local: `mvn test` pasó 259 pruebas sobre PostgreSQL 16 con las 84 migraciones. Web pasó `npm run lint`, `npm test` (55 pruebas) y `npm run build`. Android pasó `testDebugUnitTest` (18 pruebas), `lintDebug`, `assembleDebug` y `assembleDebugAndroidTest`. Queda pendiente la prueba física en oficina, incluido el escaneo en un dispositivo Android.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |
@@ -142,7 +149,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | B2 · Pasos 1–3 de backend y Web | Clasificación, saldos, devoluciones, cuarentena, PNG QR, impresión Web y estados validados. Android conserva el flujo operativo de inventario existente. | Impresión térmica y A4, y lectura de las etiquetas en oficina. |
 | B3 · Legajos Web y API, demo Web/Android | Permisos, descargas privadas y demo Web validados. Se retiraron las operaciones ficticias que quedaban en la demo Android y se añadió una prueba Compose de los estados en cero. | Ejecución de UI Android en dispositivo o emulador. |
 | Identidad visual y activos internos | Marca dinámica Web/Android, archivos por variante y registro Web de activos por sucursal validados en el alcance acordado. | Prueba con los logos oficiales, comprobantes impresos y verificación de la UI Android. |
-| A3 · Recepción continua | `PENDIENTE`. Queda el flujo único Web y Android que define UX-03. | Implementación y aceptación. |
+| A3 · Recepción continua | `VALIDADO AUTOMÁTICAMENTE` (local). Búsqueda, alta rápida y orden precargada en Web y Android. | Aceptación del circuito en oficina, incluida la lectura por cámara Android. |
 | C2 · Distribución Android | `PENDIENTE`. CI verifica firma con clave efímera. | Firma de distribución, endpoint de versión y prueba de actualización. |
 
 ### Evidencia de C1

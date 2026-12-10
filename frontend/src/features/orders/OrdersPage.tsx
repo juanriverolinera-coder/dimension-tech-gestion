@@ -1,23 +1,26 @@
+import { ContinuousReception, type ReceptionSelection } from "./ContinuousReception";
 import { DocumentBrand, DocumentFooter } from "../branding/Branding";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
 import { OrderPaymentPanel } from "./OrderPaymentPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
-import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, deliverOrder, type CreateOrderInput } from "./orderApi";
+import { getOrderCatalog, listOrders, createOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, deliverOrder, type CreateOrderInput } from "./orderApi";
 
 function newIdempotencyKey() { return globalThis.crypto?.randomUUID?.() ?? `reception-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
 
 const initial: CreateOrderInput = { branchId: "", customerId: "", equipmentId: "", initialStatusId: "", priority: "NORMAL", intakeChannel: "MOSTRADOR", promisedAt: null, declaredFault: "", declaredHistory: "", accessories: "", lockPatternDeclared: false, diagnosticConsent: false, dataConsent: false, conditionsVersion: "RECEPCION-1", generalNotes: "" };
 
-export function OrdersPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+export function OrdersPage({ permissions, onBack, branchId = "", fixedBranch = false }: {
+  permissions: string[]; onBack(): void; branchId?: string; fixedBranch?: boolean;
+}) {
   const client = useQueryClient();
   const canAccessCatalog = permissions.includes("ordenes.ver") || permissions.includes("ordenes.crear");
-  const [form, setForm] = useState(initial);
+  const [form, setForm] = useState({ ...initial, branchId });
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [branch, setBranch] = useState("");
+  const [branch, setBranch] = useState(branchId);
   const [status, setStatus] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState("");
   const [item, setItem] = useState({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" });
@@ -33,13 +36,24 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const effectivePermissions = branch ? branchPermissions.data ?? [] : permissions;
   const canCreate = effectivePermissions.includes("ordenes.crear");
   const canView = effectivePermissions.includes("ordenes.ver");
-  const customers = useQuery({ queryKey: ["customers-for-order"], queryFn: listCustomersForOrder, enabled: canCreate });
-  const equipment = useQuery({ queryKey: ["equipment-for-order"], queryFn: listEquipmentForOrder, enabled: canCreate });
+  const [selection, setSelection] = useState<ReceptionSelection | null>(null);
+  const faultField = useRef<HTMLTextAreaElement>(null);
+  const canSearch = canCreate && canView && effectivePermissions.includes("clientes.ver") && effectivePermissions.includes("equipos.ver");
+  useEffect(() => { if (selection) faultField.current?.focus(); }, [selection]);
+  function selectReception(next: ReceptionSelection) {
+    setSelection(next);
+    setSelectedOrderId("");
+    setError("");
+    setNotice("");
+    setIdempotencyKey(newIdempotencyKey());
+    setForm((previous) => ({ ...initial, initialStatusId: previous.initialStatusId,
+      branchId: next.branchId, customerId: next.customer.id, equipmentId: next.equipment.id }));
+  }
   const orders = useQuery({ queryKey: ["orders", branch, status], queryFn: () => listOrders(branch, status), enabled: Boolean(branch) && canView });
   const detail = useQuery({ queryKey: ["reception-detail", selectedOrderId], queryFn: () => getReceptionDetail(selectedOrderId), enabled: Boolean(selectedOrderId) && canView });
   useEffect(() => { if (!branch && catalog.data?.branches.length) { setBranch(catalog.data.branches[0].id); setForm((v) => ({ ...v, branchId: catalog.data!.branches[0].id })); } }, [branch, catalog.data]);
   useEffect(() => { const received = catalog.data?.statuses.find((x) => x.code === "RECIBIDA"); if (received && !form.initialStatusId) setForm((v) => ({ ...v, initialStatusId: received.id })); }, [catalog.data, form.initialStatusId]);
-  const create = useMutation({ mutationFn: ({ input, key }: { input: CreateOrderInput; key: string }) => createOrder(input, key), onSuccess: async (order) => { setIdempotencyKey(newIdempotencyKey()); setNotice(`Orden ${order.number} recibida correctamente.`); setError(""); setForm((v) => ({ ...initial, branchId: v.branchId, initialStatusId: v.initialStatusId })); setSelectedOrderId(order.id); await client.invalidateQueries({ queryKey: ["orders"] }); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo registrar la recepción.") });
+  const create = useMutation({ mutationFn: ({ input, key }: { input: CreateOrderInput; key: string }) => createOrder(input, key), onSuccess: async (order) => { setIdempotencyKey(newIdempotencyKey()); setSelection(null); setNotice(`Orden ${order.number} recibida correctamente.`); setError(""); setForm((v) => ({ ...initial, branchId: v.branchId, initialStatusId: v.initialStatusId })); setSelectedOrderId(order.id); await Promise.all([client.invalidateQueries({ queryKey: ["orders"] }), client.invalidateQueries({ queryKey: ["continuous-reception", order.branchId] })]); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo registrar la recepción.") });
   const addItem = useMutation({ mutationFn: () => addReceivedItem(selectedOrderId, { ...item, quantity: Number(item.quantity) }), onSuccess: async () => { setItem({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" }); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Elemento recibido agregado a la ficha."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el elemento.") });
   const addCondition = useMutation({ mutationFn: () => addPhysicalCondition(selectedOrderId, physical), onSuccess: async () => { setPhysical((v) => ({ ...v, detail: "" })); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Condición física registrada."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar la condición física.") });
   const upload = useMutation({ mutationFn: (file: File) => uploadReceptionAttachment(selectedOrderId, file, attachmentCategory), onSuccess: async () => { await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Archivo guardado en la ficha de recepción."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el archivo.") });
@@ -96,21 +110,18 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
     {catalog.isError && <p className="form-error">No se pudo cargar el catálogo de órdenes.</p>}
     {branchPermissions.isError && <p className="form-error">No se pudieron verificar los permisos para la sucursal seleccionada.</p>}
     {catalog.data && <>
-      <div className="data-panel"><div className="data-panel-heading"><strong>Órdenes de {branchName || "la sucursal"}</strong><span>{orders.data?.length ?? 0} órdenes</span></div>
-        <div className="search-controls"><label className="field-inline">Sucursal <select value={branch} onChange={(e) => { setBranch(e.target.value); setSelectedOrderId(""); update("branchId", e.target.value); }}><option value="">Seleccionar</option>{catalog.data.branches.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.code}</option>)}</select></label>
-          <label className="field-inline">Estado <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos</option>{catalog.data.statuses.map((x) => <option key={x.id} value={x.code}>{x.name}</option>)}</select></label></div>
-        {orders.isPending && <p className="empty-state">Cargando órdenes…</p>}
-        {orders.isError && <p className="form-error">{orders.error instanceof ApiError ? orders.error.message : "No se pudieron consultar las órdenes."}</p>}
-        {orders.data && <div className="table-scroll"><table className="data-table"><thead><tr><th>Número</th><th>Estado</th><th>Prioridad</th><th>Recepción</th><th>Entrega prometida</th>{canView && <th>Ficha</th>}</tr></thead><tbody>{orders.data.map((x) => <tr key={x.id}><td><strong>{x.number}</strong></td><td><span className="status-pill">{x.statusCode}</span></td><td>{x.priority}</td><td>{new Date(x.receivedAt).toLocaleString("es-AR")}</td><td>{x.promisedAt ? new Date(x.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</td>{canView && <td><button type="button" className="button-secondary" onClick={() => { setSelectedOrderId(x.id); setError(""); setNotice(""); }}>Abrir ficha</button></td>}</tr>)}</tbody></table></div>}
-      </div>
-      {canCreate && <details className="customer-create" open><summary>Registrar recepción de equipo</summary>
-        {(customers.isPending || equipment.isPending) ? <p className="empty-state">Cargando clientes y equipos…</p> : customers.isError || equipment.isError ? <p className="form-error">No se pudieron cargar los clientes o equipos.</p> : <>
-          <form className="customer-form" onSubmit={submit}><div className="form-grid">
-            <div><label htmlFor="intake-customer">Cliente *</label><select id="intake-customer" required value={form.customerId} onChange={(e) => update("customerId", e.target.value)}><option value="">Seleccionar cliente</option>{customers.data?.map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {x.code}</option>)}</select></div>
-            <div><label htmlFor="intake-equipment">Equipo *</label><select id="intake-equipment" required value={form.equipmentId} onChange={(e) => update("equipmentId", e.target.value)}><option value="">Seleccionar equipo</option>{equipment.data?.map((x) => <option key={x.id} value={x.id}>{x.brandName} {x.modelName ?? x.manufacturerModel ?? ""} · {x.serialNumber ?? "Sin serie"}</option>)}</select></div>
+      {canSearch && branch && !selection && <ContinuousReception key={branch} branchId={branch}
+        permissions={effectivePermissions} onSelect={selectReception} />}
+      {canCreate && selection && selection.branchId === branch && <section className="customer-create">
+        <h2>Nueva orden de reparación</h2>
+        <p>{selection.customer.firstName} {selection.customer.lastName} · {selection.equipment.name}
+          {selection.equipment.serialNumber && ` · ${selection.equipment.serialNumber}`}</p>
+        <button type="button" className="button-secondary" disabled={create.isPending}
+          onClick={() => setSelection(null)}>Volver a la búsqueda</button>
+        <form className="customer-form" onSubmit={submit}><div className="form-grid">
             <div><label htmlFor="intake-priority">Prioridad</label><select id="intake-priority" value={form.priority} onChange={(e) => update("priority", e.target.value)}><option>NORMAL</option><option>ALTA</option><option>URGENTE</option></select></div>
             <div><label htmlFor="intake-promised">Fecha prometida</label><input id="intake-promised" type="datetime-local" value={form.promisedAt ? form.promisedAt.slice(0,16) : ""} onChange={(e) => update("promisedAt", e.target.value ? new Date(e.target.value).toISOString() : null)}/></div>
-            <div className="form-span"><label htmlFor="intake-fault">Falla declarada por el cliente *</label><textarea id="intake-fault" required value={form.declaredFault} onChange={(e) => update("declaredFault", e.target.value)}/></div>
+            <div className="form-span"><label htmlFor="intake-fault">Falla declarada por el cliente *</label><textarea ref={faultField} id="intake-fault" required value={form.declaredFault} onChange={(e) => update("declaredFault", e.target.value)}/></div>
             <div><label htmlFor="intake-history">Antecedentes</label><textarea id="intake-history" value={form.declaredHistory} onChange={(e) => update("declaredHistory", e.target.value)}/></div>
             <div><label htmlFor="intake-accessories">Accesorios declarados</label><textarea id="intake-accessories" value={form.accessories} onChange={(e) => update("accessories", e.target.value)}/></div>
             <div><label className="check-label"><input type="checkbox" checked={form.lockPatternDeclared} onChange={(e) => update("lockPatternDeclared", e.target.checked)}/> Cliente declara patrón/código de bloqueo</label></div>
@@ -118,8 +129,14 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
             <div><label className="check-label"><input type="checkbox" required checked={form.dataConsent} onChange={(e) => update("dataConsent", e.target.checked)}/> Acepta condiciones de tratamiento de datos *</label></div>
             <div className="form-span"><label htmlFor="intake-notes">Observaciones generales</label><textarea id="intake-notes" value={form.generalNotes} onChange={(e) => update("generalNotes", e.target.value)}/></div>
           </div>{error && <p className="form-error" role="alert">{error}</p>}<button disabled={create.isPending || !branch || !form.initialStatusId}>{create.isPending ? "Registrando…" : "Confirmar recepción"}</button></form>
-        </>}
-      </details>}
+      </section>}
+      <div className="data-panel"><div className="data-panel-heading"><strong>Órdenes de {branchName || "la sucursal"}</strong><span>{orders.data?.length ?? 0} órdenes</span></div>
+        <div className="search-controls"><label className="field-inline">Sucursal <select value={branch} disabled={fixedBranch || create.isPending} onChange={(e) => { setBranch(e.target.value); setSelectedOrderId(""); setSelection(null); update("branchId", e.target.value); }}><option value="">Seleccionar</option>{catalog.data.branches.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.code}</option>)}</select></label>
+          <label className="field-inline">Estado <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos</option>{catalog.data.statuses.map((x) => <option key={x.id} value={x.code}>{x.name}</option>)}</select></label></div>
+        {orders.isPending && <p className="empty-state">Cargando órdenes…</p>}
+        {orders.isError && <p className="form-error">{orders.error instanceof ApiError ? orders.error.message : "No se pudieron consultar las órdenes."}</p>}
+        {orders.data && <div className="table-scroll"><table className="data-table"><thead><tr><th>Número</th><th>Estado</th><th>Prioridad</th><th>Recepción</th><th>Entrega prometida</th>{canView && <th>Ficha</th>}</tr></thead><tbody>{orders.data.map((x) => <tr key={x.id}><td><strong>{x.number}</strong></td><td><span className="status-pill">{x.statusCode}</span></td><td>{x.priority}</td><td>{new Date(x.receivedAt).toLocaleString("es-AR")}</td><td>{x.promisedAt ? new Date(x.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</td>{canView && <td><button type="button" className="button-secondary" onClick={() => { setSelectedOrderId(x.id); setError(""); setNotice(""); }}>Abrir ficha</button></td>}</tr>)}</tbody></table></div>}
+      </div>
     </>}
     {selectedOrderId && canView && <section className="data-panel reception-detail" aria-label="Ficha de recepción">
       <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()} disabled={!receipt}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>

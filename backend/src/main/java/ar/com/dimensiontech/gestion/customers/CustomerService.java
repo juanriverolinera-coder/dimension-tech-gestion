@@ -38,7 +38,8 @@ public class CustomerService {
         Integer duplicateDocument = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.personas
                  WHERE upper(tipo_documento) = upper(?)
-                   AND numero_documento = ? AND pais_documento = ?
+                   AND regexp_replace(numero_documento, '[[:space:]-]', '', 'g') =
+                       regexp_replace(?, '[[:space:]-]', '', 'g') AND pais_documento = ?
                 """, Integer.class, command.documentType().trim(), command.documentNumber().trim(), country);
         if (duplicateDocument != null && duplicateDocument > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un cliente registrado con ese número de documento");
@@ -92,7 +93,8 @@ public class CustomerService {
                 SELECT count(*) FROM dimension_tech.personas
                  WHERE id <> ?
                    AND upper(tipo_documento) = upper(?)
-                   AND numero_documento = ? AND pais_documento = ?
+                   AND regexp_replace(numero_documento, '[[:space:]-]', '', 'g') =
+                       regexp_replace(?, '[[:space:]-]', '', 'g') AND pais_documento = ?
                 """, Integer.class, personId, documentType, documentNumber, country);
         if (duplicateDocument != null && duplicateDocument > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un cliente registrado con ese número de documento");
@@ -237,7 +239,7 @@ public class CustomerService {
 
     private void lockDocument(String type, String number, String country) {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null,
-                type + ":" + number + ":" + country);
+                type + ":" + number.replaceAll("[\\s-]", "") + ":" + country);
     }
 
     private record ContactDetails(String documentCountry, String notes) {}
