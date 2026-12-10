@@ -11,6 +11,7 @@ on:
       - '.github/workflows/validate-postgres-schema.yml'
   pull_request:
     branches:
+      - feature/a3-recepcion-continua
       - research/integraciones-arca-mercadopago
       - main
 

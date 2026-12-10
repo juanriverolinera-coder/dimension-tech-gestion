@@ -5,8 +5,8 @@ spring:
       ddl-auto: none
   servlet:
     multipart:
-      max-file-size: ${MULTIPART_MAX_FILE_SIZE:10MB}
-      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:11MB}
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:150MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:152MB}
       resolve-lazily: true
   application:
     name: workshop-management-backend
@@ -44,6 +44,10 @@ spring.lifecycle:
   timeout-per-shutdown-phase: 20s
 
 dimension-tech:
+  android:
+    apksigner: ${DIMENSION_TECH_APKSIGNER:apksigner}
+    aapt2: ${DIMENSION_TECH_AAPT2:aapt2}
+    signer-sha256: ${DIMENSION_TECH_ANDROID_SIGNER_SHA256:}
   rrhh:
     storage-root: ${DIMENSION_TECH_RRHH_STORAGE_ROOT:${dimension-tech.storage.root}/rrhh}
   storage:

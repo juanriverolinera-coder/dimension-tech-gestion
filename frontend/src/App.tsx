@@ -1,3 +1,4 @@
+import { ConfigurationPanel } from "./features/configuration/ConfigurationPanel";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "./api/client";
 import { CustomerPage } from "./features/customers/CustomerPage";
@@ -301,6 +302,7 @@ function Dashboard() {
   const { email, permissions, workContext, logout } = useAuth();
   const { branding } = useBranding();
   const isAdmin = workContext?.isAdministrator === true;
+  const canConfigure = permissions.includes("configuracion.administrar");
   const [branches, setBranches] = useState<{ id: string; name: string; status: string }[]>([]);
   const [selectedBranch, setSelectedBranch] = useState("");
   useEffect(() => {
@@ -352,6 +354,8 @@ function Dashboard() {
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
           {isAdmin && <div className="nav-caption">ADMINISTRACIÓN</div>}
           {workContext?.isAdministrator && <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => openModule("administracion")}>Panel gerencial y administración</button>}
+          {!isAdmin && canConfigure && <button className={activeModule === "configuracion" ? "nav-link active" : "nav-link"}
+            onClick={() => openModule("configuracion")}>Configuración</button>}
           {esGerencia && !workContext?.isAdministrator && <button className={activeModule === "informes" ? "nav-link active" : "nav-link"}
             onClick={() => setActiveModule("informes")}>Panel gerencial</button>}
           {workContext && <button className={activeModule === moduloRrhh ? "nav-link active" : "nav-link"}
@@ -372,7 +376,7 @@ function Dashboard() {
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <div><span className="topbar-label">{workContext?.branchName ?? "SUCURSAL NO ASIGNADA"}</span><strong>{activeModule === "informes" ? "Panel gerencial" : activeModule === moduloRrhh ? tituloRrhh : activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
+          <div><span className="topbar-label">{workContext?.branchName ?? "SUCURSAL NO ASIGNADA"}</span><strong>{activeModule === "informes" ? "Panel gerencial" : activeModule === "configuracion" ? "Configuración" : activeModule === moduloRrhh ? tituloRrhh : activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
         </header>
         {activeModule === null && (
@@ -398,11 +402,13 @@ function Dashboard() {
         )}
         {activeModule === "informes" && esGerencia && workContext?.branchId &&
           <ReportsPage branches={[{ id: workContext.branchId, name: workContext.branchName }]} fixedBranchId={workContext.branchId} />}
+        {activeModule === "configuracion" && canConfigure &&
+          <section className="workspace-page" aria-label="Configuración"><ConfigurationPanel /></section>}
         {activeModule === "rrhh" && puedeGestionarRrhh &&
           <RrhhPage key={selectedBranch} sucursalAsignada={workContext?.branchId || selectedBranch} onBack={() => setActiveModule(null)} />}
         {activeModule === "mi-legajo" && workContext && !puedeGestionarRrhh &&
           <MiLegajoPage onBack={() => setActiveModule(null)} />}
-        {visitedModules.includes("administracion") && <div hidden={activeModule !== "administracion"}><AdminPage selectedBranch={selectedBranch} isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
+        {visitedModules.includes("administracion") && <div hidden={activeModule !== "administracion"}><AdminPage canConfigure={canConfigure} selectedBranch={selectedBranch} isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("clientes") && <div hidden={activeModule !== "clientes"}><CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("equipos") && <div hidden={activeModule !== "equipos"}><EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("ordenes") && <div hidden={activeModule !== "ordenes"}><OrdersPage key={workContext?.branchId || selectedBranch} branchId={workContext?.branchId || selectedBranch} fixedBranch={Boolean(workContext?.branchId)} permissions={permissions} onBack={() => setActiveModule(null)} /></div>}

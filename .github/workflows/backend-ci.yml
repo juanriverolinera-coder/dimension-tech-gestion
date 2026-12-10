@@ -23,6 +23,7 @@ on:
       - '.github/workflows/backend-ci.yml'
   pull_request:
     branches:
+      - feature/a3-recepcion-continua
       - main
       - work/finalization-web-android
       - feature/secure-first-admin-bootstrap-20261204
@@ -301,3 +302,11 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs \
             android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload verified CI-only signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ci-only-signed-release
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
