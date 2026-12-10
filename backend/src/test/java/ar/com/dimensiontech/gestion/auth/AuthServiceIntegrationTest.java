@@ -1568,7 +1568,7 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
-    void employeeLoginRequiresOneTimeAdministratorDevicePairingAndBindsSession() {
+    void employeeDevicePairingAndAdministrativeLifecycleControlSessions() throws Exception {
         UUID person = UUID.randomUUID();
         UUID employee = UUID.randomUUID();
         UUID role = UUID.randomUUID();
@@ -1629,6 +1629,48 @@ class AuthServiceIntegrationTest {
 
         assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
                 "ClavePairingNueva-2026", "second-device-fingerprint", "Otra PC", "WEB", "PAIRING-CODE-01"));
+        String adminToken = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        var http = MockMvcBuilders.standaloneSetup(administration).build();
+        http.perform(post("/api/v1/admin/devices/{deviceId}/revoke", deviceId)
+                        .header("Authorization", "Bearer " + repeatLogin.accessToken()))
+                .andExpect(status().isForbidden());
+        assertDoesNotThrow(() -> auth.authenticate(repeatLogin.accessToken()));
+
+        var listedDevice = administration.devices("Bearer " + adminToken).getFirst();
+        assertEquals(deviceId, listedDevice.id());
+        assertEquals("PAIR-01", listedDevice.branchCode());
+        assertEquals(created.userId(), listedDevice.userId());
+        assertNotNull(listedDevice.registeredAt());
+        assertNotNull(listedDevice.lastSeenAt());
+        assertFalse(listedDevice.revoked());
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            http.perform(post("/api/v1/admin/devices/{deviceId}/revoke", deviceId)
+                            .header("Authorization", "Bearer " + adminToken))
+                    .andExpect(status().isNoContent());
+        }
+        assertTrue(administration.devices("Bearer " + adminToken).getFirst().revoked());
+        assertEquals("DISPOSITIVO_REVOCADO", jdbc.queryForObject("""
+                SELECT motivo_revocacion FROM dimension_tech.sesiones WHERE id = ?
+                """, String.class, repeatLogin.sessionId()));
+        assertEquals(403, assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
+                "ClavePairingNueva-2026", "browser-device-fingerprint-01", "PC Taller", "WEB", null))
+                .getStatusCode().value());
+
+        http.perform(post("/api/v1/admin/devices/{deviceId}/reactivate", deviceId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(repeatLogin.accessToken()));
+        AuthService.LoginResult freshLogin = auth.login("pairing@dimension.test", "ClavePairingNueva-2026",
+                "browser-device-fingerprint-01", "PC Taller", "WEB", null);
+        assertEquals(deviceId, jdbc.queryForObject("SELECT dispositivo_id FROM dimension_tech.sesiones WHERE id = ?",
+                UUID.class, freshLogin.sessionId()));
+        assertEquals(List.of("DISPOSITIVO_REACTIVADO", "DISPOSITIVO_REVOCADO"), jdbc.queryForList("""
+                SELECT accion FROM dimension_tech.auditoria_eventos
+                 WHERE entidad = 'dispositivos_terminales' AND entidad_id = ? AND actor_usuario_id = ?
+                 ORDER BY accion
+                """, String.class, deviceId, adminUser));
+
         UUID otherBranch = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado)
@@ -1636,7 +1678,7 @@ class AuthServiceIntegrationTest {
                 """, otherBranch);
         jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET sucursal_id = ? WHERE id = ?",
                 otherBranch, deviceId);
-        assertThrows(ResponseStatusException.class, () -> auth.authenticate(repeatLogin.accessToken()));
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(freshLogin.accessToken()));
     }
 
     @Test

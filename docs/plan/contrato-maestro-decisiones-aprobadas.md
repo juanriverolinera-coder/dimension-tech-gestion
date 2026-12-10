@@ -22,6 +22,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | :--- | :--- | :--- | :--- |
 | **1** | **A1 (UX-01)** | Fichas interactivas de empleados, dispositivos, clientes y equipos con acciones de edición y desbloqueo `423`. | `PENDIENTE` |
 | **1.1** | **A1.1 (UX-01)** | Desbloqueo administrativo de la cuenta desde la ficha del empleado. Restablece los intentos fallidos y las marcas temporales del bloqueo, conserva la contraseña y la vinculación y registra la auditoría. | `VALIDADO AUTOMÁTICAMENTE` (local) |
+| **1.2** | **A1.2 (UX-01)** | Ficha de la terminal vinculada con revocación, reactivación y código temporal de reemplazo para la misma sucursal y puesto. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **2** | **A2 (UX-02)** | Autorización única de terminal por sucursal, ocultamiento de código de equipo en login reconocido y mensajes de error claros en español. | `PENDIENTE` |
 | **3** | **A3 (UX-03)** | Circuito continuo de Recepción en 1 pantalla (buscador universal + equipos del cliente + alta rápida + salto a orden precargada) en Web y Android. | `PENDIENTE` |
 | **4** | **B1 (Analítica)** | Completar en Panel Gerencial: presentación ARS/USD en rankings, comparación contra período anterior y alertas/sugerencias de reposición por mínimo. | `IMPLEMENTADO SIN VALIDAR` (parcial) |
@@ -35,6 +36,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Backend: `POST /api/v1/admin/employees/{employeeId}/unlock` responde `204` al administrador, `403` a una cuenta autenticada sin rol de administrador y `401` sin sesión. `AdministrationControllerTest` cubre además el caso sin cuenta de acceso. `AuthServiceIntegrationTest` comprueba el desbloqueo de otro empleado en PostgreSQL, la conservación de la credencial y la vinculación, y la auditoría con actor y legajo.
 - Web: `AdminPage.test.tsx` verifica la visibilidad según el rol, la cancelación, el envío de la acción independiente y el mensaje de éxito.
 - Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (238 pruebas) y, en `frontend/`, `npm run lint && npm test && npm run build` (30 pruebas). CI de esta entrega y prueba en equipos reales pendientes.
+
+### Evidencia de A1.2
+
+- Backend: `AdministrationControllerTest` comprueba que la revocación y la reactivación rechazan a una cuenta sin rol de administrador. `AuthServiceIntegrationTest` verifica en PostgreSQL los datos de la ficha, el cierre de sesiones al revocar, la auditoría y el nuevo ingreso tras reactivar la misma terminal.
+- Web: `AdminPage.test.tsx` comprueba apertura, detalle, cierre y permisos de la ficha, cancelación de la revocación, cambio de estado y solicitud de un código para un equipo de reemplazo en la misma sucursal y puesto.
+- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (239 pruebas) y, en `frontend/`, `npm run lint && npm test && npm run build` (32 pruebas). CI de esta entrega y prueba en equipos reales pendientes.
 
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.

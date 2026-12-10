@@ -87,4 +87,73 @@ describe("administración central Web", () => {
       expect.objectContaining({ method: "POST" }));
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/reset-credential"), expect.anything());
   });
+
+  it.each([true, false])("muestra la ficha y aplica los permisos de terminal (%s)", async (isAdministrator) => {
+    let revoked = false;
+    const registeredAt = "2026-12-01T13:00:00Z";
+    const lastSeenAt = "2026-12-09T16:15:00Z";
+    const device = { id: "terminal-1", name: "Notebook Taller", platform: "WEB", confidence: "CONFIABLE",
+      employeeName: "Ana Pérez", branchId: "branch-1", branchName: "Caseros", branchCode: "CASEROS",
+      workstationCode: "TALLER_TECNICO", registeredAt, lastSeenAt };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/admin/branches")) {
+        return Response.json([{ id: "branch-1", code: "CASEROS", name: "Caseros", status: "ACTIVO" }]);
+      }
+      if (url.endsWith("/admin/devices")) return Response.json([{ ...device, revoked }]);
+      if (url.endsWith("/admin/device-pairings")) {
+        return Response.json({ code: "REEMPLAZO123", expiresAt: "2026-12-09T17:00:00Z" }, { status: 201 });
+      }
+      if (url.endsWith("/revoke") || url.endsWith("/reactivate")) {
+        revoked = url.endsWith("/revoke");
+        return new Response(null, { status: 204 });
+      }
+      return Response.json([]);
+    });
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("confirm", confirm);
+    render(<AdminPage isAdministrator={isAdministrator} onBack={() => undefined} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dispositivos" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir ficha de Notebook Taller" }));
+    const getFicha = () => within(screen.getByRole("region", { name: "Ficha de Notebook Taller" }));
+    const ficha = getFicha();
+    for (const value of ["WEB", "Caseros · CASEROS", "Taller técnico", "Ana Pérez", "CONFIABLE",
+      new Date(registeredAt).toLocaleString("es-AR"), new Date(lastSeenAt).toLocaleString("es-AR")]) {
+      expect(ficha.getByText(value)).toBeInTheDocument();
+    }
+    if (!isAdministrator) {
+      expect(ficha.queryByRole("button", { name: /Revocar|Reactivar|Generar código/ })).not.toBeInTheDocument();
+      return;
+    }
+
+    const revoke = ficha.getByRole("button", { name: "Revocar dispositivo" });
+    fireEvent.click(revoke);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Se cerrarán las sesiones"));
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/revoke"), expect.anything());
+
+    fireEvent.click(revoke);
+    await screen.findByRole("button", { name: "Reactivar dispositivo" });
+    expect(getFicha().getByText("REVOCADO")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Dispositivo revocado");
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/admin/devices/terminal-1/revoke",
+      expect.objectContaining({ method: "POST" }));
+
+    fireEvent.click(getFicha().getByRole("button", { name: "Generar código de reemplazo" }));
+    expect(await screen.findByText("REEMPLAZO123")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/admin/device-pairings", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ branchId: "branch-1", workstationCode: "TALLER_TECNICO" })
+    }));
+    const reactivate = await screen.findByRole("button", { name: "Reactivar dispositivo" });
+    await waitFor(() => expect(reactivate).toBeEnabled());
+
+    fireEvent.click(reactivate);
+    await screen.findByRole("button", { name: "Revocar dispositivo" });
+    expect(screen.getByRole("status")).toHaveTextContent("Dispositivo reactivado");
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/admin/devices/terminal-1/reactivate",
+      expect.objectContaining({ method: "POST" }));
+    fireEvent.click(getFicha().getByRole("button", { name: "Cerrar ficha" }));
+    expect(screen.queryByRole("region", { name: "Ficha de Notebook Taller" })).not.toBeInTheDocument();
+  });
 });

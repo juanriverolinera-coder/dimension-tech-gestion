@@ -490,12 +490,13 @@ public class AdministrationController {
         return jdbc.query("""
                 SELECT d.id, d.nombre, d.plataforma, d.confianza, last_user.user_id,
                        COALESCE(last_user.empleado_nombre, 'Sin usuario reciente') AS empleado_nombre,
-                       d.sucursal_id, b.nombre AS sucursal_nombre, d.puesto_codigo,
-                       d.ultimo_acceso_en, d.revocado_en
+                       d.sucursal_id, b.nombre AS sucursal_nombre, b.codigo AS sucursal_codigo, d.puesto_codigo,
+                       d.registrado_en, d.ultimo_acceso_en, d.revocado_en
                   FROM dimension_tech.dispositivos_terminales d
                   LEFT JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
                   LEFT JOIN LATERAL (
-                    SELECT u.id AS user_id, p.nombres || ' ' || p.apellidos AS empleado_nombre
+                    SELECT u.id AS user_id, COALESCE(NULLIF(trim(concat_ws(' ', p.nombres, p.apellidos)), ''),
+                           u.email_login) AS empleado_nombre
                       FROM dimension_tech.dispositivos_acceso da
                       JOIN dimension_tech.usuarios u ON u.id = da.usuario_id
                       LEFT JOIN dimension_tech.empleados e ON e.id = u.empleado_id
@@ -509,10 +510,55 @@ public class AdministrationController {
                     rs.getObject("id", UUID.class), rs.getString("nombre"), rs.getString("plataforma"),
                     rs.getString("confianza"), rs.getObject("user_id", UUID.class),
                     rs.getString("empleado_nombre"), rs.getObject("sucursal_id", UUID.class),
-                    rs.getString("sucursal_nombre"), rs.getString("puesto_codigo"),
+                    rs.getString("sucursal_nombre"), rs.getString("sucursal_codigo"), rs.getString("puesto_codigo"),
+                    rs.getTimestamp("registrado_en").toInstant(),
                     rs.getTimestamp("ultimo_acceso_en") == null ? null
                         : rs.getTimestamp("ultimo_acceso_en").toInstant(),
                     rs.getTimestamp("revocado_en") != null));
+    }
+
+    @PostMapping("/devices/{deviceId}/revoke")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void revokeDevice(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID deviceId) {
+        AuthService.SessionUser actor = administrator(authorization);
+        if (isDeviceRevoked(deviceId)) return;
+
+        jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET revocado_en = now() WHERE id = ?", deviceId);
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET revocada_en = now(), motivo_revocacion = 'DISPOSITIVO_REVOCADO'
+                 WHERE dispositivo_id = ? AND revocada_en IS NULL
+                """, deviceId);
+        audit(actor.userId(), "DISPOSITIVO_REVOCADO", "dispositivos_terminales", deviceId,
+                "Revocación administrativa de la terminal");
+    }
+
+    @PostMapping("/devices/{deviceId}/reactivate")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void reactivateDevice(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID deviceId) {
+        AuthService.SessionUser actor = administrator(authorization);
+        if (!isDeviceRevoked(deviceId)) return;
+
+        jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET revocado_en = NULL WHERE id = ?", deviceId);
+        audit(actor.userId(), "DISPOSITIVO_REACTIVADO", "dispositivos_terminales", deviceId,
+                "Reactivación administrativa de la terminal");
+    }
+
+    private boolean isDeviceRevoked(UUID deviceId) {
+        List<Boolean> states = jdbc.query("""
+                SELECT revocado_en IS NOT NULL FROM dimension_tech.dispositivos_terminales
+                 WHERE id = ? FOR UPDATE
+                """, (rs, row) -> rs.getBoolean(1), deviceId);
+        if (states.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No se encontró el dispositivo");
+        }
+        return states.getFirst();
     }
 
     @PostMapping("/device-pairings")
@@ -667,8 +713,8 @@ public class AdministrationController {
     public record PositionStatus(UUID id, boolean active) {}
     public record RoleItem(UUID id, String code, String name) {}
     public record DeviceItem(UUID id, String name, String platform, String confidence, UUID userId,
-                             String employeeName, UUID branchId, String branchName, String workstationCode,
-                             Instant lastSeenAt, boolean revoked) {}
+                             String employeeName, UUID branchId, String branchName, String branchCode,
+                             String workstationCode, Instant registeredAt, Instant lastSeenAt, boolean revoked) {}
     public record DeviceAssignmentRequest(@NotNull UUID branchId, @NotBlank String workstationCode) {}
     public record DevicePairingRequest(@NotNull UUID branchId, @NotBlank String workstationCode,
                                        Integer expiresMinutes) {}

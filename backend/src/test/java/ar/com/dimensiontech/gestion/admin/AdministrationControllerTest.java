@@ -62,4 +62,17 @@ class AdministrationControllerTest {
         assertEquals(HttpStatus.FORBIDDEN, denied.getStatusCode());
         verifyNoInteractions(jdbc);
     }
+
+    @Test
+    void nonAdministratorCannotRevokeOrReactivateDevice() {
+        when(auth.authenticate("session")).thenReturn(actor);
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(auth).requireAdministrator(actor);
+        UUID deviceId = UUID.randomUUID();
+
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> controller.revokeDevice("Bearer session", deviceId)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> controller.reactivateDevice("Bearer session", deviceId)).getStatusCode());
+        verifyNoInteractions(jdbc);
+    }
 }

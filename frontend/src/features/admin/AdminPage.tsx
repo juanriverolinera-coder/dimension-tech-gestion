@@ -10,7 +10,7 @@ type PermissionProfile = { id: string; code: string; name: string };
 type Indicator = { branchId: string; branchName: string; openOrders: number; overdueOrders: number; salesToday: number; openCashSessions: number; lowStockProducts: number };
 type Position = { id: string; code: string; name: string; areaName: string; roleCode: string; roleName: string };
 type Employee = { employeeId: string; personId: string; userId?: string; name: string; email?: string; employeeCode: string; status: string; branchId?: string; branchName?: string; positionId?: string; positionName?: string; roleCode?: string };
-type Device = { id: string; name: string; platform: string; confidence: string; userId?: string; employeeName: string; branchId?: string; branchName?: string; workstationCode?: string; lastSeenAt?: string; revoked: boolean };
+type Device = { id: string; name: string; platform: string; confidence: string; userId?: string; employeeName: string; branchId?: string; branchName?: string; branchCode?: string; workstationCode?: string; registeredAt?: string; lastSeenAt?: string; revoked: boolean };
 type Pairing = { code: string; expiresAt: string; branchId: string; workstationCode: string };
 type CreatedUser = { userId: string; email: string; temporaryCredential: string; temporaryCredentialExpiresAt: string };
 type CreatedEmployee = { employeeId: string; personId: string; name: string; employeeCode: string };
@@ -34,6 +34,7 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -240,6 +241,33 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
     }, "Código de vinculación generado. Usalo en el dispositivo físico correspondiente.");
   }
 
+  async function changeDeviceStatus(device: Device) {
+    if (!isAdministrator) return;
+    const action = device.revoked ? "reactivate" : "revoke";
+    const confirmation = device.revoked
+      ? `¿Reactivar ${device.name}? Sus usuarios deberán volver a iniciar sesión.`
+      : `¿Revocar ${device.name}? Se cerrarán las sesiones activas de esta terminal.`;
+    if (!window.confirm(confirmation)) return;
+
+    await run(async () => {
+      await apiRequest(`/admin/devices/${device.id}/${action}`, { method: "POST" });
+    }, device.revoked ? "Dispositivo reactivado. Ya se puede iniciar sesión nuevamente."
+      : "Dispositivo revocado. Se cerraron sus sesiones activas.");
+  }
+
+  async function createReplacementPairing(device: Device) {
+    if (!isAdministrator || !device.revoked || !device.branchId || !device.workstationCode) return;
+    if (!window.confirm(`¿Generar un código para reemplazar a ${device.name} en la misma sucursal y puesto?`)) return;
+
+    await run(async () => {
+      const result = await apiRequest<Pairing>("/admin/device-pairings", {
+        method: "POST",
+        body: JSON.stringify({ branchId: device.branchId, workstationCode: device.workstationCode })
+      });
+      setPairing(result);
+    }, "Código de reemplazo generado. Usalo en el equipo nuevo. La terminal anterior sigue revocada.");
+  }
+
   async function assignDevice(device: Device) {
     const branchId = deviceBranches[device.id];
     const workstationCode = deviceStations[device.id];
@@ -251,6 +279,7 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
     }, "Dispositivo reasignado. Las sesiones anteriores quedaron revocadas.");
   }
 
+  const selectedDevice = devices.find((device) => device.id === selectedDeviceId);
   const selectedEmployee = employees.find((employee) => employee.employeeId === selectedEmployeeId);
   const activeBranches = branches.filter((branch) => branch.status === "ACTIVO");
   const tabs = [
@@ -371,6 +400,32 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
         </tbody></table></div></div>
       </>}
       {tab === "devices" && <>
+        {selectedDevice && <section className="data-panel" aria-label={`Ficha de ${selectedDevice.name}`}>
+          <div className="data-panel-heading">
+            <h2>Ficha del dispositivo: {selectedDevice.name}</h2>
+            <button type="button" className="button-secondary compact" onClick={() => setSelectedDeviceId(null)}>Cerrar ficha</button>
+          </div>
+          <dl>
+            <dt>Plataforma</dt><dd>{selectedDevice.platform}</dd>
+            <dt>Sucursal</dt><dd>{[selectedDevice.branchName, selectedDevice.branchCode].filter(Boolean).join(" · ") || "Sin asignación"}</dd>
+            <dt>Puesto de la terminal</dt><dd>{workstationOptions.find(([code]) => code === selectedDevice.workstationCode)?.[1] ?? selectedDevice.workstationCode ?? "Sin asignación"}</dd>
+            <dt>Fecha de vinculación</dt><dd>{selectedDevice.registeredAt ? new Date(selectedDevice.registeredAt).toLocaleString("es-AR") : "Sin registro"}</dd>
+            <dt>Último uso</dt><dd>{selectedDevice.lastSeenAt ? new Date(selectedDevice.lastSeenAt).toLocaleString("es-AR") : "Sin uso registrado"}</dd>
+            <dt>Estado</dt><dd>{selectedDevice.revoked ? "REVOCADO" : selectedDevice.confidence}</dd>
+            <dt>Último usuario asociado</dt><dd>{selectedDevice.employeeName}</dd>
+          </dl>
+          {isAdministrator && <div>
+            <button type="button" className="button-secondary compact" disabled={busy}
+              onClick={() => void changeDeviceStatus(selectedDevice)}>
+              {selectedDevice.revoked ? "Reactivar dispositivo" : "Revocar dispositivo"}
+            </button>
+            {selectedDevice.revoked && activeBranches.some((branch) => branch.id === selectedDevice.branchId)
+              && selectedDevice.workstationCode && <button type="button" className="button-secondary compact"
+                disabled={busy} onClick={() => void createReplacementPairing(selectedDevice)}>
+                Generar código de reemplazo
+              </button>}
+          </div>}
+        </section>}
         <div className="data-panel"><h2>Vincular una terminal</h2><p className="field-hint">Generá un código temporal. La terminal queda asociada a una sola sucursal y un puesto físico; no podrá elegir otra sucursal durante la operatoria.</p>
           <form className="customer-form" onSubmit={createPairing}><div className="form-grid">
             <label>Sucursal<select required value={pairForm.branchId} onChange={(e) => setPairForm({ ...pairForm, branchId: e.target.value })}><option value="">Seleccionar</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
@@ -379,7 +434,7 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
           </div><button type="submit" disabled={busy || !activeBranches.length}>Generar código</button></form>
         </div>
         <div className="data-panel"><div className="data-panel-heading"><strong>Terminales registradas</strong><span>{devices.length} dispositivos</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Dispositivo</th><th>Empleado reciente</th><th>Sucursal</th><th>Puesto físico</th><th>Último acceso</th><th>Acción</th></tr></thead><tbody>
-          {devices.map((d) => <tr key={d.id}><td><strong>{d.name}</strong><small>{d.platform} · {d.confidence}{d.revoked ? " · Revocado" : ""}</small></td><td>{d.employeeName}</td><td><select disabled={d.revoked} value={deviceBranches[d.id] ?? ""} onChange={(e) => setDeviceBranches({ ...deviceBranches, [d.id]: e.target.value })}><option value="">Seleccionar</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></td><td><select disabled={d.revoked} value={deviceStations[d.id] ?? "RECEPCION"} onChange={(e) => setDeviceStations({ ...deviceStations, [d.id]: e.target.value })}>{workstationOptions.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></td><td>{d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString("es-AR") : "—"}</td><td><button type="button" className="button-secondary compact" disabled={busy || d.revoked || !deviceBranches[d.id]} onClick={() => void assignDevice(d)}>Guardar asignación</button></td></tr>)}
+          {devices.map((d) => <tr key={d.id}><td><button type="button" className="button-secondary compact" onClick={() => setSelectedDeviceId(d.id)} aria-label={`Abrir ficha de ${d.name}`}>{d.name}</button><small>{d.platform} · {d.revoked ? "REVOCADO" : d.confidence}</small></td><td>{d.employeeName}</td><td><select disabled={d.revoked} value={deviceBranches[d.id] ?? ""} onChange={(e) => setDeviceBranches({ ...deviceBranches, [d.id]: e.target.value })}><option value="">Seleccionar</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></td><td><select disabled={d.revoked} value={deviceStations[d.id] ?? "RECEPCION"} onChange={(e) => setDeviceStations({ ...deviceStations, [d.id]: e.target.value })}>{workstationOptions.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></td><td>{d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString("es-AR") : "—"}</td><td><button type="button" className="button-secondary compact" disabled={busy || d.revoked || !deviceBranches[d.id]} onClick={() => void assignDevice(d)}>Guardar asignación</button></td></tr>)}
           {devices.length === 0 && <tr><td colSpan={6}>No hay terminales registradas.</td></tr>}
         </tbody></table></div></div>
       </>}
