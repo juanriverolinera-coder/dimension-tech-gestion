@@ -1,6 +1,6 @@
 # Instalación de Dimensión Tech en VM Linux
 
-**Estado:** runbook de preparación. No implica que una VM haya sido creada, configurada o desplegada.
+**Estado:** runbook de preparación. El procedimiento operativo vigente para Caseros está en [Operación en Ubuntu](../../deploy/README.md). El anfitrión físico no fue configurado desde este repositorio.
 
 ## 1. Topología recomendada
 
@@ -44,10 +44,8 @@ El repositorio no contiene wrapper Gradle `gradlew`; la CI instala Gradle 8.9. L
 1. Instalar PostgreSQL 16 desde un repositorio de paquetes confiable.
 2. Crear una base exclusiva para la instalación y un usuario de aplicación con permisos mínimos.
 3. Mantener PostgreSQL en loopback; no habilitar 5432 en firewall.
-4. Aplicar migraciones SQL en orden ascendente, desde una base vacía, usando `psql -v ON_ERROR_STOP=1`. La CI aplica los archivos de `db/migrations` en orden alfabético.
+4. Inicializar con `scripts/init-db-prod.sh` desde una base dedicada vacía. El despliegue posterior reutiliza el historial con SHA-256. La secuencia está en `db/migrations/`.
 5. Ejecutar las validaciones de esquema disponibles en `db/tests` y la suite backend sobre PostgreSQL 16.
-
-**Estado verificado:** `main` contiene la secuencia de migraciones `0001–0075`. La CI posterior al merge aplicó el esquema desde bases vacías y aprobó las pruebas PostgreSQL. Aplicar siempre la lista completa vigente; no usar copias locales antiguas ni detenerse en la migración 0067.
 
 No reutilizar bases de pruebas ni las credenciales de CI.
 
@@ -61,6 +59,7 @@ El proyecto declara Spring Boot 3.5.6 y Java 21. El puerto predeterminado es 808
 - `SERVER_PORT=8080`
 - `SERVER_ADDRESS=127.0.0.1`
 - `DIMENSION_TECH_STORAGE_ROOT=/var/lib/dimension-tech/files`
+- `DIMENSION_TECH_RRHH_STORAGE_ROOT=/var/lib/dimension-tech/files/rrhh`
 - `INTEGRATIONS_KEYSTORE_PATH=<ruta protegida fuera del repositorio>`
 - `INTEGRATIONS_KEYSTORE_PASSWORD=<secreto de al menos 24 caracteres>`
 
@@ -80,7 +79,7 @@ curl --fail http://127.0.0.1:8080/api/v1/health
 curl --fail http://127.0.0.1:8080/api/v1/health/ready
 ```
 
-El repositorio incluye la plantilla `deploy/systemd/dimension-tech-backend.service`. Revisarla, copiarla a `/etc/systemd/system/` y validarla con `systemd-analyze verify` durante la instalación. La unidad todavía no está instalada ni verificada en una VM real. Crear el usuario de servicio sin shell interactivo, con escritura solo en el directorio de archivos y lectura de configuración.
+La unidad `deploy/systemd/dimension-tech-backend.service` usa Java con heap máximo de 1536 MB. `scripts/deploy-linux.sh` verifica e instala la unidad. Crear el usuario de servicio sin shell interactivo y conservar el almacén bajo `/var/lib/dimension-tech`.
 
 No incluir secretos en Git, en el APK ni en el frontend.
 
@@ -113,12 +112,12 @@ El proyecto configura la URL mediante la propiedad Gradle `dimensionTechApiBaseU
 Build de depuración para una instalación local:
 ```bash
 cd android
-gradle :app:testDebugUnitTest :app:assembleDebug -PdimensionTechApiBaseUrl=https://<host-configurado>/
+gradle :app:testDebugUnitTest :app:assembleDebug -PdimensionTechApiBaseUrl=https://dimensiontech.lan/
 ```
 
 El workflow usa Gradle 8.9, JDK 17 y Android SDK Platform 35. La URL debe ser la URL HTTPS real de la VM, no localhost ni la IP del emulador.
 
-El build `debug` permite HTTP sin TLS; no usarlo para operar con credenciales/datos reales en una red no confiable. El build `release` bloquea cleartext, pero el proyecto inspeccionado no declara configuración de firma release. Para distribuir un APK de producción falta configurar firma segura fuera del repositorio (keystore y contraseñas mediante secretos), generar el APK firmado y verificar su instalación/actualización. No subir el keystore a GitHub.
+El build `debug` permite HTTP sin TLS; no usarlo para operar con credenciales/datos reales en una red no confiable. El build `release` bloquea cleartext, y declara firma configurable mediante secretos externos. Para distribuir un APK de producción falta provisionar la clave real, generar el APK firmado y verificar su instalación/actualización. No subir el keystore a GitHub.
 
 ## 8. Firewall y red
 
@@ -138,8 +137,8 @@ Las integraciones externas están desactivadas por defecto en `application.yml` 
 ## 10. Backups y operación
 
 Antes de abrir el sistema:
-- Definir backup diario de PostgreSQL y prueba periódica de restauración.
-- Respaldar por separado archivos adjuntos y material del keystore, con cifrado y control de acceso.
+- Programar respaldos coordinados de PostgreSQL y del árbol de archivos con `scripts/backup-linux.sh`, y ensayar recuperación con `scripts/restore-linux.sh`. Los adjuntos de RRHH y logotipos se incluyen en el mismo respaldo.
+- Respaldar el material del keystore y el TLS por separado con cifrado y control de acceso.
 - Registrar versión/commit desplegado y número de última migración aplicada.
 - Verificar health/readiness, espacio de disco, rotación de logs y alertas de servicio.
 - Probar login, permisos por puesto/sucursal, recepción, reparación, inventario, venta, caja, compras y tesorería con cuentas de prueba.

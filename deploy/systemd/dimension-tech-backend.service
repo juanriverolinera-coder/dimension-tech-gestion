@@ -9,7 +9,7 @@ User=dimension-tech
 Group=dimension-tech
 WorkingDirectory=/opt/dimension-tech
 EnvironmentFile=/etc/dimension-tech/backend.env
-ExecStart=/usr/bin/java -jar /opt/dimension-tech/backend/target/dimension-tech-backend-0.1.0-SNAPSHOT.jar
+ExecStart=/usr/bin/java -Xmx1536m -jar /opt/dimension-tech/current/backend.jar
 SuccessExitStatus=143
 Restart=on-failure
 RestartSec=5
@@ -19,6 +19,8 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+StateDirectory=dimension-tech
+StateDirectoryMode=0750
 ReadWritePaths=/var/lib/dimension-tech
 
 [Install]

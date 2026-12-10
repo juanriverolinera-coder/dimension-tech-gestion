@@ -1,73 +1,30 @@
-# Plantillas de despliegue Linux
+# Operación de Dimensión Tech en Ubuntu
 
-Estas plantillas son una base para una VM dedicada. No están instaladas ni verificadas en una VM real. Reemplazar `HOST_VM_O_DNS`, revisar rutas y certificados, y validar con `systemd-analyze verify` y `nginx -t` antes de habilitar servicios.
+La configuración del repositorio apunta a Ubuntu 24.04 con 4 GB, PostgreSQL 16 con clientes de la misma versión, Java 21 y Nginx. El dominio de oficina es `dimensiontech.lan` y el backend escucha únicamente en `127.0.0.1:8080`. Arrancá con `deploy/preflight.sh`. La instalación física y la confianza de la CA en los equipos de oficina requieren validación en Caseros.
 
-## Backend systemd
+## Preparación del anfitrión
 
-1. Crear usuario de servicio sin login y directorios:
-   ```bash
-   sudo useradd --system --home /var/lib/dimension-tech --shell /usr/sbin/nologin dimension-tech
-   sudo install -d -o dimension-tech -g dimension-tech -m 0750 /var/lib/dimension-tech/files
-   sudo install -d -o root -g dimension-tech -m 0750 /etc/dimension-tech
-   sudo install -d -o root -g dimension-tech -m 0750 /opt/dimension-tech/backend/target
-   ```
-2. Copiar el JAR generado a `/opt/dimension-tech/backend/target/dimension-tech-backend-0.1.0-SNAPSHOT.jar`.
-3. Crear `/etc/dimension-tech/backend.env` con permisos `0640`, propietario `root:dimension-tech`. Variables mínimas:
-   ```dotenv
-   DB_URL=jdbc:postgresql://127.0.0.1:5432/BASE_DE_DATOS
-   DB_USER=USUARIO_APLICACION
-   DB_PASSWORD=SECRETO_ALEATORIO
-   SERVER_PORT=8080
-   SERVER_ADDRESS=127.0.0.1
-   DIMENSION_TECH_STORAGE_ROOT=/var/lib/dimension-tech/files
-   ARCA_ENABLED=false
-   MP_POINT_ENABLED=false
-   ```
-   Agregar `INTEGRATIONS_KEYSTORE_PATH` y `INTEGRATIONS_KEYSTORE_PASSWORD` solo desde el gestor de secretos del servidor. La contraseña debe tener al menos 24 caracteres.
-4. Instalar `systemd/dimension-tech-backend.service` en `/etc/systemd/system/`, validar y habilitar:
-   ```bash
-   sudo systemd-analyze verify /etc/systemd/system/dimension-tech-backend.service
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now dimension-tech-backend
-   sudo systemctl status dimension-tech-backend
-   ```
-   La unidad está versionada en el repositorio; todavía no está instalada ni validada en una VM real.
+1. Confirmá que dnsmasq resuelva `dimensiontech.lan` a la IP prevista y que la CA interna sea de confianza en Web y Android. Instalá la cadena y la clave en `/etc/dimension-tech/tls/fullchain.pem` y `/etc/dimension-tech/tls/privkey.pem`. El certificado debe incluir el nombre LAN. Android admite una CA instalada por el usuario únicamente para el nombre exacto `dimensiontech.lan`; en release el transporte es HTTPS.
+2. Creá el usuario de sistema `dimension-tech`, el directorio protegido `/etc/dimension-tech` y una base dedicada en PostgreSQL 16. Usá SCRAM y escucha local. El rol de aplicación debe ser propietario de la base dedicada. Mantené los puertos 5432 y 8080 fuera de la red.
+3. Instalá `/etc/dimension-tech/backend.env` con permisos `0640` y propietario `root:dimension-tech`. Tomá las variables de [backend/.env.example](../backend/.env.example), completá las credenciales en el anfitrión y usá `DB_URL=jdbc:postgresql://127.0.0.1:5432/<base>`. Mantené ARCA y Point desactivados hasta homologación.
+4. Configurá para la shell que ejecuta las herramientas `PGHOST=127.0.0.1`, `PGPORT=5432`, `PGDATABASE` y `PGUSER` de la misma base, y `PGPASSFILE` protegido con modo `0600`. El archivo de systemd y el passfile tienen formatos distintos. Las herramientas no cargan archivos de entorno con `source`.
 
-## PostgreSQL
+Web usa el mismo origen que la API en `https://dimensiontech.lan`. Nginx enruta `/api/` al backend sin CORS abierto y no publica Actuator. Android usa `-PdimensionTechApiBaseUrl=https://dimensiontech.lan/`. El límite Nginx para la solicitud completa es 11 MB. Spring usa `MULTIPART_MAX_FILE_SIZE=10MB` y `MULTIPART_MAX_REQUEST_SIZE=11MB`. Los límites de negocio son 10 MB por adjunto RRHH y 2 MB por logo.
 
-- Mantener `listen_addresses = 'localhost'`.
-- Permitir autenticación local por socket para administración y SCRAM desde `127.0.0.1/32` para el usuario de aplicación.
-- No abrir el puerto 5432 en UFW ni en el router.
-- Crear una base y rol dedicados. No usar las credenciales de CI.
-- Aplicar todas las migraciones vigentes en orden desde una base vacía y ejecutar las pruebas de esquema antes de arrancar el backend.
+## Instalación y actualización
 
-**Estado verificado:** `main` contiene la secuencia de migraciones `0001–0075`. La CI posterior al merge aplicó el esquema desde bases vacías y aprobó las pruebas PostgreSQL. No usar copias locales antiguas ni detenerse en la migración 0067.
+Generá los artefactos en CI o en una estación de trabajo con `mvn -B -f backend/pom.xml package` y, en `frontend/`, `npm ci --no-audit --no-fund && npm run build`. Conservá el directorio `dist` y el JAR del mismo commit.
 
-## Web y Nginx
+1. Para una actualización, generá primero el respaldo coordinado descrito abajo. Conservá también los datos necesarios para volver a la versión anterior.
+2. Con la configuración de PostgreSQL disponible en la shell de root, ejecutá `scripts/deploy-linux.sh RUTA_JAR RUTA_DIST`. El script versiona los artefactos por contenido y activa un enlace `/opt/dimension-tech/current`. Detiene el servicio antes de migrar, comprueba la disponibilidad local y valida Nginx antes de recargarlo. Al fallar la activación, intenta recuperar la versión y configuración previas. Las migraciones son de avance y no se revierten junto con los binarios.
+3. `scripts/init-db-prod.sh` registra las migraciones por nombre y SHA-256 en `dimension_deploy.schema_migrations` y aborta ante cambios en una migración aplicada. Usa una transacción y un bloqueo asesor de PostgreSQL. Las migraciones actuales de la secuencia se aplican de una vez o no se aplican. Una base que ya tenga `dimension_tech` sin historial requiere reconciliar su versión con el administrador antes de usar el script. No se marcan migraciones como aplicadas por inferencia.
 
-1. Ejecutar `npm install`, `npm run lint`, `npm test`, `npm run build` en `frontend/`.
-2. Copiar el contenido de `frontend/dist/` a `/var/www/dimension-tech/`.
-3. Reemplazar `HOST_VM_O_DNS` y configurar certificado TLS válido.
-4. Instalar `nginx/dimension-tech.conf` en `/etc/nginx/sites-available/dimension-tech`, crear el enlace en `sites-enabled`, verificar con `sudo nginx -t` y recargar Nginx.
-5. El backend escucha solo en loopback. Nginx es el único punto de entrada a `/api/`. El endpoint Actuator queda denegado desde Nginx; usar monitoreo local si hace falta.
+Los binarios viven en `/opt/dimension-tech/releases`. Los archivos privados quedan bajo `/var/lib/dimension-tech/files`, con `rrhh/` para legajos y `branding/` para logotipos. Ambos directorios quedan fuera del árbol de artefactos y son escribibles por systemd dentro de `/var/lib/dimension-tech`. Este despliegue es nativo y no requiere Compose. Si se ejecuta el backend en un contenedor, mapeá ese árbol completo a un volumen persistente en el mismo destino y conservá a RRHH bajo el árbol respaldado. El tamaño del heap de producción es 1536 MB.
 
-## Firewall
+## Respaldo y restauración
 
-Primero autorizar el origen administrativo real para SSH; no activar UFW sin verificar que la regla corresponde a la sesión de administración:
-```bash
-sudo ufw allow from CIDR_ADMINISTRATIVO to any port 22 proto tcp
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw deny 5432/tcp
-sudo ufw deny 8080/tcp
-sudo ufw status verbose
-```
-Si el servicio no necesita HTTP público, limitar el puerto 80 a la red interna o quitarlo después de resolver el certificado. No hacer port-forwarding de 5432 ni 8080.
+- Creá un destino privado de respaldos fuera del almacén de archivos, preferentemente en un medio distinto. Ejecutá `scripts/backup-linux.sh /ruta/privada/respaldos` con el rol de base indicado y permisos de control del servicio. El script detiene temporalmente el backend para tomar `pg_dump` y el archivo tar del árbol completo. Conserva base, adjuntos RRHH, logos y otros adjuntos del mismo almacén, con SHA-256 y un directorio publicado al terminar. La instalación debe tener una sola instancia escritora en esa ventana.
+- Para recuperar un respaldo, provisioná una base PostgreSQL 16 **vacía**, detené el servicio y usá una ruta de archivos **vacía**. Exportá `PGDATABASE` de destino y, para un ensayo aislado, `DT_STORAGE_ROOT` con la ruta absoluta alternativa. Ejecutá `scripts/restore-linux.sh /ruta/al/respaldo`. Verifica la integridad y el contenido del tar antes de cargar la base. Usa el usuario de servicio como propietario de archivos cuando se ejecuta como root. El cambio de base activa y el arranque se hacen después de verificar el destino.
+- Guardá la configuración y secretos del anfitrión en su mecanismo de recuperación autorizado. El respaldo de la aplicación contiene información sensible y necesita una política de acceso, cifrado y retención. Probá la recuperación periódicamente en un destino separado.
 
-## Android
-
-- Usar la URL HTTPS final del DNS configurado, con barra final:
-  `-PdimensionTechApiBaseUrl=https://HOST_VM_O_DNS/`.
-- Build de verificación:
-  `gradle :app:testDebugUnitTest :app:assembleDebug -PdimensionTechApiBaseUrl=https://HOST_VM_O_DNS/`.
-- Para distribución, configurar firma release fuera del repositorio y generar un APK firmado. El proyecto inspeccionado no declara todavía un signingConfig release; no distribuir un APK sin verificar firma e instalación.
+El ensayo automático `scripts/test-deploy-linux.sh` crea dos bases descartables y verifica migraciones, reejecución, recuperación de la configuración y de archivos de RRHH y Marca, rechazo de corrupción y protección de destinos existentes. Simula el control de systemd y usa PostgreSQL real. En oficina queda verificar la unidad instalada, HTTPS, acceso a ambas variantes y descarga de adjuntos después de reiniciar, más las pruebas físicas de interfaz Android, impresión y lectura QR.

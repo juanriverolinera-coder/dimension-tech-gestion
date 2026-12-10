@@ -26,7 +26,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 
 | Orden | ID | Subtarea concreta a implementar y probar | Estado |
 | :--- | :--- | :--- | :--- |
-| **1** | **A1 (UX-01)** | Fichas interactivas de empleados, dispositivos, clientes y equipos con acciones de edición y desbloqueo `423`. | `PENDIENTE` |
+| **1** | **A1 (UX-01)** | Fichas interactivas de empleados, dispositivos, clientes y equipos con acciones de edición y desbloqueo `423`. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **1.1** | **A1.1 (UX-01)** | Desbloqueo administrativo de la cuenta desde la ficha del empleado. Restablece los intentos fallidos y las marcas temporales del bloqueo, conserva la contraseña y la vinculación y registra la auditoría. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **1.2** | **A1.2 (UX-01)** | Ficha de la terminal vinculada con revocación, reactivación y código temporal de reemplazo para la misma sucursal y puesto. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **1.3** | **A1.3 (UX-01)** | Ficha de clientes con contacto, observaciones, equipos y órdenes de sucursales autorizadas. Edición confirmada del perfil y mensaje claro para documentos duplicados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
@@ -34,27 +34,27 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **2** | **A2 (UX-02)** | Autorización única de terminal por sucursal, ocultamiento de código de equipo en login reconocido y mensajes de error claros en español. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **3** | **A3 (UX-03)** | Circuito continuo de Recepción en 1 pantalla (buscador universal + equipos del cliente + alta rápida + salto a orden precargada) en Web y Android. | `PENDIENTE` |
 | **4** | **B1 (Analítica)** | Completar en Panel Gerencial: presentación ARS/USD en rankings, comparación contra período anterior y alertas/sugerencias de reposición por mínimo. | `VALIDADO AUTOMÁTICAMENTE` (local) |
-| **5** | **B2 (Inventario)** | Gestión completa de cuarentena/devoluciones y generación/impresión de etiquetas QR gráficas escaneables (sucursal + SKU). | `PENDIENTE` |
+| **5** | **B2 (Inventario)** | Gestión completa de cuarentena/devoluciones y generación/impresión de etiquetas QR gráficas escaneables (sucursal + SKU). | `VALIDADO AUTOMÁTICAMENTE` (local, backend y Web) |
 | **5.1** | **B2, paso 1** | Clasificación del catálogo y servicios transaccionales para alta, cuarentena, devolución, reingreso y baja RMA. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **5.2** | **B2, paso 2** | API de altas, catálogo y cuarentena, historial auditable, etiquetas QR y resolución por sucursal. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **5.3** | **B2, paso 3** | Interfaz web de altas separadas, catálogo, devoluciones, cuarentena y etiquetas QR térmicas o A4. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **6** | **B3 (RRHH/Demo)** | Ficha laboral completa (legajo, historial, licencias, adjuntos) y panel demo con métricas iniciales en cero sin datos ficticios. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **6.1** | **B3, paso 1** | Migración y API de legajo, historial, licencias y adjuntos privados. Demo inicial sin datos simulados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **6.2** | **B3, paso 2** | RRHH Web para Administración y Gerencia y vista Mi Legajo de solo lectura para empleados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
-| **7** | **C1 (Infra)** | Optimización CI (sin duplicados, `npm ci`, descubrimiento SQL `LC_ALL=C`) y `scripts/deploy-linux.sh` + `init-db-prod.sh` idempotentes para Ubuntu 4GB RAM (`dimensiontech.lan`). | `IMPLEMENTADO SIN VALIDAR` (parcial) |
+| **7** | **C1 (Infra)** | Optimización CI (sin duplicados, `npm ci`, descubrimiento SQL `LC_ALL=C`) y `scripts/deploy-linux.sh` + `init-db-prod.sh` idempotentes para Ubuntu 4GB RAM (`dimensiontech.lan`). | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `PENDIENTE` |
 
 ### Evidencia de A1.1
 
 - Backend: `POST /api/v1/admin/employees/{employeeId}/unlock` responde `204` al administrador, `403` a una cuenta autenticada sin rol de administrador y `401` sin sesión. `AdministrationControllerTest` cubre además el caso sin cuenta de acceso. `AuthServiceIntegrationTest` comprueba el desbloqueo de otro empleado en PostgreSQL, la conservación de la credencial y la vinculación, y la auditoría con actor y legajo.
 - Web: `AdminPage.test.tsx` verifica la visibilidad según el rol, la cancelación, el envío de la acción independiente y el mensaje de éxito.
-- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (238 pruebas) y, en `frontend/`, `npm run lint && npm test && npm run build` (30 pruebas). CI de esta entrega y prueba en equipos reales pendientes.
+- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (238 pruebas) y, en `frontend/`, `npm run lint && npm test && npm run build` (30 pruebas). La prueba en equipos reales sigue pendiente.
 
 ### Evidencia de A1.2
 
 - Backend: `AdministrationControllerTest` comprueba que la revocación y la reactivación rechazan a una cuenta sin rol de administrador. `AuthServiceIntegrationTest` verifica en PostgreSQL los datos de la ficha, el cierre de sesiones al revocar, la auditoría y el nuevo ingreso tras reactivar la misma terminal.
 - Web: `AdminPage.test.tsx` comprueba apertura, detalle, cierre y permisos de la ficha, cancelación de la revocación, cambio de estado y solicitud de un código para un equipo de reemplazo en la misma sucursal y puesto.
-- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (239 pruebas) y, en `frontend/`, `npm run lint && npm test && npm run build` (32 pruebas). CI de esta entrega y prueba en equipos reales pendientes.
+- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (239 pruebas) y, en `frontend/`, `npm run lint && npm test && npm run build` (32 pruebas). La prueba en equipos reales sigue pendiente.
 
 ### Evidencia de A1.3
 
@@ -74,7 +74,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Backend: `AuthServiceIntegrationTest` comprueba que dos empleados de la misma sucursal con puestos distintos usan la misma terminal, que la revocación invalida las sesiones y que el endpoint de reconocimiento deja de reconocerla. El puesto físico es informativo y cada sesión conserva los permisos del puesto laboral.
 - Web: `App.test.tsx` cubre el campo oculto en una terminal reconocida, su apertura manual y la solicitud del código en una terminal sin autorización.
 - Android: `AccessErrorsTest` cubre los mensajes de acceso y `TerminalLoginScreenTest` comprueba la visibilidad del código en Compose.
-- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (241 pruebas), `npm run lint && npm test && npm run build` en `frontend/` (40 pruebas) y `gradle :app:testDebugUnitTest :app:assembleDebug` en `android/` (15 pruebas unitarias y APK debug). El APK de pruebas de interfaz se compiló con una selección local que excluyó `AuthBranchTransferIntegrationTest.kt` y `WorkshopOfflineFlowTest.kt`, que ya tenían errores de compilación. La ejecución en equipo o emulador sigue pendiente.
+- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (241 pruebas), `npm run lint && npm test && npm run build` en `frontend/` (40 pruebas) y `gradle :app:testDebugUnitTest :app:assembleDebug` en `android/` (15 pruebas unitarias y APK debug). El APK de pruebas de interfaz se compiló inicialmente con una selección local. Identidad oficial y C1 verifican la compilación del conjunto completo. La ejecución en equipo o emulador sigue pendiente.
 
 ### Evidencia de B1
 
@@ -131,6 +131,27 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Web usa los logotipos por variante en el acceso, barra lateral y documentos. Android carga el logo principal de la misma API y lo ajusta con `ContentScale.Fit`. Los tipos oficiales se empaquetan localmente con sus licencias OFL.
 
 - Validación automática local: `mvn test` pasó 257 pruebas con las 83 migraciones y Maven generó el JAR. Web pasó lint, 53 pruebas y build. Android pasó `lintDebug`, 16 pruebas unitarias y compilación de APK de aplicación y de pruebas instrumentadas. Queda pendiente ejecutar las pruebas de interfaz en un dispositivo o emulador.
+
+### Auditoría de cierre C1
+
+| Bloque y alcance | Resultado local | Pendiente |
+| --- | --- | --- |
+| A1.1–A1.4 · Fichas Web y API | Flujos y permisos validados; se corrigió el estado global de A1. Android conserva sus pantallas operativas de clientes y equipos. | Aceptación de uso en oficina. |
+| A2 · Vinculación y acceso Web/Android | Backend, Web y compilación de las pruebas instrumentadas validados. La CA instalada por el usuario se limita al host exacto `dimensiontech.lan`. | Reconocimiento, revocación y TLS en terminales reales. |
+| B1 · Panel gerencial Web y API | Cálculos ARS/USD, comparativas, alertas y alcance por sucursal validados. | Aceptación de uso en oficina. |
+| B2 · Pasos 1–3 de backend y Web | Clasificación, saldos, devoluciones, cuarentena, PNG QR, impresión Web y estados validados. Android conserva el flujo operativo de inventario existente. | Impresión térmica y A4, y lectura de las etiquetas en oficina. |
+| B3 · Legajos Web y API, demo Web/Android | Permisos, descargas privadas y demo Web validados. Se retiraron las operaciones ficticias que quedaban en la demo Android y se añadió una prueba Compose de los estados en cero. | Ejecución de UI Android en dispositivo o emulador. |
+| Identidad visual y activos internos | Marca dinámica Web/Android, archivos por variante y registro Web de activos por sucursal validados en el alcance acordado. | Prueba con los logos oficiales, comprobantes impresos y verificación de la UI Android. |
+| A3 · Recepción continua | `PENDIENTE`. Queda el flujo único Web y Android que define UX-03. | Implementación y aceptación. |
+| C2 · Distribución Android | `PENDIENTE`. CI verifica firma con clave efímera. | Firma de distribución, endpoint de versión y prueba de actualización. |
+
+### Evidencia de C1
+
+- `scripts/deploy-linux.sh` instala artefactos versionados y activa `/opt/dimension-tech/current`. El backend escucha en loopback y systemd permite escritura persistente bajo `/var/lib/dimension-tech`. Los legajos viven en `files/rrhh` y la marca en `files/branding`. Nginx sirve Web y API bajo el mismo origen HTTPS.
+- `scripts/init-db-prod.sh` aplica las migraciones en orden estable con huellas y registro transaccional. El ensayo local repitió la instalación sobre PostgreSQL 16 y recuperó la base, un legajo y un logo con `backup-linux.sh` y `restore-linux.sh`. Confirmó el rechazo de respaldos alterados y destinos ocupados. La prueba de Nginx usó un certificado LAN de laboratorio y verificó TLS, redirección, SPA, proxy API y bloqueo de Actuator.
+- GitHub Actions conserva `test-backend`, `test-android`, `validate-postgres`, `validate-frontend` y `api-runtime` para PR a `main`. Maven, npm y Gradle reutilizan caché de dependencias. Las bases PostgreSQL de cada job son nuevas. Se concentró la validación Web en un flujo y los SQL compartidos y el backfill histórico en `validate-postgres`. El ensayo de restauración también corre allí.
+- Validación local final: 257 pruebas de backend sobre PostgreSQL 16 y JAR generado. El job optimizado se reprodujo con bases nuevas y pasó las mismas 257 pruebas. Web pasó `npm ci`, lint, 53 pruebas y build. Android pasó lint, 16 pruebas unitarias y compilación de ambos APK con URL LAN. También se verificaron la unidad systemd en un contenedor, la sintaxis de los scripts y los workflows con actionlint.
+- La ejecución de UI Android en oficina y la instalación efectiva en el servidor `dimensiontech.lan` quedan pendientes. Las configuraciones y credenciales de producción permanecen bajo control del anfitrión.
 
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.
