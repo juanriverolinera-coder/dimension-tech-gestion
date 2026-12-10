@@ -1,6 +1,6 @@
 package ar.com.dimensiontech.gestion.branding;
 
-import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.configuration.ConfigurationAccess;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -15,11 +15,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/config/branding")
 public class BrandingController {
     private final BrandingService service;
-    private final AuthService auth;
+    private final ConfigurationAccess access;
 
-    public BrandingController(BrandingService service, AuthService auth) {
+    public BrandingController(BrandingService service, ConfigurationAccess access) {
         this.service = service;
-        this.auth = auth;
+        this.access = access;
     }
 
     @GetMapping
@@ -39,20 +39,13 @@ public class BrandingController {
     @PutMapping
     public BrandingService.Branding update(@RequestHeader(value = "Authorization", required = false) String token,
                                           @RequestBody @Valid Details details) {
-        return service.update(administrator(token), details);
+        return service.update(access.administrator(token), details);
     }
 
     @PutMapping(value = "/logos/{variant}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public BrandingService.Branding upload(@RequestHeader(value = "Authorization", required = false) String token,
                                           @PathVariable String variant, @RequestPart("archivo") MultipartFile file) {
-        return service.upload(administrator(token), variant, file);
-    }
-
-    private AuthService.SessionUser administrator(String authorization) {
-        var actor = auth.authenticate(authorization != null && authorization.startsWith("Bearer ")
-                ? authorization.substring(7).trim() : null);
-        auth.requireAdministrator(actor);
-        return actor;
+        return service.upload(access.administrator(token), variant, file);
     }
 
     @ExceptionHandler(ResponseStatusException.class)

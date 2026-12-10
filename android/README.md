@@ -108,7 +108,7 @@ La selección de productos, clientes, proveedores y sucursales todavía requiere
 
 ## Firma y generación de APK de distribución
 
-Los APK de distribución deben compilarse como `release`, con una URL HTTPS real y firma propia de la instalación. El proyecto lee exclusivamente estas variables de entorno:
+Los APK de distribución deben compilarse como `release`, con una URL HTTPS real y firma propia de la instalación. Se puede usar `android/keystore.properties` (ignorado por Git) con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`. Una ruta relativa se resuelve desde `android/`. El entorno de CI puede usar estas variables, que tienen prioridad:
 
 - `ANDROID_RELEASE_STORE_FILE`: ruta absoluta al archivo keystore protegido.
 - `ANDROID_RELEASE_STORE_PASSWORD`: contraseña del keystore.
@@ -128,4 +128,7 @@ gradle :app:assembleRelease -PdimensionTechApiBaseUrl=https://HOST_DEL_SISTEMA/
 
 El archivo resultante se genera en `app/build/outputs/apk/release/`. Antes de distribuirlo, el responsable debe verificar la firma con `apksigner verify --verbose --print-certs`, probar instalación y actualización en dispositivos autorizados y conservar el keystore con backup cifrado. No regenerar ni reemplazar la clave de firma al actualizar la aplicación.
 
-**Protección incorporada:** cualquier tarea Gradle cuyo nombre solicite una variante `release` falla durante la configuración si falta alguna de las cuatro variables o si la URL API no es HTTPS real/no contiene el host ficticio `.invalid`. Los builds `debug` y sus pruebas no requieren estos secretos.
+**Protección incorporada:** cualquier tarea Gradle cuyo nombre solicite una variante `release` falla durante la configuración si falta algún dato de firma o si la URL API no es HTTPS real/no contiene el host ficticio `.invalid`. Los builds `debug` y sus pruebas no requieren estos secretos.
+
+
+Para una nueva publicación, especificá `-PdimensionTechVersionCode=<código creciente>` y `-PdimensionTechVersionName=<versión>` al ejecutar `:app:assembleRelease`. Publicá el APK con esos mismos datos desde **Administración > Configuración > App Móvil (Android)**. El dispositivo descarga desde el servidor LAN con sesión o vinculación A2 y confirma la instalación mediante el instalador del sistema. La instalación sobre la versión anterior conserva los datos locales si el paquete y el certificado de firma coinciden.

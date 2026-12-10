@@ -10,6 +10,7 @@ on:
       - ".github/workflows/frontend-ci.yml"
   pull_request:
     branches:
+      - feature/a3-recepcion-continua
       - main
       - work/finalization-web-android
 

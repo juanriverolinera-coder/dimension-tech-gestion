@@ -1,5 +1,5 @@
 # Contrato Maestro Consolidado (v3) — Dimensión Tech
-**Rama activa de A3:** `feature/a3-recepcion-continua` (base del PR #56, `874c69c`) | **Sucursal:** Caseros, Buenos Aires.
+**Rama activa de C2:** `feature/c2-android-release-version` (base del PR #57, `a84309e`) | **Sucursal:** Caseros, Buenos Aires.
 **Estados permitidos:** `PENDIENTE`, `IMPLEMENTADO SIN VALIDAR`, `VALIDADO AUTOMÁTICAMENTE`, `VALIDADO EN EQUIPOS REALES`.
 
 ## 1. Reglas de Jerarquía y Arquitectura (Inmutables)
@@ -42,7 +42,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **6.1** | **B3, paso 1** | Migración y API de legajo, historial, licencias y adjuntos privados. Demo inicial sin datos simulados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **6.2** | **B3, paso 2** | RRHH Web para Administración y Gerencia y vista Mi Legajo de solo lectura para empleados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **7** | **C1 (Infra)** | Optimización CI (sin duplicados, `npm ci`, descubrimiento SQL `LC_ALL=C`) y `scripts/deploy-linux.sh` + `init-db-prod.sh` idempotentes para Ubuntu 4GB RAM (`dimensiontech.lan`). | `VALIDADO AUTOMÁTICAMENTE` (local) |
-| **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `PENDIENTE` |
+| **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 
 ### Evidencia de A1.1
 
@@ -139,6 +139,14 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Web y Android abren la orden con cliente, equipo y sucursal precargados. Android utiliza el lector de cámara para códigos e IMEI.
 - Validación local: `mvn test` pasó 259 pruebas sobre PostgreSQL 16 con las 84 migraciones. Web pasó `npm run lint`, `npm test` (55 pruebas) y `npm run build`. Android pasó `testDebugUnitTest` (18 pruebas), `lintDebug`, `assembleDebug` y `assembleDebugAndroidTest`. Queda pendiente la prueba física en oficina, incluido el escaneo en un dispositivo Android.
 
+### Evidencia de C2
+
+- `GET /api/v1/app/version` devuelve los metadatos vigentes y marca la obligatoriedad. `POST /api/v1/app/releases` exige `configuracion.administrar` y verifica la firma, el paquete y los metadatos de un APK de hasta 150 MB. `GET /api/v1/app/download` exige una sesión activa o una terminal Android autorizada por A2.
+- Configuración reúne razón social, CUIT de la empresa, contactos por sucursal, identidad y App Móvil. La migración `0085_android_releases_and_commerce.sql` agrega los datos comerciales, versiones auditables y el permiso asignado a roles administrativos. Los APK se conservan en `android-releases/` dentro del almacén persistente incluido en los respaldos.
+- Android usa `keystore.properties` o credenciales de entorno para firmar release. Al iniciar consulta la versión, comprueba el tamaño y SHA-256 de la descarga y abre el instalador con `FileProvider`. CI conserva un APK firmado con su clave efímera para validación.
+- Validación local: `mvn test` pasó 261 pruebas sobre PostgreSQL 16 con las 85 migraciones. Web pasó lint, 56 pruebas y build. Android pasó 20 pruebas unitarias, lint y compilación de APK debug, de pruebas instrumentadas y release. Se verificaron localmente firma y manifiesto con un APK firmado usando una clave temporal. Nginx pasó la prueba TLS con el límite ampliado exclusivo de publicación.
+- Quedan la provisión del certificado de distribución en la configuración de oficina y la prueba física de actualización sin desinstalar en una terminal A2, con verificación de la vinculación después de instalar.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |
@@ -150,7 +158,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | B3 · Legajos Web y API, demo Web/Android | Permisos, descargas privadas y demo Web validados. Se retiraron las operaciones ficticias que quedaban en la demo Android y se añadió una prueba Compose de los estados en cero. | Ejecución de UI Android en dispositivo o emulador. |
 | Identidad visual y activos internos | Marca dinámica Web/Android, archivos por variante y registro Web de activos por sucursal validados en el alcance acordado. | Prueba con los logos oficiales, comprobantes impresos y verificación de la UI Android. |
 | A3 · Recepción continua | `VALIDADO AUTOMÁTICAMENTE` (local). Búsqueda, alta rápida y orden precargada en Web y Android. | Aceptación del circuito en oficina, incluida la lectura por cámara Android. |
-| C2 · Distribución Android | `PENDIENTE`. CI verifica firma con clave efímera. | Firma de distribución, endpoint de versión y prueba de actualización. |
+| C2 · Distribución Android | `VALIDADO AUTOMÁTICAMENTE` (local). Publicación y descarga protegidas, validación de APK y compilación release firmada. | Probar en oficina la actualización con el certificado de distribución y comprobar que conserva la vinculación A2. |
 
 ### Evidencia de C1
 

@@ -33,6 +33,14 @@ object NetworkModule {
             .build()
             .create(FinanceApi::class.java)
 
+    fun updateApi(tokenStore: TokenStore): AppUpdateApi =
+        Retrofit.Builder()
+            .baseUrl(BuildConfig.API_BASE_URL)
+            .client(client(tokenStore).newBuilder().followRedirects(false).build())
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(AppUpdateApi::class.java)
+
     fun operationsApi(tokenStore: TokenStore): OperationsApi =
         Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
