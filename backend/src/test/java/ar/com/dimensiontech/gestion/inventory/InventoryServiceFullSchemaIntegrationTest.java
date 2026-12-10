@@ -457,7 +457,7 @@ class InventoryServiceFullSchemaIntegrationTest {
         }
     }
 
-    private Fixture seed(JdbcTemplate jdbc) {
+    static Fixture seed(JdbcTemplate jdbc) {
         String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         UUID organization = UUID.randomUUID();
         UUID branch = UUID.randomUUID();
@@ -657,5 +657,5 @@ class InventoryServiceFullSchemaIntegrationTest {
         return new Fixture(tag, user, branch, order, product, warehouse);
     }
 
-    private record Fixture(String tag, UUID userId, UUID branchId, UUID orderId, UUID productId, UUID warehouseId) {}
+    record Fixture(String tag, UUID userId, UUID branchId, UUID orderId, UUID productId, UUID warehouseId) {}
 }

@@ -538,6 +538,7 @@ class AuthServiceIntegrationTest {
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.productos (
+                    sucursal_id UUID,
                     id UUID PRIMARY KEY, sku VARCHAR(48), nombre VARCHAR(180), categoria_id UUID,
                     tipo_producto VARCHAR(24), unidad_medida VARCHAR(16), controla_stock BOOLEAN,
                     permite_stock_negativo BOOLEAN, requiere_numero_serie BOOLEAN,

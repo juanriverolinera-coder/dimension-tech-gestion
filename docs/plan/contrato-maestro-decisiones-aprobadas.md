@@ -29,6 +29,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **3** | **A3 (UX-03)** | Circuito continuo de Recepción en 1 pantalla (buscador universal + equipos del cliente + alta rápida + salto a orden precargada) en Web y Android. | `PENDIENTE` |
 | **4** | **B1 (Analítica)** | Completar en Panel Gerencial: presentación ARS/USD en rankings, comparación contra período anterior y alertas/sugerencias de reposición por mínimo. | `IMPLEMENTADO SIN VALIDAR` (parcial) |
 | **5** | **B2 (Inventario)** | Gestión completa de cuarentena/devoluciones y generación/impresión de etiquetas QR gráficas escaneables (sucursal + SKU). | `PENDIENTE` |
+| **5.1** | **B2, paso 1** | Clasificación del catálogo y servicios transaccionales para alta, cuarentena, devolución, reingreso y baja RMA. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **6** | **B3 (RRHH/Demo)** | Ficha laboral completa (legajo, historial, licencias, adjuntos) y panel demo con métricas iniciales en cero sin datos ficticios. | `PENDIENTE` |
 | **7** | **C1 (Infra)** | Optimización CI (sin duplicados, `npm ci`, descubrimiento SQL `LC_ALL=C`) y `scripts/deploy-linux.sh` + `init-db-prod.sh` idempotentes para Ubuntu 4GB RAM (`dimensiontech.lan`). | `IMPLEMENTADO SIN VALIDAR` (parcial) |
 | **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `PENDIENTE` |
@@ -64,6 +65,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Web: `App.test.tsx` cubre el campo oculto en una terminal reconocida, su apertura manual y la solicitud del código en una terminal sin autorización.
 - Android: `AccessErrorsTest` cubre los mensajes de acceso y `TerminalLoginScreenTest` comprueba la visibilidad del código en Compose.
 - Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (241 pruebas), `npm run lint && npm test && npm run build` en `frontend/` (40 pruebas) y `gradle :app:testDebugUnitTest :app:assembleDebug` en `android/` (15 pruebas unitarias y APK debug). El APK de pruebas de interfaz se compiló con una selección local que excluyó `AuthBranchTransferIntegrationTest.kt` y `WorkshopOfflineFlowTest.kt`, que ya tenían errores de compilación. La ejecución en equipo o emulador sigue pendiente.
+
+### Evidencia de B2, paso 1
+
+- La migración `0079_inventory_item_classification_quarantine.sql` clasifica el catálogo existente sin cambiar `tipo_producto`. Conserva el SKU global y añade índices por sucursal. El saldo de cuarentena de este paso se lleva por depósito como parte del stock bloqueado.
+- Los movimientos nuevos conservan el tipo histórico y registran su clasificación de negocio en `tipo_movimiento_b2`. Los casos antiguos de cuarentena de taller y proveedor conservan su circuito. Para ítems con varios depósitos, el servicio exige indicar el depósito de origen.
+- `InventarioB2Test` e `InventarioB2IntegrationTest` cubren clasificación, SKU, saldos, permisos, trazabilidad y errores en PostgreSQL. Se aplicaron las 79 migraciones sobre una base PostgreSQL 16 vacía y `mvn test` ejecutó 244 pruebas con cero fallos, errores u omisiones.
 
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.

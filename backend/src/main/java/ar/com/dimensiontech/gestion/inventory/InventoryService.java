@@ -24,6 +24,214 @@ public class InventoryService {
         this.auth = auth;
     }
 
+    @Transactional
+    public InventarioB2.Saldo altaRepuesto(SessionUser actor, InventarioB2.AltaRepuesto command) {
+        if (command == null) throw badInventoryRequest("Los datos del repuesto son obligatorios");
+        return altaItem(actor, command.datos(), TipoItemInventario.REPUESTO,
+                optionalText(command.marcaDispositivo(), 100), optionalText(command.modeloCompatible(), 150),
+                optionalText(command.calidadRepuesto(), 80), optionalText(command.ubicacionGaveta(), 80), null, null);
+    }
+
+    @Transactional
+    public InventarioB2.Saldo altaProducto(SessionUser actor, InventarioB2.AltaProducto command) {
+        if (command == null) throw badInventoryRequest("Los datos del producto son obligatorios");
+        return altaItem(actor, command.datos(), TipoItemInventario.PRODUCTO, null, null, null, null,
+                optionalText(command.categoriaComercial(), 100), optionalText(command.codigoBarrasFabricante(), 100));
+    }
+
+    private InventarioB2.Saldo altaItem(SessionUser actor, InventarioB2.Alta datos, TipoItemInventario tipo,
+                                      String marca, String modelo, String calidad, String gaveta,
+                                      String categoriaComercial, String codigoBarras) {
+        if (datos == null || datos.categoriaId() == null || blank(datos.nombre())) {
+            throw badInventoryRequest("Nombre y categoría son obligatorios");
+        }
+        auth.requireAdministrator(actor);
+        validatePosition(datos.sucursalId(), datos.depositoId());
+        if (datos.cantidadInicial() <= 0) throw badInventoryRequest("La cantidad inicial debe ser mayor que cero");
+        String nombre = optionalText(datos.nombre(), 180);
+        String referencia = optionalText(datos.referencia(), 120);
+        boolean activeCategory = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.categorias_productos WHERE id = ? AND activa)
+                """, Boolean.class, datos.categoriaId()));
+        if (!activeCategory) throw badInventoryRequest("La categoría no existe o está inactiva");
+
+        UUID itemId = UUID.randomUUID();
+        String sku = optionalText(datos.sku(), 48);
+        if (sku == null) {
+            sku = (tipo == TipoItemInventario.REPUESTO ? "REP-" : "PROD-")
+                    + itemId.toString().replace("-", "").toUpperCase(java.util.Locale.ROOT);
+        } else {
+            sku = sku.toUpperCase(java.util.Locale.ROOT);
+            if (sku.length() > 48) throw badInventoryRequest("El SKU supera el largo permitido");
+        }
+        int inserted = jdbc.update("""
+                INSERT INTO dimension_tech.productos
+                    (id, sucursal_id, sku, nombre, categoria_id, tipo_producto, tipo_item,
+                     unidad_medida, controla_stock, permite_stock_negativo, requiere_numero_serie,
+                     stock_minimo, estado, creado_en, actualizado_en, marca_dispositivo, modelo_compatible,
+                     calidad_repuesto, ubicacion_gaveta, categoria_comercial, codigo_barras_fabricante)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'unidad', true, false, false, 0, 'activo', now(), now(), ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (sku) DO NOTHING
+                """, itemId, datos.sucursalId(), sku, nombre, datos.categoriaId(),
+                tipo == TipoItemInventario.REPUESTO ? "repuesto" : "accesorio", tipo.name(),
+                marca, modelo, calidad, gaveta, categoriaComercial, codigoBarras);
+        if (inserted == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un ítem con ese SKU");
+
+        return moverStockB2(actor, datos.sucursalId(), datos.depositoId(), itemId, datos.cantidadInicial(),
+                TipoMovimientoInventario.INGRESO, "Alta inicial de inventario", referencia);
+    }
+
+    @Transactional
+    public InventarioB2.Saldo enviarACuarentena(SessionUser actor, UUID sucursalId, UUID itemId,
+                                               int cantidad, String motivo, String referencia) {
+        return enviarACuarentena(actor, sucursalId, resolverDepositoB2(actor, sucursalId, itemId),
+                itemId, cantidad, motivo, referencia);
+    }
+
+    @Transactional
+    public InventarioB2.Saldo registrarDevolucionCliente(SessionUser actor, UUID sucursalId, UUID itemId,
+                                                        int cantidad, String motivo, String referencia) {
+        return registrarDevolucionCliente(actor, sucursalId, resolverDepositoB2(actor, sucursalId, itemId),
+                itemId, cantidad, motivo, referencia);
+    }
+
+    @Transactional
+    public InventarioB2.Saldo resolverCuarentena(SessionUser actor, UUID sucursalId, UUID itemId,
+                                                int cantidad, boolean aprobarReingreso, String motivo) {
+        return resolverCuarentena(actor, sucursalId, resolverDepositoB2(actor, sucursalId, itemId),
+                itemId, cantidad, aprobarReingreso, motivo);
+    }
+
+    private UUID resolverDepositoB2(SessionUser actor, UUID sucursalId, UUID itemId) {
+        if (sucursalId == null || itemId == null) throw badInventoryRequest("La sucursal y el ítem son obligatorios");
+        auth.requirePermission(actor, "inventario.ajustar", sucursalId);
+        List<UUID> deposits = jdbc.query("""
+                SELECT e.deposito_id FROM dimension_tech.inventario_existencias e
+                  JOIN dimension_tech.depositos d ON d.id = e.deposito_id
+                 WHERE e.producto_id = ? AND d.sucursal_id = ? AND d.activo AND upper(d.tipo) <> 'CUARENTENA'
+                """, (rs, row) -> rs.getObject(1, UUID.class), itemId, sucursalId);
+        if (deposits.size() != 1) {
+            throw badInventoryRequest("Indicá el depósito si el ítem no tiene un único depósito activo en la sucursal");
+        }
+        return deposits.getFirst();
+    }
+
+    @Transactional
+    public InventarioB2.Saldo enviarACuarentena(SessionUser actor, UUID sucursalId, UUID depositoId,
+                                               UUID itemId, int cantidad, String motivo, String referencia) {
+        return moverStockB2(actor, sucursalId, depositoId, itemId, cantidad,
+                TipoMovimientoInventario.ENVIO_CUARENTENA, motivo, referencia);
+    }
+
+    @Transactional
+    public InventarioB2.Saldo registrarDevolucionCliente(SessionUser actor, UUID sucursalId, UUID depositoId,
+                                                        UUID itemId, int cantidad, String motivo, String referencia) {
+        return moverStockB2(actor, sucursalId, depositoId, itemId, cantidad,
+                TipoMovimientoInventario.DEVOLUCION_CLIENTE, motivo, referencia);
+    }
+
+    @Transactional
+    public InventarioB2.Saldo resolverCuarentena(SessionUser actor, UUID sucursalId, UUID depositoId,
+                                                UUID itemId, int cantidad, boolean aprobarReingreso, String motivo) {
+        return moverStockB2(actor, sucursalId, depositoId, itemId, cantidad,
+                aprobarReingreso ? TipoMovimientoInventario.REINGRESO_APROBADO : TipoMovimientoInventario.BAJA_RMA,
+                motivo, null);
+    }
+
+    private InventarioB2.Saldo moverStockB2(SessionUser actor, UUID sucursalId, UUID depositoId, UUID itemId,
+                                           int cantidad, TipoMovimientoInventario tipo, String motivo, String referencia) {
+        if (cantidad <= 0 || blank(motivo)) {
+            throw badInventoryRequest("La cantidad debe ser mayor que cero y el motivo es obligatorio");
+        }
+        validatePosition(sucursalId, depositoId);
+        auth.requirePermission(actor, "inventario.ajustar", sucursalId);
+        referencia = optionalText(referencia, 120);
+        String sku = jdbc.query("""
+                SELECT sku FROM dimension_tech.productos WHERE id = ? AND controla_stock
+                    AND upper(estado) = 'ACTIVO' AND (sucursal_id IS NULL OR sucursal_id = ?)
+                """, (rs, row) -> rs.getString(1), itemId, sucursalId).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "El ítem no existe o no está habilitado en esta sucursal"));
+
+        lockInventoryPosition(itemId, depositoId);
+        ensureStockRow(itemId, depositoId);
+        Stock stock = loadStock(itemId, depositoId, true);
+        int cuarentena = jdbc.queryForObject("""
+                SELECT stock_cuarentena FROM dimension_tech.inventario_existencias
+                 WHERE producto_id = ? AND deposito_id = ?
+                """, Integer.class, itemId, depositoId);
+        var delta = InventarioB2.calcularMovimiento(tipo, cantidad, stock.available(), cuarentena);
+
+        UUID ubicacion = actualizarUbicacionesB2(actor, itemId, depositoId, cantidad, tipo);
+        int newQuarantine = cuarentena + delta.cuarentena();
+        BigDecimal newAvailable = stock.available().add(delta.disponible());
+        jdbc.update("""
+                UPDATE dimension_tech.inventario_existencias
+                   SET cantidad_fisica = ?, cantidad_bloqueada = ?, cantidad_disponible = ?,
+                       stock_cuarentena = ?, actualizado_en = now(), version = version + 1
+                 WHERE producto_id = ? AND deposito_id = ?
+                """, stock.physical().add(delta.fisico()), stock.blocked().add(BigDecimal.valueOf(delta.cuarentena())),
+                newAvailable, newQuarantine, itemId, depositoId);
+        UUID movimiento = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_movimientos
+                    (id, producto_id, sucursal_id, deposito_id, ubicacion_id, tipo_movimiento,
+                     tipo_movimiento_b2, sentido, cantidad, motivo_ajuste, referencia_externa, confirmado_por, confirmado_en)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+                """, movimiento, itemId, sucursalId, depositoId, ubicacion, tipo.tipoHistorico,
+                tipo.name(), tipo.sentido, cantidad, motivo.trim(), referencia, actor.userId());
+        audit(actor.userId(), "INVENTARIO_" + tipo.name(), movimiento);
+        return new InventarioB2.Saldo(itemId, sucursalId, depositoId, sku, newAvailable, newQuarantine, movimiento);
+    }
+
+    private UUID actualizarUbicacionesB2(SessionUser actor, UUID itemId, UUID depositoId, int cantidad,
+                                         TipoMovimientoInventario tipo) {
+        BigDecimal units = BigDecimal.valueOf(cantidad);
+        UUID storage = switch (tipo) {
+            case INGRESO, EGRESO, ENVIO_CUARENTENA, REINGRESO_APROBADO ->
+                ensureInventoryLocation(actor.userId(), itemId, depositoId, "ALMACENAMIENTO");
+            default -> null;
+        };
+        UUID quarantine = switch (tipo) {
+            case ENVIO_CUARENTENA, DEVOLUCION_CLIENTE, REINGRESO_APROBADO, BAJA_RMA ->
+                ensureInventoryLocation(actor.userId(), itemId, depositoId, "CUARENTENA");
+            default -> null;
+        };
+        if (tipo == TipoMovimientoInventario.INGRESO || tipo == TipoMovimientoInventario.REINGRESO_APROBADO) {
+            updateLocationBalance(storage, units, BigDecimal.ZERO, BigDecimal.ZERO, units);
+        }
+        if (tipo == TipoMovimientoInventario.ENVIO_CUARENTENA || tipo == TipoMovimientoInventario.EGRESO) {
+            updateLocationBalance(storage, units.negate(), BigDecimal.ZERO, BigDecimal.ZERO, units.negate());
+        }
+        if (quarantine != null) {
+            BigDecimal delta = tipo == TipoMovimientoInventario.ENVIO_CUARENTENA
+                    || tipo == TipoMovimientoInventario.DEVOLUCION_CLIENTE ? units : units.negate();
+            updateLocationBalance(quarantine, delta, BigDecimal.ZERO, delta, BigDecimal.ZERO);
+        }
+        return quarantine != null ? quarantine : storage;
+    }
+
+    private void validatePosition(UUID sucursalId, UUID depositoId) {
+        if (sucursalId == null || depositoId == null || !Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.depositos d JOIN dimension_tech.sucursales s ON s.id = d.sucursal_id
+                    WHERE d.id = ? AND s.id = ? AND d.activo AND upper(d.tipo) <> 'CUARENTENA'
+                      AND upper(s.estado) IN ('ACTIVO', 'ACTIVA'))
+                """, Boolean.class, depositoId, sucursalId))) {
+            throw badInventoryRequest("El depósito debe estar activo y pertenecer a la sucursal indicada");
+        }
+    }
+
+    private String optionalText(String value, int maxLength) {
+        if (blank(value)) return null;
+        String normalized = value.trim();
+        if (normalized.length() > maxLength) throw badInventoryRequest("Un dato excede el máximo de " + maxLength + " caracteres");
+        return normalized;
+    }
+
+    private ResponseStatusException badInventoryRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
     @Transactional(readOnly = true)
     public Stock getStock(SessionUser actor, UUID productId, UUID warehouseId) {
         UUID branchId = requireWarehouse(productId, warehouseId);
@@ -75,11 +283,12 @@ public class InventoryService {
                        precio_venta_actual, moneda_precio_venta, stock_minimo
                   FROM dimension_tech.productos
                  WHERE controla_stock = true AND upper(estado) = 'ACTIVO'
+                   AND (sucursal_id IS NULL OR sucursal_id = ?)
                  ORDER BY nombre, sku
                 """, (rs, row) -> new ProductOption(rs.getObject("id", UUID.class),
                 rs.getString("sku"), rs.getString("nombre"), rs.getString("tipo_producto"),
                 rs.getString("unidad_medida"), rs.getBigDecimal("precio_venta_actual"),
-                rs.getString("moneda_precio_venta"), rs.getBigDecimal("stock_minimo")));
+                rs.getString("moneda_precio_venta"), rs.getBigDecimal("stock_minimo")), branchId);
         return new InventoryCatalog(branchId, warehouses, products);
     }
 
@@ -1301,6 +1510,7 @@ public class InventoryService {
                   JOIN dimension_tech.productos p ON p.id = ?
                  WHERE d.id = ? AND d.activo = true AND upper(d.tipo) <> 'CUARENTENA'
                    AND upper(p.estado) = 'ACTIVO' AND p.controla_stock = true
+                   AND (p.sucursal_id IS NULL OR p.sucursal_id = d.sucursal_id)
                 """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId);
         if (branches.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Producto o depósito inexistente/inactivo o sin control de stock");
         return branches.get(0);
