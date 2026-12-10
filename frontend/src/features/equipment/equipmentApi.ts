@@ -26,3 +26,14 @@ export function createEquipment(input: CreateEquipmentInput) {
 export function updateEquipment(id: string, input: CreateEquipmentInput) {
   return apiRequest<Equipment>(`/equipment/${id}`, { method: "PUT", body: JSON.stringify(input) });
 }
+
+type EquipmentCustomer = { id: string; code: string; name: string | null };
+export type EquipmentDetail = {
+  equipment: Equipment;
+  customers: EquipmentCustomer[];
+  orders: { id: string; number: string; receivedAt: string; status: string; branch: string; customer: EquipmentCustomer }[];
+};
+
+export function getEquipmentDetail(id: string) {
+  return apiRequest<EquipmentDetail>(`/equipment/${id}/detail`);
+}

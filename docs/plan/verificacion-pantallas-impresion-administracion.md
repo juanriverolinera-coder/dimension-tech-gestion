@@ -6,6 +6,7 @@ Fuente de requisitos: docs/recepcion-ingreso.md, docs/panel-administracion.md, d
 ## Recepción, taller y entrega
 - [ ] Pantalla de recepción: buscar cliente, datos mínimos, marca/modelo, IMEI opcional, falla declarada separada del diagnóstico, inspección física, accesorios, fotografías y conformidad.
 - [x] A1.3: ficha de clientes con edición confirmada, historial por sucursal autorizada y aviso de documento duplicado. Validada mediante pruebas automáticas locales.
+- [x] A1.4: ficha del equipo con historial por sucursal autorizada, edición confirmada y aviso de IMEI o serie duplicados. Validada mediante pruebas automáticas locales.
 - [ ] Al confirmar ingreso: generar número único y comprobante de cliente imprimible/PDF con estado físico y condiciones.
 - [ ] Etiqueta física del equipo: **solo número de orden**, sin nombre, teléfono ni IMEI.
 - [ ] Hoja de ruta del taller: diagnóstico, presupuesto, autorización, intervención, repuestos efectivamente consumidos, controles, estados y responsable/fecha.

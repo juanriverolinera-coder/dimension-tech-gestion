@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.com.dimensiontech.gestion.admin.AdministrationController;
+import ar.com.dimensiontech.gestion.equipment.EquipmentService;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
@@ -2931,6 +2932,78 @@ class AuthServiceIntegrationTest {
         assertThrows(ResponseStatusException.class, () -> equipment.create(adminSession,
                 new ar.com.dimensiontech.gestion.equipment.EquipmentService.CreateEquipment(
                         type, otherBrand, model, null, null, null, null, null)));
+    }
+
+    @Test
+    void equipmentRecordFiltersOrdersAndRejectsDuplicateIdentifiers() {
+        UUID visibleBranch = UUID.randomUUID();
+        UUID hiddenBranch = UUID.randomUUID();
+        for (UUID branch : List.of(visibleBranch, hiddenBranch)) {
+            jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, estado) VALUES (?, ?, 'Caseros', 'ACTIVO')",
+                    branch, branch.toString().substring(0, 8));
+        }
+        for (String code : List.of("equipos.ver", "equipos.crear", "equipos.editar", "ordenes.ver")) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso)
+                    VALUES (?, ?, 'EQUIPOS', 'VER', 'EQUIPO')
+                    """, permission, code);
+            if (!code.equals("equipos.editar")) {
+                jdbc.update("""
+                        INSERT INTO dimension_tech.usuario_permisos
+                            (id, usuario_id, permiso_id, efecto, sucursal_id, asignado_por, asignado_en)
+                        VALUES (?, ?, ?, 'PERMITIR', ?, ?, now())
+                        """, UUID.randomUUID(), adminUser, permission, code.equals("ordenes.ver") ? visibleBranch : null,
+                        adminUser);
+            }
+        }
+        UUID type = UUID.randomUUID();
+        UUID brand = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.tipos_equipo VALUES (?, 'CELULAR', 'Celular', true, 'ACTIVO')", type);
+        jdbc.update("INSERT INTO dimension_tech.marcas VALUES (?, 'Samsung', 'ACTIVO', now())", brand);
+        var imei = new EquipmentService.CreateEquipment(
+                type, brand, null, "Galaxy", "Negro", null, "12345678-123456-7", null);
+        var serial = new EquipmentService.CreateEquipment(
+                type, brand, null, "Galaxy", "Rojo", null, "SER-123", null);
+        var first = equipment.create(adminSession, imei);
+        var second = equipment.create(adminSession, serial);
+
+        assertEquals(List.of(first.id()), equipment.list(adminSession, "123456781234567", 50).stream()
+                .map(item -> item.id()).toList());
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> equipment.update(adminSession, first.id(), imei)).getStatusCode().value());
+        jdbc.update("""
+                INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en)
+                SELECT ?, ?, id, 'GLOBAL', now() FROM dimension_tech.permisos WHERE codigo = 'equipos.editar'
+                """, UUID.randomUUID(), adminRole);
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> equipment.update(adminSession, second.id(), imei)).getStatusCode().value());
+        assertEquals("SER-123", equipment.get(adminSession, second.id()).serialNumber());
+        EquipmentService.CreateEquipment changed = new EquipmentService.CreateEquipment(
+                type, brand, null, "Galaxy", "Azul", null, "123456781234567", null);
+        assertEquals("Azul", equipment.update(adminSession, first.id(), changed).color());
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> equipment.create(adminSession,
+                new EquipmentService.CreateEquipment(type, brand, null, "Galaxy", null, null,
+                        "ser-123", null))).getStatusCode().value());
+
+        UUID customer = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.clientes(id, codigo_cliente) VALUES (?, 'CLI-1')", customer);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden(id, codigo, nombre) VALUES (?, 'RECIBIDA', 'Recibida')", status);
+        for (UUID branch : List.of(visibleBranch, hiddenBranch)) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ordenes(id, numero_orden, sucursal_id, cliente_id,
+                        equipo_id, estado_orden_id, fecha_recepcion)
+                    VALUES (?, ?, ?, ?, ?, ?, now())
+                    """, UUID.randomUUID(), branch.equals(visibleBranch) ? "ORD-VISIBLE" : "ORD-OCULTA", branch,
+                    customer, first.id(), status);
+        }
+        var detail = equipment.detail(adminSession, first.id());
+        assertEquals("Azul", detail.equipment().color());
+        assertEquals(List.of("ORD-VISIBLE"), detail.orders().stream().map(order -> order.number()).toList());
+        assertEquals("Recibida", detail.orders().getFirst().status());
+        assertEquals("CLI-1", detail.customers().getFirst().code());
+        assertNull(detail.customers().getFirst().name());
     }
 
     @Test
