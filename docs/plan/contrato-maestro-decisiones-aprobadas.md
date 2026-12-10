@@ -31,6 +31,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **5** | **B2 (Inventario)** | Gestión completa de cuarentena/devoluciones y generación/impresión de etiquetas QR gráficas escaneables (sucursal + SKU). | `PENDIENTE` |
 | **5.1** | **B2, paso 1** | Clasificación del catálogo y servicios transaccionales para alta, cuarentena, devolución, reingreso y baja RMA. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **5.2** | **B2, paso 2** | API de altas, catálogo y cuarentena, historial auditable, etiquetas QR y resolución por sucursal. | `VALIDADO AUTOMÁTICAMENTE` (local) |
+| **5.3** | **B2, paso 3** | Interfaz web de altas separadas, catálogo, devoluciones, cuarentena y etiquetas QR térmicas o A4. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **6** | **B3 (RRHH/Demo)** | Ficha laboral completa (legajo, historial, licencias, adjuntos) y panel demo con métricas iniciales en cero sin datos ficticios. | `PENDIENTE` |
 | **7** | **C1 (Infra)** | Optimización CI (sin duplicados, `npm ci`, descubrimiento SQL `LC_ALL=C`) y `scripts/deploy-linux.sh` + `init-db-prod.sh` idempotentes para Ubuntu 4GB RAM (`dimensiontech.lan`). | `IMPLEMENTADO SIN VALIDAR` (parcial) |
 | **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `PENDIENTE` |
@@ -79,6 +80,13 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - La migración `0080_inventory_b2_sale_prices.sql` agrega precios de venta simultáneos en ARS y USD. El precio histórico sigue disponible para los consumidores existentes.
 - Las etiquetas contienen un PNG de 256 × 256 px y metadatos de impresión térmica de 50 × 25 mm y de plancha A4. Formato exacto: `DT-INV|SUC:<UUID de sucursal>|SKU:<SKU codificado por porcentaje en UTF-8>`. Los espacios se codifican como `%20`. El escáner debe enviar el texto completo como valor del parámetro `codigo` y la sucursal operativa como `sucursalId`.
 - `InventarioB2ControllerIntegrationTest` cubre altas, filtros, precios, permisos, ciclo de cuarentena, historial, decodificación del PNG con ZXing y escaneo en la sucursal correcta. Se aplicaron las 80 migraciones en PostgreSQL 16 y `mvn test` completó 248 pruebas sin fallos, errores ni omisiones. La impresión física y el escaneo desde dispositivos siguen pendientes.
+
+### Evidencia de B2, paso 3
+
+- Inventario Web ofrece altas separadas para Taller y Mostrador, impresión del SKU recién generado, catálogo filtrable, validación de códigos con entrada manual o lector USB y movimientos de cuarentena con historial. Administración puede ingresar costos. Las reservas, ubicaciones y devoluciones a proveedor siguen disponibles desde Inventario.
+- `EtiquetaQrPrintModal` consume el PNG del backend y prepara etiquetas de 50 × 25 mm o planchas A4 de 44 etiquetas por hoja, con cantidad configurable y estilos de impresión aislados.
+- La API de alta acepta la descripción y `GET /api/v1/inventario/categorias?sucursalId=…` permite a Administración elegir una categoría activa.
+- `InventarioB2Panel.test.tsx` cubre altas, permisos de costo, cuarentena, devoluciones, resoluciones, errores de escaneo y ambos formatos. `npm run lint && npm test && npm run build` pasó con 45 pruebas. `mvn test` pasó con 248 pruebas sobre PostgreSQL 16 con las 80 migraciones. La impresión física y la lectura desde dispositivos siguen pendientes.
 
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.

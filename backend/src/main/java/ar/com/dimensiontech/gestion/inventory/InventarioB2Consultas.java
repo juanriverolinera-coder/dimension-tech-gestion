@@ -63,6 +63,17 @@ public class InventarioB2Consultas {
         this.auth = auth;
     }
 
+    public List<Categoria> categorias(SessionUser actor, UUID sucursalId) {
+        auth.requireAdministrator(actor);
+        scope(actor, sucursalId, null);
+        return jdbc.query("""
+                SELECT id, codigo, nombre FROM dimension_tech.categorias_productos
+                 WHERE activa ORDER BY nombre, codigo
+                """, (rs, row) -> new Categoria(rs.getObject("id", UUID.class), rs.getString("codigo"), rs.getString("nombre")));
+    }
+
+    public record Categoria(UUID id, String codigo, String nombre) {}
+
     public Pagina<Item> listar(SessionUser actor, UUID sucursalId, UUID depositoId, TipoItemInventario tipo,
                                String q, boolean soloEnCuarentena, int page, int size) {
         var scope = scope(actor, sucursalId, depositoId);

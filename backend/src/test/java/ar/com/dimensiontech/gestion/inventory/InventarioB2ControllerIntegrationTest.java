@@ -36,7 +36,7 @@ class InventarioB2ControllerIntegrationTest {
     void altasPorRamaConBusquedaPaginadaYPrecios() {
         withDatabase((jdbc, http, fixture, token) -> {
             var part = alta(jdbc, http, fixture, token, "repuestos", """
-                    "nombre":"Pantalla compatible", "modeloCompatible":"Modelo B2-75",
+                    "nombre":"Pantalla compatible", "descripcion":"Módulo con marco", "modeloCompatible":"Modelo B2-75",
                     "marcaDispositivo":"Marca CI", "calidadRepuesto":"OLED", "ubicacionGaveta":"A-12",
                     "stockMinimo":2, "costoUnitario":800.50, "monedaCosto":"ARS", "precioVentaArs":1000
                     """);
@@ -45,6 +45,10 @@ class InventarioB2ControllerIntegrationTest {
                     "codigoBarrasFabricante":"BAR-FUNDA-CI", "precioVentaArs":600.50, "precioVentaUsd":2.25
                     """);
             assertTrue(part.get("sku").asText().startsWith("REP-"));
+            http.perform(get(BASE + "/categorias").header("Authorization", token)
+                            .param("sucursalId", fixture.branchId().toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[*].id",
+                            org.hamcrest.Matchers.hasItem(categoria(jdbc, fixture).toString())));
             assertTrue(product.get("sku").asText().startsWith("PROD-"));
             assertEquals(new java.math.BigDecimal("800.50"), jdbc.queryForObject("""
                     SELECT costo_unitario_snapshot FROM dimension_tech.inventario_movimientos
@@ -56,6 +60,7 @@ class InventarioB2ControllerIntegrationTest {
                             .param("tipoItem", "REPUESTO").param("q", "b2-75").param("size", "1"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                     .andExpect(jsonPath("$.items[0].itemId").value(part.get("itemId").asText()))
+                    .andExpect(jsonPath("$.items[0].descripcion").value("Módulo con marco"))
                     .andExpect(jsonPath("$.items[0].stockMinimo").value(2))
                     .andExpect(jsonPath("$.items[0].costoUnitario").value(800.5));
             http.perform(get(BASE).header("Authorization", token).param("sucursalId", fixture.branchId().toString())

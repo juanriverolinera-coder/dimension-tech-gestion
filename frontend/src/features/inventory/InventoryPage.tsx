@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
+import { InventarioB2Panel } from "./InventarioB2Panel";
 import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock, linkWorkshopQuarantineToSupplierReceipt } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 import { labelPaperOptions, printLocationLabel, type LabelPaper } from "./printLocationLabel";
 
-export function InventoryPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+export function InventoryPage({ permissions, isAdministrator = false, onBack }: { permissions: string[]; isAdministrator?: boolean; onBack(): void }) {
   const client = useQueryClient();
   const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const [branchId, setBranchId] = useState("");
-  const activeBranch = branchId || branches.data?.[0]?.id || "";
+  const activeBranch = branches.data?.some((branch) => branch.id === branchId) ? branchId : branches.data?.[0]?.id ?? "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", activeBranch], queryFn: () => inventoryCatalog(activeBranch), enabled: Boolean(activeBranch) });
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
@@ -57,6 +58,13 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
     {branches.isError && <p className="form-error">No se pudieron consultar las sucursales de inventario.</p>}
     {branches.data && <div className="data-panel"><div className="form-grid">
       <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); setOrderId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div>
+    </div></div>}
+    {activeBranch && permissions.includes("inventario.ver") && <InventarioB2Panel key={activeBranch}
+      sucursalId={activeBranch} depositos={catalog.data?.warehouses ?? []} esAdministrador={isAdministrator}
+      puedeAjustar={permissions.includes("inventario.ajustar")} />}
+    <details className="customer-create">
+      <summary>Reservas, ubicaciones y operaciones de proveedor</summary>
+    {branches.data && <div className="data-panel"><div className="form-grid">
       <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div>
       <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
     </div></div>}
@@ -257,5 +265,6 @@ export function InventoryPage({ permissions, onBack }: { permissions: string[]; 
     </div>}
 
     {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}
+    </details>
   </section>;
 }

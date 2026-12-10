@@ -9,7 +9,11 @@ public final class InventarioB2 {
     private InventarioB2() {}
 
     public record Alta(UUID sucursalId, UUID depositoId, UUID categoriaId, String sku,
-                       String nombre, int cantidadInicial, String referencia, DatosComerciales comercial) {
+                       String nombre, int cantidadInicial, String referencia, DatosComerciales comercial, String descripcion) {
+        public Alta(UUID sucursalId, UUID depositoId, UUID categoriaId, String sku, String nombre,
+                    int cantidadInicial, String referencia, DatosComerciales comercial) {
+            this(sucursalId, depositoId, categoriaId, sku, nombre, cantidadInicial, referencia, comercial, null);
+        }
         public Alta(UUID sucursalId, UUID depositoId, UUID categoriaId, String sku,
                     String nombre, int cantidadInicial, String referencia) {
             this(sucursalId, depositoId, categoriaId, sku, nombre, cantidadInicial, referencia, null);

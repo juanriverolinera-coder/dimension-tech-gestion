@@ -76,16 +76,16 @@ public class InventoryService {
                     (id, sucursal_id, sku, nombre, categoria_id, tipo_producto, tipo_item,
                      unidad_medida, controla_stock, permite_stock_negativo, requiere_numero_serie,
                      stock_minimo, estado, creado_en, actualizado_en, marca_dispositivo, modelo_compatible,
-                     calidad_repuesto, ubicacion_gaveta, categoria_comercial, codigo_barras_fabricante,
+                     calidad_repuesto, ubicacion_gaveta, categoria_comercial, codigo_barras_fabricante, descripcion,
                      costo_referencia_actual, moneda_costo_referencia, precio_venta_actual, moneda_precio_venta,
                      precio_venta_ars, precio_venta_usd)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'unidad', true, false, false, ?, 'activo', now(), now(), ?, ?, ?, ?, ?, ?,
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'unidad', true, false, false, ?, 'activo', now(), now(), ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (sku) DO NOTHING
                 """, itemId, datos.sucursalId(), sku, nombre, datos.categoriaId(),
                 tipo == TipoItemInventario.REPUESTO ? "repuesto" : "accesorio", tipo.name(),
                 comercial.stockMinimo() == null ? BigDecimal.ZERO : comercial.stockMinimo(),
-                marca, modelo, calidad, gaveta, categoriaComercial, codigoBarras,
+                marca, modelo, calidad, gaveta, categoriaComercial, codigoBarras, optionalText(datos.descripcion(), 2000),
                 comercial.costoUnitario(), comercial.monedaCosto(), precioPrincipal, monedaPrincipal,
                 comercial.precioVentaArs(), comercial.precioVentaUsd());
         if (inserted == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un ítem con ese SKU");

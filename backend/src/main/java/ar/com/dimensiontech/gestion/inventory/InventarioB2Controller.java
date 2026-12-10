@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
@@ -60,6 +61,12 @@ public class InventarioB2Controller {
         }
         return inventory.altaProducto(actor,
                 new InventarioB2.AltaProducto(request.datos(), request.categoriaComercial(), request.codigoBarrasFabricante()));
+    }
+
+    @GetMapping("/categorias")
+    public List<InventarioB2Consultas.Categoria> categorias(
+            @RequestHeader(value = "Authorization", required = false) String authorization, @RequestParam UUID sucursalId) {
+        return consultas.categorias(actor(authorization), sucursalId);
     }
 
     @GetMapping
@@ -173,10 +180,11 @@ public class InventarioB2Controller {
                               BigDecimal precioVentaArs, BigDecimal precioVentaUsd,
                               @Size(max = 100) String marcaDispositivo, @Size(max = 150) String modeloCompatible,
                               @Size(max = 80) String calidadRepuesto, @Size(max = 80) String ubicacionGaveta,
-                              @Size(max = 100) String categoriaComercial, @Size(max = 100) String codigoBarrasFabricante) {
+                              @Size(max = 100) String categoriaComercial, @Size(max = 100) String codigoBarrasFabricante,
+                              @Size(max = 2000) String descripcion) {
         InventarioB2.Alta datos() {
             return new InventarioB2.Alta(sucursalId, depositoId, categoriaId, sku, nombre, stockInicial, referenciaExterna,
-                    new InventarioB2.DatosComerciales(stockMinimo, costoUnitario, monedaCosto, precioVentaArs, precioVentaUsd));
+                    new InventarioB2.DatosComerciales(stockMinimo, costoUnitario, monedaCosto, precioVentaArs, precioVentaUsd), descripcion);
         }
     }
 
