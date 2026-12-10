@@ -161,3 +161,50 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .report-data-panel .field-hint{margin:12px 0 0}
 @media(max-width:900px){.report-two-columns{grid-template-columns:1fr}}
 @media print{.report-two-columns{grid-template-columns:1fr 1fr}.report-data-panel{break-inside:avoid}.report-data-panel .data-table-wrap{overflow:visible}}
+
+.continuous-reception {
+  display: grid;
+  gap: 12px;
+}
+.continuous-reception h2, .reception-match h3, .reception-match p {
+  margin: 0;
+}
+.continuous-reception input[type="search"] {
+  min-height: 42px;
+  border: 1px solid var(--dt-border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--dt-surface);
+  color: var(--dt-ink);
+}
+.continuous-reception input[type="search"]:focus-visible {
+  outline: 2px solid var(--dt-blue);
+  outline-offset: 2px;
+}
+.reception-match {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--dt-border);
+  border-radius: var(--dt-radius);
+  background: var(--dt-canvas);
+}
+.reception-devices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+}
+.reception-device {
+  min-height: 44px;
+  text-align: left;
+}
+.continuous-reception fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.continuous-reception fieldset label {
+  display: grid;
+  gap: 4px;
+}

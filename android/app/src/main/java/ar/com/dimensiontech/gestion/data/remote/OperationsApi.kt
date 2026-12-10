@@ -38,6 +38,15 @@ data class CreateEquipmentDto(
     val manufacturerModel: String?, val color: String?, val capacity: String?,
     val serialNumber: String?, val notes: String?
 )
+data class ReceptionDeviceDto(val id: String, val name: String, val serialNumber: String?)
+data class ReceptionRecentOrderDto(val id: String, val number: String, val receivedAt: String, val status: String)
+data class ReceptionMatchDto(
+    val customer: CustomerDto, val equipment: List<ReceptionDeviceDto>, val orders: List<ReceptionRecentOrderDto>
+)
+data class ReceptionRegistrationDto(
+    val branchId: String, val customerId: String?, val customer: CreateCustomerDto?, val equipment: CreateEquipmentDto
+)
+data class ReceptionSelectionDto(val branchId: String, val customer: CustomerDto, val equipment: ReceptionDeviceDto)
 data class BranchDto(val id: String, val code: String, val name: String, val timeZone: String)
 data class OrderStatusDto(val id: String, val code: String, val name: String, val finalState: Boolean)
 data class OrderCatalogDto(val branches: List<BranchDto>, val statuses: List<OrderStatusDto>)
@@ -250,6 +259,12 @@ interface OperationsApi {
 
     @PUT("api/v1/equipment/{equipmentId}")
     suspend fun updateEquipment(@Path("equipmentId") equipmentId: String, @Body request: CreateEquipmentDto): EquipmentDto
+
+    @GET("api/v1/reception/search")
+    suspend fun searchReception(@Query("branchId") branchId: String, @Query("q") query: String): List<ReceptionMatchDto>
+
+    @POST("api/v1/reception/registrations")
+    suspend fun registerReception(@Body request: ReceptionRegistrationDto): ReceptionSelectionDto
 
     @GET("api/v1/orders/catalog")
     suspend fun orderCatalog(): OrderCatalogDto

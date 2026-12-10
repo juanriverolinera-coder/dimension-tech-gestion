@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.ui
 
 import ar.com.dimensiontech.gestion.domain.accessErrorMessage
+import ar.com.dimensiontech.gestion.domain.ReceptionPolicy
 import android.content.Intent
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,6 +76,7 @@ import ar.com.dimensiontech.gestion.data.remote.CreateReceptionReceivedItemDto
 import ar.com.dimensiontech.gestion.data.remote.CreateReceptionPhysicalConditionDto
 import ar.com.dimensiontech.gestion.data.remote.EquipmentDto
 import ar.com.dimensiontech.gestion.data.remote.OperationsApi
+import ar.com.dimensiontech.gestion.data.remote.ReceptionSelectionDto
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -263,7 +266,13 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
     var intakeSpareWarehouseId by rememberSaveable { mutableStateOf("") }
     var intakeSpareQuantity by rememberSaveable { mutableStateOf("1") }
     var intakeSparePartKey by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
-    val branchId = assignedBranchId
+    var selectableBranches by remember { mutableStateOf(emptyList<BranchDto>()) }
+    var branchId by rememberSaveable(assignedBranchId) { mutableStateOf(assignedBranchId) }
+    var selectionJson by rememberSaveable(branchId) { mutableStateOf("") }
+    val selection = remember(selectionJson) {
+        selectionJson.takeIf { it.isNotBlank() }?.let { Gson().fromJson(it, ReceptionSelectionDto::class.java) }
+    }
+    val canSearch = ReceptionPolicy.canSearch(permissions)
     var customerId by rememberSaveable { mutableStateOf("") }
     var equipmentId by rememberSaveable { mutableStateOf("") }
     var priority by rememberSaveable { mutableStateOf("NORMAL") }
@@ -337,6 +346,8 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
         try {
             val catalog = api.orderCatalog()
             statuses = catalog.statuses
+            selectableBranches = catalog.branches
+            if (branchId.isBlank()) branchId = catalog.branches.firstOrNull()?.id.orEmpty()
             offlineStore.putSnapshot(globalScope, "order-catalog", Gson().toJson(
                 ar.com.dimensiontech.gestion.data.remote.OrderCatalogDto(emptyList(), catalog.statuses)
             ))
@@ -383,9 +394,10 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                 error = e.message ?: "No se pudieron consultar las órdenes."
             }
             val draftJson = offlineStore.readDraft(branchScope, "order-intake")
-            if (draftJson != null) {
+            if (draftJson != null && selectionJson.isBlank()) {
                 runCatching { Gson().fromJson(draftJson, OrderIntakeDraft::class.java) }.getOrNull()?.takeIf { it.branchId == branchId }?.let { draft ->
                     customerId = draft.customerId; equipmentId = draft.equipmentId; priority = draft.priority
+                    selectionJson = draft.selectionJson.orEmpty()
                     fault = draft.fault; history = draft.history; accessories = draft.accessories
                     notes = draft.notes; lockDeclared = draft.lockDeclared
                     diagnosticConsent = false; dataConsent = false
@@ -428,11 +440,41 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             Text("Recepción y órdenes", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
+        if (assignedBranchId.isBlank() && selectableBranches.isNotEmpty()) {
+            DropdownField("Sucursal", selectableBranches.map { it.id to it.name }, branchId, enabled = !busy) {
+                if (it != branchId) {
+                    branchId = it
+                    customerId = ""; equipmentId = ""; selectedOrderForParts = ""; orders = emptyList()
+                    selectionJson = ""; error = null; message = null
+                }
+            }
+        }
         if (offlineData) Text("Modo sin conexión · consultas de solo lectura guardadas localmente.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-        if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver") && permissions.contains("equipos.ver")) {
-        Text("Registrar ingreso", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
-        DropdownField("Cliente", customers.map { it.id to "${it.lastName}, ${it.firstName} · ${it.code}" }, customerId) { customerId = it }
-        DropdownField("Equipo", equipment.map { it.id to "${it.brandName} ${it.modelName ?: it.manufacturerModel.orEmpty()} · ${it.serialNumber ?: "Sin serie"}" }, equipmentId) { equipmentId = it }
+        if (canSearch && !offlineData && branchId.isNotBlank() && selection == null) {
+            key(branchId) {
+                ContinuousReceptionPanel(api, branchId, permissions) { next ->
+                    selectionJson = Gson().toJson(next)
+                    customerId = next.customer.id
+                    equipmentId = next.equipment.id
+                    selectedOrderForParts = ""
+                    orderIntakeIdempotencyKey = java.util.UUID.randomUUID().toString()
+                    fault = ""; history = ""; accessories = ""; notes = ""; priority = "NORMAL"
+                    diagnosticConsent = false; dataConsent = false; lockDeclared = false
+                    error = null; message = null
+                }
+            }
+        }
+        if (canSearch && (selection != null || offlineData)) {
+        Text("Nueva orden de reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+        if (selection != null) {
+            Text("${selection.customer.firstName} ${selection.customer.lastName} · ${selection.equipment.name}")
+            OutlinedButton(enabled = !busy, onClick = { selectionJson = ""; error = null }) {
+                Text("Volver a la búsqueda")
+            }
+        } else {
+            DropdownField("Cliente", customers.map { it.id to "${it.lastName}, ${it.firstName} · ${it.code}" }, customerId) { customerId = it }
+            DropdownField("Equipo", equipment.map { it.id to "${it.brandName} ${it.modelName ?: it.manufacturerModel.orEmpty()} · ${it.serialNumber ?: "Sin serie"}" }, equipmentId) { equipmentId = it }
+        }
         DropdownField("Prioridad", listOf("NORMAL" to "Normal", "ALTA" to "Alta", "URGENTE" to "Urgente"), priority) { priority = it }
         Field("Falla declarada *", fault) { fault = it }
         Field("Antecedentes", history) { history = it }
@@ -446,7 +488,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             onClick = {
                 scope.launch {
                     val key = OfflineStore.scopeKey(context, branchId)
-                    val draft = OrderIntakeDraft(branchId, customerId, equipmentId, priority, fault, history, accessories, notes, lockDeclared)
+                    val draft = OrderIntakeDraft(branchId, customerId, equipmentId, priority, fault, history, accessories, notes, lockDeclared, selectionJson)
                     offlineStore.saveDraft(key, "order-intake", Gson().toJson(draft))
                     message = "Borrador guardado en este dispositivo. No se envió al servidor."
                 }
@@ -460,7 +502,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                     val created = api.createOrder(orderIntakeIdempotencyKey, CreateOrderDto(branchId, customerId, equipmentId, receivedStatus!!.id, priority, "MOSTRADOR", null, fault.trim(), history.ifBlank { null }, accessories.ifBlank { null }, lockDeclared, diagnosticConsent, dataConsent, "RECEPCION-1", notes.ifBlank { null }))
                     orders = listOf(created) + orders
                     selectedOrderForParts = created.id
-                    val receiptCustomer = customers.firstOrNull { it.id == customerId }
+                    val receiptCustomer = selection?.customer ?: customers.firstOrNull { it.id == customerId }
                     val receiptEquipment = equipment.firstOrNull { it.id == equipmentId }
                     lastReceiptNumber = created.number
                     lastReceiptText = buildString {
@@ -471,8 +513,8 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                         appendLine("Cliente: ${receiptCustomer?.lastName.orEmpty()}, ${receiptCustomer?.firstName.orEmpty()}")
                         appendLine("Documento: ${receiptCustomer?.documentType.orEmpty()} ${receiptCustomer?.documentNumber.orEmpty()}")
                         appendLine("Teléfono: ${receiptCustomer?.phone.orEmpty()}")
-                        appendLine("Equipo: ${receiptEquipment?.brandName.orEmpty()} ${receiptEquipment?.modelName ?: receiptEquipment?.manufacturerModel.orEmpty()}")
-                        appendLine("Serie/IMEI: ${receiptEquipment?.serialNumber.orEmpty()}")
+                        appendLine("Equipo: ${selection?.equipment?.name ?: listOfNotNull(receiptEquipment?.brandName, receiptEquipment?.modelName ?: receiptEquipment?.manufacturerModel).joinToString(" ")}")
+                        appendLine("Serie/IMEI: ${(selection?.equipment?.serialNumber ?: receiptEquipment?.serialNumber).orEmpty()}")
                         appendLine("Falla declarada: ${fault.trim()}")
                         appendLine("Antecedentes: ${history.ifBlank { "No informados" }}")
                         appendLine("Accesorios: ${accessories.ifBlank { "Ninguno informado" }}")
@@ -488,6 +530,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
                     offlineStore.putSnapshot(OfflineStore.scopeKey(context, branchId), "orders", Gson().toJson(orders))
                     offlineStore.deleteDraft(OfflineStore.scopeKey(context, branchId), "order-intake")
                     fault = ""; history = ""; accessories = ""; notes = ""; diagnosticConsent = false; dataConsent = false; lockDeclared = false
+                    selectionJson = ""
                     message = "Recepción registrada: ${created.number}"
                 } catch (e: Exception) { error = e.message ?: "No se pudo registrar la recepción." }
                 finally { busy = false }
@@ -693,16 +736,17 @@ private data class OrderIntakeDraft(
     val history: String,
     val accessories: String,
     val notes: String,
-    val lockDeclared: Boolean
+    val lockDeclared: Boolean,
+    val selectionJson: String? = null
 )
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit) {
+internal fun Field(label: String, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = false, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
 }
 
 @Composable
-private fun DropdownField(label: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean = true, onSelect: (String) -> Unit) {
+internal fun DropdownField(label: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean = true, onSelect: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val current = options.firstOrNull { it.first == selected }?.second ?: "Seleccionar"
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -725,7 +769,7 @@ private fun CheckField(label: String, checked: Boolean, onChecked: (Boolean) -> 
 }
 
 @Composable
-private fun Notice(message: String?, error: String?) {
+internal fun Notice(message: String?, error: String?) {
     if (message != null) Text(message, color = Color(0xFF168052), modifier = Modifier.padding(top = 10.dp))
     if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp))
 }
