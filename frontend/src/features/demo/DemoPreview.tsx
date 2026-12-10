@@ -45,7 +45,7 @@ export function DemoPreview() {
 
   return <div className="demo-shell">
     <aside className="demo-sidebar">
-      <div className="demo-brand"><span className="demo-logo">DT</span><span><b>Dimensión Tech</b><small>GESTIÓN CENTRAL</small></span></div>
+      <div className="demo-brand"><b>DIMENSIÓN TECH</b></div>
       <div className="demo-branch"><span>CASEROS · BUENOS AIRES</span><b>Sucursal principal</b></div>
       <nav>{(Object.keys(sections) as Section[]).map(key => <button key={key}
         className={key === section ? "selected" : ""} onClick={() => setSection(key)}>{sections[key]}</button>)}</nav>

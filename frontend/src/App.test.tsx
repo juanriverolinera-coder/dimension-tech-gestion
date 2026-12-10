@@ -48,7 +48,7 @@ describe("inicio de sesión web", () => {
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Recepción" })).toBeInTheDocument());
     expect(screen.getByText(/Puesto asignado:/)).toHaveTextContent("Recepción");
-    expect(screen.getByText("Caseros")).toBeInTheDocument();
+    expect(screen.getByLabelText("Sucursal activa")).toHaveDisplayValue("Caseros");
     expect(screen.queryByLabelText("Cambiar puesto de trabajo")).not.toBeInTheDocument();
     expect(screen.queryByText("Cambiar de área")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mi Legajo" })).toBeInTheDocument();

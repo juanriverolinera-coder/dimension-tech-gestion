@@ -1,3 +1,5 @@
+import { InternalAssets } from "./InternalAssets";
+import { BrandingSettings } from "../branding/Branding";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 import { ReportsPage } from "./ReportsPage";
@@ -24,8 +26,8 @@ function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : error instanceof Error ? error.message : "No se pudo completar la operación.";
 }
 
-export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isAdministrator: boolean }) {
-  const [tab, setTab] = useState<"dashboard" | "branches" | "employees" | "devices" | "positions" | "reports" | "integrations">("dashboard");
+export function AdminPage({ onBack, isAdministrator, selectedBranch = "" }: { onBack: () => void; isAdministrator: boolean; selectedBranch?: string }) {
+  const [tab, setTab] = useState<"dashboard" | "branches" | "employees" | "devices" | "positions" | "reports" | "integrations" | "branding" | "assets">("dashboard");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -281,9 +283,10 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
 
   const selectedDevice = devices.find((device) => device.id === selectedDeviceId);
   const selectedEmployee = employees.find((employee) => employee.employeeId === selectedEmployeeId);
+  const scopedIndicators = indicators.filter(row => !selectedBranch || row.branchId === selectedBranch);
   const activeBranches = branches.filter((branch) => branch.status === "ACTIVO");
   const tabs = [
-    ["dashboard", "Indicadores"], ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"], ["reports", "Informes"], ["integrations", "Integraciones"]
+    ["branding", "Identidad y Marca"], ["assets", "Activos internos"], ["dashboard", "Indicadores"], ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"], ["reports", "Informes"], ["integrations", "Integraciones"]
   ] as const;
 
   return <section className="workspace-page admin-management">
@@ -296,17 +299,18 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
     {credential && <div className="data-panel credential-panel"><h2>Credencial temporal</h2><p><strong>Usuario:</strong> {credential.email}</p><p><strong>Clave:</strong> <code>{credential.temporaryCredential}</code></p><p className="field-hint">Vence: {new Date(credential.temporaryCredentialExpiresAt).toLocaleString("es-AR")}. Se exigirá cambiarla al ingresar.</p><button type="button" className="button-secondary" onClick={() => navigator.clipboard?.writeText(credential.temporaryCredential)}>Copiar clave</button></div>}
     {pairing && <div className="data-panel"><h2>Código de vinculación del dispositivo</h2><p className="pairing-code">{pairing.code}</p><p className="field-hint">Autorización para la sucursal seleccionada. Vence: {new Date(pairing.expiresAt).toLocaleString("es-AR")}.</p></div>}
     <nav className="module-tabs" aria-label="Administración">
-      {tabs.map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>{label}</button>)}
+      {tabs.filter(([id]) => (id !== "branding" && id !== "assets") || isAdministrator).map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>{label}</button>)}
       <button type="button" className="button-secondary compact" onClick={() => void refresh()} disabled={loading || busy}>Actualizar</button>
     </nav>
-    {tab === "reports" ? <ReportsPage branches={branches} /> : tab === "integrations" ? <IntegrationsPage /> : loading ? <div className="empty-state">Cargando información administrativa…</div> : <>
+    {tab === "branding" && isAdministrator ? <BrandingSettings /> :
+      tab === "assets" && isAdministrator ? <InternalAssets key={selectedBranch + branches.length} branches={branches} selectedBranch={selectedBranch} /> : tab === "reports" ? <ReportsPage key={selectedBranch} branches={branches} initialBranchId={selectedBranch} /> : tab === "integrations" ? <IntegrationsPage /> : loading ? <div className="empty-state">Cargando información administrativa…</div> : <>
       {tab === "dashboard" && <section className="admin-live-dashboard" aria-label="Panel de control gerencial">
         <div className="demo-heading">
           <div><p className="demo-eyebrow">ADMINISTRACIÓN CENTRAL · DATOS REALES</p><h1>Panel de control</h1><p>El estado del taller y la actividad comercial en un solo lugar.</p></div>
           <button type="button" className="demo-primary" onClick={() => setTab("reports")}>Ver informes</button>
         </div>
         <p className="field-hint">Las ventas corresponden al día de hoy; las órdenes y el inventario reflejan su estado actual. Los importes y períodos históricos se consultan en Informes.</p>
-        {indicators.length === 0 && <p className="field-hint">Sin operaciones registradas todavía. Los indicadores comienzan en cero.</p>}
+        {scopedIndicators.length === 0 && <p className="field-hint">Sin operaciones registradas todavía. Los indicadores comienzan en cero.</p>}
         {<>
           <div className="demo-metrics">
             {([
@@ -317,29 +321,29 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
               ["Productos bajo mínimo", "lowStockProducts", "▥"]
             ] as const).map(([label, key, symbol]) => <article key={key}>
               <span>{label}</span>
-              <b>{indicators.reduce((total, item) => total + item[key], 0).toLocaleString("es-AR")}</b>
-              <small>Consolidado de {indicators.length} {indicators.length === 1 ? "sucursal" : "sucursales"}</small>
+              <b>{scopedIndicators.reduce((total, item) => total + item[key], 0).toLocaleString("es-AR")}</b>
+              <small>Consolidado de {scopedIndicators.length} {scopedIndicators.length === 1 ? "sucursal" : "sucursales"}</small>
               <em aria-hidden="true">{symbol}</em>
             </article>)}
           </div>
           <div className="data-panel">
             <h2>Actividad por sucursal</h2>
             <p className="field-hint">Órdenes abiertas actuales. No se presenta actividad diaria sin registros históricos.</p>
-            {indicators.length === 0 && <p className="field-hint">Sin actividad registrada para graficar.</p>}
-            {indicators.map((item) => {
-              const maximum = Math.max(1, ...indicators.map((row) => row.openOrders));
+            {scopedIndicators.length === 0 && <p className="field-hint">Sin actividad registrada para graficar.</p>}
+            {scopedIndicators.map((item) => {
+              const maximum = Math.max(1, ...scopedIndicators.map((row) => row.openOrders));
               return <div key={item.branchId} style={{ marginTop: 14 }}>
                 <div className="data-panel-heading"><strong>{item.branchName}</strong><span>{item.openOrders} órdenes abiertas</span></div>
                 <div role="img" aria-label={`${item.branchName}: ${item.openOrders} órdenes abiertas`}
                   style={{ height: 12, background: "#e5eaf3", borderRadius: 8, overflow: "hidden" }}>
-                  <div style={{ height: "100%", width: `${item.openOrders / maximum * 100}%`, background: "#1769C2" }} />
+                  <div style={{ height: "100%", width: `${item.openOrders / maximum * 100}%`, background: "var(--dt-blue)" }} />
                 </div>
               </div>;
             })}
           </div>
           <div className="data-panel"><h2>Estado operativo por sucursal</h2>
             <div className="table-scroll"><table className="data-table"><thead><tr><th>Sucursal</th><th>Abiertas</th><th>Vencidas</th><th>Cajas abiertas</th><th>Stock bajo mínimo</th></tr></thead><tbody>
-              {indicators.map((item) => <tr key={item.branchId}><td>{item.branchName}</td><td>{item.openOrders}</td><td>{item.overdueOrders}</td><td>{item.openCashSessions}</td><td>{item.lowStockProducts}</td></tr>)}
+              {scopedIndicators.map((item) => <tr key={item.branchId}><td>{item.branchName}</td><td>{item.openOrders}</td><td>{item.overdueOrders}</td><td>{item.openCashSessions}</td><td>{item.lowStockProducts}</td></tr>)}
             </tbody></table></div>
           </div>
         </>}

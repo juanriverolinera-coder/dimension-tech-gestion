@@ -1,5 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
-:root{font-family:Inter,system-ui,sans-serif;color:#172033;background:#f4f7fb;font-synthesis:none;text-rendering:optimizeLegibility;font-optical-sizing:auto}
+:root{font-family:Montserrat,system-ui,sans-serif;color:#172033;background:#f4f7fb;font-synthesis:none;text-rendering:optimizeLegibility;font-optical-sizing:auto}
 *{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh}button,input{font:inherit}button{cursor:pointer}
 .eyebrow{margin:0 0 10px;color:#2469c9;font-size:10px;font-weight:800;letter-spacing:.18em}.muted{color:#718096;line-height:1.65}
 .login-layout{min-height:100vh;display:grid;grid-template-columns:minmax(300px,1fr) minmax(360px,520px);background:#fff}
@@ -55,7 +54,7 @@ form button,.primary-button{height:48px;margin-top:18px;border:0;border-radius:9
 
 
 /* Vista navegable de demostración del producto */
-.demo-shell{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr);background:#f3f6fa;color:#17243a;font-family:Inter,system-ui,sans-serif}
+.demo-shell{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr);background:#f3f6fa;color:#17243a;font-family:Montserrat,system-ui,sans-serif}
 .demo-sidebar{position:sticky;top:0;height:100vh;padding:24px 16px;background:#0d1b30;color:#eaf2ff;display:flex;flex-direction:column}
 .demo-brand{display:flex;align-items:center;gap:11px;padding:4px 8px}.demo-logo{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,#1769c2,#5ab7ff);font-size:16px;font-weight:850;color:white}.demo-brand b,.demo-brand small{display:block}.demo-brand b{font-size:14px}.demo-brand small{font-size:9px;letter-spacing:.15em;color:#90a9ca;margin-top:4px}
 .demo-branch{display:grid;gap:6px;margin:38px 8px 22px;padding:12px;border:1px solid #29476d;border-radius:9px;background:#142e50}.demo-branch span,.demo-nav-label{font-size:9px;letter-spacing:.13em;color:#8fa9ca;font-weight:800}.demo-branch b{font-size:12px}.demo-nav-label{margin:0 10px 10px}.demo-sidebar nav{display:grid;gap:5px}.demo-sidebar nav button{height:43px;padding:0 12px;border:1px solid transparent;border-radius:8px;background:transparent;color:#b5c5dc;text-align:left;font-size:12px;font-weight:600}.demo-sidebar nav button i{display:inline-block;width:25px;color:#8ebcf0;font-style:normal}.demo-sidebar nav button.selected,.demo-sidebar nav button:hover{background:#1b385e;border-color:#2c5686;color:#fff}.demo-side-bottom{margin-top:auto;padding:12px 8px;color:#9cb0ca;font-size:10px}.demo-live-dot{display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:#38c990}

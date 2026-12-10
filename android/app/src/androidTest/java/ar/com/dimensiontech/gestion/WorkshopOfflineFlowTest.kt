@@ -3,6 +3,10 @@ package ar.com.dimensiontech.gestion
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,10 +21,10 @@ import ar.com.dimensiontech.gestion.data.session.TokenStore
 import ar.com.dimensiontech.gestion.ui.WorkshopScreen
 import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
-import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -43,42 +47,35 @@ class WorkshopOfflineFlowTest {
         tokenStore.save(fixture.accessToken, fixture.accountScope)
         val api = NetworkModule.operationsApi(tokenStore)
         val auth = NetworkModule.authApi(tokenStore)
-        val branches = runBlocking { api.orderCatalog().branches }
-        val branchAName = branches.single { it.id == fixture.branchA }.name
-        val branchBName = branches.single { it.id == fixture.branchB }.name
+        var assignedBranch by mutableStateOf(fixture.branchA)
 
         try {
             composeRule.setContent {
-                MaterialTheme { WorkshopScreen(api, auth, listOf("intervenciones.ver")) {} }
+                MaterialTheme {
+                    key(assignedBranch) {
+                        WorkshopScreen(api, auth, listOf("intervenciones.ver"), assignedBranch) {}
+                    }
+                }
             }
 
-            // Warm both branch-specific snapshots from the real Spring Boot API/PostgreSQL.
-            composeRule.waitUntil(20_000) {
-                composeRule.onAllNodesWithText(branchAName).fetchSemanticsNodes().isNotEmpty()
-            }
+            // Warm both branch-specific snapshots by applying the scope supplied to the screen.
             selectCurrentDropdownOption("Seleccionar", fixture.orderANumber)
             composeRule.waitUntil(20_000) {
                 composeRule.onAllNodesWithText(fixture.interventionADescription).fetchSemanticsNodes().isNotEmpty()
             }
-            selectCurrentDropdownOption(branchAName, branchBName)
-            composeRule.waitUntil(20_000) {
-                composeRule.onAllNodesWithText(branchBName).fetchSemanticsNodes().isNotEmpty()
-            }
+            composeRule.runOnIdle { assignedBranch = fixture.branchB }
             selectCurrentDropdownOption("Seleccionar", fixture.orderBNumber)
             composeRule.waitUntil(20_000) {
                 composeRule.onAllNodesWithText(fixture.interventionBDescription).fetchSemanticsNodes().isNotEmpty()
             }
-            selectCurrentDropdownOption(branchBName, branchAName)
-            composeRule.waitUntil(20_000) {
-                composeRule.onAllNodesWithText(fixture.orderANumber).fetchSemanticsNodes().isNotEmpty()
-            }
+            composeRule.runOnIdle { assignedBranch = fixture.branchA }
 
             // Disable the emulator's network stack: no fake OperationsApi and no mocked responses.
             shell("cmd connectivity airplane-mode enable")
             composeRule.waitUntil(20_000) {
                 runCatching { runBlocking { api.workshopOrders(fixture.branchA) } }.isFailure
             }
-            selectCurrentDropdownOption(branchAName, branchBName)
+            composeRule.runOnIdle { assignedBranch = fixture.branchB }
             composeRule.waitUntil(20_000) {
                 composeRule.onAllNodesWithText("Modo sin conexión", substring = true)
                     .fetchSemanticsNodes().isNotEmpty()
@@ -139,11 +136,11 @@ class WorkshopOfflineFlowTest {
     private fun postJson(client: OkHttpClient, path: String, body: ByteArray): String {
         val request = Request.Builder()
             .url(BuildConfig.API_BASE_URL + path)
-            .post(RequestBody.create(MediaType.parse("application/json"), body))
+            .post(body.toRequestBody("application/json".toMediaType()))
             .build()
         client.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "HTTP ${response.code()} en $path: ${response.body()?.string()}" }
-            return response.body()?.string().orEmpty()
+            check(response.isSuccessful) { "HTTP ${response.code} en $path: ${response.body?.string()}" }
+            return response.body?.string().orEmpty()
         }
     }
 

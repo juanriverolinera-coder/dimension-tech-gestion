@@ -94,7 +94,7 @@ describe("informes de administración", () => {
         depotName: "Ventas", available: 5, suggestedQuantity: 0 }],
     })));
     render(<ReportsPage branches={[{ id: "caseros", name: "Caseros" }]} fixedBranchId="caseros" />);
-    expect(await screen.findByText("Sin base anterior")).toBeInTheDocument();
+    expect(await screen.findAllByText("Sin base anterior")).toHaveLength(2);
     expect(screen.getByText("+50 %")).toBeInTheDocument();
     expect(screen.getByText("ARS")).toBeInTheDocument();
     expect(screen.getByText("USD")).toBeInTheDocument();

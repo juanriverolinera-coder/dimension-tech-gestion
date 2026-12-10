@@ -38,13 +38,18 @@ type ErrorPayload = {
   title?: string;
 };
 
+export function resolveApiPath(path: string): string {
+  if (path.startsWith("/api/config/")) return API_BASE_URL.replace(/\/api\/v1$/, "") + path;
+  return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blob> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "*/*");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`, {
+    response = await fetch(resolveApiPath(path), {
       ...init, headers, credentials: "same-origin"
     });
   } catch {
@@ -100,7 +105,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`, {
+    response = await fetch(resolveApiPath(path), {
       ...init,
       body: requestBody,
       headers,

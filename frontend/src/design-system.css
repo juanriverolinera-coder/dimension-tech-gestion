@@ -1,8 +1,8 @@
-/* Dimensión Tech · Propuesta B: sistema visual Web */
+/* Dimensión Tech · Propuesta A: sistema visual Web */
 :root{
-  --dt-navy:#10243f;--dt-blue:#1769c2;--dt-blue-strong:#0f56a6;--dt-blue-soft:#eaf3ff;
+  --dt-navy:#0b111e;--dt-blue:#0a84ff;--dt-blue-strong:#0f56a6;--dt-blue-soft:#eaf3ff;
   --dt-ink:#17243a;--dt-text:#34445b;--dt-muted:#718096;--dt-border:#dce4ee;
-  --dt-surface:#fff;--dt-canvas:#f3f6fa;--dt-positive:#16865b;--dt-positive-soft:#e8f6ef;
+  --dt-surface:#fff;--dt-canvas:#f4f7fb;--dt-positive:#16865b;--dt-positive-soft:#e8f6ef;
   --dt-radius:12px;--dt-shadow:0 8px 24px rgba(19,42,72,.06);
 }
 body{background:var(--dt-canvas);color:var(--dt-ink)}

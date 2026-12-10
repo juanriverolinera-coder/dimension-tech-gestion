@@ -23,13 +23,22 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import ar.com.dimensiontech.gestion.branding.BrandHeader
+import ar.com.dimensiontech.gestion.branding.BrandSurface
+import ar.com.dimensiontech.gestion.branding.BrandingRemote
+import ar.com.dimensiontech.gestion.branding.DimensionTheme
+import ar.com.dimensiontech.gestion.branding.LoadedBranding
+import ar.com.dimensiontech.gestion.branding.LocalBranding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -71,18 +80,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         OfflineMaintenanceScheduler.schedule(applicationContext)
         setContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Color(0xFF1769C2),
-                    secondary = Color(0xFF10243F),
-                    background = Color(0xFFF4F7FB),
-                    surface = Color.White,
-                    onPrimary = Color.White,
-                    onSurface = Color(0xFF17263D)
-                )
-            ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
-                    AuthApplication(authViewModel, NetworkModule.authApi(tokenStore), NetworkModule.operationsApi(tokenStore), NetworkModule.financeApi(tokenStore))
+            var branding by remember { mutableStateOf(LoadedBranding()) }
+            val scope = rememberCoroutineScope()
+            LifecycleResumeEffect(Unit) {
+                val job = scope.launch { branding = BrandingRemote.load() }
+                onPauseOrDispose { job.cancel() }
+            }
+            CompositionLocalProvider(LocalBranding provides branding) {
+                DimensionTheme {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        AuthApplication(authViewModel, NetworkModule.authApi(tokenStore), NetworkModule.operationsApi(tokenStore), NetworkModule.financeApi(tokenStore))
+                    }
                 }
             }
         }
@@ -105,7 +113,7 @@ private class AuthViewModelFactory(
 private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operationsApi: OperationsApi, financeApi: FinanceApi) {
     val state by viewModel.state.collectAsState()
     var showDemo by rememberSaveable { mutableStateOf(false) }
-    if (showDemo) {
+    if (BuildConfig.DEBUG && showDemo) {
         DemoAndroidScreen(onExit = { showDemo = false })
         return
     }
@@ -115,8 +123,9 @@ private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operatio
             Text("Conectando con Dimensión Tech…", modifier = Modifier.padding(top = 16.dp))
         }
         AuthUiState.SignedOut, is AuthUiState.Error -> {
-            val recognized by produceState<Boolean?>(initialValue = null, key1 = current) {
-                value = viewModel.isTerminalRecognized()
+            var recognized by remember(current) { mutableStateOf<Boolean?>(null) }
+            LaunchedEffect(current) {
+                recognized = viewModel.isTerminalRecognized()
             }
             LoginScreen(error = (current as? AuthUiState.Error)?.message, recognized = recognized,
                 onLogin = viewModel::login, onDemo = { showDemo = true })
@@ -147,9 +156,12 @@ internal fun LoginScreen(
         modifier = Modifier.fillMaxSize().padding(28.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text("DIMENSIÓN TECH", color = Color(0xFF1769C2), fontWeight = FontWeight.Bold)
+        BrandHeader()
+        LocalBranding.current.details.slogan?.takeIf(String::isNotBlank)?.let {
+            Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
+        }
         Text("Gestión del taller", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
-        Text("Ingresá con las credenciales asignadas por el administrador.", color = Color(0xFF718096), modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
+        Text("Ingresá con las credenciales asignadas por el administrador.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
         OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(password, { password = it }, label = { Text("Contraseña") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         if (showPairingField) {
@@ -162,20 +174,20 @@ internal fun LoginScreen(
             )
             Text(
                 "Solicitá el código a Administración. Se utiliza una sola vez para habilitar la terminal en su sucursal.",
-                color = Color(0xFF718096),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp)
             )
         } else if (recognized == true) {
             TextButton(onClick = { showPairing = true }) { Text("Vincular otro dispositivo") }
         }
-        if (error != null) Text(error, color = Color(0xFFB42318), modifier = Modifier.padding(top = 12.dp))
+        if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
         Button(onClick = { onLogin(email.trim(), password, pairingCode.trim().takeIf { showPairingField && it.isNotBlank() }) },
             enabled = recognized != null && email.isNotBlank() && password.isNotBlank(),
             modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
             Text("Ingresar al sistema")
         }
-        OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        if (BuildConfig.DEBUG) OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
             Text("Ver demostración del sistema")
         }
     }
@@ -192,10 +204,10 @@ private fun PasswordScreen(
     var next by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("Actualizá tu contraseña", style = MaterialTheme.typography.headlineSmall)
-        Text("La credencial provisional debe reemplazarse antes de operar.", color = Color(0xFF718096), modifier = Modifier.padding(vertical = 12.dp))
+        Text("La credencial provisional debe reemplazarse antes de operar.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
         OutlinedTextField(current, { current = it }, label = { Text("Contraseña provisional") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(next, { next = it }, label = { Text("Nueva contraseña") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-        if (error != null) Text(error, color = Color(0xFFB42318), modifier = Modifier.padding(top = 12.dp))
+        if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
         Button(onClick = { onSubmit(current, next) }, modifier = Modifier.fillMaxWidth().padding(top = 18.dp)) { Text("Actualizar contraseña") }
         OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Cerrar sesión") }
     }
@@ -227,8 +239,10 @@ private fun Dashboard(
 ) {
     var activeScreen by rememberSaveable { mutableStateOf<String?>(null) }
     val screenStateHolder = rememberSaveableStateHolder()
-    val visible = modules.filter { it.permission in permissions || "*" in permissions
-        || (workContext.isAdministrator && it.title == "Tesorería") }
+    val visible = modules.filter {
+        if (it.title == "Tesorería") workContext.isAdministrator
+        else it.permission in permissions || "*" in permissions
+    }
     val workstationTitle = if (workContext.isAdministrator) {
         "Administración central"
     } else {
@@ -271,17 +285,17 @@ private fun Dashboard(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text("DIMENSIÓN TECH", color = Color(0xFF1769C2), fontWeight = FontWeight.Bold)
+                BrandHeader()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
-                        Text(workContext.branchName ?: "Administración central", color = Color(0xFF718096), style = MaterialTheme.typography.labelSmall)
-                        Text(workstationTitle, color = Color(0xFF10243F), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(email, color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall)
+                        Text(workContext.branchName ?: "Administración central", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        Text(workstationTitle, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(email, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(onClick = onLogout) { Text("Salir") }
                 }
             }
-            Surface(color = Color(0xFF10243F), modifier = Modifier.fillMaxWidth()) {
+            Surface(color = BrandSurface, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
                     Text(
                         if (workContext.isAdministrator) "SUPERVISIÓN CENTRAL" else "PUESTO Y SUCURSAL ASIGNADOS",
@@ -293,31 +307,31 @@ private fun Dashboard(
                             "Podés supervisar los indicadores de todas las sucursales. La operatoria de cada local permanece aislada."
                         else
                             "Operás únicamente en ${workContext.branchName ?: "tu sucursal asignada"}. El puesto y los permisos son definidos por Administración y no se pueden cambiar desde este equipo.",
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 5.dp)
                     )
                 }
             }
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 18.dp)) {
-                Text("Accesos de trabajo", color = Color(0xFF25354D), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Accesos de trabajo", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (workstationModules.isEmpty()) {
                     Text(
                         if (workContext.isAdministrator)
                             "La supervisión consolidada y la administración de sucursales, empleados, puestos y dispositivos se realizan desde la Administración Web."
                         else
                             "La cuenta no tiene un puesto operativo habilitado. Contactá a Administración.",
-                        color = Color(0xFF718096),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 12.dp)
                     )
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
                         items(workstationModules) { module ->
-                            Surface(color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                            Surface(color = BrandSurface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                                        Text(module.title, color = Color(0xFF10243F), fontWeight = FontWeight.SemiBold)
-                                        Text(module.description, color = Color(0xFF718096), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                                        Text(module.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                        Text(module.description, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                                     }
                                     Button(onClick = { activeScreen = module.title }) { Text("Abrir") }
                                 }

@@ -115,7 +115,7 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
             Text("Clientes", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        Text(if (offlineData) "Consulta sin conexión · datos guardados de esta cuenta." else "Alta y consulta en el backend central.", color = Color(0xFF718096))
+        Text(if (offlineData) "Consulta sin conexión · datos guardados de esta cuenta." else "Alta y consulta en el backend central.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (permissions.contains("clientes.crear") || editingCustomerId != null) {
         Text(if (editingCustomerId == null) "Registrar cliente" else "Editar cliente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         Field("Nombre", first) { first = it }
@@ -143,11 +143,11 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
         Notice(message, error)
         Text("Clientes registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         rows.forEach { item ->
-            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                 Column(Modifier.padding(12.dp)) {
                     Text("${item.lastName}, ${item.firstName}", style = MaterialTheme.typography.titleSmall)
-                    Text("${item.code} · ${item.documentType} ${item.documentNumber}", color = Color(0xFF718096))
-                    Text(item.phone ?: "Sin teléfono", color = Color(0xFF718096))
+                    Text("${item.code} · ${item.documentType} ${item.documentNumber}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(item.phone ?: "Sin teléfono", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (permissions.contains("clientes.editar")) OutlinedButton(onClick = { editingCustomerId = item.id; first = item.firstName; last = item.lastName; docType = item.documentType; docNumber = item.documentNumber; phone = item.phone.orEmpty(); email = item.email.orEmpty() }) { Text("Editar") }
                 }
             }
@@ -203,7 +203,7 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
             Text("Equipos", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        if (offlineData) Text("Consulta sin conexión · datos guardados de esta cuenta.", color = Color(0xFF718096))
+        if (offlineData) Text("Consulta sin conexión · datos guardados de esta cuenta.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (permissions.contains("equipos.crear") || editingEquipmentId != null) {
         Text(if (editingEquipmentId == null) "Registrar dispositivo" else "Editar dispositivo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         catalog?.let { data ->
@@ -234,10 +234,10 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
         Notice(message, error)
         Text("Equipos registrados (${rows.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         rows.forEach { item ->
-            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                 Column(Modifier.padding(12.dp)) {
                     Text("${item.brandName} ${item.modelName ?: item.manufacturerModel.orEmpty()}", style = MaterialTheme.typography.titleSmall)
-                    Text("${item.typeName} · ${item.serialNumber ?: "Sin serie"}", color = Color(0xFF718096))
+                    Text("${item.typeName} · ${item.serialNumber ?: "Sin serie"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (permissions.contains("equipos.editar")) OutlinedButton(onClick = { editingEquipmentId = item.id; typeId = item.typeId; brandId = item.brandId; modelId = item.modelId.orEmpty(); manufacturerModel = item.manufacturerModel.orEmpty(); serial = item.serialNumber.orEmpty(); color = item.color.orEmpty(); capacity = item.capacity.orEmpty() }) { Text("Editar") }
                 }
             }
@@ -428,7 +428,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             Text("Recepción y órdenes", style = MaterialTheme.typography.headlineSmall)
             OutlinedButton(onClick = onBack) { Text("Volver") }
         }
-        if (offlineData) Text("Modo sin conexión · consultas de solo lectura guardadas localmente.", color = Color(0xFF718096), modifier = Modifier.padding(top = 6.dp))
+        if (offlineData) Text("Modo sin conexión · consultas de solo lectura guardadas localmente.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         if (permissions.contains("ordenes.crear") && permissions.contains("clientes.ver") && permissions.contains("equipos.ver")) {
         Text("Registrar ingreso", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
         DropdownField("Cliente", customers.map { it.id to "${it.lastName}, ${it.firstName} · ${it.code}" }, customerId) { customerId = it }
@@ -638,7 +638,7 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
             intakeSpareParts.forEach { item ->
                 Text("${item.productName} · requerido ${item.requiredQuantity} · reservado ${item.reservedQuantity} · retirado pendiente ${item.withdrawnPendingQuantity} · consumido ${item.consumedQuantity} · cancelado ${item.cancelledQuantity} · faltante ${item.shortageQuantity} · ${item.state}", color = Color(0xFF52647B), modifier = Modifier.padding(top = 6.dp))
                 item.purchaseRequestState?.let { Text("Solicitud de compra: $it", color = Color(0xFF52647B)) }
-                item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
+                item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = MaterialTheme.colorScheme.error) }
                         if (item.purchaseRequestId != null) {
                             Text("OC: ${item.purchaseOrders ?: "Todavía no generada"} · Comprado: ${item.orderedQuantity} · Recibido: ${item.receivedQuantity} · Aceptado: ${item.acceptedQuantity}", color = Color(0xFF52647B))
                         }
@@ -673,11 +673,11 @@ fun OrderIntakeScreen(api: OperationsApi, permissions: List<String>, assignedBra
         }
         Text("Órdenes recientes (${orders.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 22.dp))
         orders.forEach { item ->
-            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+            Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                 Column(Modifier.padding(12.dp)) {
                     Text(item.number, style = MaterialTheme.typography.titleSmall)
-                    Text("${item.statusCode} · ${item.priority}", color = Color(0xFF718096))
-                    Text("Recibida: ${item.receivedAt}", color = Color(0xFF718096))
+                    Text("${item.statusCode} · ${item.priority}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Recibida: ${item.receivedAt}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -727,7 +727,7 @@ private fun CheckField(label: String, checked: Boolean, onChecked: (Boolean) -> 
 @Composable
 private fun Notice(message: String?, error: String?) {
     if (message != null) Text(message, color = Color(0xFF168052), modifier = Modifier.padding(top = 10.dp))
-    if (error != null) Text(error, color = Color(0xFFB42318), modifier = Modifier.padding(top = 10.dp))
+    if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 10.dp))
 }
 
 
@@ -1035,7 +1035,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             onRetry = { retryOnline() }
         )
         DropdownField("Orden de reparación", orders.map { it.id to "${it.number} · ${it.statusCode}" }, selectedOrder, enabled = !reconnecting) { selectedOrder = it; partInterventionId = "" }
-        if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = Color(0xFF718096), modifier = Modifier.padding(top = 16.dp))
+        if (selectedOrder.isBlank()) Text("Seleccioná una orden para continuar.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
         if (selectedOrder.isNotBlank()) {
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("intervenciones.crear")) {
                 Text("Nueva intervención", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
@@ -1054,10 +1054,10 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             }
             Text("Intervenciones", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
             interventions.forEach { item ->
-                Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                     Column(Modifier.padding(12.dp)) {
                         Text("${item.type} · ${item.state}", style = MaterialTheme.typography.titleSmall)
-                        Text(item.description, color = Color(0xFF718096))
+                        Text(item.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         item.participants.filter { it.unassignedAt == null }.forEach { participant ->
                             Text("Asignado: ${participant.firstName} ${participant.lastName} · ${participant.function}", color = Color(0xFF52647B), style = MaterialTheme.typography.bodySmall)
                         }
@@ -1088,7 +1088,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             }
             if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("presupuestos.crear")) {
                 Text("Presupuesto de mano de obra", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
-                Text(tariff?.let { "${it.name} · ${it.currentVersion?.currency}" } ?: "No hay tarifa vigente.", color = Color(0xFF718096))
+                Text(tariff?.let { "${it.name} · ${it.currentVersion?.currency}" } ?: "No hay tarifa vigente.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 DropdownField("Trabajo tarifado", tariffDetails.map { it.id to "${it.workCode} · ${it.description} · ${it.amount}" }, tariffDetailId) { tariffDetailId = it }
                 Field("Cantidad", quantity) { quantity = it }
                 Button(enabled = OfflinePolicy.canExecuteWrite(offlineData) && tariff != null && tariffDetailId.isNotBlank() && (quantity.toDoubleOrNull() ?: 0.0) > 0, onClick = {
@@ -1115,19 +1115,19 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                         offlineData || !budgetConsulted -> "Presupuesto no consultado sin conexión."
                         else -> "Todavía no hay presupuesto."
                     },
-                    color = Color(0xFF718096)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Text("Repuestos requeridos en esta orden", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
-            if (orderSpareParts.isEmpty()) Text("Todavía no hay repuestos registrados para esta orden.", color = Color(0xFF718096))
+            if (orderSpareParts.isEmpty()) Text("Todavía no hay repuestos registrados para esta orden.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             orderSpareParts.forEach { item ->
-                Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                     Column(Modifier.padding(12.dp)) {
                         Text("${item.productName} · ${item.sku}", style = MaterialTheme.typography.titleSmall)
                         Text("Requerido: ${item.requiredQuantity} · Reservado: ${item.reservedQuantity} · Retirado pendiente: ${item.withdrawnPendingQuantity} · Consumido: ${item.consumedQuantity} · Faltante: ${item.shortageQuantity}")
                         Text("Origen: ${item.origin} · Estado: ${item.state}", color = Color(0xFF52647B))
                         item.purchaseRequestState?.let { Text("Solicitud de compra: $it · Aprobado: ${item.approvedQuantity}", color = Color(0xFF52647B)) }
-                        item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = Color(0xFFB42318)) }
+                        item.purchaseRejectionReason?.let { Text("Motivo de rechazo: $it", color = MaterialTheme.colorScheme.error) }
                         if (OfflinePolicy.canExecuteWrite(offlineData) && branchPermissions.contains("inventario.reservar") && item.shortageQuantity > 0) {
                             OutlinedButton(enabled = !busy, onClick = {
                                 busy = true
@@ -1192,9 +1192,9 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 Field("Motivo del retiro", withdrawalReason) { withdrawalReason = it }
 
                 Text("Reservas registradas", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                if (reservations.isEmpty()) Text("No hay reservas de repuestos registradas.", color = Color(0xFF718096))
+                if (reservations.isEmpty()) Text("No hay reservas de repuestos registradas.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 reservations.forEach { reservation ->
-                    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium) {
+                    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
                         Column(Modifier.padding(12.dp)) {
                             Text("Reserva ${reservation.id.take(8)} · ${reservation.state}", style = MaterialTheme.typography.titleSmall)
                             Text("Intervención: ${interventions.firstOrNull { it.id == reservation.interventionId }?.description ?: "Sin intervención asignada"}", color = Color(0xFF52647B))
@@ -1258,11 +1258,11 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
             }
 
             Text("Custodia física pendiente de resolución", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp))
-            if (custodies.isEmpty()) Text("No hay retiros físicos registrados.", color = Color(0xFF718096))
+            if (custodies.isEmpty()) Text("No hay retiros físicos registrados.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Field("Cantidad a resolver", custodyResolutionQuantity) { custodyResolutionQuantity = it }
             Field("Motivo de resolución", custodyResolutionReason) { custodyResolutionReason = it }
             custodies.forEach { custody ->
-                Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = Color.White, shape = MaterialTheme.shapes.medium) {
+                Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.padding(12.dp)) {
                         Text("${custody.productName} · ${custody.sku} · ${custody.state}", style = MaterialTheme.typography.titleSmall)
                         Text("Retirado: ${custody.withdrawnQuantity} · Pendiente: ${custody.pendingQuantity} · Consumido: ${custody.consumedQuantity} · Devuelto: ${custody.returnedQuantity} · Cuarentena: ${custody.quarantineQuantity}", color = Color(0xFF52647B))
@@ -1318,7 +1318,7 @@ fun WorkshopScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Strin
                 }, modifier = Modifier.fillMaxWidth()) { Text("Iniciar control pre-entrega") }
             }
             controls.forEach { control ->
-                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                     Column(Modifier.padding(12.dp)) {
                         Text("${control.type} · ${control.result}", style = MaterialTheme.typography.titleSmall)
                         control.results.forEach { test ->
@@ -1488,7 +1488,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
             Text("Ubicaciones físicas y etiquetas QR", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 20.dp))
             Text("Cada compartimiento identifica una sola referencia. El QR identifica la ubicación; sucursal, depósito y repuesto se consultan en el servidor.",
-                color = Color(0xFF718096))
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(enabled = !busy, onClick = {
                 val options = GmsBarcodeScannerOptions.Builder()
                     .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
@@ -1560,11 +1560,11 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
             }
 
             if (inventoryLocations.isEmpty()) {
-                Text("Todavía no hay ubicaciones QR registradas para esta sucursal.", color = Color(0xFF718096))
+                Text("Todavía no hay ubicaciones QR registradas para esta sucursal.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             inventoryLocations.forEach { location ->
                 Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                    color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Image(
                             bitmap = remember(location.qrPayload) {
@@ -1579,7 +1579,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                             Text("${location.sku} · ${location.productName}")
                             Text("Zona: ${location.zone}")
                             Text("${location.branchCode} · ${location.branchName} · ${location.warehouseCode} · ${location.warehouseName}",
-                                color = Color(0xFF718096))
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("Disponible: ${location.available}", color = Color(0xFF52647B))
                         }
                     }
@@ -1592,7 +1592,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         }
         if (branchPermissions.contains("*")) {
             Text("Enviar stock aceptado a cuarentena de proveedor", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
-            Text("Para productos aceptados al recibirlos que después presentaron una falla. Seleccioná el origen de compra y el depósito físico.", color = Color(0xFF718096))
+            Text("Para productos aceptados al recibirlos que después presentaron una falla. Seleccioná el origen de compra y el depósito físico.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             DropdownField("Recepción / proveedor / producto",
                 supplierReceiptOrigins.map { it.receiptDetailId to "${it.receiptNumber} · ${it.supplierCode} · ${it.sku} · ${it.productName} · disponible ${it.remainingQuantity}" },
                 supplierReceiptDetailId) { supplierReceiptDetailId = it }
@@ -1628,10 +1628,10 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         if (branchPermissions.contains("inventario.ver")) {
             Text("Productos en cuarentena", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
             if (quarantineRows.isEmpty()) {
-                Text("No hay productos en cuarentena.", color = Color(0xFF718096))
+                Text("No hay productos en cuarentena.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             quarantineRows.forEach { item ->
-                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Color.White, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
+                Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 1.dp) {
                     Column(Modifier.padding(14.dp)) {
                         Text("${item.sku} · ${item.productName}", style = MaterialTheme.typography.titleSmall)
                         Text("Cantidad: ${item.quantity} · Estado: ${item.state}", color = Color(0xFF52647B))
@@ -1704,7 +1704,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
                                 }
                             }, modifier = Modifier.fillMaxWidth()) { Text("Autorizar baja definitiva") }
                         } else {
-                            Text("La resolución de unidades en cuarentena está reservada a Administración.", color = Color(0xFF718096))
+                            Text("La resolución de unidades en cuarentena está reservada a Administración.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1731,7 +1731,7 @@ fun InventoryScreen(api: OperationsApi, authApi: AuthApi, permissions: List<Stri
         if (branchPermissions.contains("inventario.reservar") && branchPermissions.contains("ordenes.ver") &&
             branchPermissions.contains("intervenciones.crear")) {
             Text("Requerimiento de repuesto para reparación", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp))
-            Text("El repuesto quedará anotado en la orden. Se reservará lo disponible y se solicitará únicamente el faltante.", color = Color(0xFF718096))
+            Text("El repuesto quedará anotado en la orden. Se reservará lo disponible y se solicitará únicamente el faltante.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             DropdownField("Orden", orders.map { it.id to "${it.number} · ${it.statusCode}" }, orderId) { orderId = it; interventionId = "" }
             DropdownField("Intervención", interventions.filter { it.state != "COMPLETADA" }.map { it.id to "${it.type} · ${it.description}" }, interventionId) { interventionId = it }
             Field("Cantidad requerida", quantity) { quantity = it }

@@ -4,7 +4,7 @@
 
 ## 1. Reglas de Jerarquía y Arquitectura (Inmutables)
 1. **Prioridad absoluta:** Las decisiones operativas del propietario (Sección 2) prevalecen sobre pantallas previas o referencias externas (Odoo, Tango, El Monitor). No inventar funciones no pedidas.
-2. **Stack técnico fijo:** PostgreSQL 16 (sin borrar datos ni migraciones), Backend Java 21 Spring Boot (`-Xmx1536m`), Frontend Web React/TypeScript (Diseño B azul marino/blanco, verde solo éxito, demo oculta en producción), Android nativo Kotlin + Jetpack Compose (sin migrar a envoltorio web).
+2. **Stack técnico fijo:** PostgreSQL 16 (sin borrar datos ni migraciones), Backend Java 21 Spring Boot (`-Xmx1536m`), Frontend Web React/TypeScript (Propuesta A oficial, fondo claro y barra negra), Android nativo Kotlin + Jetpack Compose (Propuesta C oficial, tema oscuro). Verde para éxito y demo oculta en producción.
 3. **Infraestructura cerrada:** Servidor Ubuntu 4 GB RAM (`192.168.0.31` / `dimensiontech.lan` ya resuelto por `dnsmasq`), Nginx HTTPS local, `systemd`, ARCA y Point apagados hasta homologación.
 4. **Privacidad:** Tarifas reales privadas fuera de GitHub (`database/seeds/` y `.csv`/`.xlsx` en `.gitignore`). No fusionar `main` ni desplegar en producción sin aceptación integral.
 5. **Referencias técnicas base (R01–R18):** Se mantienen vigentes las definiciones de datos, auditoría, seguridad, inventario doble (repuestos/accesorios), etiqueta solo con N° de orden (sin PIN ni datos personales) y trazabilidad documentadas en `docs/`.
@@ -14,6 +14,12 @@ Estas reglas corrigen defectos detectados en pruebas reales y habilitan modifica
 - **[UX-01] Fichas interactivas en todos los listados:** Al buscar o hacer clic en un empleado, dispositivo, cliente o equipo (en Administración o Recepción), debe abrirse su ficha de detalle con datos completos y acciones permitidas (editar, vincular/revocar terminal, desbloquear cuenta `423` y resetear intentos fallidos).
 - **[UX-02] Terminal autorizada una sola vez:** El Administrador vincula cada notebook o celular del taller UNA ÚNICA VEZ a la sucursal `CASEROS`, independientemente de qué empleado la use. Si la terminal ya es reconocida por navegador o Android, el Login oculta el campo "Código de vinculación" y permite ingresar solo con correo y contraseña. Mostrar errores claros en español (*"DNI ya registrado"*, *"Dispositivo no autorizado"*, *"Cuenta bloqueada"*).
 - **[UX-03] Recepción continua en 1 sola pantalla (Web y Android):** Buscador universal por DNI, teléfono, nombre o IMEI. Si el cliente existe, mostrar ficha y equipos asignados para elegir uno en 1 clic o agregar nuevo equipo; si no existe, alta rápida de Cliente + Equipo en el mismo paso y salto directo al formulario de Orden de Reparación con ambos precargados.
+
+### Identidad visual oficial
+
+- La Propuesta A Web y la Propuesta C Android usan Exo 2 para encabezados y cifras y Montserrat para texto y controles. Paleta oficial `#0A84FF`, `#00C8FF`, `#000000`, `#0B111E`, `#FFFFFF` y `#F4F7FB`.
+- Los logotipos oficiales son archivos suministrados por Administración. Mientras no estén cargados, se usa el nombre comercial como fallback. Las interfaces preservan la proporción del archivo.
+- Administración edita el nombre, eslogan, pie y ambas variantes. El logo oscuro se usa en acceso y navegación y el claro en documentos Web, impresión y PDF del navegador. La etiqueta del equipo sigue usando únicamente el número de orden.
 
 ## 3. Cola Única de Ejecución Atómica (1 Subtarea por Corrida Horaria)
 El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni repetir auditorías generales:
@@ -117,6 +123,14 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 
 - La reproducción de `849350e` con las tres bases limpias y los pasos de `backend-ci.yml` llegó a Maven. La prueba concurrente de Tesorería dejó un rol `ADMIN` en la base de esquema completo. Cuando se ejecutó antes de tres pruebas de conciliación de Mercado Pago, sus fixtures chocaron con la restricción única `uq_roles_codigo_21`. El resultado fue 252 pruebas, con tres errores.
 - Los cuatro fixtures reutilizan `ADMIN_PRINCIPAL` del catálogo inicial y crean únicamente sus asignaciones de prueba. El workflow publica anotaciones y reportes Surefire cuando falla Maven. La repetición desde un checkout sin artefactos y tres bases PostgreSQL 16 nuevas pasó todas las verificaciones SQL y `mvn -B -f backend/pom.xml test` con 252 pruebas, cero fallos, errores u omisiones. Las 49 pruebas web, lint y compilación también pasaron.
+
+### Evidencia de identidad oficial
+
+- `0082_company_branding.sql` y `/api/config/branding` guardan y distribuyen la configuración. Las escrituras requieren sesión A2 de Administración. Los archivos PNG, WebP y SVG estático se guardan bajo el almacenamiento persistente y los reemplazos tienen trazabilidad.
+- `0083_internal_assets.sql` separa por sucursal el registro de mobiliario y equipos de uso interno de las órdenes de clientes. La API y la pestaña de activos requieren Administración.
+- Web usa los logotipos por variante en el acceso, barra lateral y documentos. Android carga el logo principal de la misma API y lo ajusta con `ContentScale.Fit`. Los tipos oficiales se empaquetan localmente con sus licencias OFL.
+
+- Validación automática local: `mvn test` pasó 257 pruebas con las 83 migraciones y Maven generó el JAR. Web pasó lint, 53 pruebas y build. Android pasó `lintDebug`, 16 pruebas unitarias y compilación de APK de aplicación y de pruebas instrumentadas. Queda pendiente ejecutar las pruebas de interfaz en un dispositivo o emulador.
 
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.

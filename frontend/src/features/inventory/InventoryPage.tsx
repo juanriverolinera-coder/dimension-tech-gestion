@@ -6,10 +6,10 @@ import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLo
 import { listInterventions } from "../workshop/workshopApi";
 import { labelPaperOptions, printLocationLabel, type LabelPaper } from "./printLocationLabel";
 
-export function InventoryPage({ permissions, isAdministrator = false, onBack }: { permissions: string[]; isAdministrator?: boolean; onBack(): void }) {
+export function InventoryPage({ permissions, isAdministrator = false, initialBranchId = "", onBack }: { permissions: string[]; isAdministrator?: boolean; initialBranchId?: string; onBack(): void }) {
   const client = useQueryClient();
   const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
-  const [branchId, setBranchId] = useState("");
+  const [branchId, setBranchId] = useState(initialBranchId);
   const activeBranch = branches.data?.some((branch) => branch.id === branchId) ? branchId : branches.data?.[0]?.id ?? "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", activeBranch], queryFn: () => inventoryCatalog(activeBranch), enabled: Boolean(activeBranch) });
   const [productId, setProductId] = useState("");

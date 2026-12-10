@@ -1,3 +1,4 @@
+import { DocumentBrand, DocumentFooter } from "../branding/Branding";
 import { useEffect, useState } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 import { PeriodComparison, ReplenishmentAlerts, type Comparison, type StockAlert } from "./ManagementIndicators";
@@ -52,10 +53,10 @@ function currency(value: number, code = "ARS") {
   }
 }
 
-export function ReportsPage({ branches, fixedBranchId }: { branches: BranchOption[]; fixedBranchId?: string }) {
+export function ReportsPage({ branches, fixedBranchId, initialBranchId = "" }: { branches: BranchOption[]; fixedBranchId?: string; initialBranchId?: string }) {
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(today);
-  const [branchId, setBranchId] = useState(fixedBranchId ?? "");
+  const [branchId, setBranchId] = useState(fixedBranchId ?? initialBranchId);
   const [reportKind, setReportKind] = useState<ReportKind>("general");
   const show = (kind: ReportKind) => reportKind === "general" || reportKind === kind;
   const [report, setReport] = useState<ManagementReport | null>(null);
@@ -158,7 +159,8 @@ export function ReportsPage({ branches, fixedBranchId }: { branches: BranchOptio
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
     {loading && !report && <div className="empty-state">Consultando los movimientos del período…</div>}
-    {reportKind === "rankings" && rankings && <div className="report-print-content">
+    {reportKind === "rankings" && rankings && <div className="report-print-content"><DocumentBrand />
+      <div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir ranking</button></div>
       <div className="form-grid"><label>Venta por moneda<select value={rankingCurrency} onChange={e => setRankingCurrency(e.target.value)}>
         <option value="">Todas las monedas</option><option value="ARS">ARS</option><option value="USD">USD</option>
       </select></label>
@@ -178,9 +180,16 @@ export function ReportsPage({ branches, fixedBranchId }: { branches: BranchOptio
         {[...rows].sort((a,b) => (ascending ? a.units-b.units : b.units-a.units) || a.sku.localeCompare(b.sku)).map(row => <tr key={`${row.sku}-${row.currency ?? ""}`}><td>{row.sku}</td><td>{row.name}</td><td>{row.units}</td><td>{row.currency && row.amount !== null ? currency(row.amount,row.currency) : "—"}</td><td>{row.available}</td><td>{row.minimum}</td><td>{row.available <= row.minimum ? "Stock bajo" : "Disponible"}</td></tr>)}
         </tbody></table></div>{!rows.length && <p className="empty-state">No hay productos para los filtros seleccionados.</p>}
       </div>)}
+      <DocumentFooter />
     </div>}
-    {reportKind !== "rankings" && report && <div className="report-print-content">
+    {reportKind !== "rankings" && report && <div className="report-print-content"><DocumentBrand />
       <div className="report-heading"><div><p className="eyebrow">{reportNames[reportKind].toUpperCase()}</p><h2>{report.branchName}</h2><p className="field-hint">Período: {report.from} al {report.to}</p></div><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir</button><button type="button" onClick={exportCsv}>Exportar CSV</button></div></div>
+      {show("sales") && report.comparison && <div className="admin-metrics report-metrics">
+        {report.comparison.metrics.filter(row => row.metric === "Facturación" && row.currency).map(row => <article key={row.currency}>
+          <span>Facturación · {row.currency}</span><strong>{currency(row.current, row.currency!)}</strong>
+          <small>{row.percent === null ? "Sin base anterior" : `${row.percent.toLocaleString("es-AR", { signDisplay: "exceptZero" })} % respecto del período anterior`}</small>
+        </article>)}
+      </div>}
       {(show("workshop") || show("inventory")) && <div className="admin-metrics report-metrics">
         {show("workshop") && <article><span>Órdenes ingresadas</span><strong>{report.ordersReceived}</strong><small>Recepcionadas en el período</small></article>}
         {show("workshop") && <article><span>Órdenes cerradas</span><strong>{report.ordersClosed}</strong><small>Estado actual de las ingresadas</small></article>}
@@ -228,6 +237,7 @@ export function ReportsPage({ branches, fixedBranchId }: { branches: BranchOptio
         </div>
         <p className="field-hint">El estado de las órdenes y el stock son valores actuales consultados al generar el informe, no una reconstrucción histórica al cierre del período. La facturación no representa utilidad neta. El flujo de tesorería refleja movimientos registrados, no una conciliación bancaria.</p>
       </div>}
+      <DocumentFooter />
     </div>}
   </section>;
 }
