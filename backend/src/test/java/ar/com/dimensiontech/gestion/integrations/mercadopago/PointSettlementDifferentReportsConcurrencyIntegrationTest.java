@@ -47,7 +47,6 @@ class PointSettlementDifferentReportsConcurrencyIntegrationTest {
         UUID branchId = UUID.randomUUID();
         UUID personId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        UUID roleId = UUID.randomUUID();
         UUID treasuryAccountId = UUID.randomUUID();
         UUID operationId = UUID.randomUUID();
         String reportA = "cross-report-a-" + tag;
@@ -80,10 +79,9 @@ class PointSettlementDifferentReportsConcurrencyIntegrationTest {
                     VALUES (?, ?, ?, 'SYNTHETIC-CI-NOT-A-CREDENTIAL',
                             'activo', false, now(), now())
                     """, userId, personId, "mp-xreport-" + tag + "@example.invalid");
-            jdbc.update("""
-                    INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
-                    VALUES (?, 'ADMIN', 'Administrador sintético CI', 1, true)
-                    """, roleId);
+            UUID roleId = jdbc.queryForObject("""
+                    SELECT id FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL' AND activo = true
+                    """, UUID.class);
             jdbc.update("""
                     INSERT INTO dimension_tech.usuario_roles
                         (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en)
@@ -208,7 +206,6 @@ class PointSettlementDifferentReportsConcurrencyIntegrationTest {
                 jdbc.update("DELETE FROM dimension_tech.operaciones_pago WHERE id = ?", operationId);
                 jdbc.update("DELETE FROM dimension_tech.tesoreria_cuentas WHERE id = ?", treasuryAccountId);
                 jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id = ?", userId);
-                jdbc.update("DELETE FROM dimension_tech.roles WHERE id = ?", roleId);
                 jdbc.update("DELETE FROM dimension_tech.usuarios WHERE id = ?", userId);
                 jdbc.update("DELETE FROM dimension_tech.personas WHERE id = ?", personId);
                 jdbc.update("DELETE FROM dimension_tech.sucursales WHERE id = ?", branchId);

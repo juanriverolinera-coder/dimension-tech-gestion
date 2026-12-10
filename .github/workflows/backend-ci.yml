@@ -274,7 +274,35 @@ jobs:
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0040_supplier_credit_note_reversals.sql
       - name: Run backend unit and PostgreSQL integration tests
+        id: backend-tests
         run: mvn -B -f backend/pom.xml test
+      - name: Annotate failing backend tests
+        if: ${{ failure() && steps.backend-tests.outcome == 'failure' }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          found = False
+          for report in sorted(Path("backend/target/surefire-reports").glob("TEST-*.xml")):
+              for test in ElementTree.parse(report).getroot().iter("testcase"):
+                  if test.find("failure") is None and test.find("error") is None:
+                      continue
+                  found = True
+                  name = f"{test.attrib['classname']}.{test.attrib['name']}"
+                  escaped = name.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error::Falló la prueba {escaped}")
+          if not found:
+              print("::error::Maven falló sin casos fallidos en los informes de Surefire.")
+          PY
+      - name: Preserve backend test reports
+        if: ${{ failure() && steps.backend-tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports-attempt-${{ github.run_attempt }}
+          path: backend/target/surefire-reports/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
   test-android:
     runs-on: ubuntu-latest

@@ -104,6 +104,11 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - `rrhhApi.ts` usa la sesión autenticada de A2 y los endpoints de B3 para datos, historial, licencias y archivos. Al volver a cargar el listado, la API devuelve los campos operativos de empleados. La ficha consulta los datos guardados en RRHH.
 - `RrhhPage.test.tsx` y `App.test.tsx` verifican el acceso según rol, la apertura y edición, el conflicto de legajo, historial, licencias, adjuntos, descarga autenticada y ausencia de escritura en Mi Legajo. `npm run lint && npm test && npm run build` pasó con 49 pruebas web. La validación local del backend y la demo corresponde al paso 1.
 
+### Incidente de CI de backend del PR #56
+
+- La reproducción de `849350e` con las tres bases limpias y los pasos de `backend-ci.yml` llegó a Maven. La prueba concurrente de Tesorería dejó un rol `ADMIN` en la base de esquema completo. Cuando se ejecutó antes de tres pruebas de conciliación de Mercado Pago, sus fixtures chocaron con la restricción única `uq_roles_codigo_21`. El resultado fue 252 pruebas, con tres errores.
+- Los cuatro fixtures reutilizan `ADMIN_PRINCIPAL` del catálogo inicial y crean únicamente sus asignaciones de prueba. El workflow publica anotaciones y reportes Surefire cuando falla Maven. La repetición desde un checkout sin artefactos y tres bases PostgreSQL 16 nuevas pasó todas las verificaciones SQL y `mvn -B -f backend/pom.xml test` con 252 pruebas, cero fallos, errores u omisiones. Las 49 pruebas web, lint y compilación también pasaron.
+
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.
 2. Implementar los cambios en backend/frontend/Android, agregar sus pruebas unitarias, actualizar la tabla de la Sección 3 con el commit SHA y hacer `git commit` + `git push` (GitHub Actions validará el CI integral automáticamente por cada push).
