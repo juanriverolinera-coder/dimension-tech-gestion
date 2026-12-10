@@ -9,7 +9,14 @@ public final class InventarioB2 {
     private InventarioB2() {}
 
     public record Alta(UUID sucursalId, UUID depositoId, UUID categoriaId, String sku,
-                       String nombre, int cantidadInicial, String referencia) {}
+                       String nombre, int cantidadInicial, String referencia, DatosComerciales comercial) {
+        public Alta(UUID sucursalId, UUID depositoId, UUID categoriaId, String sku,
+                    String nombre, int cantidadInicial, String referencia) {
+            this(sucursalId, depositoId, categoriaId, sku, nombre, cantidadInicial, referencia, null);
+        }
+    }
+    public record DatosComerciales(BigDecimal stockMinimo, BigDecimal costoUnitario, String monedaCosto,
+                                  BigDecimal precioVentaArs, BigDecimal precioVentaUsd) {}
     public record AltaRepuesto(Alta datos, String marcaDispositivo, String modeloCompatible,
                                String calidadRepuesto, String ubicacionGaveta) {}
     public record AltaProducto(Alta datos, String categoriaComercial, String codigoBarrasFabricante) {}

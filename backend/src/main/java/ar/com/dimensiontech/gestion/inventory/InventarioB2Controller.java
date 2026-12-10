@@ -1,0 +1,188 @@
+package ar.com.dimensiontech.gestion.inventory;
+
+import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/api/v1/inventario")
+public class InventarioB2Controller {
+    private final InventoryService inventory;
+    private final InventarioB2Consultas consultas;
+    private final InventarioQrService qr;
+    private final AuthService auth;
+
+    public InventarioB2Controller(InventoryService inventory, InventarioB2Consultas consultas,
+                                  InventarioQrService qr, AuthService auth) {
+        this.inventory = inventory;
+        this.consultas = consultas;
+        this.qr = qr;
+        this.auth = auth;
+    }
+
+    @PostMapping("/repuestos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventarioB2.Saldo altaRepuesto(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @Valid @RequestBody AltaRequest request) {
+        var actor = actor(authorization);
+        if (request.categoriaComercial() != null || request.codigoBarrasFabricante() != null) {
+            throw incorrecto("La categoría comercial y el código de barras fabricante corresponden a productos");
+        }
+        return inventory.altaRepuesto(actor, new InventarioB2.AltaRepuesto(request.datos(),
+                request.marcaDispositivo(), request.modeloCompatible(), request.calidadRepuesto(), request.ubicacionGaveta()));
+    }
+
+    @PostMapping("/productos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventarioB2.Saldo altaProducto(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                          @Valid @RequestBody AltaRequest request) {
+        var actor = actor(authorization);
+        if (request.marcaDispositivo() != null || request.modeloCompatible() != null
+                || request.calidadRepuesto() != null || request.ubicacionGaveta() != null) {
+            throw incorrecto("Marca del dispositivo, modelo, calidad y gaveta corresponden a repuestos");
+        }
+        return inventory.altaProducto(actor,
+                new InventarioB2.AltaProducto(request.datos(), request.categoriaComercial(), request.codigoBarrasFabricante()));
+    }
+
+    @GetMapping
+    public InventarioB2Consultas.Pagina<InventarioB2Consultas.Item> listar(
+            @RequestHeader(value = "Authorization", required = false) String authorization, @RequestParam UUID sucursalId,
+            @RequestParam(required = false) UUID depositoId, @RequestParam(required = false) TipoItemInventario tipoItem,
+            @RequestParam(required = false) String q, @RequestParam(defaultValue = "false") boolean soloEnCuarentena,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
+        var actor = actor(authorization);
+        if (q != null && q.length() > 180) throw incorrecto("La búsqueda admite hasta 180 caracteres");
+        return consultas.listar(actor, sucursalId, depositoId, tipoItem, q, soloEnCuarentena, page, size);
+    }
+
+    @PostMapping("/{itemId}/cuarentena")
+    public InventarioB2.Saldo enviar(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                    @PathVariable UUID itemId, @Valid @RequestBody MovimientoRequest request) {
+        var actor = actor(authorization);
+        return request.depositoId() == null
+                ? inventory.enviarACuarentena(actor, request.sucursalId(), itemId, request.cantidad(),
+                        request.motivo(), request.referenciaExterna())
+                : inventory.enviarACuarentena(actor, request.sucursalId(), request.depositoId(), itemId,
+                        request.cantidad(), request.motivo(), request.referenciaExterna());
+    }
+
+    @PostMapping("/{itemId}/devoluciones")
+    public InventarioB2.Saldo devolucion(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                        @PathVariable UUID itemId, @Valid @RequestBody MovimientoRequest request) {
+        var actor = actor(authorization);
+        return request.depositoId() == null
+                ? inventory.registrarDevolucionCliente(actor, request.sucursalId(), itemId, request.cantidad(),
+                        request.motivo(), request.referenciaExterna())
+                : inventory.registrarDevolucionCliente(actor, request.sucursalId(), request.depositoId(), itemId,
+                        request.cantidad(), request.motivo(), request.referenciaExterna());
+    }
+
+    @PostMapping("/{itemId}/cuarentena/resolver")
+    public InventarioB2.Saldo resolver(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                      @PathVariable UUID itemId, @Valid @RequestBody ResolucionRequest request) {
+        var actor = actor(authorization);
+        return request.depositoId() == null
+                ? inventory.resolverCuarentena(actor, request.sucursalId(), itemId,
+                        request.cantidad(), request.aprobarReingreso(), request.motivo())
+                : inventory.resolverCuarentena(actor, request.sucursalId(), request.depositoId(), itemId,
+                        request.cantidad(), request.aprobarReingreso(), request.motivo());
+    }
+
+    @GetMapping("/cuarentena/movimientos")
+    public InventarioB2Consultas.Pagina<InventarioB2Consultas.Movimiento> movimientos(
+            @RequestHeader(value = "Authorization", required = false) String authorization, @RequestParam UUID sucursalId,
+            @RequestParam(required = false) UUID depositoId, @RequestParam(required = false) UUID itemId,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
+        return consultas.movimientos(actor(authorization), sucursalId, depositoId, itemId, page, size);
+    }
+
+    @GetMapping("/{itemId}/etiqueta-qr")
+    public InventarioQrService.Etiqueta etiqueta(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                 @PathVariable UUID itemId, @RequestParam UUID sucursalId,
+                                                 @RequestParam(required = false) UUID depositoId) {
+        return qr.etiqueta(actor(authorization), sucursalId, depositoId, itemId);
+    }
+
+    @GetMapping(value = "/{itemId}/etiqueta-qr/png", produces = MediaType.IMAGE_PNG_VALUE)
+    public ResponseEntity<byte[]> png(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                       @PathVariable UUID itemId, @RequestParam UUID sucursalId,
+                                       @RequestParam(required = false) UUID depositoId) {
+        return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).cacheControl(CacheControl.noStore())
+                .body(qr.imagen(actor(authorization), sucursalId, depositoId, itemId));
+    }
+
+    @GetMapping("/escanear")
+    public InventarioB2Consultas.Item escanear(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID sucursalId, @RequestParam(required = false) UUID depositoId, @RequestParam String codigo) {
+        return qr.escanear(actor(authorization), sucursalId, depositoId, codigo);
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> statusError(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders()).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("message", error.getReason() == null ? "No se pudo completar la operación" : error.getReason()));
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentNotValidException.class,
+            MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
+    public ResponseEntity<Map<String, String>> validationError(Exception error) {
+        String field = switch (error) {
+            case MethodArgumentNotValidException invalid when invalid.getBindingResult().getFieldError() != null ->
+                    invalid.getBindingResult().getFieldError().getField();
+            case MethodArgumentTypeMismatchException mismatch -> mismatch.getName();
+            case MissingServletRequestParameterException missing -> missing.getParameterName();
+            default -> null;
+        };
+        return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON).body(Map.of("message", field == null
+                ? "El cuerpo de la solicitud no tiene un formato válido"
+                : "El dato «" + field + "» es obligatorio o tiene un valor inválido"));
+    }
+
+    private SessionUser actor(String authorization) {
+        return auth.authenticate(authorization != null && authorization.startsWith("Bearer ")
+                ? authorization.substring(7).trim() : null);
+    }
+
+    private ResponseStatusException incorrecto(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    public record AltaRequest(@NotNull UUID sucursalId, @NotNull UUID depositoId, @NotNull UUID categoriaId,
+                              @Size(max = 48) String sku, @NotBlank @Size(max = 180) String nombre,
+                              @Positive int stockInicial, @Size(max = 120) String referenciaExterna,
+                              BigDecimal stockMinimo, BigDecimal costoUnitario, @Size(max = 3) String monedaCosto,
+                              BigDecimal precioVentaArs, BigDecimal precioVentaUsd,
+                              @Size(max = 100) String marcaDispositivo, @Size(max = 150) String modeloCompatible,
+                              @Size(max = 80) String calidadRepuesto, @Size(max = 80) String ubicacionGaveta,
+                              @Size(max = 100) String categoriaComercial, @Size(max = 100) String codigoBarrasFabricante) {
+        InventarioB2.Alta datos() {
+            return new InventarioB2.Alta(sucursalId, depositoId, categoriaId, sku, nombre, stockInicial, referenciaExterna,
+                    new InventarioB2.DatosComerciales(stockMinimo, costoUnitario, monedaCosto, precioVentaArs, precioVentaUsd));
+        }
+    }
+
+    public record MovimientoRequest(@NotNull UUID sucursalId, UUID depositoId, @Positive int cantidad,
+                                    @NotBlank @Size(max = 2000) String motivo, @Size(max = 120) String referenciaExterna) {}
+
+    public record ResolucionRequest(@NotNull UUID sucursalId, UUID depositoId, @Positive int cantidad,
+                                    @NotNull Boolean aprobarReingreso, @NotBlank @Size(max = 2000) String motivo) {}
+}

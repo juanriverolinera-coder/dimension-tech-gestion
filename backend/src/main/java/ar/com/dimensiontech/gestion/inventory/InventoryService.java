@@ -50,6 +50,13 @@ public class InventoryService {
         if (datos.cantidadInicial() <= 0) throw badInventoryRequest("La cantidad inicial debe ser mayor que cero");
         String nombre = optionalText(datos.nombre(), 180);
         String referencia = optionalText(datos.referencia(), 120);
+        var comercial = datos.comercial() == null
+                ? new InventarioB2.DatosComerciales(null, null, null, null, null) : datos.comercial();
+        validarComercialB2(comercial);
+        BigDecimal precioPrincipal = comercial.precioVentaArs() != null
+                ? comercial.precioVentaArs() : comercial.precioVentaUsd();
+        String monedaPrincipal = comercial.precioVentaArs() != null ? "ARS"
+                : comercial.precioVentaUsd() != null ? "USD" : null;
         boolean activeCategory = Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM dimension_tech.categorias_productos WHERE id = ? AND activa)
                 """, Boolean.class, datos.categoriaId()));
@@ -69,16 +76,42 @@ public class InventoryService {
                     (id, sucursal_id, sku, nombre, categoria_id, tipo_producto, tipo_item,
                      unidad_medida, controla_stock, permite_stock_negativo, requiere_numero_serie,
                      stock_minimo, estado, creado_en, actualizado_en, marca_dispositivo, modelo_compatible,
-                     calidad_repuesto, ubicacion_gaveta, categoria_comercial, codigo_barras_fabricante)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'unidad', true, false, false, 0, 'activo', now(), now(), ?, ?, ?, ?, ?, ?)
+                     calidad_repuesto, ubicacion_gaveta, categoria_comercial, codigo_barras_fabricante,
+                     costo_referencia_actual, moneda_costo_referencia, precio_venta_actual, moneda_precio_venta,
+                     precio_venta_ars, precio_venta_usd)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'unidad', true, false, false, ?, 'activo', now(), now(), ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (sku) DO NOTHING
                 """, itemId, datos.sucursalId(), sku, nombre, datos.categoriaId(),
                 tipo == TipoItemInventario.REPUESTO ? "repuesto" : "accesorio", tipo.name(),
-                marca, modelo, calidad, gaveta, categoriaComercial, codigoBarras);
+                comercial.stockMinimo() == null ? BigDecimal.ZERO : comercial.stockMinimo(),
+                marca, modelo, calidad, gaveta, categoriaComercial, codigoBarras,
+                comercial.costoUnitario(), comercial.monedaCosto(), precioPrincipal, monedaPrincipal,
+                comercial.precioVentaArs(), comercial.precioVentaUsd());
         if (inserted == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un ítem con ese SKU");
 
         return moverStockB2(actor, datos.sucursalId(), datos.depositoId(), itemId, datos.cantidadInicial(),
                 TipoMovimientoInventario.INGRESO, "Alta inicial de inventario", referencia);
+    }
+
+    private void validarComercialB2(InventarioB2.DatosComerciales comercial) {
+        validarImporteB2(comercial.stockMinimo(), 4, "El stock mínimo");
+        validarImporteB2(comercial.costoUnitario(), 2, "El costo unitario");
+        validarImporteB2(comercial.precioVentaArs(), 2, "El precio en ARS");
+        validarImporteB2(comercial.precioVentaUsd(), 2, "El precio en USD");
+        if ((comercial.costoUnitario() == null) != (comercial.monedaCosto() == null)
+                || (comercial.monedaCosto() != null && !List.of("ARS", "USD").contains(comercial.monedaCosto()))) {
+            throw badInventoryRequest("El costo unitario y su moneda deben indicarse juntos. Usá ARS o USD");
+        }
+    }
+
+    private void validarImporteB2(BigDecimal importe, int escala, String campo) {
+        if (importe == null) return;
+        BigDecimal reducido = importe.stripTrailingZeros();
+        if (importe.signum() < 0 || reducido.scale() > escala
+                || reducido.precision() - reducido.scale() > 18 - escala) {
+            throw badInventoryRequest(campo + " debe ser no negativo y respetar el máximo de " + escala + " decimales");
+        }
     }
 
     @Transactional
@@ -173,13 +206,16 @@ public class InventoryService {
                 """, stock.physical().add(delta.fisico()), stock.blocked().add(BigDecimal.valueOf(delta.cuarentena())),
                 newAvailable, newQuarantine, itemId, depositoId);
         UUID movimiento = UUID.randomUUID();
+        Cost costoInicial = tipo == TipoMovimientoInventario.INGRESO ? loadProductCost(itemId) : new Cost(null, null);
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
                     (id, producto_id, sucursal_id, deposito_id, ubicacion_id, tipo_movimiento,
-                     tipo_movimiento_b2, sentido, cantidad, motivo_ajuste, referencia_externa, confirmado_por, confirmado_en)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+                     tipo_movimiento_b2, sentido, cantidad, motivo_ajuste, referencia_externa, confirmado_por,
+                     confirmado_en, costo_unitario_snapshot, moneda_costo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?, ?)
                 """, movimiento, itemId, sucursalId, depositoId, ubicacion, tipo.tipoHistorico,
-                tipo.name(), tipo.sentido, cantidad, motivo.trim(), referencia, actor.userId());
+                tipo.name(), tipo.sentido, cantidad, motivo.trim(), referencia, actor.userId(),
+                costoInicial.amount(), costoInicial.currency());
         audit(actor.userId(), "INVENTARIO_" + tipo.name(), movimiento);
         return new InventarioB2.Saldo(itemId, sucursalId, depositoId, sku, newAvailable, newQuarantine, movimiento);
     }
