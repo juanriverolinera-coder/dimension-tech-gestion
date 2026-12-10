@@ -93,6 +93,7 @@ class AuthServiceIntegrationTest {
                     pais_documento CHAR(2),
                     email_principal VARCHAR(254),
                     telefono_principal VARCHAR(32),
+                    observaciones TEXT,
                     estado VARCHAR(16),
                     creado_en TIMESTAMPTZ,
                     actualizado_en TIMESTAMPTZ
@@ -2933,7 +2934,7 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
-    void customerCreationAndSearchRequireRolePermissions() {
+    void customerCreationAndSearchRequireRolePermissions() throws Exception {
         UUID createPermission = UUID.randomUUID();
         UUID viewPermission = UUID.randomUUID();
         jdbc.update("INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso) VALUES (?, 'clientes.crear', 'CLIENTES', 'CREAR', 'CLIENTE')",
@@ -2951,9 +2952,76 @@ class AuthServiceIntegrationTest {
         assertTrue(created.code().startsWith("CLI-"));
         assertEquals(1, customers.list(adminSession, "Pérez", 20).size());
         assertEquals(created.id(), customers.get(adminSession, created.id()).id());
-        assertThrows(ResponseStatusException.class, () -> customers.create(adminSession,
-                new ar.com.dimensiontech.gestion.customers.CustomerService.CreateCustomer(
-                        "Ana", "Duplicada", "DNI", "30111222", "AR", null, null)));
+        String token = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        MockMvcBuilders.standaloneSetup(new ar.com.dimensiontech.gestion.customers.CustomerController(customers, auth)).build()
+                .perform(post("/api/v1/customers").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"firstName":"Ana","lastName":"Duplicada","documentType":"DNI",
+                                 "documentNumber":"30111222","documentCountry":"AR"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value("Ya existe un cliente registrado con ese número de documento"));
+    }
+
+    @Test
+    void customerRecordRestrictsHistoryAndOnlyUpdatesEditableProfile() {
+        UUID knownBranch = UUID.randomUUID();
+        UUID hiddenBranch = UUID.randomUUID();
+        for (UUID branch : List.of(knownBranch, hiddenBranch)) {
+            jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, estado) VALUES (?, ?, ?, 'ACTIVO')",
+                    branch, branch.toString().substring(0, 8), "Sucursal de prueba");
+        }
+        for (String code : List.of("clientes.crear", "clientes.ver", "clientes.editar", "ordenes.ver")) {
+            UUID permission = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso)
+                    VALUES (?, ?, 'CLIENTES', 'VER', 'CLIENTE')
+                    """, permission, code);
+            if (!code.equals("clientes.editar")) {
+                jdbc.update("""
+                        INSERT INTO dimension_tech.usuario_permisos(id, usuario_id, permiso_id, efecto, sucursal_id, asignado_por, asignado_en)
+                        VALUES (?, ?, ?, 'PERMITIR', ?, ?, now())
+                        """, UUID.randomUUID(), adminUser, permission, code.equals("ordenes.ver") ? knownBranch : null, adminUser);
+            }
+        }
+        var customer = customers.create(adminSession, new ar.com.dimensiontech.gestion.customers.CustomerService.CreateCustomer(
+                "Ana", "Pérez", "DNI", "30111222", "UY", null, null));
+        UUID brand = UUID.randomUUID();
+        UUID device = UUID.randomUUID();
+        UUID status = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.marcas(id, nombre) VALUES (?, 'Marca demo')", brand);
+        jdbc.update("INSERT INTO dimension_tech.equipos(id, marca_id, fabricante_modelo_texto) VALUES (?, ?, 'Modelo demo')",
+                device, brand);
+        jdbc.update("INSERT INTO dimension_tech.estados_orden(id, codigo, nombre) VALUES (?, 'RECIBIDA', 'Recibida')", status);
+        for (UUID branch : List.of(knownBranch, hiddenBranch)) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.ordenes(id, numero_orden, sucursal_id, cliente_id, equipo_id,
+                        estado_orden_id, fecha_recepcion)
+                    VALUES (?, ?, ?, ?, ?, ?, now())
+                    """, UUID.randomUUID(), branch.equals(knownBranch) ? "ORD-VISIBLE" : "ORD-OCULTA",
+                    branch, customer.id(), device, status);
+        }
+
+        var profile = new ar.com.dimensiontech.gestion.customers.CustomerService.UpdateProfile(
+                "Ana María", "Pérez", "ana@example.test", "1122334455", "Prefiere correo");
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> customers.updateProfile(adminSession, customer.id(), profile)).getStatusCode().value());
+        jdbc.update("""
+                INSERT INTO dimension_tech.rol_permisos(id, rol_id, permiso_id, alcance, creado_en)
+                SELECT ?, ?, id, 'GLOBAL', now() FROM dimension_tech.permisos WHERE codigo = 'clientes.editar'
+                """, UUID.randomUUID(), adminRole);
+        customers.updateProfile(adminSession, customer.id(), profile);
+
+        var detail = customers.detail(adminSession, customer.id());
+        assertEquals("Ana María", detail.customer().firstName());
+        assertEquals("ana@example.test", detail.customer().email());
+        assertEquals("1122334455", detail.customer().phone());
+        assertEquals("Prefiere correo", detail.notes());
+        assertEquals("30111222", detail.customer().documentNumber());
+        assertEquals("UY", detail.documentCountry());
+        assertEquals(List.of("ORD-VISIBLE"), detail.orders().stream().map(order -> order.number()).toList());
+        assertEquals("Marca demo Modelo demo", detail.equipment().getFirst().name());
     }
 
     @Test

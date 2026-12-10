@@ -6,8 +6,11 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -57,6 +60,35 @@ public class CustomerController {
             @PathVariable UUID customerId) {
         return customers.get(auth.authenticate(bearer(authorization)), customerId);
     }
+
+    @GetMapping("/{customerId}/detail")
+    public CustomerService.CustomerDetail detail(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID customerId) {
+        return customers.detail(auth.authenticate(bearer(authorization)), customerId);
+    }
+
+    @PatchMapping("/{customerId}/profile")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateProfile(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID customerId, @Valid @RequestBody UpdateProfileRequest request) {
+        customers.updateProfile(auth.authenticate(bearer(authorization)), customerId,
+                new CustomerService.UpdateProfile(request.firstName(), request.lastName(),
+                        request.email(), request.phone(), request.notes()));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> customerError(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders()).body(
+                Map.of("message", error.getReason() == null ? "No se pudo completar la operación" : error.getReason()));
+    }
+
+    public record UpdateProfileRequest(@NotBlank @Size(max = 120) String firstName,
+                                       @NotBlank @Size(max = 120) String lastName,
+                                       @Email @Size(max = 254) String email,
+                                       @Size(max = 32) String phone,
+                                       @Size(max = 2000) String notes) {}
 
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;

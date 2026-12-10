@@ -285,7 +285,8 @@ function Dashboard() {
   );
   const availableWorkstations = workstations.map((station) => ({ ...station, availableModules: station.modules.map((id) => modules.find((module) => module.id === id)).filter((module): module is (typeof modules)[number] => module !== undefined && visibleModules.some((item) => item.id === module.id)) })).filter((station) => station.availableModules.length > 0);
   const currentWorkstation = workContext?.isAdministrator
-    ? { id: "management", title: "Administración y supervisión", description: "Indicadores e informes gerenciales, empleados y configuración central.", availableModules: [] }
+    ? { id: "management", title: "Administración y supervisión", description: "Indicadores e informes gerenciales, empleados y configuración central.",
+        availableModules: visibleModules.filter((module) => module.id === "clientes" && permissions.includes(module.permission)) }
     : availableWorkstations.find((station) => station.title === workContext?.workstationTitle);
   const workstationModules = currentWorkstation?.availableModules ?? [];
 
