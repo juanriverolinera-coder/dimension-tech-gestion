@@ -1,0 +1,200 @@
+package ar.com.dimensiontech.gestion.rrhh;
+
+import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import ar.com.dimensiontech.gestion.rrhh.RrhhDatos.*;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class RrhhService {
+    private final JdbcTemplate jdbc;
+    private final RrhhAcceso acceso;
+    private final LegajoRepository legajos;
+    private final HistorialLaboralRepository historial;
+    private final LicenciaLaboralRepository licencias;
+    private final AdjuntoLaboralRepository adjuntos;
+    private final RrhhStorage storage;
+
+    RrhhService(JdbcTemplate jdbc, RrhhAcceso acceso, LegajoRepository legajos, HistorialLaboralRepository historial,
+            LicenciaLaboralRepository licencias, AdjuntoLaboralRepository adjuntos, RrhhStorage storage) {
+        this.jdbc = jdbc;
+        this.acceso = acceso;
+        this.legajos = legajos;
+        this.historial = historial;
+        this.licencias = licencias;
+        this.adjuntos = adjuntos;
+        this.storage = storage;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Empleado> listar(SessionUser actor, UUID sucursalId) {
+        return acceso.listar(actor, sucursalId);
+    }
+
+    @Transactional(readOnly = true)
+    public Ficha miFicha(SessionUser actor) {
+        UUID empleadoId = acceso.propio(actor);
+        if (empleadoId == null) throw RrhhAcceso.denegado();
+        return ficha(actor, empleadoId);
+    }
+
+    @Transactional(readOnly = true)
+    public Ficha ficha(SessionUser actor, UUID empleadoId) {
+        var empleado = acceso.empleado(actor, empleadoId, false);
+        return new Ficha(empleado, legajos.findById(empleadoId).map(LegajoLaboral::datos).orElse(null),
+                historial.findByEmpleadoIdOrderByFechaEventoDescCreatedAtDescId(empleadoId).stream()
+                        .map(HistorialLaboral::datos).toList(),
+                licencias.findByEmpleadoIdOrderByFechaInicioDescCreatedAtDescId(empleadoId).stream()
+                        .map(LicenciaLaboral::datos).toList(),
+                adjuntos.findByEmpleadoIdOrderByCreatedAtDescId(empleadoId).stream()
+                        .map(AdjuntoLaboral::datos).toList());
+    }
+
+    @Transactional
+    public Legajo guardarLegajo(SessionUser actor, UUID empleadoId, DatosLegajo datos) {
+        acceso.empleado(actor, empleadoId, true);
+        // El UPSERT serializa dos altas o ediciones concurrentes para el mismo empleado.
+        try {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.rrhh_legajos
+                        (empleado_id, numero_legajo, dni_cuil, telefono, direccion,
+                         contacto_emergencia_nombre, contacto_emergencia_telefono, fecha_ingreso, puesto,
+                         modalidad, estado_laboral, observaciones)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (empleado_id) DO UPDATE SET numero_legajo = excluded.numero_legajo,
+                        dni_cuil = excluded.dni_cuil, telefono = excluded.telefono, direccion = excluded.direccion,
+                        contacto_emergencia_nombre = excluded.contacto_emergencia_nombre,
+                        contacto_emergencia_telefono = excluded.contacto_emergencia_telefono,
+                        fecha_ingreso = excluded.fecha_ingreso, puesto = excluded.puesto, modalidad = excluded.modalidad,
+                        estado_laboral = excluded.estado_laboral, observaciones = excluded.observaciones, updated_at = now()
+                    """, empleadoId, datos.numeroLegajo().strip(), datos.dniCuil(), datos.telefono(), datos.direccion(),
+                    datos.contactoEmergenciaNombre(), datos.contactoEmergenciaTelefono(), datos.fechaIngreso(),
+                    datos.puesto(), datos.modalidad(), datos.estadoLaboral().name(), datos.observaciones());
+        } catch (DataIntegrityViolationException error) {
+            if (error.getMostSpecificCause() instanceof java.sql.SQLException pg
+                    && "23505".equals(pg.getSQLState())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un empleado con ese número de legajo");
+            }
+            throw error;
+        }
+        auditar(actor, "LEGAJO_GUARDADO", "rrhh_legajos", empleadoId);
+        return legajos.findById(empleadoId).orElseThrow().datos();
+    }
+
+    @Transactional
+    public Evento registrarEvento(SessionUser actor, UUID empleadoId, NuevoEvento datos) {
+        var empleado = acceso.empleado(actor, empleadoId, true);
+        var evento = new HistorialLaboral();
+        evento.id = UUID.randomUUID();
+        evento.empleadoId = empleadoId;
+        evento.sucursalId = sucursal(empleado, datos.sucursalId());
+        evento.tipoEvento = datos.tipoEvento();
+        evento.titulo = datos.titulo().strip();
+        evento.detalle = datos.detalle();
+        evento.fechaEvento = datos.fechaEvento();
+        evento.registradoPor = actor.userId();
+        evento.createdAt = Instant.now();
+        historial.save(evento);
+        auditar(actor, "EVENTO_LABORAL_REGISTRADO", "rrhh_historial_laboral", evento.id);
+        return evento.datos();
+    }
+
+    @Transactional
+    public Licencia crearLicencia(SessionUser actor, UUID empleadoId, NuevaLicencia datos) {
+        var empleado = acceso.empleado(actor, empleadoId, true);
+        long dias = ChronoUnit.DAYS.between(datos.fechaInicio(), datos.fechaFin()) + 1;
+        if (dias <= 0 || dias > Integer.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El período de la licencia no es válido. "
+                    + "La fecha de fin debe ser igual o posterior a la fecha de inicio");
+        }
+        var licencia = new LicenciaLaboral();
+        licencia.id = UUID.randomUUID();
+        licencia.empleadoId = empleadoId;
+        licencia.sucursalId = sucursal(empleado, datos.sucursalId());
+        licencia.tipoLicencia = datos.tipoLicencia();
+        licencia.fechaInicio = datos.fechaInicio();
+        licencia.fechaFin = datos.fechaFin();
+        licencia.diasTotales = (int) dias;
+        licencia.motivo = datos.motivo();
+        licencia.estado = EstadoLicencia.PENDIENTE;
+        licencia.createdAt = Instant.now();
+        licencias.save(licencia);
+        auditar(actor, "LICENCIA_REGISTRADA", "rrhh_licencias", licencia.id);
+        return licencia.datos();
+    }
+
+    @Transactional
+    public Licencia resolverLicencia(SessionUser actor, UUID id, EstadoLicencia estado) {
+        var licencia = licencias.findLockedById(id).orElseThrow(RrhhAcceso::denegado);
+        acceso.empleado(actor, licencia.empleadoId, true);
+        if (estado == EstadoLicencia.PENDIENTE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La licencia debe aprobarse o rechazarse");
+        }
+        if (licencia.estado != EstadoLicencia.PENDIENTE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La licencia ya fue resuelta");
+        }
+        licencia.estado = estado;
+        licencia.aprobadoPor = actor.userId();
+        auditar(actor, estado == EstadoLicencia.APROBADA ? "LICENCIA_APROBADA" : "LICENCIA_RECHAZADA",
+                "rrhh_licencias", id);
+        return licencia.datos();
+    }
+
+    @Transactional
+    public Adjunto subir(SessionUser actor, UUID empleadoId, TipoDocumento tipo, String observacion, MultipartFile archivo) {
+        acceso.empleado(actor, empleadoId, true);
+        var adjunto = new AdjuntoLaboral();
+        adjunto.id = UUID.randomUUID();
+        adjunto.empleadoId = empleadoId;
+        adjunto.tipoDocumento = tipo;
+        adjunto.observacion = observacion;
+        adjunto.subidoPor = actor.userId();
+        adjunto.createdAt = Instant.now();
+        storage.guardar(adjunto, archivo);
+        adjuntos.save(adjunto);
+        auditar(actor, "ADJUNTO_SUBIDO", "rrhh_adjuntos", adjunto.id);
+        return adjunto.datos();
+    }
+
+    @Transactional
+    public Descarga descargar(SessionUser actor, UUID id) {
+        var adjunto = adjuntos.findForDownloadById(id).orElseThrow(RrhhAcceso::denegado);
+        acceso.empleado(actor, adjunto.empleadoId, false);
+        return new Descarga(adjunto.datos(), storage.leer(adjunto));
+    }
+
+    @Transactional
+    public void eliminar(SessionUser actor, UUID id) {
+        var adjunto = adjuntos.findLockedById(id).orElseThrow(RrhhAcceso::denegado);
+        acceso.empleado(actor, adjunto.empleadoId, true);
+        adjuntos.delete(adjunto);
+        storage.eliminarAlConfirmar(adjunto);
+        auditar(actor, "ADJUNTO_ELIMINADO", "rrhh_adjuntos", id);
+    }
+
+    private UUID sucursal(Empleado empleado, UUID solicitada) {
+        if (solicitada != null && !solicitada.equals(empleado.sucursalId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El empleado no pertenece a la sucursal indicada");
+        }
+        return empleado.sucursalId();
+    }
+
+    private void auditar(SessionUser actor, String accion, String entidad, UUID id) {
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                    (actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, 'RRHH', ?, ?, 'EXITO', now())
+                """, actor.userId(), accion, entidad, id);
+    }
+
+    public record Descarga(Adjunto adjunto, byte[] bytes) {}
+}

@@ -1,0 +1,47 @@
+package ar.com.dimensiontech.gestion.rrhh;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+public final class RrhhDatos {
+    private RrhhDatos() {}
+
+    public enum EstadoLaboral { ACTIVO, LICENCIA, SUSPENDIDO, BAJA }
+    public enum TipoEvento { INGRESO, CAMBIO_PUESTO, CAMBIO_SUCURSAL, RECONOCIMIENTO, APERCIBIMIENTO, EGRESO }
+    public enum TipoLicencia { VACACIONES, MEDICA, PERSONAL, ESTUDIO, OTRA }
+    public enum EstadoLicencia { PENDIENTE, APROBADA, RECHAZADA }
+    public enum TipoDocumento { DNI, ALTA_TEMPRANA, CONTRATO, CERTIFICADO_MEDICO, OTRO }
+
+    public record DatosLegajo(@NotBlank @Size(max = 40) String numeroLegajo, @Size(max = 30) String dniCuil,
+            @Size(max = 50) String telefono, @Size(max = 200) String direccion,
+            @Size(max = 120) String contactoEmergenciaNombre, @Size(max = 50) String contactoEmergenciaTelefono,
+            @NotNull LocalDate fechaIngreso, @Size(max = 80) String puesto, @Size(max = 50) String modalidad,
+            @NotNull EstadoLaboral estadoLaboral, String observaciones) {}
+
+    public record NuevoEvento(UUID sucursalId, @NotNull TipoEvento tipoEvento, @NotBlank @Size(max = 150) String titulo,
+            String detalle, @NotNull LocalDate fechaEvento) {}
+    public record NuevaLicencia(UUID sucursalId, @NotNull TipoLicencia tipoLicencia, @NotNull LocalDate fechaInicio,
+            @NotNull LocalDate fechaFin, String motivo) {}
+    public record ResolverLicencia(@NotNull EstadoLicencia estado) {}
+
+    public record Empleado(UUID empleadoId, UUID sucursalId, String nombres, String apellidos, String legajo,
+            LocalDate fechaIngreso, String puesto, String estadoLaboral) {}
+    public record Ficha(Empleado empleado, Legajo legajo, List<Evento> historial, List<Licencia> licencias,
+            List<Adjunto> adjuntos) {}
+    public record Legajo(UUID empleadoId, String numeroLegajo, String dniCuil, String telefono, String direccion,
+            String contactoEmergenciaNombre, String contactoEmergenciaTelefono, LocalDate fechaIngreso,
+            String puesto, String modalidad, EstadoLaboral estadoLaboral, String observaciones,
+            Instant createdAt, Instant updatedAt) {}
+    public record Evento(UUID id, UUID empleadoId, UUID sucursalId, TipoEvento tipoEvento, String titulo,
+            String detalle, LocalDate fechaEvento, UUID registradoPor, Instant createdAt) {}
+    public record Licencia(UUID id, UUID empleadoId, UUID sucursalId, TipoLicencia tipoLicencia,
+            LocalDate fechaInicio, LocalDate fechaFin, int diasTotales, EstadoLicencia estado, String motivo,
+            UUID aprobadoPor, Instant createdAt) {}
+    public record Adjunto(UUID id, UUID empleadoId, TipoDocumento tipoDocumento, String nombreArchivo,
+            String contentType, long tamanoBytes, String observacion, UUID subidoPor, Instant createdAt) {}
+}

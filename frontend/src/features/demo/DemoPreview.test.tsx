@@ -1,31 +1,27 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { DemoPreview } from "./DemoPreview";
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
+afterEach(cleanup);
 
 describe("demostración navegable de Dimensión Tech", () => {
-  it("permite recorrer el tablero, abrir una orden y preparar su impresión", () => {
-    const print = vi.spyOn(window, "print").mockImplementation(() => undefined);
+  it("muestra el tablero en cero y las órdenes vacías", () => {
     render(<DemoPreview />);
-
     expect(screen.getByRole("heading", { name: "Panel de control" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Ver orden de ejemplo/ }));
-    expect(screen.getByText("OT-2026-00428")).toBeInTheDocument();
-    expect(screen.getByText("María Fernández")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Imprimir orden/ }));
-    expect(print).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText("0")).toHaveLength(3);
+    expect(screen.getByText("No hay órdenes registradas.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Órdenes de reparación" }));
+    expect(screen.getByText("No hay órdenes registradas.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /ejemplo/i })).not.toBeInTheDocument();
   });
 
-  it("muestra el inventario y los informes de ejemplo", () => {
+  it("muestra stock, importes y rankings vacíos", () => {
     render(<DemoPreview />);
-    fireEvent.click(screen.getByRole("button", { name: /Inventario/ }));
-    expect(screen.getByRole("heading", { name: "Inventario" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Informes y estadísticas/ }));
-    expect(screen.getByRole("heading", { name: "Informes y estadísticas" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Inventario" }));
+    expect(screen.getAllByText("0")).toHaveLength(2);
+    expect(screen.getByText("No hay artículos registrados.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Informes y estadísticas" }));
+    expect(screen.getAllByText(/\$\s*0,00/)).toHaveLength(3);
+    expect(screen.getByText("No hay movimientos para mostrar.")).toBeInTheDocument();
   });
 });

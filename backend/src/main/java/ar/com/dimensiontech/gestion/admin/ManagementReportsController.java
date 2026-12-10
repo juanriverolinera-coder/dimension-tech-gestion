@@ -134,9 +134,10 @@ public class ManagementReportsController {
                            GROUP BY ie.producto_id
                       ) saldo ON saldo.producto_id = p.id
                      WHERE p.controla_stock = true
+                       AND (?::uuid IS NULL OR p.sucursal_id = ? OR saldo.producto_id IS NOT NULL)
                        AND COALESCE(saldo.disponible, 0) <= p.stock_minimo
                 ) stock_bajo
-                """, Integer.class, branchId, branchId);
+                """, Integer.class, branchId, branchId, branchId, branchId);
 
         String branchName = branchId == null ? "Todas las sucursales" : jdbc.queryForObject(
                 "SELECT nombre FROM dimension_tech.sucursales WHERE id = ?",
@@ -188,10 +189,11 @@ public class ManagementReportsController {
                 LEFT JOIN usage u ON u.producto_id=p.id
                 LEFT JOIN stock s ON s.producto_id=p.id
                 WHERE p.tipo_producto='repuesto' AND (p.estado='activo' OR u.producto_id IS NOT NULL)
+                  AND (?::uuid IS NULL OR p.sucursal_id = ? OR s.producto_id IS NOT NULL OR u.producto_id IS NOT NULL)
                 ORDER BY units DESC,p.sku
                 """, (rs,n) -> new RankingRow(rs.getString("sku"),rs.getString("nombre"),
                     rs.getBigDecimal("units"),rs.getBigDecimal("available"),rs.getBigDecimal("stock_minimo"),
-                    null,null), start,end,branchId,branchId,branchId,branchId);
+                    null,null), start,end,branchId,branchId,branchId,branchId,branchId,branchId);
         List<RankingRow> sales = jdbc.query("""
                 WITH events AS (
                     SELECT l.producto_id,v.moneda,l.cantidad AS units,l.subtotal AS amount
@@ -221,12 +223,13 @@ public class ManagementReportsController {
                        p.stock_minimo,t.moneda,COALESCE(t.amount,0) AS amount
                 FROM dimension_tech.productos p LEFT JOIN totals t ON t.producto_id=p.id
                 LEFT JOIN stock s ON s.producto_id=p.id
-                WHERE (p.tipo_producto='accesorio' AND p.estado='activo') OR t.producto_id IS NOT NULL
+                WHERE ((p.tipo_producto='accesorio' AND p.estado='activo') OR t.producto_id IS NOT NULL)
+                  AND (?::uuid IS NULL OR p.sucursal_id = ? OR s.producto_id IS NOT NULL OR t.producto_id IS NOT NULL)
                 ORDER BY units DESC,p.sku,t.moneda
                 """, (rs,n) -> new RankingRow(rs.getString("sku"),rs.getString("nombre"),
                     rs.getBigDecimal("units"),rs.getBigDecimal("available"),rs.getBigDecimal("stock_minimo"),
                     rs.getString("moneda"),rs.getBigDecimal("amount")),
-                start,end,branchId,branchId,start,end,branchId,branchId,branchId,branchId);
+                start,end,branchId,branchId,start,end,branchId,branchId,branchId,branchId,branchId,branchId);
         return new Rankings(consumption,sales, totalsByCurrency(sales));
     }
 
