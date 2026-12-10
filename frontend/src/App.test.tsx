@@ -51,6 +51,8 @@ describe("inicio de sesión web", () => {
     expect(screen.getByText("Caseros")).toBeInTheDocument();
     expect(screen.queryByLabelText("Cambiar puesto de trabajo")).not.toBeInTheDocument();
     expect(screen.queryByText("Cambiar de área")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mi Legajo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "RRHH / Personal" })).not.toBeInTheDocument();
     const customerEntry = screen.getAllByRole("button", { name: /Clientes/ })[0];
     expect(customerEntry).toBeInTheDocument();
     expect(screen.queryByText("Inventario")).not.toBeInTheDocument();
@@ -97,6 +99,28 @@ describe("inicio de sesión web", () => {
     expect(await screen.findByText(/El puesto asignado no coincide con un puesto operativo habilitado/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Clientes/ })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("abre RRHH para Gerencia usando su sucursal asignada", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ accessToken: "token-gerencia", mustChangeCredential: false }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({
+        isAdministrator: false, branchId: "caseros", branchName: "Caseros",
+        positionName: "Gerencia", roleCode: "GERENCIA", workstationTitle: "Gerencia",
+      }))
+      .mockResolvedValueOnce(Response.json([]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "gerencia@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    fireEvent.change(await screen.findByLabelText(/Código de vinculación del equipo/), { target: { value: "PAIRING12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+    fireEvent.click(await screen.findByRole("button", { name: "RRHH / Personal" }));
+    expect(await screen.findByText("No hay empleados que coincidan con la búsqueda.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mi Legajo" })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/v1/rrhh/empleados?sucursalId=caseros");
   });
 
   it("presenta el cambio obligatorio de contraseña sin consultar permisos", async () => {

@@ -32,8 +32,9 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **5.1** | **B2, paso 1** | Clasificación del catálogo y servicios transaccionales para alta, cuarentena, devolución, reingreso y baja RMA. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **5.2** | **B2, paso 2** | API de altas, catálogo y cuarentena, historial auditable, etiquetas QR y resolución por sucursal. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **5.3** | **B2, paso 3** | Interfaz web de altas separadas, catálogo, devoluciones, cuarentena y etiquetas QR térmicas o A4. | `VALIDADO AUTOMÁTICAMENTE` (local) |
-| **6** | **B3 (RRHH/Demo)** | Ficha laboral completa (legajo, historial, licencias, adjuntos) y panel demo con métricas iniciales en cero sin datos ficticios. | `PENDIENTE` |
+| **6** | **B3 (RRHH/Demo)** | Ficha laboral completa (legajo, historial, licencias, adjuntos) y panel demo con métricas iniciales en cero sin datos ficticios. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **6.1** | **B3, paso 1** | Migración y API de legajo, historial, licencias y adjuntos privados. Demo inicial sin datos simulados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
+| **6.2** | **B3, paso 2** | RRHH Web para Administración y Gerencia y vista Mi Legajo de solo lectura para empleados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **7** | **C1 (Infra)** | Optimización CI (sin duplicados, `npm ci`, descubrimiento SQL `LC_ALL=C`) y `scripts/deploy-linux.sh` + `init-db-prod.sh` idempotentes para Ubuntu 4GB RAM (`dimensiontech.lan`). | `IMPLEMENTADO SIN VALIDAR` (parcial) |
 | **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `PENDIENTE` |
 
@@ -96,6 +97,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Los adjuntos PDF, JPG y PNG tienen un límite de 10 MB y se comprueba su integridad por SHA-256 al descargar. El directorio privado se configura mediante `DIMENSION_TECH_RRHH_STORAGE_ROOT`. Los cambios en RRHH se auditan con actor e identificador del registro.
 - La demo web de desarrollo parte de colecciones vacías y muestra conteos e importes en cero. Los informes gerenciales filtrados por sucursal excluyen productos de catálogo sin vinculación ni actividad en esa sucursal.
 - `RrhhB3IntegrationTest` verifica persistencia, permisos propios y entre sucursales, descarga, borrado, integridad, límite de tamaño por HTTP e informes vacíos. `mvn test` completó 252 pruebas sin fallos, errores ni omisiones sobre PostgreSQL 16.16 con las 81 migraciones. `npm run lint && npm test && npm run build` pasó con 45 pruebas web.
+
+### Evidencia de B3, paso 2
+
+- `RrhhPage` abre la ficha desde el listado de la sucursal. Administración central puede seleccionar una sucursal activa y Gerencia trabaja con la asignada. `MiLegajoPage` comparte con RRHH las cuatro secciones de `FichaLaboral` y habilita la descarga de adjuntos propios.
+- `rrhhApi.ts` usa la sesión autenticada de A2 y los endpoints de B3 para datos, historial, licencias y archivos. Al volver a cargar el listado, la API devuelve los campos operativos de empleados. La ficha consulta los datos guardados en RRHH.
+- `RrhhPage.test.tsx` y `App.test.tsx` verifican el acceso según rol, la apertura y edición, el conflicto de legajo, historial, licencias, adjuntos, descarga autenticada y ausencia de escritura en Mi Legajo. `npm run lint && npm test && npm run build` pasó con 49 pruebas web. La validación local del backend y la demo corresponde al paso 1.
 
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.

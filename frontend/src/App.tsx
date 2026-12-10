@@ -8,6 +8,7 @@ import { InventoryPage } from "./features/inventory/InventoryPage";
 import { SalesCashPage } from "./features/sales/SalesCashPage";
 import { ProcurementTreasuryPage } from "./features/procurement/ProcurementTreasuryPage";
 import { isWebTerminalRecognized, useAuth } from "./auth/AuthContext";
+import { MiLegajoPage, RrhhPage } from "./features/rrhh/RrhhPage";
 import { AdminPage } from "./features/admin/AdminPage";
 
 const modules = [
@@ -299,6 +300,9 @@ function Dashboard() {
     setVisitedModules((current) => current.includes(moduleId) ? current : [...current, moduleId]);
     setActiveModule(moduleId);
   }
+  const puedeGestionarRrhh = workContext?.isAdministrator === true || workContext?.roleCode === "GERENCIA";
+  const moduloRrhh = puedeGestionarRrhh ? "rrhh" : "mi-legajo";
+  const tituloRrhh = puedeGestionarRrhh ? "RRHH / Personal" : "Mi Legajo";
   const visibleModules = modules.filter((module) =>
     (workContext?.isAdministrator || permissions.includes(module.permission))
     && (module.id !== "tesoreria" || workContext?.isAdministrator)
@@ -322,6 +326,8 @@ function Dashboard() {
         <nav aria-label="Módulos del puesto activo">
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
           {workContext?.isAdministrator && <button className={activeModule === "administracion" ? "nav-link active" : "nav-link"} onClick={() => openModule("administracion")}>Panel gerencial y administración</button>}
+          {workContext && <button className={activeModule === moduloRrhh ? "nav-link active" : "nav-link"}
+            onClick={() => setActiveModule(moduloRrhh)}>{tituloRrhh}</button>}
           {workstationModules.map((module) => (
             <button key={module.id}
               className={activeModule === module.id ? "nav-link active" : "nav-link"}
@@ -337,7 +343,7 @@ function Dashboard() {
       </aside>
       <main className="main-content">
         <header className="topbar">
-          <div><span className="topbar-label">{workContext?.branchName ?? "SUCURSAL NO ASIGNADA"}</span><strong>{activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
+          <div><span className="topbar-label">{workContext?.branchName ?? "SUCURSAL NO ASIGNADA"}</span><strong>{activeModule === moduloRrhh ? tituloRrhh : activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
         </header>
         {activeModule === null && (
@@ -361,6 +367,10 @@ function Dashboard() {
             <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
           </>
         )}
+        {activeModule === "rrhh" && puedeGestionarRrhh &&
+          <RrhhPage sucursalAsignada={workContext?.branchId} onBack={() => setActiveModule(null)} />}
+        {activeModule === "mi-legajo" && workContext && !puedeGestionarRrhh &&
+          <MiLegajoPage onBack={() => setActiveModule(null)} />}
         {visitedModules.includes("administracion") && <div hidden={activeModule !== "administracion"}><AdminPage isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("clientes") && <div hidden={activeModule !== "clientes"}><CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("equipos") && <div hidden={activeModule !== "equipos"}><EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}

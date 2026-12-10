@@ -1,0 +1,162 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { clearAccessToken, setAccessToken } from "../../api/client";
+import { MiLegajoPage, RrhhPage } from "./RrhhPage";
+
+const empleado = {
+  empleadoId: "e1", sucursalId: "caseros", nombres: "Lucía", apellidos: "Torres", legajo: "L-01",
+  fechaIngreso: "2026-01-01", puesto: "Recepción", estadoLaboral: "ACTIVO",
+};
+const createdAt = "2026-12-10T10:30:00Z";
+const legajo = { empleadoId: "e1", numeroLegajo: "L-01", dniCuil: "30123456", fechaIngreso: "2026-01-01",
+  puesto: "Recepción", estadoLaboral: "ACTIVO", createdAt, updatedAt: createdAt };
+const licencia = { id: "licencia-1", estado: "PENDIENTE", tipoLicencia: "VACACIONES",
+  fechaInicio: "2026-12-12", fechaFin: "2026-12-13", diasTotales: 2, createdAt };
+const adjunto = { id: "doc", tipoDocumento: "CONTRATO", nombreArchivo: "contrato.pdf", createdAt };
+const ficha = { empleado, legajo, historial: [], licencias: [licencia], adjuntos: [adjunto] };
+
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const field = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+
+afterEach(() => {
+  cleanup();
+  clearAccessToken();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("abre la ficha al seleccionar y gestiona legajo, historial, licencias y adjuntos", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer rrhh-token");
+    switch (url.replace("/api/v1", "")) {
+      case "/admin/branches": return Response.json([{ id: "caseros", code: "CASEROS", name: "Caseros", status: "ACTIVO" }]);
+      case "/rrhh/empleados?sucursalId=caseros": return Response.json([empleado, {
+        ...empleado, empleadoId: "e2", nombres: "Pablo", apellidos: "Gil", puesto: "Taller", legajo: "L-02",
+      }]);
+      case "/rrhh/empleados/e1/ficha": return Response.json(ficha);
+      case "/rrhh/empleados/e1/legajo": {
+        expect(init.method).toBe("PUT");
+        const datos = JSON.parse(String(init.body));
+        if (datos.numeroLegajo === "DUP") return Response.json({ message: "Ya existe ese número de legajo" }, { status: 409 });
+        expect(datos).toMatchObject({ numeroLegajo: "L-03", direccion: "Av. San Martín 123" });
+        return Response.json({ ...legajo, ...datos, updatedAt: "2026-12-10T11:00:00Z" });
+      }
+      case "/rrhh/empleados/e1/historial":
+        expect(init.method).toBe("POST");
+        return Response.json({ id: "evento", ...JSON.parse(String(init.body)), createdAt });
+      case "/rrhh/empleados/e1/licencias":
+        return Response.json({ ...licencia, id: "nueva", ...JSON.parse(String(init.body)) });
+      case "/rrhh/licencias/licencia-1/estado":
+        expect(init.method).toBe("PATCH");
+        expect(JSON.parse(String(init.body))).toEqual({ estado: "APROBADA" });
+        return Response.json({ ...licencia, estado: "APROBADA" });
+      case "/rrhh/licencias/nueva/estado":
+        expect(JSON.parse(String(init.body))).toEqual({ estado: "RECHAZADA" });
+        return Response.json({ ...licencia, id: "nueva", tipoLicencia: "PERSONAL", estado: "RECHAZADA" });
+      case "/rrhh/empleados/e1/adjuntos?tipoDocumento=CONTRATO&observacion=Original":
+        expect(init.body).toBeInstanceOf(FormData);
+        expect(((init.body as FormData).get("archivo") as File).name).toBe("alta.pdf");
+        expect(new Headers(init.headers).has("Content-Type")).toBe(false);
+        return Response.json({ ...adjunto, id: "nuevo-doc", nombreArchivo: "alta.pdf" });
+      case "/rrhh/adjuntos/nuevo-doc":
+        expect(init.method).toBe("DELETE");
+        return new Response(null, { status: 204 });
+      default: return Response.json({ message: url }, { status: 404 });
+    }
+  });
+  setAccessToken("rrhh-token");
+  vi.stubGlobal("fetch", fetchMock);
+  render(<RrhhPage onBack={vi.fn()} />);
+  await screen.findByRole("button", { name: /Lucía Torres/ });
+  field("Buscar por nombre, puesto o legajo", "lucia");
+  expect(screen.queryByRole("button", { name: /Pablo Gil/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Lucía Torres.*Activo/ }));
+  expect(await screen.findByRole("heading", { name: "Ficha Laboral" })).toBeInTheDocument();
+  field("Dirección", "Av. San Martín 123");
+  field("Número de legajo", "DUP");
+  click("Guardar legajo");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Ya existe ese número de legajo");
+  expect(screen.getByLabelText("Dirección")).toHaveValue("Av. San Martín 123");
+  field("Número de legajo", "L-03");
+  click("Guardar legajo");
+  expect(await screen.findByText("Legajo guardado.")).toBeInTheDocument();
+
+  click("Historial Laboral");
+  field("Título", "Cambio de jornada");
+  field("Fecha del evento", "2026-12-10");
+  click("Agregar evento");
+  expect(await screen.findByText("Cambio de jornada")).toBeInTheDocument();
+
+  click("Licencias y Ausencias");
+  click("Aprobar");
+  expect(await screen.findByText("Licencia aprobada.")).toBeInTheDocument();
+  field("Tipo de licencia", "PERSONAL");
+  field("Fecha de inicio", "2026-12-12");
+  field("Fecha de fin", "2026-12-11");
+  click("Agregar licencia");
+  expect(await screen.findByRole("alert")).toHaveTextContent("fecha de fin");
+  field("Fecha de fin", "2026-12-13");
+  click("Agregar licencia");
+  expect(await screen.findByText("Licencia registrada.")).toBeInTheDocument();
+  click("Rechazar");
+  expect(screen.getByRole("button", { name: "Rechazar" })).toBeInTheDocument();
+  click("Rechazar");
+  expect(await screen.findByText("Licencia rechazada.")).toBeInTheDocument();
+
+  click("Documentación Adjunta");
+  field("Tipo de documento", "CONTRATO");
+  field("Observación", "Original");
+  fireEvent.change(screen.getByLabelText(/Archivo PDF/), { target: { files: [new File(["%PDF"], "alta.pdf")] } });
+  fireEvent.submit(screen.getByRole("button", { name: "Subir adjunto" }).closest("form")!);
+  expect(await screen.findByText("alta.pdf")).toBeInTheDocument();
+  click("Eliminar alta.pdf");
+  expect(await screen.findByText("Adjunto eliminado.")).toBeInTheDocument();
+  expect(screen.queryByText("alta.pdf")).not.toBeInTheDocument();
+  expect(confirm).toHaveBeenCalledTimes(3);
+});
+
+it("muestra Mi Legajo sin acciones de escritura y descarga con la sesión A2", async () => {
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer rrhh-token");
+    expect(init.credentials).toBe("same-origin");
+    if (url.endsWith("/mi-ficha")) return Response.json(ficha);
+    expect(url).toMatch(/\/rrhh\/adjuntos\/doc\/descargar$/);
+    return new Response("%PDF", { headers: { "Content-Type": "application/pdf" } });
+  });
+  const crearUrl = vi.fn(() => "blob:contrato");
+  class TestURL extends URL {
+    static createObjectURL = crearUrl;
+    static revokeObjectURL = vi.fn();
+  }
+  vi.stubGlobal("URL", TestURL);
+  const descargar = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe("contrato.pdf");
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  setAccessToken("rrhh-token");
+  const { container } = render(<MiLegajoPage onBack={vi.fn()} />);
+  expect(await screen.findByText("30123456")).toBeInTheDocument();
+  click("Historial Laboral");
+  click("Licencias y Ausencias");
+  expect(screen.getByText(/2 días · Pendiente/)).toBeInTheDocument();
+  click("Documentación Adjunta");
+  click("Descargar contrato.pdf");
+  expect(await screen.findByText("Descarga iniciada.")).toBeInTheDocument();
+  expect(descargar).toHaveBeenCalledOnce();
+  expect(crearUrl).toHaveBeenCalledOnce();
+  for (const nombre of ["Datos de Legajo", "Historial Laboral", "Licencias y Ausencias", "Documentación Adjunta"]) {
+    click(nombre);
+    expect(within(container).queryByRole("button", { name: /guardar|agregar|eliminar|editar|subir|aprobar|rechazar/i }))
+      .not.toBeInTheDocument();
+  }
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("explica que falta el legajo sin intentar cargar otros empleados", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ ...ficha, legajo: null }));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MiLegajoPage onBack={vi.fn()} />);
+  expect(await screen.findByText("Administración todavía no cargó el legajo laboral.")).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
