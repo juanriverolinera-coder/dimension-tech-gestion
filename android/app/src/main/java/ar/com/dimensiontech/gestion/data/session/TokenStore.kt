@@ -30,7 +30,7 @@ class TokenStore(context: Context) {
     }
 
     @Synchronized
-    fun deviceFingerprint(): String {
+    fun existingDeviceFingerprint(): String? {
         val ciphertext = preferences.getString(KEY_DEVICE_CIPHERTEXT, null)
         val iv = preferences.getString(KEY_DEVICE_IV, null)
         if (ciphertext != null && iv != null) {
@@ -50,6 +50,12 @@ class TokenStore(context: Context) {
                 preferences.edit().remove(KEY_DEVICE_CIPHERTEXT).remove(KEY_DEVICE_IV).apply()
             }
         }
+        return null
+    }
+
+    @Synchronized
+    fun deviceFingerprint(): String {
+        existingDeviceFingerprint()?.let { return it }
         val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         val value = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val cipher = Cipher.getInstance(TRANSFORMATION)

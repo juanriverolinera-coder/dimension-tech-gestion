@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "./api/client";
 import { CustomerPage } from "./features/customers/CustomerPage";
 import { EquipmentPage } from "./features/equipment/EquipmentPage";
@@ -7,7 +7,7 @@ import { WorkshopPage } from "./features/workshop/WorkshopPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
 import { SalesCashPage } from "./features/sales/SalesCashPage";
 import { ProcurementTreasuryPage } from "./features/procurement/ProcurementTreasuryPage";
-import { useAuth } from "./auth/AuthContext";
+import { isWebTerminalRecognized, useAuth } from "./auth/AuthContext";
 import { AdminPage } from "./features/admin/AdminPage";
 
 const modules = [
@@ -171,14 +171,30 @@ function LoginScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [recognized, setRecognized] = useState<boolean | null>(null);
+  const [showPairing, setShowPairing] = useState(false);
+  const showPairingField = recognized === false || showPairing;
+
+  useEffect(() => {
+    let active = true;
+    void isWebTerminalRecognized()
+      .then((result) => { if (active) setRecognized(result); })
+      .catch(() => { if (active) setRecognized(false); });
+    return () => { active = false; };
+  }, []);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setBusy(true);
     try {
-      await login(email.trim(), password, pairingCode);
+      await login(email.trim(), password, showPairingField ? pairingCode : "");
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : "No se pudo iniciar sesión.");
+      setError(reason instanceof ApiError && reason.status === 401 ? "Credenciales incorrectas."
+        : reason instanceof ApiError ? reason.message : "No se pudo iniciar sesión.");
+      if (reason instanceof ApiError && reason.status === 403 && recognized) {
+        setRecognized(await isWebTerminalRecognized().catch(() => false));
+      }
     } finally {
       setBusy(false);
     }
@@ -206,12 +222,16 @@ function LoginScreen() {
           <label htmlFor="password">Contraseña</label>
           <input id="password" type="password" autoComplete="current-password" required maxLength={128}
             value={password} onChange={(event) => setPassword(event.target.value)} />
-          <label htmlFor="pairing-code">Código de vinculación del equipo (solo empleados)</label>
-          <input id="pairing-code" type="text" autoComplete="one-time-code" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={32}
-            value={pairingCode} onChange={(event) => setPairingCode(event.target.value)}
-            placeholder="Ingresá el código entregado por Administración" />
+          {showPairingField && <>
+            <label htmlFor="pairing-code">Código de vinculación del equipo (solo empleados)</label>
+            <input id="pairing-code" type="text" autoComplete="one-time-code" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={32}
+              value={pairingCode} onChange={(event) => setPairingCode(event.target.value)}
+              placeholder="Ingresá el código entregado por Administración" />
+          </>}
+          {recognized && !showPairing && <button type="button" className="button-secondary compact"
+            onClick={() => setShowPairing(true)}>Vincular otro dispositivo</button>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button type="submit" disabled={busy}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
+          <button type="submit" disabled={busy || recognized === null}>{busy ? "Ingresando…" : "Ingresar al sistema"}</button>
         </form>
         <p className="security-note">Conexión segura · Acceso según permisos de usuario</p>
         {import.meta.env.DEV && <a className="demo-login-link" href="/?demo=1">Ver demostración interactiva del sistema →</a>}

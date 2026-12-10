@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.data.repository
 import ar.com.dimensiontech.gestion.data.remote.AuthApi
 import ar.com.dimensiontech.gestion.data.remote.ChangePasswordRequest
 import ar.com.dimensiontech.gestion.data.remote.LoginRequest
+import ar.com.dimensiontech.gestion.data.remote.TerminalStatusRequest
 import ar.com.dimensiontech.gestion.data.remote.WorkContextResponse
 import android.content.Context
 import android.os.Build
@@ -18,6 +19,11 @@ class AuthRepository(
 ) {
     private val appContext = context.applicationContext
     private val offlineStore = OfflineStore.get(appContext)
+    suspend fun isTerminalRecognized(): Boolean {
+        val fingerprint = tokenStore.existingDeviceFingerprint() ?: return false
+        return api.terminalStatus(TerminalStatusRequest(fingerprint)).recognized
+    }
+
     suspend fun login(email: String, password: String, pairingCode: String? = null): Boolean {
         val result = api.login(LoginRequest(
             email = email.trim(),

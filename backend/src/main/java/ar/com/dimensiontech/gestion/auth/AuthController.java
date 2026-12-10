@@ -5,8 +5,12 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -20,6 +24,23 @@ public class AuthController {
     public AuthService.LoginResult login(@Valid @RequestBody LoginRequest request) {
         return auth.login(request.email(), request.password(), request.deviceFingerprint(),
                 request.deviceName(), request.devicePlatform(), request.pairingCode());
+    }
+
+    @PostMapping("/auth/terminal-status")
+    public Map<String, Boolean> terminalStatus(@Valid @RequestBody TerminalStatusRequest request) {
+        return Map.of("recognized", auth.isTerminalRecognized(request.deviceFingerprint(), request.devicePlatform()));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> accessError(ResponseStatusException error) {
+        return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders()).body(
+                Map.of("message", error.getReason() == null ? "No se pudo completar la operación." : error.getReason()));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, String> invalidForm() {
+        return Map.of("message", "Revisá los datos del formulario y completá los campos obligatorios.");
     }
 
     @GetMapping("/auth/me/context")
@@ -96,6 +117,8 @@ public class AuthController {
         return authorization.substring(7).trim();
     }
 
+    public record TerminalStatusRequest(@NotBlank @Size(max = 160) String deviceFingerprint,
+                                        @NotBlank @Size(max = 20) String devicePlatform) {}
     public record LoginRequest(@NotBlank @Email @Size(max = 254) String email,
                                @NotBlank @Size(max = 128) String password,
                                @Size(max = 160) String deviceFingerprint,

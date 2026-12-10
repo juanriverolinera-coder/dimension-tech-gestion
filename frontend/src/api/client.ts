@@ -118,7 +118,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     }
     throw new ApiError(
       response.status,
-      payload?.detail ?? payload?.message ?? payload?.title ?? (response.status === 423 ? "Cuenta temporalmente bloqueada por intentos fallidos." : response.status === 401 ? "Correo o contraseña incorrectos, o sesión vencida." : response.status === 403 ? "Acceso no autorizado. Revisá la habilitación del equipo con Administración." : "No se pudo completar la operación"),
+      payload?.detail ?? payload?.message ?? payload?.title ?? (response.status === 423 ? "Cuenta temporalmente bloqueada por intentos fallidos." : response.status === 401 ? "Correo o contraseña incorrectos, o sesión vencida." : response.status === 403 ? "Acceso no autorizado. Consultá a Administración." : response.status === 409 ? "Los datos ingresados entran en conflicto con un registro existente." : "No se pudo completar la operación"),
       payload?.code
     );
   }

@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.ui
 
+import ar.com.dimensiontech.gestion.domain.accessErrorMessage
 import android.content.Intent
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -134,7 +135,7 @@ fun CustomerScreen(api: OperationsApi, permissions: List<String>, onBack: () -> 
                     first = ""; last = ""; docNumber = ""; phone = ""; email = ""
                     editingCustomerId = null
                     message = "Cliente ${created.code} guardado."
-                } catch (e: Exception) { error = e.message ?: "No se pudo registrar el cliente." }
+                } catch (e: Exception) { error = accessErrorMessage(e, "No se pudo registrar el cliente.", "La sesión venció. Iniciá sesión nuevamente.") }
                 finally { busy = false }
             }
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingCustomerId == null) "Guardar cliente" else "Guardar cambios") }
@@ -225,7 +226,7 @@ fun EquipmentScreen(api: OperationsApi, permissions: List<String>, onBack: () ->
                     editingEquipmentId = null
                     manufacturerModel = ""; serial = ""; color = ""; capacity = ""
                     message = "Equipo registrado correctamente."
-                } catch (e: Exception) { error = e.message ?: "No se pudo registrar el equipo." }
+                } catch (e: Exception) { error = accessErrorMessage(e, "No se pudo registrar el equipo.", "La sesión venció. Iniciá sesión nuevamente.") }
                 finally { busy = false }
             }
         }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else if (editingEquipmentId == null) "Guardar equipo" else "Guardar cambios") }

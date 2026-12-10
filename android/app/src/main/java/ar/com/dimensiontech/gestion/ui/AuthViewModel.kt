@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import ar.com.dimensiontech.gestion.data.repository.AuthRepository
 import ar.com.dimensiontech.gestion.data.remote.WorkContextResponse
 import ar.com.dimensiontech.gestion.domain.PasswordPolicy
+import ar.com.dimensiontech.gestion.domain.accessErrorMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +32,14 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         restoreSession()
     }
 
+    suspend fun isTerminalRecognized(): Boolean = try {
+        repository.isTerminalRecognized()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
     fun login(email: String, password: String, pairingCode: String? = null) {
         viewModelScope.launch {
             mutableState.value = AuthUiState.Loading
@@ -44,7 +54,7 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
                 }
             } catch (error: Exception) {
                 repository.clearSession()
-                mutableState.value = AuthUiState.Error(error.message ?: "No se pudo iniciar sesión.")
+                mutableState.value = AuthUiState.Error(accessErrorMessage(error, "No se pudo iniciar sesión."))
             }
         }
     }
@@ -74,7 +84,7 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
             } catch (error: Exception) {
                 mutableState.value = AuthUiState.MustChangePassword(
                     email,
-                    error.message ?: "No se pudo actualizar la contraseña."
+                    accessErrorMessage(error, "No se pudo actualizar la contraseña.")
                 )
             }
         }

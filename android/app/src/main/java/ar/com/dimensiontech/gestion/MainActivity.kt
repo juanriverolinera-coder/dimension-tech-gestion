@@ -22,12 +22,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -112,8 +114,13 @@ private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operatio
             CircularProgressIndicator()
             Text("Conectando con Dimensión Tech…", modifier = Modifier.padding(top = 16.dp))
         }
-        AuthUiState.SignedOut -> LoginScreen(onLogin = viewModel::login, onDemo = { showDemo = true })
-        is AuthUiState.Error -> LoginScreen(current.message, viewModel::login, onDemo = { showDemo = true })
+        AuthUiState.SignedOut, is AuthUiState.Error -> {
+            val recognized by produceState<Boolean?>(initialValue = null, key1 = current) {
+                value = viewModel.isTerminalRecognized()
+            }
+            LoginScreen(error = (current as? AuthUiState.Error)?.message, recognized = recognized,
+                onLogin = viewModel::login, onDemo = { showDemo = true })
+        }
         is AuthUiState.MustChangePassword -> PasswordScreen(
             email = current.email,
             error = current.error,
@@ -125,10 +132,17 @@ private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operatio
 }
 
 @Composable
-private fun LoginScreen(error: String? = null, onLogin: (String, String, String?) -> Unit, onDemo: () -> Unit = {}) {
+internal fun LoginScreen(
+    error: String? = null,
+    recognized: Boolean?,
+    onLogin: (String, String, String?) -> Unit,
+    onDemo: () -> Unit = {}
+) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var pairingCode by remember { mutableStateOf("") }
+    var showPairing by rememberSaveable { mutableStateOf(false) }
+    val showPairingField = recognized == false || showPairing
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
         verticalArrangement = Arrangement.Center
@@ -138,21 +152,27 @@ private fun LoginScreen(error: String? = null, onLogin: (String, String, String?
         Text("Ingresá con las credenciales asignadas por el administrador.", color = Color(0xFF718096), modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
         OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(password, { password = it }, label = { Text("Contraseña") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-        OutlinedTextField(
-            pairingCode,
-            { pairingCode = it.uppercase() },
-            label = { Text("Código de vinculación (primera vez)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-        )
-        Text(
-            "Solicitá el código a Administración. Se utiliza una sola vez para habilitar este equipo en su sucursal y puesto.",
-            color = Color(0xFF718096),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 6.dp)
-        )
+        if (showPairingField) {
+            OutlinedTextField(
+                pairingCode,
+                { pairingCode = it.uppercase() },
+                label = { Text("Código de vinculación del equipo") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+            )
+            Text(
+                "Solicitá el código a Administración. Se utiliza una sola vez para habilitar la terminal en su sucursal.",
+                color = Color(0xFF718096),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        } else if (recognized == true) {
+            TextButton(onClick = { showPairing = true }) { Text("Vincular otro dispositivo") }
+        }
         if (error != null) Text(error, color = Color(0xFFB42318), modifier = Modifier.padding(top = 12.dp))
-        Button(onClick = { onLogin(email.trim(), password, pairingCode.trim().takeIf { it.isNotBlank() }) }, enabled = email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        Button(onClick = { onLogin(email.trim(), password, pairingCode.trim().takeIf { showPairingField && it.isNotBlank() }) },
+            enabled = recognized != null && email.isNotBlank() && password.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
             Text("Ingresar al sistema")
         }
         OutlinedButton(onClick = onDemo, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {

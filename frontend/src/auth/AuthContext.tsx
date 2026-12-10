@@ -33,6 +33,19 @@ type AuthContextValue = AuthState & {
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
 };
 
+const fingerprintKey = "dimension-tech-web-device";
+
+export async function isWebTerminalRecognized(): Promise<boolean> {
+  const deviceFingerprint = window.localStorage.getItem(fingerprintKey);
+  if (!deviceFingerprint) return false;
+  const status = await apiRequest<{ recognized: boolean }>("/auth/terminal-status", {
+    method: "POST",
+    signal: AbortSignal.timeout(5000),
+    body: JSON.stringify({ deviceFingerprint, devicePlatform: "WEB" })
+  });
+  return status.recognized === true;
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -44,11 +57,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string, pairingCode = "") => {
-    const fingerprintKey = "dimension-tech-web-device";
     let deviceFingerprint = window.localStorage.getItem(fingerprintKey);
     if (!deviceFingerprint) {
       deviceFingerprint = window.crypto?.randomUUID?.()
-        ?? `web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        ?? Array.from(window.crypto.getRandomValues(new Uint8Array(32)),
+          (byte) => byte.toString(16).padStart(2, "0")).join("");
       window.localStorage.setItem(fingerprintKey, deviceFingerprint);
     }
     const result = await apiRequest<LoginResult>("/auth/login", {

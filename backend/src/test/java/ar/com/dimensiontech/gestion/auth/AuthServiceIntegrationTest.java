@@ -1631,8 +1631,36 @@ class AuthServiceIntegrationTest {
 
         assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test",
                 "ClavePairingNueva-2026", "second-device-fingerprint", "Otra PC", "WEB", "PAIRING-CODE-01"));
+        UUID secondPerson = UUID.randomUUID();
+        UUID secondEmployee = UUID.randomUUID();
+        UUID receptionRole = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", secondPerson);
+        jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
+                secondEmployee, secondPerson);
+        jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, activo) VALUES (?, 'RECEPCION', true)", receptionRole);
+        UUID receptionPosition = createPositionForRole(receptionRole, "Recepción");
+        auth.assignEmployeeAtHire(adminSession, secondEmployee, branch, receptionPosition,
+                java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")).minusDays(1));
+        var second = auth.createEmployeeUser(adminSession, new AuthService.CreateUserCommand(
+                secondPerson, secondEmployee, "recepcion@dimension.test", receptionPosition, branch));
+        var secondLogin = auth.login("recepcion@dimension.test", second.temporaryCredential(),
+                "browser-device-fingerprint-01", "PC Taller", "WEB", null);
+        assertEquals(second.userId(), auth.authenticate(secondLogin.accessToken()).userId());
+        assertEquals(deviceId, jdbc.queryForObject("SELECT dispositivo_id FROM dimension_tech.sesiones WHERE id = ?",
+                UUID.class, secondLogin.sessionId()));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.dispositivos_terminales", Integer.class));
+        assertTrue(auth.isTerminalRecognized("browser-device-fingerprint-01", "WEB"));
+        assertFalse(auth.isTerminalRecognized("browser-device-fingerprint-01", "ANDROID"));
+
         String adminToken = auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
-        var http = MockMvcBuilders.standaloneSetup(administration).build();
+        var http = MockMvcBuilders.standaloneSetup(administration,
+                new ar.com.dimensiontech.gestion.auth.AuthController(auth)).build();
+        String statusRequest = """
+                {"deviceFingerprint":"browser-device-fingerprint-01","devicePlatform":"WEB"}
+                """;
+        http.perform(post("/api/v1/auth/terminal-status").contentType("application/json").content(statusRequest))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.recognized").value(true));
         http.perform(post("/api/v1/admin/devices/{deviceId}/revoke", deviceId)
                         .header("Authorization", "Bearer " + repeatLogin.accessToken()))
                 .andExpect(status().isForbidden());
@@ -1641,7 +1669,7 @@ class AuthServiceIntegrationTest {
         var listedDevice = administration.devices("Bearer " + adminToken).getFirst();
         assertEquals(deviceId, listedDevice.id());
         assertEquals("PAIR-01", listedDevice.branchCode());
-        assertEquals(created.userId(), listedDevice.userId());
+        assertEquals(second.userId(), listedDevice.userId());
         assertNotNull(listedDevice.registeredAt());
         assertNotNull(listedDevice.lastSeenAt());
         assertFalse(listedDevice.revoked());
@@ -1652,6 +1680,10 @@ class AuthServiceIntegrationTest {
                     .andExpect(status().isNoContent());
         }
         assertTrue(administration.devices("Bearer " + adminToken).getFirst().revoked());
+        http.perform(post("/api/v1/auth/terminal-status").contentType("application/json").content(statusRequest))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.recognized").value(false));
+        assertThrows(ResponseStatusException.class, () -> auth.authenticate(secondLogin.accessToken()));
         assertEquals("DISPOSITIVO_REVOCADO", jdbc.queryForObject("""
                 SELECT motivo_revocacion FROM dimension_tech.sesiones WHERE id = ?
                 """, String.class, repeatLogin.sessionId()));

@@ -294,7 +294,7 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="success-note" role="status">{notice}</p>}
     {credential && <div className="data-panel credential-panel"><h2>Credencial temporal</h2><p><strong>Usuario:</strong> {credential.email}</p><p><strong>Clave:</strong> <code>{credential.temporaryCredential}</code></p><p className="field-hint">Vence: {new Date(credential.temporaryCredentialExpiresAt).toLocaleString("es-AR")}. Se exigirá cambiarla al ingresar.</p><button type="button" className="button-secondary" onClick={() => navigator.clipboard?.writeText(credential.temporaryCredential)}>Copiar clave</button></div>}
-    {pairing && <div className="data-panel"><h2>Código de vinculación del dispositivo</h2><p className="pairing-code">{pairing.code}</p><p className="field-hint">Sucursal y puesto físico ya fijados. Vence: {new Date(pairing.expiresAt).toLocaleString("es-AR")}.</p></div>}
+    {pairing && <div className="data-panel"><h2>Código de vinculación del dispositivo</h2><p className="pairing-code">{pairing.code}</p><p className="field-hint">Autorización para la sucursal seleccionada. Vence: {new Date(pairing.expiresAt).toLocaleString("es-AR")}.</p></div>}
     <nav className="module-tabs" aria-label="Administración">
       {tabs.map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>{label}</button>)}
       <button type="button" className="button-secondary compact" onClick={() => void refresh()} disabled={loading || busy}>Actualizar</button>
@@ -426,7 +426,7 @@ export function AdminPage({ onBack, isAdministrator }: { onBack: () => void; isA
               </button>}
           </div>}
         </section>}
-        <div className="data-panel"><h2>Vincular una terminal</h2><p className="field-hint">Generá un código temporal. La terminal queda asociada a una sola sucursal y un puesto físico; no podrá elegir otra sucursal durante la operatoria.</p>
+        <div className="data-panel"><h2>Vincular una terminal</h2><p className="field-hint">Generá un código temporal. La terminal queda autorizada para los empleados de la sucursal. El puesto físico identifica su ubicación.</p>
           <form className="customer-form" onSubmit={createPairing}><div className="form-grid">
             <label>Sucursal<select required value={pairForm.branchId} onChange={(e) => setPairForm({ ...pairForm, branchId: e.target.value })}><option value="">Seleccionar</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
             <label>Puesto físico<select value={pairForm.workstationCode} onChange={(e) => setPairForm({ ...pairForm, workstationCode: e.target.value })}>{workstationOptions.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>

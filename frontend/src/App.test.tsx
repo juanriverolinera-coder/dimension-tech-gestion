@@ -18,6 +18,7 @@ function renderApp() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.removeItem("dimension-tech-web-device");
 });
 
 describe("inicio de sesión web", () => {
@@ -42,7 +43,7 @@ describe("inicio de sesión web", () => {
     renderApp();
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
-    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
+    fireEvent.change(await screen.findByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Recepción" })).toBeInTheDocument());
@@ -90,7 +91,7 @@ describe("inicio de sesión web", () => {
     renderApp();
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "empleado@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
-    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
+    fireEvent.change(await screen.findByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     expect(await screen.findByText(/El puesto asignado no coincide con un puesto operativo habilitado/)).toBeInTheDocument();
@@ -110,10 +111,39 @@ describe("inicio de sesión web", () => {
     render(<AuthProvider><App /></AuthProvider>);
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Temporary123!" } });
-    fireEvent.change(screen.getByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
+    fireEvent.change(await screen.findByLabelText("Código de vinculación del equipo (solo empleados)"), { target: { value: "PAIRING12345" } });
     fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "Actualizá tu contraseña" })).toBeInTheDocument());
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("oculta el código en una terminal reconocida y envía solo las credenciales y su identificación", async () => {
+    localStorage.setItem("dimension-tech-web-device", "terminal-de-prueba");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ recognized: true }))
+      .mockResolvedValueOnce(Response.json({ message: "Credenciales incorrectas." }, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp();
+
+    const link = await screen.findByRole("button", { name: "Vincular otro dispositivo" });
+    expect(screen.queryByLabelText(/Código de vinculación del equipo/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "empleado@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Incorrecta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Credenciales incorrectas.");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+      deviceFingerprint: "terminal-de-prueba", pairingCode: null
+    });
+    fireEvent.click(link);
+    expect(screen.getByLabelText(/Código de vinculación del equipo/)).toBeInTheDocument();
+  });
+
+  it("solicita el código si el servidor desconoce o revocó la terminal guardada", async () => {
+    localStorage.setItem("dimension-tech-web-device", "terminal-no-autorizada");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ recognized: false })));
+    renderApp();
+    expect(await screen.findByLabelText(/Código de vinculación del equipo/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Vincular otro dispositivo" })).not.toBeInTheDocument();
   });
 });

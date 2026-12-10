@@ -25,7 +25,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **1.2** | **A1.2 (UX-01)** | Ficha de la terminal vinculada con revocación, reactivación y código temporal de reemplazo para la misma sucursal y puesto. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **1.3** | **A1.3 (UX-01)** | Ficha de clientes con contacto, observaciones, equipos y órdenes de sucursales autorizadas. Edición confirmada del perfil y mensaje claro para documentos duplicados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **1.4** | **A1.4 (UX-01)** | Ficha de equipos con búsqueda por marca, modelo, IMEI o serie, último estado visible, clientes e historial autorizado. Edición confirmada y aviso de identificador duplicado. | `VALIDADO AUTOMÁTICAMENTE` (local) |
-| **2** | **A2 (UX-02)** | Autorización única de terminal por sucursal, ocultamiento de código de equipo en login reconocido y mensajes de error claros en español. | `PENDIENTE` |
+| **2** | **A2 (UX-02)** | Autorización única de terminal por sucursal, ocultamiento de código de equipo en login reconocido y mensajes de error claros en español. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **3** | **A3 (UX-03)** | Circuito continuo de Recepción en 1 pantalla (buscador universal + equipos del cliente + alta rápida + salto a orden precargada) en Web y Android. | `PENDIENTE` |
 | **4** | **B1 (Analítica)** | Completar en Panel Gerencial: presentación ARS/USD en rankings, comparación contra período anterior y alertas/sugerencias de reposición por mínimo. | `IMPLEMENTADO SIN VALIDAR` (parcial) |
 | **5** | **B2 (Inventario)** | Gestión completa de cuarentena/devoluciones y generación/impresión de etiquetas QR gráficas escaneables (sucursal + SKU). | `PENDIENTE` |
@@ -57,6 +57,13 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Backend: `AuthServiceIntegrationTest` verifica búsqueda por IMEI con y sin separadores, edición autorizada, conflicto de IMEI o serie y visibilidad por sucursal. El estado y la relación con clientes se derivan de las órdenes autorizadas. Los nombres de clientes requieren permiso adicional de consulta.
 - La migración `0078_equipment_catalog_permissions.sql` habilita consulta, alta y edición en Recepción y consulta en Taller. Se aplicaron las 78 migraciones sobre PostgreSQL vacío y se reaplicó la última para comprobar sus permisos e idempotencia.
 - Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (241 pruebas) y `npm run lint && npm test && npm run build` en `frontend/` (38 pruebas). Prueba en equipos reales pendiente.
+
+### Evidencia de A2
+
+- Backend: `AuthServiceIntegrationTest` comprueba que dos empleados de la misma sucursal con puestos distintos usan la misma terminal, que la revocación invalida las sesiones y que el endpoint de reconocimiento deja de reconocerla. El puesto físico es informativo y cada sesión conserva los permisos del puesto laboral.
+- Web: `App.test.tsx` cubre el campo oculto en una terminal reconocida, su apertura manual y la solicitud del código en una terminal sin autorización.
+- Android: `AccessErrorsTest` cubre los mensajes de acceso y `TerminalLoginScreenTest` comprueba la visibilidad del código en Compose.
+- Validación local: `/workspace/.dimension-tech-tools/run-dev test-backend` (241 pruebas), `npm run lint && npm test && npm run build` en `frontend/` (40 pruebas) y `gradle :app:testDebugUnitTest :app:assembleDebug` en `android/` (15 pruebas unitarias y APK debug). El APK de pruebas de interfaz se compiló con una selección local que excluyó `AuthBranchTransferIntegrationTest.kt` y `WorkshopOfflineFlowTest.kt`, que ya tenían errores de compilación. La ejecución en equipo o emulador sigue pendiente.
 
 ## 4. Protocolo de Trabajo por Corrida
 1. Tomar la primera fila no validada de la Sección 3.
