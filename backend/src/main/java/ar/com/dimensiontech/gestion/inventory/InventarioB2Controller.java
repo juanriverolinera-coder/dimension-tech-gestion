@@ -53,7 +53,8 @@ public class InventarioB2Controller {
     public InventarioB2.Saldo altaRepuesto(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @Valid @RequestBody AltaRequest request) {
         var actor = actor(authorization);
-        if (request.categoriaComercial() != null || request.codigoBarrasFabricante() != null) {
+        if (request.categoriaComercial() != null || request.codigoBarrasFabricante() != null
+                || request.rubroId() != null || request.marca() != null || request.modelo() != null || request.color() != null) {
             throw incorrecto("La categoría comercial y el código de barras fabricante corresponden a productos");
         }
         return inventory.altaRepuesto(actor, new InventarioB2.AltaRepuesto(request.datos(),
@@ -70,14 +71,26 @@ public class InventarioB2Controller {
             throw incorrecto("Marca del dispositivo, modelo, calidad y gaveta corresponden a repuestos");
         }
         return inventory.altaProducto(actor,
-                new InventarioB2.AltaProducto(request.datos(), request.categoriaComercial(), request.codigoBarrasFabricante()));
+                new InventarioB2.AltaProducto(request.datos(), request.categoriaComercial(), request.codigoBarrasFabricante(),
+                        request.rubroId(), request.marca(), request.modelo(), request.color()));
     }
 
     @GetMapping("/categorias")
     public List<InventarioB2Consultas.Categoria> categorias(
-            @RequestHeader(value = "Authorization", required = false) String authorization, @RequestParam UUID sucursalId) {
-        return consultas.categorias(actor(authorization), sucursalId);
+            @RequestHeader(value = "Authorization", required = false) String authorization, @RequestParam UUID sucursalId,
+            @RequestParam(required = false) TipoItemInventario tipoItem) {
+        return consultas.categorias(actor(authorization), sucursalId, tipoItem);
     }
+
+    @PostMapping("/categorias/comerciales")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventarioB2Consultas.Categoria crearRubro(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody NuevoRubro request) {
+        return consultas.crearRubro(actor(authorization), request.sucursalId(), request.nombre());
+    }
+
+    public record NuevoRubro(@NotNull UUID sucursalId, @NotBlank @Size(max = 100) String nombre) {}
 
     @GetMapping
     public InventarioB2Consultas.Pagina<InventarioB2Consultas.Item> listar(
@@ -183,7 +196,7 @@ public class InventarioB2Controller {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
-    public record AltaRequest(@NotNull UUID sucursalId, @NotNull UUID depositoId, @NotNull UUID categoriaId,
+    public record AltaRequest(@NotNull UUID sucursalId, @NotNull UUID depositoId, UUID categoriaId,
                               @Size(max = 48) String sku, @NotBlank @Size(max = 180) String nombre,
                               @Positive int stockInicial, @Size(max = 120) String referenciaExterna,
                               BigDecimal stockMinimo, BigDecimal costoUnitario, @Size(max = 3) String monedaCosto,
@@ -191,7 +204,8 @@ public class InventarioB2Controller {
                               @Size(max = 100) String marcaDispositivo, @Size(max = 150) String modeloCompatible,
                               @Size(max = 80) String calidadRepuesto, @Size(max = 80) String ubicacionGaveta,
                               @Size(max = 100) String categoriaComercial, @Size(max = 100) String codigoBarrasFabricante,
-                              @Size(max = 2000) String descripcion) {
+                              @Size(max = 2000) String descripcion, UUID rubroId, @Size(max = 100) String marca,
+                              @Size(max = 150) String modelo, @Size(max = 80) String color) {
         InventarioB2.Alta datos() {
             return new InventarioB2.Alta(sucursalId, depositoId, categoriaId, sku, nombre, stockInicial, referenciaExterna,
                     new InventarioB2.DatosComerciales(stockMinimo, costoUnitario, monedaCosto, precioVentaArs, precioVentaUsd), descripcion);

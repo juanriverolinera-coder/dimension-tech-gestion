@@ -249,7 +249,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
           <p>{scan.data.tipoItem} · {scan.data.sucursalNombre}</p>
           {scan.data.descripcion && <p>{scan.data.descripcion}</p>}
           <p>{[scan.data.marcaDispositivo, scan.data.modeloCompatible, scan.data.calidadRepuesto, scan.data.ubicacionGaveta,
-            scan.data.categoriaComercial, preciosEtiqueta(scan.data)].filter(Boolean).join(" · ")}</p>
+            scan.data.categoriaComercial, scan.data.marca, scan.data.modelo, scan.data.color, preciosEtiqueta(scan.data)].filter(Boolean).join(" · ")}</p>
           <StockComercial item={scan.data} /><p>En cuarentena: {scan.data.stockCuarentena}</p>
           {botones(scan.data)}
         </section>}
@@ -268,7 +268,8 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
           <tbody>{listado.data.items.map((item) => <tr key={item.itemId}>
             <td><strong>{item.nombre}</strong><small>{item.sku}</small></td><td><span className="status-pill">{item.tipoItem}</span></td>
             <td>{(item.tipoItem === "REPUESTO" ? [item.modeloCompatible, item.ubicacionGaveta] :
-              [item.categoriaComercial, preciosEtiqueta(item)]).filter(Boolean).join(" · ") || "—"}</td>
+              [item.categoriaComercial, item.marca && `Marca: ${item.marca}`,
+                item.modelo && `Modelo: ${item.modelo}`, item.color && `Color: ${item.color}`, preciosEtiqueta(item)]).filter(Boolean).join(" · ") || "—"}</td>
             <td><StockComercial item={item} /></td><td><span className={item.stockCuarentena > 0 ? "b2-cuarentena" : undefined}>{item.stockCuarentena}</span></td>
             <td>{botones(item)}</td>
           </tr>)}</tbody>

@@ -1,7 +1,7 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
-import { crearProducto, crearRepuesto, listarCategorias, type Alta, type TipoItem } from "./inventarioB2Api";
+import { crearProducto, crearRepuesto, crearRubro, listarCategorias, type Alta, type Categoria, type TipoItem } from "./inventarioB2Api";
 import type { Warehouse } from "./inventoryApi";
 
 export function mensajeInventario(error: unknown, fallback: string) {
@@ -15,15 +15,33 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
   esAdministrador: boolean;
   onCreated(item: { itemId: string; sku: string; depositoId: string }): void;
 }) {
+  const client = useQueryClient();
+  const [rubroId, setRubroId] = useState("");
+  const [nuevoRubro, setNuevoRubro] = useState(false);
+  const [nombreRubro, setNombreRubro] = useState("");
   const [elegido, setElegido] = useState("");
   const depositoId = depositos.some(deposito => deposito.id === elegido)
     ? elegido : (depositos.find(deposito => deposito.type.toUpperCase() === "PRINCIPAL") ?? depositos[0])?.id ?? "";
   const repuesto = tipo === "REPUESTO";
+  const categoriasKey = ["inventario-b2-categorias", sucursalId, tipo];
   const categorias = useQuery({
-    queryKey: ["inventario-b2-categorias", sucursalId],
-    queryFn: () => listarCategorias(sucursalId),
+    queryKey: categoriasKey,
+    queryFn: () => listarCategorias(sucursalId, tipo),
     enabled: esAdministrador
   });
+  const rubro = useMutation({
+    mutationFn: () => crearRubro(sucursalId, nombreRubro.trim()),
+    onSuccess: async creado => {
+      await client.cancelQueries({ queryKey: categoriasKey });
+      client.setQueryData<Categoria[]>(categoriasKey, items => [
+        ...(items ?? []).filter(item => item.id !== creado.id), creado,
+      ].sort((a, b) => a.nombre.localeCompare(b.nombre, "es")));
+      setRubroId(creado.id);
+      setNuevoRubro(false);
+      setNombreRubro("");
+    },
+  });
+
   const alta = useMutation({
     mutationFn: (data: FormData) => {
       function text(key: string) {
@@ -36,7 +54,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
       }
       const costoUnitario = esAdministrador ? number("costoUnitario") : undefined;
       const common: Alta = {
-        sucursalId, depositoId: text("depositoId") ?? "", categoriaId: text("categoriaId") ?? "",
+        sucursalId, depositoId: text("depositoId") ?? "", categoriaId: text("categoriaId"),
         nombre: text("nombre") ?? "", descripcion: text("descripcion"), sku: text("sku"),
         stockInicial: Number(text("stockInicial")), stockMinimo: number("stockMinimo"),
         costoUnitario, monedaCosto: costoUnitario === undefined ? undefined : text("monedaCosto"),
@@ -45,7 +63,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
       return repuesto
         ? crearRepuesto({ ...common, marcaDispositivo: text("marcaDispositivo"), modeloCompatible: text("modeloCompatible"),
           calidadRepuesto: text("calidadRepuesto"), ubicacionGaveta: text("ubicacionGaveta") })
-        : crearProducto({ ...common, categoriaComercial: text("categoriaComercial"),
+        : crearProducto({ ...common, rubroId, marca: text("marca"), modelo: text("modelo"), color: text("color"),
           codigoBarrasFabricante: text("codigoBarrasFabricante") });
     },
     onSuccess: onCreated
@@ -53,7 +71,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (esAdministrador && depositoId && categorias.data?.length && !alta.isPending) alta.mutate(new FormData(event.currentTarget));
+    if (esAdministrador && depositoId && (repuesto ? categorias.data?.length : rubroId) && !nuevoRubro && !alta.isPending) alta.mutate(new FormData(event.currentTarget));
   }
 
   const titulo = repuesto ? "Ingresar repuesto (Taller)" : "Ingresar producto / accesorio (Mostrador)";
@@ -63,12 +81,12 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
       <form className="customer-form" onSubmit={submit}>
         <fieldset disabled={alta.isPending}>
           <div className="form-grid">
-            <label>{repuesto ? "Nombre del repuesto" : "Nombre comercial"}<input name="nombre" required maxLength={180} /></label>
+            <label>{repuesto ? "Nombre del repuesto" : "Nombre del producto"}<input name="nombre" required maxLength={180} /></label>
             <label>Descripción<input name="descripcion" maxLength={2000} /></label>
-            <label>Categoría de inventario<select name="categoriaId" required defaultValue="">
+            {repuesto && <label>Categoría de repuesto<select name="categoriaId" required defaultValue="">
               <option value="">Seleccionar</option>
-              {categorias.data?.map((item) => <option key={item.id} value={item.id}>{item.nombre} · {item.codigo}</option>)}
-            </select></label>
+              {categorias.data?.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+            </select></label>}
             <label>Depósito<select name="depositoId" required value={depositoId} onChange={event => setElegido(event.target.value)} disabled={!depositos.length}>
               <option value="">Seleccionar</option>
               {depositos.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -79,7 +97,33 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
               <label>Calidad<input name="calidadRepuesto" maxLength={80} placeholder="Original, OLED, Incell o Genérico" /></label>
               <label>Ubicación en gaveta<input name="ubicacionGaveta" maxLength={80} /></label>
             </> : <>
-              <label>Categoría comercial<input name="categoriaComercial" maxLength={100} placeholder="Fundas, cargadores, audio…" /></label>
+              <div>
+                <label>Rubro / Categoría comercial<select name="rubroId" required value={rubroId} onChange={event => setRubroId(event.target.value)}>
+                  <option value="">Seleccionar</option>
+                  {categorias.data?.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+                </select></label>
+                {!nuevoRubro && <button type="button" className="button-secondary" onClick={() => {
+                  rubro.reset();
+                  setNuevoRubro(true);
+                }}>+ Nueva</button>}
+                {nuevoRubro && <div className="b2-actions">
+                  <label>Nombre del rubro<input maxLength={100} value={nombreRubro} disabled={rubro.isPending}
+                    onChange={event => setNombreRubro(event.target.value)} onKeyDown={event => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        if (nombreRubro.trim() && !rubro.isPending) rubro.mutate();
+                      }
+                    }} /></label>
+                  <button type="button" disabled={!nombreRubro.trim() || rubro.isPending}
+                    onClick={() => rubro.mutate()}>Guardar rubro</button>
+                  <button type="button" className="button-secondary" disabled={rubro.isPending}
+                    onClick={() => { setNuevoRubro(false); setNombreRubro(""); }}>Cancelar rubro</button>
+                  {rubro.isError && <p role="alert">{mensajeInventario(rubro.error, "No se pudo crear el rubro.")}</p>}
+                </div>}
+              </div>
+              <label>Marca<input name="marca" maxLength={100} /></label>
+              <label>Modelo<input name="modelo" maxLength={150} /></label>
+              <label>Color<input name="color" maxLength={80} /></label>
               <label>Código de barras fabricante<input name="codigoBarrasFabricante" maxLength={100}
                 onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /></label>
             </>}
@@ -96,7 +140,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
           {categorias.data?.length === 0 && <p className="field-hint">La sucursal no tiene categorías activas disponibles.</p>}
           {depositos.length === 0 && <p role="alert" className="form-error">Esta sucursal no tiene un depósito operativo activo. Solicitá a Administración que revise su configuración.</p>}
           {alta.isError && <p role="alert" className="form-error">{mensajeInventario(alta.error, "No se pudo registrar el ítem.")}</p>}
-          <button type="submit" disabled={!categorias.data?.length || !depositos.length}>{alta.isPending ? "Guardando…" : repuesto ? "Guardar repuesto" : "Guardar producto"}</button>
+          <button type="submit" disabled={!(repuesto ? categorias.data?.length : rubroId) || nuevoRubro || !depositos.length}>{alta.isPending ? "Guardando…" : repuesto ? "Guardar repuesto" : "Guardar producto"}</button>
         </fieldset>
       </form>}
   </section>;

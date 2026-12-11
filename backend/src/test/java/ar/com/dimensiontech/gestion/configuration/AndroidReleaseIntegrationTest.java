@@ -125,6 +125,10 @@ class AndroidReleaseIntegrationTest {
                         .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("SUSPENDIDO"))
                         .andReturn().getResponse().getContentAsString();
                 String branch = com.jayway.jsonpath.JsonPath.read(created, "$.id");
+                assertEquals(1, jdbc.queryForObject("""
+                        SELECT count(*) FROM dimension_tech.depositos
+                         WHERE sucursal_id = ? AND activo AND tipo = 'PRINCIPAL'
+                        """, Integer.class, UUID.fromString(branch)));
                 String branchPath = "$.branches[?(@.id == '" + branch + "')]";
                 http.perform(get(COMMERCE).header("Authorization", "Bearer admin"))
                         .andExpect(status().isOk()).andExpect(jsonPath("$.company.commercialName").value("Comercio de prueba"))

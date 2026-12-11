@@ -7,16 +7,17 @@ export type Item = Sucursal & {
   tipoItem: TipoItem; marcaDispositivo: string | null; modeloCompatible: string | null;
   calidadRepuesto: string | null; ubicacionGaveta: string | null; categoriaComercial: string | null;
   codigoBarrasFabricante: string | null; stockMinimo: number; stockDisponible: number; stockCuarentena: number; stockSalon?: number; stockDeposito?: number;
+  marca?: string | null; modelo?: string | null; color?: string | null;
   precioVentaArs: number | null; precioVentaUsd: number | null;
 };
 export type Alta = Required<Sucursal> & {
-  categoriaId: string; nombre: string; descripcion?: string; sku?: string; stockInicial: number; stockMinimo?: number;
+  categoriaId?: string; nombre: string; descripcion?: string; sku?: string; stockInicial: number; stockMinimo?: number;
   costoUnitario?: number; monedaCosto?: string; precioVentaArs?: number; precioVentaUsd?: number;
 };
 export type AltaRepuesto = Alta & {
   marcaDispositivo?: string; modeloCompatible?: string; calidadRepuesto?: string; ubicacionGaveta?: string;
 };
-export type AltaProducto = Alta & { categoriaComercial?: string; codigoBarrasFabricante?: string };
+export type AltaProducto = Alta & { rubroId: string; marca?: string; modelo?: string; color?: string; codigoBarrasFabricante?: string };
 export type Categoria = { id: string; codigo: string; nombre: string };
 type Saldo = Required<Sucursal> & { itemId: string; sku: string; stockDisponible: number; stockCuarentena: number };
 type Movimiento = Sucursal & {
@@ -46,7 +47,10 @@ function post(path: string, payload: object) {
   return apiRequest<Saldo>(base + path, { method: "POST", body: JSON.stringify(payload) });
 }
 
-export const listarCategorias = (sucursalId: string) => get<Categoria[]>("/categorias", { sucursalId });
+export const listarCategorias = (sucursalId: string, tipoItem: TipoItem) => get<Categoria[]>("/categorias", { sucursalId, tipoItem });
+export const crearRubro = (sucursalId: string, nombre: string) => apiRequest<Categoria>(base + "/categorias/comerciales", {
+  method: "POST", body: JSON.stringify({ sucursalId, nombre }),
+});
 export const crearRepuesto = (payload: AltaRepuesto) => post("/repuestos", payload);
 export const crearProducto = (payload: AltaProducto) => post("/productos", payload);
 export const listarInventario = (filters: Paginacion & { tipoItem?: TipoItem; q?: string; soloEnCuarentena?: boolean }) =>

@@ -28,6 +28,9 @@ public class InventarioItem {
     @Column(name = "modelo_compatible") private String modeloCompatible;
     @Column(name = "calidad_repuesto") private String calidadRepuesto;
     @Column(name = "ubicacion_gaveta") private String ubicacionGaveta;
+    @Column(name = "marca_producto_id") private UUID marcaProductoId;
+    @Column(name = "modelo_producto") private String modeloProducto;
+    @Column(name = "color_producto") private String colorProducto;
     @Column(name = "categoria_comercial") private String categoriaComercial;
     @Column(name = "codigo_barras_fabricante") private String codigoBarrasFabricante;
 

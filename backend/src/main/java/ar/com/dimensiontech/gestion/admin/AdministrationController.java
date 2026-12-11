@@ -109,6 +109,7 @@ public class AdministrationController {
                 """, id, request.organizationId(), code, name, blankToNull(request.address()),
                 blankToNull(request.city()), blankToNull(request.province()),
                 blankToNull(request.phone()), blankToNull(request.hours()));
+        jdbc.query("SELECT dimension_tech.asegurar_deposito_operativo(?)", rs -> null, id);
         audit(actor.userId(), "SUCURSAL_CREADA", "sucursales", id, code + " - " + name);
         return new BranchCreated(id, code, name, "SUSPENDIDO");
     }

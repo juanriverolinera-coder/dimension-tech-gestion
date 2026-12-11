@@ -33,7 +33,7 @@ public class InventarioB2Consultas {
             )
             SELECT p.id, p.sku, p.nombre, p.descripcion, p.tipo_item, p.categoria_id, p.unidad_medida,
                    p.marca_dispositivo, p.modelo_compatible, p.calidad_repuesto, p.ubicacion_gaveta,
-                   p.categoria_comercial, COALESCE(p.codigo_barras_fabricante, p.codigo_barras_principal) AS codigo_barras,
+                   p.categoria_comercial, m.nombre AS marca_producto, p.modelo_producto, p.color_producto, COALESCE(p.codigo_barras_fabricante, p.codigo_barras_principal) AS codigo_barras,
                    p.stock_minimo,
                    CASE WHEN :administrador THEN p.costo_referencia_actual END AS costo_unitario,
                    CASE WHEN :administrador THEN p.moneda_costo_referencia END AS moneda_costo,
@@ -41,6 +41,7 @@ public class InventarioB2Consultas {
                    COALESCE(p.precio_venta_usd, CASE WHEN p.moneda_precio_venta = 'USD' THEN p.precio_venta_actual END) AS precio_usd,
                    COALESCE(s.disponible, 0) AS disponible, COALESCE(s.cuarentena, 0) AS cuarentena, COALESCE(s.salon, 0) AS salon
               FROM dimension_tech.productos p
+              LEFT JOIN dimension_tech.marcas_productos m ON m.id = p.marca_producto_id
               LEFT JOIN saldos s ON s.producto_id = p.id
              WHERE p.controla_stock AND upper(p.estado) = 'ACTIVO'
                AND (p.sucursal_id IS NULL OR p.sucursal_id = :sucursalId)
@@ -51,7 +52,7 @@ public class InventarioB2Consultas {
                AND (CAST(:tipo AS varchar) IS NULL OR p.tipo_item = :tipo)
                AND (NOT :soloEnCuarentena OR s.cuarentena > 0)
                AND strpos(lower(concat_ws(' ', p.nombre, p.sku, p.modelo_compatible, p.codigo_barras_fabricante,
-                                          p.codigo_barras_principal)), lower(:q)) > 0
+                                          p.codigo_barras_principal, m.nombre, p.modelo_producto, p.color_producto)), lower(:q)) > 0
             """;
 
     private final JdbcTemplate jdbc;
@@ -64,13 +65,36 @@ public class InventarioB2Consultas {
         this.auth = auth;
     }
 
-    public List<Categoria> categorias(SessionUser actor, UUID sucursalId) {
+    public List<Categoria> categorias(SessionUser actor, UUID sucursalId, TipoItemInventario tipo) {
         auth.requireAdministrator(actor);
         scope(actor, sucursalId, null);
         return jdbc.query("""
                 SELECT id, codigo, nombre FROM dimension_tech.categorias_productos
-                 WHERE activa ORDER BY nombre, codigo
-                """, (rs, row) -> new Categoria(rs.getObject("id", UUID.class), rs.getString("codigo"), rs.getString("nombre")));
+                 WHERE activa AND (?::varchar IS NULL OR tipo_item = ?) ORDER BY nombre, codigo
+                """, (rs, row) -> new Categoria(rs.getObject("id", UUID.class), rs.getString("codigo"), rs.getString("nombre")),
+                tipo == null ? null : tipo.name(), tipo == null ? null : tipo.name());
+    }
+
+    @Transactional
+    public Categoria crearRubro(SessionUser actor, UUID sucursalId, String nombre) {
+        auth.requireAdministrator(actor);
+        scope(actor, sucursalId, null);
+        String limpio = nombre.strip();
+        var creadas = jdbc.query("""
+                INSERT INTO dimension_tech.categorias_productos
+                    (codigo, nombre, tipo_item, orden_visual, activa, creado_en)
+                VALUES (?, ?, 'PRODUCTO', 0, true, now())
+                ON CONFLICT DO NOTHING RETURNING id, codigo, nombre
+                """, (rs, row) -> new Categoria(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)),
+                "COM-" + UUID.randomUUID().toString().replace("-", "").substring(0, 28), limpio);
+        if (creadas.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un rubro comercial con ese nombre");
+        var rubro = creadas.getFirst();
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                   (actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, 'RUBRO_COMERCIAL_CREADO', 'INVENTARIO', 'categorias_productos', ?, 'EXITO', now())
+                """, actor.userId(), rubro.id());
+        return rubro;
     }
 
     public record Categoria(UUID id, String codigo, String nombre) {}
@@ -174,7 +198,8 @@ public class InventarioB2Consultas {
                 rs.getBigDecimal("stock_minimo"), rs.getBigDecimal("disponible"), rs.getLong("cuarentena"),
                 rs.getBigDecimal("costo_unitario"), rs.getString("moneda_costo"),
                 rs.getBigDecimal("precio_ars"), rs.getBigDecimal("precio_usd"),
-                rs.getBigDecimal("salon"), rs.getBigDecimal("disponible").subtract(rs.getBigDecimal("salon")));
+                rs.getBigDecimal("salon"), rs.getBigDecimal("disponible").subtract(rs.getBigDecimal("salon")),
+                rs.getString("marca_producto"), rs.getString("modelo_producto"), rs.getString("color_producto"));
     }
 
     private record Scope(UUID sucursalId, String sucursalNombre, UUID depositoId, boolean administrador,
@@ -185,7 +210,8 @@ public class InventarioB2Consultas {
                        String marcaDispositivo, String modeloCompatible, String calidadRepuesto, String ubicacionGaveta,
                        String categoriaComercial, String codigoBarrasFabricante, BigDecimal stockMinimo,
                        BigDecimal stockDisponible, long stockCuarentena, BigDecimal costoUnitario, String monedaCosto,
-                       BigDecimal precioVentaArs, BigDecimal precioVentaUsd, BigDecimal stockSalon, BigDecimal stockDeposito) {}
+                       BigDecimal precioVentaArs, BigDecimal precioVentaUsd, BigDecimal stockSalon, BigDecimal stockDeposito,
+                       String marca, String modelo, String color) {}
     public record Movimiento(UUID id, UUID itemId, String sku, UUID sucursalId, UUID depositoId, UUID usuarioId,
                              Instant creadoEn, TipoMovimientoInventario tipoMovimiento, int cantidad, String motivo,
                              String referenciaExterna) {}

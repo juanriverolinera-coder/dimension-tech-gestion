@@ -257,7 +257,7 @@ public class AuthService {
         return jdbc.query("""
                 SELECT p.codigo
                   FROM dimension_tech.permisos p
-                 WHERE (
+                 WHERE ((
                     EXISTS (
                       SELECT 1 FROM dimension_tech.usuario_permisos up
                        WHERE up.usuario_id = ? AND up.permiso_id = p.id
@@ -291,11 +291,18 @@ public class AuthService {
                        AND (denied.vence_en IS NULL OR denied.vence_en > now())
                        AND ? = false
                  )
+                 )
+                 OR (p.codigo = 'configuracion.administrar' AND EXISTS (
+                     SELECT 1 FROM dimension_tech.usuario_roles ur
+                       JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
+                      WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
+                        AND upper(r.codigo) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMINISTRADOR_PRINCIPAL')
+                 ))
                  ORDER BY p.codigo
                 """, (rs, n) -> rs.getString(1),
                 actor.userId(), branchId, puestoExclusivo,
                 actor.userId(), puestoExclusivo, branchId,
-                actor.userId(), branchId, puestoExclusivo);
+                actor.userId(), branchId, puestoExclusivo, actor.userId());
     }
 
     @Transactional(readOnly = true)

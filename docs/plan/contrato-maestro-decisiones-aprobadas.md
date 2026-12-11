@@ -168,6 +168,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - RRHH recupera la ficha aunque existan campos históricos incompatibles. El personal con otro tipo de documento puede actualizar sus datos sin completar un DNI. El perfil de permisos se aplica al cambiar de puesto mediante A2 y queda visible antes de guardar.
 - Validación local: 90 migraciones en PostgreSQL 16, 266 pruebas de backend y 63 pruebas Web con lint y build. Queda pendiente la comprobación en una terminal real de Caseros.
 
+### Catálogo comercial y accesos de Administración
+
+- La migración `0091` separa las categorías de taller de los rubros comerciales, recupera rubros existentes y asegura un depósito operativo por sucursal. El alta selecciona el depósito principal y Productos permite crear rubros y guardar marca, modelo y color.
+- RRHH ofrece «Ver / Editar ficha» por empleado. El administrador principal conserva el acceso a las cuatro áreas de Configuración a través del permiso global.
+- Validación local en PostgreSQL 16 con 91 migraciones y una actualización desde `0090` con sucursales preexistentes. Pasaron 267 pruebas de backend, 63 pruebas web, lint y compilación web. Queda pendiente comprobar los flujos en Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |
