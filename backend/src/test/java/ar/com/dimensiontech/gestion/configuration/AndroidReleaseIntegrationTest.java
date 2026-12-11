@@ -107,8 +107,9 @@ class AndroidReleaseIntegrationTest {
                     INSERT INTO dimension_tech.sucursales (id, organizacion_id, codigo, nombre, tipo, pais, zona_horaria, estado, creada_en, actualizada_en)
                     VALUES (?, ?, 'C2', 'C2', 'principal', 'AR', 'America/Argentina/Buenos_Aires', 'activa', now(), now())
                     """, branch, organization);
-            assertTrue(controller.updateBranch("Bearer admin", branch, new CommerceController.Contact("Calle 123", "1112345600"))
-                    .branches().stream().anyMatch(row -> row.id().equals(branch) && row.address().equals("Calle 123")));
+            assertTrue(controller.updateBranch("Bearer admin", branch, new CommerceController.Contact("Calle 123", "1112345600", "Lunes a viernes 9 a 18"))
+                    .branches().stream().anyMatch(row -> row.id().equals(branch) && row.address().equals("Calle 123")
+                            && row.hours().equals("Lunes a viernes 9 a 18")));
             assertEquals(2, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.auditoria_eventos
                     WHERE actor_usuario_id = ? AND accion IN ('COMERCIO_EDITADO', 'CONTACTO_SUCURSAL_EDITADO')

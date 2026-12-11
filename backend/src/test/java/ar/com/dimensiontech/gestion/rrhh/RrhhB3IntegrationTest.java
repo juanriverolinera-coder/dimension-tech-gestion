@@ -114,6 +114,16 @@ class RrhhB3IntegrationTest {
     }
 
     @Test
+    void administracionTieneLosPermisosDeConfiguracionInformesYRrhh() throws Exception {
+        http.perform(get("/api/v1/auth/me/permissions").header(AUTH, admin.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$", org.hamcrest.Matchers.hasItems(
+                        "configuracion.administrar", "informes.ver", "rrhh.gestionar")));
+        http.perform(get("/api/v1/auth/me/permissions").header(AUTH, tecnico.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$", org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.hasItem("configuracion.administrar"))));
+    }
+
+    @Test
     void altaCompletaAbreFichaSinCuentaNiHistorial() throws Exception {
         jdbc.update("""
                 INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
@@ -138,6 +148,33 @@ class RrhhB3IntegrationTest {
                     .andExpect(jsonPath("$.fichaBase.nombreCompleto").value("Nombre de prueba Empleado"))
                     .andExpect(jsonPath("$.fichaBase.fechaNacimiento").value("1990-01-02"))
                     .andExpect(jsonPath("$.historial").isEmpty()).andExpect(jsonPath("$.adjuntos").isEmpty());
+            jdbc.update("""
+                    UPDATE dimension_tech.rrhh_fichas_base
+                       SET datos = '{"fechaNacimiento":"sin informar","campoAntiguo":true,"banco":"Banco de prueba"}'::jsonb
+                     WHERE empleado_id = ?
+                    """, employeeId);
+            http.perform(get("/api/v1/employees/" + employeeId).header(AUTH, admin.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.fichaBase.dni").value("88123456"))
+                    .andExpect(jsonPath("$.fichaBase.banco").value("Banco de prueba"));
+            String cambios = """
+                    {"nombres":"Nombre actualizado","apellidos":"Apellido actualizado","dni":"88123450",
+                     "telefono":"1112345678","email":"nuevo@example.com","fechaIngreso":"2024-01-02"}
+                    """;
+            http.perform(put("/api/v1/employees/" + employeeId).header(AUTH, tecnico.token())
+                    .contentType("application/json").content(cambios)).andExpect(status().isForbidden());
+            http.perform(put("/api/v1/employees/" + employeeId).header(AUTH, admin.token())
+                    .contentType("application/json").content(cambios))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.nombres").value("Nombre actualizado"))
+                    .andExpect(jsonPath("$.empleado.apellidos").value("Apellido actualizado"))
+                    .andExpect(jsonPath("$.empleado.fechaIngreso").value("2024-01-02"))
+                    .andExpect(jsonPath("$.fichaBase.dni").value("88123450"))
+                    .andExpect(jsonPath("$.fichaBase.email").value("nuevo@example.com"));
+            String dniOcupado = "88123451";
+            jdbc.update("UPDATE dimension_tech.personas SET tipo_documento = 'DNI', numero_documento = ? WHERE id = ?",
+                    dniOcupado, tecnico.persona());
+            http.perform(put("/api/v1/employees/" + employeeId).header(AUTH, admin.token())
+                    .contentType("application/json").content(cambios.replace("88123450", dniOcupado)))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("Ya existe una persona con ese DNI"));
             http.perform(post("/api/v1/employees").header(AUTH, admin.token())
                     .contentType("application/json").content(payload)).andExpect(status().isConflict());
         } finally {
@@ -315,6 +352,11 @@ class RrhhB3IntegrationTest {
                 .andExpect(jsonPath("$.ordersOverdue").value(0)).andExpect(jsonPath("$.salesCount").value(0))
                 .andExpect(jsonPath("$.lowStockProducts").value(0)).andExpect(jsonPath("$.salesByCurrency").isEmpty())
                 .andExpect(jsonPath("$.purchasesByCurrency").isEmpty()).andExpect(jsonPath("$.treasuryByCurrency").isEmpty());
+        http.perform(get(report).header(AUTH, admin.token()).locale(java.util.Locale.forLanguageTag("es-AR"))
+                        .param("from", "1990-01-01").param("to", "1990-01-31"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ordersReceived").value(0))
+                .andExpect(jsonPath("$.salesByCurrency").isEmpty())
+                .andExpect(jsonPath("$.comparison.metrics[0].delta").value(0));
         http.perform(get(report + "/rankings").header(AUTH, admin.token()).param("from", "2026-01-01").param("to", "2026-01-31")
                         .param("branchId", caseros.toString()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.consumption").isEmpty()).andExpect(jsonPath("$.sales").isEmpty())

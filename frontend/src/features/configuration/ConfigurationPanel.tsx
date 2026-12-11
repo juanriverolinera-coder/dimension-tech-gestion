@@ -8,7 +8,7 @@ type Version = {
   publishedAt: string; sizeBytes: number;
 };
 type Company = { legalName: string | null; cuit: string | null };
-type Branch = { id: string; name: string; address: string | null; phone: string | null };
+type Branch = { id: string; name: string; address: string | null; phone: string | null; hours: string | null };
 type Commerce = { company: Company; branches: Branch[] };
 
 const commercePath = "/configuration/commerce";
@@ -17,25 +17,37 @@ const commerceKey = ["commerce-configuration"];
 const limit = 150 * 1024 * 1024;
 const message = (error: unknown, fallback: string) => error instanceof ApiError ? error.message : fallback;
 
-export function ConfigurationPanel() {
+const tabs = [
+  ["fiscal", "Identidad y Datos Fiscales"], ["sucursales", "Sucursales"],
+  ["logos", "Logos"], ["android", "App Móvil (Android)"],
+] as const;
+
+export function ConfigurationPanel({ initial = "fiscal", branchTools }: {
+  initial?: typeof tabs[number][0]; branchTools?: React.ReactNode;
+}) {
+  const [tab, setTab] = useState(initial);
   return <>
-    <CommerceSettings />
-    <BrandingSettings />
-    <AndroidReleaseSettings />
+    <h1>Configuración</h1>
+    <nav className="module-tabs" aria-label="Secciones de configuración">
+      {tabs.map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"}
+        aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+    </nav>
+    {tab === "fiscal" && <CommerceSettings />}
+    {tab === "sucursales" && <><CommerceSettings branches />{branchTools}</>}
+    {tab === "logos" && <PrintSettings />}
+    {tab === "android" && <AndroidReleaseSettings />}
   </>;
 }
 
-export function CommerceSettings() {
+function CommerceSettings({ branches = false }: { branches?: boolean }) {
   const query = useQuery({ queryKey: commerceKey, queryFn: () => apiRequest<Commerce>(commercePath), gcTime: 0 });
   return <section className="data-panel" aria-label="Datos del comercio">
-    <h2>Datos del comercio</h2>
+    <h2>{branches ? "Contacto por sucursal" : "Datos del comercio"}</h2>
     {query.isPending && <p role="status">Cargando datos del comercio…</p>}
     {query.isError && <p role="alert">{message(query.error, "No se pudieron cargar los datos del comercio.")}</p>}
-    {query.data && <>
-      <CommerceForm company={query.data.company} key="company" />
-      <h3>Contacto por sucursal</h3>
-      {query.data.branches.map(branch => <CommerceForm branch={branch} key={branch.id} />)}
-    </>}
+    {query.data && (branches
+      ? query.data.branches.map(branch => <CommerceForm branch={branch} key={branch.id} />)
+      : <CommerceForm company={query.data.company} key="company" />)}
   </section>;
 }
 
@@ -58,6 +70,7 @@ function CommerceForm({ company, branch }: { company?: Company; branch?: Branch 
     <div className="form-grid">
       {branch ? <>
         <label>Dirección <input name="address" maxLength={180} defaultValue={branch.address ?? ""} /></label>
+        <label>Horarios <textarea name="hours" maxLength={500} defaultValue={branch.hours ?? ""} /></label>
         <label>Teléfono <input name="phone" type="tel" maxLength={32} defaultValue={branch.phone ?? ""} /></label>
       </> : <>
         <label>Razón social <input name="legalName" maxLength={150} required defaultValue={company?.legalName ?? ""} /></label>
@@ -81,7 +94,7 @@ export function PrintSettings() {
   }
 
   return <>
-    <BrandingSettings mode="receipt" />
+    <BrandingSettings />
     <section className="data-panel">
       <h2>Impresoras</h2>
       <p>Elegí la impresora, el papel y la escala en el diálogo de impresión del navegador.</p>

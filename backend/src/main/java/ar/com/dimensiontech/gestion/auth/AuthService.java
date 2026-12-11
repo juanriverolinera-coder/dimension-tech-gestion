@@ -731,6 +731,63 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El puesto no está activo o no tiene un perfil de permisos operativo");
         }
+        EmploymentAssignment current = currentEmploymentAssignment(employeeId, branchId);
+        List<CurrentRole> currentRoles = jdbc.query("""
+                SELECT rol_id, puesto_id FROM dimension_tech.usuario_roles
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL FOR UPDATE
+                """, (rs, row) -> new CurrentRole(rs.getObject("rol_id", UUID.class),
+                rs.getObject("puesto_id", UUID.class)), targetUserId);
+        if (currentRoles.size() > 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "La cuenta tiene más de un perfil de permisos operativo activo");
+        UUID previousPositionId = current == null ? null : current.positionId();
+        UUID previousRoleId = currentRoles.isEmpty() ? null : currentRoles.get(0).roleId();
+        if (current != null && !currentRoles.isEmpty()
+                && newPositionId.equals(previousPositionId)
+                && mapping.roleId().equals(previousRoleId)
+                && newPositionId.equals(currentRoles.get(0).positionId())) {
+            return new EmployeePositionChange(targetUserId, previousPositionId, newPositionId,
+                    previousRoleId, mapping.roleId(), branchId, false);
+        }
+        Instant now = Instant.now();
+        saveEmploymentPosition(employeeId, branchId, newPositionId, reason, mapping, current);
+        jdbc.update("""
+                UPDATE dimension_tech.usuario_roles SET revocado_en = ?
+                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
+                """, timestamp(now), targetUserId);
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles
+                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
+                VALUES (?, ?, ?, ?, ?, ?, true, ?)
+                """, UUID.randomUUID(), targetUserId, mapping.roleId(), branchId,
+                actor.userId(), timestamp(now), newPositionId);
+        jdbc.update("""
+                UPDATE dimension_tech.sesiones
+                   SET revocada_en = ?, motivo_revocacion = 'CAMBIO_PUESTO'
+                 WHERE usuario_id = ? AND revocada_en IS NULL
+                """, timestamp(now), targetUserId);
+        audit(actor.userId(), "EMPLEADO_CAMBIO_PUESTO", "ADMINISTRACION",
+                "usuarios", targetUserId, "EXITO",
+                previousPositionId + " -> " + newPositionId + " · rol " + previousRoleId + " -> " + mapping.roleId()
+                        + (reason == null || reason.isBlank() ? "" : ": " + reason));
+        return new EmployeePositionChange(targetUserId, previousPositionId, newPositionId,
+                previousRoleId, mapping.roleId(), branchId, true);
+    }
+
+    @Transactional
+    public void changePositionWithoutAccount(SessionUser actor, UUID employeeId, UUID branchId, UUID newPositionId) {
+        requireAdmin(actor);
+        PositionMapping mapping = findActivePositionMapping(newPositionId);
+        if (mapping == null || isAdministratorRole(mapping.roleId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El puesto debe estar activo y tener un perfil operativo");
+        }
+        EmploymentAssignment current = currentEmploymentAssignment(employeeId, branchId);
+        if (current == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El empleado necesita una asignación laboral vigente");
+        }
+        saveEmploymentPosition(employeeId, branchId, newPositionId, "CAMBIO DESDE LEGAJO", mapping, current);
+    }
+
+    private EmploymentAssignment currentEmploymentAssignment(UUID employeeId, UUID branchId) {
         List<EmploymentAssignment> assignments = jdbc.query("""
                 SELECT id, sucursal_id, area_id, puesto_id, jornada, supervisor_empleado_id, vigente_desde
                   FROM dimension_tech.asignaciones_laborales
@@ -749,23 +806,11 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La sucursal de la asignación laboral no coincide con la sucursal operativa");
         }
-        List<CurrentRole> currentRoles = jdbc.query("""
-                SELECT rol_id, puesto_id FROM dimension_tech.usuario_roles
-                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL FOR UPDATE
-                """, (rs, row) -> new CurrentRole(rs.getObject("rol_id", UUID.class),
-                rs.getObject("puesto_id", UUID.class)), targetUserId);
-        if (currentRoles.size() > 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "La cuenta tiene más de un perfil de permisos operativo activo");
-        UUID previousPositionId = current == null ? null : current.positionId();
-        UUID previousRoleId = currentRoles.isEmpty() ? null : currentRoles.get(0).roleId();
-        if (current != null && !currentRoles.isEmpty()
-                && newPositionId.equals(previousPositionId)
-                && mapping.roleId().equals(previousRoleId)
-                && newPositionId.equals(currentRoles.get(0).positionId())) {
-            return new EmployeePositionChange(targetUserId, previousPositionId, newPositionId,
-                    previousRoleId, mapping.roleId(), branchId, false);
-        }
-        Instant now = Instant.now();
+        return current;
+    }
+
+    private void saveEmploymentPosition(UUID employeeId, UUID branchId, UUID newPositionId, String reason,
+                                        PositionMapping mapping, EmploymentAssignment current) {
         java.sql.Date today = java.sql.Date.valueOf(
                 java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")));
         if (current != null && current.effectiveFrom().isBefore(today.toLocalDate())) {
@@ -793,27 +838,6 @@ public class AuthService {
                     current == null ? "COMPLETA" : current.workday(), today,
                     reason == null ? "CAMBIO DE PUESTO" : reason);
         }
-        jdbc.update("""
-                UPDATE dimension_tech.usuario_roles SET revocado_en = ?
-                 WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
-                """, timestamp(now), targetUserId);
-        jdbc.update("""
-                INSERT INTO dimension_tech.usuario_roles
-                    (id, usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
-                VALUES (?, ?, ?, ?, ?, ?, true, ?)
-                """, UUID.randomUUID(), targetUserId, mapping.roleId(), branchId,
-                actor.userId(), timestamp(now), newPositionId);
-        jdbc.update("""
-                UPDATE dimension_tech.sesiones
-                   SET revocada_en = ?, motivo_revocacion = 'CAMBIO_PUESTO'
-                 WHERE usuario_id = ? AND revocada_en IS NULL
-                """, timestamp(now), targetUserId);
-        audit(actor.userId(), "EMPLEADO_CAMBIO_PUESTO", "ADMINISTRACION",
-                "usuarios", targetUserId, "EXITO",
-                previousPositionId + " -> " + newPositionId + " · rol " + previousRoleId + " -> " + mapping.roleId()
-                        + (reason == null || reason.isBlank() ? "" : ": " + reason));
-        return new EmployeePositionChange(targetUserId, previousPositionId, newPositionId,
-                previousRoleId, mapping.roleId(), branchId, true);
     }
 
     private UUID findActiveEmployeeBranch(UUID userId) {

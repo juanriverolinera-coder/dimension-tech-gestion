@@ -15,6 +15,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
   const [orderId, setOrderId] = useState("");
+  const [showAdjustment, setShowAdjustment] = useState(false);
   const [quantity, setQuantity] = useState("1");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
@@ -36,7 +37,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
-  const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
+  const activeWarehouse = warehouseId || catalog.data?.warehouses.find(w => w.type.toUpperCase() === "PRINCIPAL")?.id || catalog.data?.warehouses[0]?.id || "";
   const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
   const quarantine = useQuery({ queryKey: ["inventory-quarantine", activeBranch], queryFn: () => listQuarantine(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
   const locations = useQuery({ queryKey: ["inventory-locations", activeBranch], queryFn: () => inventoryLocations(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
@@ -48,7 +49,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
 
   async function run(action: () => Promise<unknown>, success: string) {
     setError(""); setMessage("");
-    try { await action(); setMessage(success); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); await client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }); await client.invalidateQueries({ queryKey: ["inventory-locations", activeBranch] }); }
+    try { await action(); setMessage(success); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); await client.invalidateQueries({ queryKey: ["inventario-b2"] }); await client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }); await client.invalidateQueries({ queryKey: ["inventory-locations", activeBranch] }); }
     catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo completar la operación."); }
   }
 
@@ -60,16 +61,32 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
       <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); setOrderId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div>
     </div></div>}
     {activeBranch && catalog.isPending && <p role="status">Cargando depósitos de la sucursal…</p>}
-    {activeBranch && catalog.isSuccess && permissions.includes("inventario.ver") && <InventarioB2Panel key={activeBranch}
+    {activeBranch && permissions.includes("inventario.ver") && <InventarioB2Panel key={activeBranch}
       sucursalId={activeBranch} depositos={catalog.data?.warehouses ?? []} esAdministrador={isAdministrator}
       puedeAjustar={permissions.includes("inventario.ajustar")} />}
-    <details className="customer-create">
-      <summary>Reservas, ubicaciones y operaciones de proveedor</summary>
+    {activeBranch && catalog.isError && <p role="alert" className="form-error">No se pudieron cargar los depósitos.</p>}
+    {activeBranch && permissions.includes("inventario.ver") && <button type="button" className="button-secondary"
+      aria-expanded={showAdjustment} aria-controls="inventory-adjustments"
+      onClick={() => setShowAdjustment(open => !open)}>{permissions.includes("inventario.ajustar") ? "Registrar entrada o salida" : "Consultar existencias por depósito"}</button>}
+    <section id="inventory-adjustments" aria-label="Ajustes de stock" hidden={!showAdjustment}>
     {branches.data && <div className="data-panel"><div className="form-grid">
       <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div>
       <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
     </div></div>}
-    {catalog.isError && <p role="alert" className="form-error">No se pudo cargar el catálogo de productos y depósitos.</p>}
+
+    {catalog.data && <div className="data-panel"><div className="data-panel-heading"><strong>{product?.name ?? "Producto"} · {warehouse?.name ?? "Depósito"}</strong><span>Stock mínimo: {product?.minimumStock ?? "—"}</span></div>
+      <div className="operation-row">
+        {permissions.includes("inventario.ajustar") && <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(() => adjustStock(activeProduct, activeWarehouse, Number(quantity), "entrada", reason), "Ajuste de entrada registrado."); }}>
+          <strong>Ajuste de entrada</strong><div className="form-grid"><div><label htmlFor="inventory-in-qty">Cantidad</label><input id="inventory-in-qty" type="number" min="0.0001" step="0.0001" value={quantity} onChange={(e) => setQuantity(e.target.value)}/></div><div><label htmlFor="inventory-in-reason">Motivo obligatorio</label><input id="inventory-in-reason" value={reason} onChange={(e) => setReason(e.target.value)}/></div></div><button disabled={!activeProduct || !activeWarehouse || Number(quantity) <= 0 || !reason.trim()}>Registrar entrada</button>
+        </form>}
+        {permissions.includes("inventario.ajustar") && <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(() => adjustStock(activeProduct, activeWarehouse, Number(quantity), "salida", reason), "Ajuste de salida registrado."); }}>
+          <strong>Ajuste de salida</strong><p className="muted">El servidor verifica existencia, reservas y motivo antes de confirmar.</p><button disabled={!activeProduct || !activeWarehouse || Number(quantity) <= 0 || !reason.trim()}>Registrar salida</button>
+        </form>}
+      </div>
+    </div>}
+    </section>
+    <details className="customer-create">
+      <summary>Reservas, ubicaciones y operaciones de proveedor</summary>
     {stock.isPending && <p className="empty-state">Consultando existencias…</p>}
     {stock.isError && <p className="form-error">{stock.error instanceof ApiError ? stock.error.message : "No se pudo consultar el stock."}</p>}
     {stock.data && <div className="stock-grid">
@@ -242,16 +259,6 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
         </div>
       </div>)}
       <p className="muted">Los productos defectuosos en cuarentena permanecen bloqueados y nunca se ofrecen para venta ni reservas. La baja o devolución al proveedor requiere autorización administrativa.</p>
-    </div>}
-    {catalog.data && <div className="data-panel"><div className="data-panel-heading"><strong>{product?.name ?? "Producto"} · {warehouse?.name ?? "Depósito"}</strong><span>Stock mínimo: {product?.minimumStock ?? "—"}</span></div>
-      <div className="operation-row">
-        {permissions.includes("inventario.ajustar") && <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(() => adjustStock(activeProduct, activeWarehouse, Number(quantity), "entrada", reason), "Ajuste de entrada registrado."); }}>
-          <strong>Ajuste de entrada</strong><div className="form-grid"><div><label htmlFor="inventory-in-qty">Cantidad</label><input id="inventory-in-qty" type="number" min="0.0001" step="0.0001" value={quantity} onChange={(e) => setQuantity(e.target.value)}/></div><div><label htmlFor="inventory-in-reason">Motivo obligatorio</label><input id="inventory-in-reason" value={reason} onChange={(e) => setReason(e.target.value)}/></div></div><button disabled={!activeProduct || !activeWarehouse || Number(quantity) <= 0 || !reason.trim()}>Registrar entrada</button>
-        </form>}
-        {permissions.includes("inventario.ajustar") && <form className="customer-form" onSubmit={(e) => { e.preventDefault(); void run(() => adjustStock(activeProduct, activeWarehouse, Number(quantity), "salida", reason), "Ajuste de salida registrado."); }}>
-          <strong>Ajuste de salida</strong><p className="muted">El servidor verifica existencia, reservas y motivo antes de confirmar.</p><button disabled={!activeProduct || !activeWarehouse || Number(quantity) <= 0 || !reason.trim()}>Registrar salida</button>
-        </form>}
-      </div>
     </div>}
     {permissions.includes("inventario.ver") && catalog.data && <div className="customer-create" style={{ marginTop: 16 }}>
       <strong>Consultar reservas de una orden</strong>

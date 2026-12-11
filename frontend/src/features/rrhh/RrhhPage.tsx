@@ -5,6 +5,8 @@ import {
   estadoLaboral, listarEmpleadosRrhh, listarSucursalesRrhh, mensajeRrhh, obtenerFichaEmpleado, obtenerMiFicha,
   type Empleado, type Ficha, type Sucursal,
 } from "./rrhhApi";
+import { EditarEmpleado } from "./EditarEmpleado";
+import { AdminPage } from "../admin/AdminPage";
 import { FichaLaboral } from "./FichaLaboral";
 import "./rrhh.css";
 
@@ -12,11 +14,14 @@ type Carga<T> = { datos: T; error?: never } | { datos?: never; error: string };
 
 const normalizar = (valor: string) => valor.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
-function FichaSeleccionada({ empleadoId, soloLectura, onLegajo }: {
-  empleadoId?: string; soloLectura: boolean; onLegajo?: (id: string, numero: string, estado: string, puesto: string | null) => void;
+function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = false, onLegajo, onEmpleado }: {
+  empleadoId?: string; soloLectura: boolean; administraEmpleados?: boolean; onEmpleado?: (empleado: Empleado) => void; onLegajo?: (id: string, numero: string, estado: string, puesto: string | null) => void;
 }) {
   const [carga, setCarga] = useState<Carga<Ficha>>();
   const [intento, setIntento] = useState(0);
+  const [editando, setEditando] = useState(false);
+  const [guardado, setGuardado] = useState(false);
+  const [cuenta, setCuenta] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     const solicitud = empleadoId ? obtenerFichaEmpleado(empleadoId, controller.signal) : obtenerMiFicha(controller.signal);
@@ -40,7 +45,27 @@ function FichaSeleccionada({ empleadoId, soloLectura, onLegajo }: {
     <p className="form-error" role="alert">{carga.error}</p>
     <button type="button" className="button-secondary" onClick={() => { setCarga(undefined); setIntento(intento + 1); }}>Reintentar</button>
   </>;
-  return carga.datos && <FichaLaboral inicial={carga.datos} soloLectura={soloLectura} onLegajo={onLegajo} />;
+  const ficha = carga.datos;
+  if (!ficha) return null;
+  return <>
+    {administraEmpleados && (editando
+      ? <EditarEmpleado ficha={ficha} onCancel={() => setEditando(false)} onSaved={actualizada => {
+        setCarga({ datos: actualizada });
+        onEmpleado?.(actualizada.empleado);
+        setEditando(false);
+        setGuardado(true);
+      }} />
+      : <button type="button" className="button-secondary" onClick={() => {
+        setGuardado(false);
+        setEditando(true);
+      }}>Editar datos del empleado</button>)}
+    {guardado && <p role="status">Datos del empleado actualizados.</p>}
+    <FichaLaboral key={JSON.stringify([ficha.empleado, ficha.fichaBase])} inicial={ficha} soloLectura={soloLectura} onLegajo={onLegajo} />
+    {administraEmpleados && empleadoId && <details className="customer-create" onToggle={event => setCuenta(event.currentTarget.open)}>
+      <summary>Cuenta de acceso</summary>
+      {cuenta && <AdminPage sections={["employees"]} employeeId={empleadoId} isAdministrator onBack={() => setCuenta(false)} />}
+    </details>}
+  </>;
 }
 
 export function MiLegajoPage({ onBack }: { onBack: () => void }) {
@@ -50,7 +75,7 @@ export function MiLegajoPage({ onBack }: { onBack: () => void }) {
   </section>;
 }
 
-function PersonalSucursal({ sucursalId, seleccionInicial = "" }: { sucursalId: string; seleccionInicial?: string }) {
+function PersonalSucursal({ sucursalId, seleccionInicial = "", administraEmpleados }: { sucursalId: string; seleccionInicial?: string; administraEmpleados: boolean }) {
   const [carga, setCarga] = useState<Carga<Empleado[]>>();
   const [seleccion, seleccionar] = useState(seleccionInicial);
   const [busqueda, setBusqueda] = useState("");
@@ -83,7 +108,9 @@ function PersonalSucursal({ sucursalId, seleccionInicial = "" }: { sucursalId: s
       </li>)}</ul> : null}
     </aside>
     <div className="rrhh-detalle">{seleccion
-      ? <FichaSeleccionada key={seleccion} empleadoId={seleccion} soloLectura={false}
+      ? <FichaSeleccionada key={seleccion} empleadoId={seleccion} soloLectura={false} administraEmpleados={administraEmpleados}
+          onEmpleado={actualizado => setCarga(prev => prev?.datos
+            ? { datos: prev.datos.map(e => e.empleadoId === actualizado.empleadoId ? actualizado : e) } : prev)}
           onLegajo={(id, legajo, estadoLaboral, puesto) => setCarga((prev) => prev?.datos
             ? { datos: prev.datos.map((e) => e.empleadoId === id ? { ...e, legajo, estadoLaboral, puesto } : e) } : prev)} />
       : <p className="empty-state">Seleccioná un empleado para abrir su ficha laboral.</p>}</div>
@@ -127,7 +154,7 @@ export function RrhhPage({ sucursalAsignada, onBack, permiteAlta = false }: { su
     </>}
     {alta ? <AltaEmpleado sucursales={opcionesAlta} inicial={activa} onCancel={() => setAlta(false)}
       onCreated={(id, sucursal) => { setSucursalId(sucursal); setNuevo({ id, sucursal }); setAlta(false); }} />
-      : activa && <PersonalSucursal key={`${activa}-${nuevo?.id ?? ""}`} sucursalId={activa}
+      : activa && <PersonalSucursal key={`${activa}-${nuevo?.id ?? ""}`} sucursalId={activa} administraEmpleados={permiteAlta}
           seleccionInicial={nuevo?.sucursal === activa ? nuevo.id : ""} />}
   </section>;
 }

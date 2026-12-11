@@ -7,6 +7,8 @@ import ar.com.dimensiontech.gestion.admin.AdministrationController.EmployeeCreat
 import ar.com.dimensiontech.gestion.rrhh.RrhhDatos.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import ar.com.dimensiontech.gestion.auth.AuthService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -31,9 +33,10 @@ public class RrhhService {
     private final RrhhStorage storage;
     private final ObjectMapper json;
     private final EmployeeRegistration registro;
+    private final AuthService auth;
 
     RrhhService(JdbcTemplate jdbc, RrhhAcceso acceso, LegajoRepository legajos, HistorialLaboralRepository historial,
-            LicenciaLaboralRepository licencias, AdjuntoLaboralRepository adjuntos, RrhhStorage storage, ObjectMapper json, EmployeeRegistration registro) {
+            LicenciaLaboralRepository licencias, AdjuntoLaboralRepository adjuntos, RrhhStorage storage, ObjectMapper json, EmployeeRegistration registro, AuthService auth) {
         this.jdbc = jdbc;
         this.acceso = acceso;
         this.legajos = legajos;
@@ -43,6 +46,7 @@ public class RrhhService {
         this.storage = storage;
         this.json = json;
         this.registro = registro;
+        this.auth = auth;
     }
 
     @Transactional
@@ -82,30 +86,97 @@ public class RrhhService {
                 licencias.findByEmpleadoIdOrderByFechaInicioDescCreatedAtDescId(empleadoId).stream()
                         .map(LicenciaLaboral::datos).toList(),
                 adjuntos.findByEmpleadoIdOrderByCreatedAtDescId(empleadoId).stream()
-                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoPuesto(empleado), leerFichaBase(empleadoId));
+                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoPuesto(empleado), leerFichaBase(empleadoId), acceso.puestoVigente(empleadoId));
     }
 
     private FichaBase leerFichaBase(UUID empleadoId) {
-        return jdbc.query("""
-                SELECT COALESCE(f.datos, jsonb_build_object(
+        return jdbc.<FichaBase>query("""
+                SELECT (jsonb_build_object(
                     'nombreCompleto', concat_ws(' ', p.nombres, p.apellidos),
                     'dni', CASE WHEN upper(p.tipo_documento) = 'DNI' THEN p.numero_documento END,
                     'cuil', p.cuil, 'fechaNacimiento', p.fecha_nacimiento,
                     'email', p.email_principal, 'telefono', COALESCE(l.telefono, p.telefono_principal),
                     'domicilioReal', COALESCE(l.direccion, p.direccion_linea),
                     'contactoEmergencia', nullif(concat_ws(' · ', l.contacto_emergencia_nombre, l.contacto_emergencia_telefono), '')
-                ))::text
+                ) || COALESCE(f.datos, '{}'::jsonb))::text
                   FROM dimension_tech.empleados e JOIN dimension_tech.personas p ON p.id = e.persona_id
                   LEFT JOIN dimension_tech.rrhh_legajos l ON l.empleado_id = e.id
                   LEFT JOIN dimension_tech.rrhh_fichas_base f ON f.empleado_id = e.id
                  WHERE e.id = ?
                 """, (rs, row) -> {
             try {
-                return json.readValue(rs.getString(1), FichaBase.class);
+                ObjectNode datos = (ObjectNode) json.readTree(rs.getString(1));
+                if (datos.hasNonNull("fechaNacimiento")) {
+                    try {
+                        LocalDate.parse(datos.path("fechaNacimiento").asText());
+                    } catch (java.time.format.DateTimeParseException error) {
+                        datos.remove("fechaNacimiento");
+                    }
+                }
+                return json.readerFor(FichaBase.class)
+                        .without(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                        .readValue(datos.toString());
             } catch (JsonProcessingException error) {
                 throw new IllegalStateException("Ficha base con formato inválido", error);
             }
         }, empleadoId).stream().findFirst().orElse(null);
+    }
+
+    @Transactional
+    public Ficha editarEmpleado(SessionUser actor, UUID empleadoId, EditarEmpleado datos) {
+        auth.requireAdministrator(actor);
+        // Serializa ediciones y cambios de puesto del mismo empleado.
+        jdbc.query("SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE", rs -> null, empleadoId);
+        var empleado = acceso.empleado(actor, empleadoId, true);
+        String dni = datos.dni().strip().replaceAll("[ .-]", "");
+        if (!dni.matches("[0-9]{7,9}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El DNI debe contener entre 7 y 9 dígitos");
+        }
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null, "empleado-dni:" + dni);
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM dimension_tech.personas p
+                     WHERE upper(p.tipo_documento) = 'DNI' AND p.numero_documento = ? AND p.pais_documento = 'AR'
+                       AND p.id <> (SELECT persona_id FROM dimension_tech.empleados WHERE id = ?)
+                )
+                """, Boolean.class, dni, empleadoId))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una persona con ese DNI");
+        }
+        if (datos.puestoId() != null && !datos.puestoId().equals(acceso.puestoVigente(empleadoId))) {
+            var cuentas = jdbc.query("SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ?",
+                    (rs, row) -> rs.getObject(1, UUID.class), empleadoId);
+            if (cuentas.size() > 1) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "El empleado tiene más de una cuenta asociada");
+            }
+            if (cuentas.isEmpty()) {
+                auth.changePositionWithoutAccount(actor, empleadoId, empleado.sucursalId(), datos.puestoId());
+            } else {
+                auth.changeEmployeePosition(actor, cuentas.getFirst(), datos.puestoId(), "CAMBIO DESDE LEGAJO");
+            }
+        }
+        String nombres = datos.nombres().strip();
+        String apellidos = datos.apellidos().strip();
+        String telefono = datos.telefono() == null ? null : datos.telefono().strip();
+        String email = datos.email() == null ? null : datos.email().strip();
+        jdbc.update("""
+                UPDATE dimension_tech.personas SET nombres = ?, apellidos = ?, tipo_documento = 'DNI',
+                   numero_documento = ?, pais_documento = 'AR', telefono_principal = nullif(?, ''),
+                   email_principal = nullif(?, ''), actualizado_en = now(), actualizado_por = ?
+                 WHERE id = (SELECT persona_id FROM dimension_tech.empleados WHERE id = ?)
+                """, nombres, apellidos, dni, telefono, email, actor.userId(), empleadoId);
+        jdbc.update("UPDATE dimension_tech.empleados SET fecha_ingreso = ? WHERE id = ?", datos.fechaIngreso(), empleadoId);
+        jdbc.update("""
+                UPDATE dimension_tech.rrhh_legajos SET fecha_ingreso = ?, telefono = nullif(?, ''), updated_at = now()
+                 WHERE empleado_id = ?
+                """, datos.fechaIngreso(), telefono, empleadoId);
+        jdbc.update("""
+                UPDATE dimension_tech.rrhh_fichas_base
+                   SET datos = datos || jsonb_build_object('nombreCompleto', ?::text, 'dni', ?::text,
+                       'telefono', nullif(?::text, ''), 'email', nullif(?::text, '')), actualizado_en = now()
+                 WHERE empleado_id = ?
+                """, nombres + " " + apellidos, dni, telefono, email, empleadoId);
+        auditar(actor, "DATOS_EMPLEADO_EDITADOS", "empleados", empleadoId);
+        return ficha(actor, empleadoId);
     }
 
     @Transactional
