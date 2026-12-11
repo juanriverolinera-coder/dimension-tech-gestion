@@ -297,7 +297,7 @@ public class InventoryService {
                 SELECT id, codigo, nombre
                   FROM dimension_tech.sucursales
                  WHERE upper(estado) IN ('ACTIVO', 'ACTIVA')
-                 ORDER BY nombre, codigo
+                 ORDER BY (upper(btrim(codigo)) = 'CASEROS') DESC, nombre, codigo
                 """, (rs, row) -> new BranchOption(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre")));
         if (!context.isAdministrator()) {
@@ -314,21 +314,31 @@ public class InventoryService {
     }
 
     @Transactional(readOnly = true)
-    public InventoryCatalog catalog(SessionUser actor, UUID branchId) {
+    public List<WarehouseOption> warehouses(SessionUser actor, UUID branchId) {
+        if (branchId == null) {
+            branchId = branches(actor).stream().findFirst().map(BranchOption::id)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "No hay sucursales autorizadas para inventario"));
+        }
         List<String> permissions = auth.effectivePermissions(actor, branchId);
         boolean canReadOperationalCatalog = List.of("inventario.ver", "ventas.ver", "ventas.crear",
                 "compras.ver", "compras.crear").stream().anyMatch(permissions::contains);
         if (!canReadOperationalCatalog) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para consultar el catálogo operativo de esta sucursal");
         }
-        List<WarehouseOption> warehouses = jdbc.query("""
-                SELECT id, codigo, nombre, tipo
-                  FROM dimension_tech.depositos
-                 WHERE sucursal_id = ? AND activo = true
-                   AND upper(tipo) <> 'CUARENTENA'
-                 ORDER BY nombre, codigo
+        return jdbc.query("""
+                SELECT d.id, d.codigo, d.nombre, d.tipo
+                  FROM dimension_tech.depositos d
+                  JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
+                 WHERE d.sucursal_id = ? AND d.activo AND upper(d.tipo) <> 'CUARENTENA'
+                   AND upper(b.estado) IN ('ACTIVO', 'ACTIVA')
+                 ORDER BY (upper(d.tipo) = 'PRINCIPAL') DESC, d.nombre, d.codigo
                 """, (rs, row) -> new WarehouseOption(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre"), rs.getString("tipo")), branchId);
+    }
+
+    @Transactional(readOnly = true)
+    public InventoryCatalog catalog(SessionUser actor, UUID branchId) {
+        var warehouses = warehouses(actor, branchId);
         List<ProductOption> products = jdbc.query("""
                 SELECT id, sku, nombre, tipo_producto, unidad_medida,
                        precio_venta_actual, moneda_precio_venta, stock_minimo

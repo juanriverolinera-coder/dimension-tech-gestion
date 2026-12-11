@@ -284,6 +284,19 @@ class InventarioB2ControllerIntegrationTest {
         });
     }
 
+    @Test
+    void consultaDepositosPorRutaDedicadaConSucursalAutorizada() {
+        withDatabase((jdbc, http, fixture, token) -> {
+            var ruta = "/api/v1/inventory/warehouses";
+            http.perform(get(ruta).param("branchId", fixture.branchId().toString()))
+                    .andExpect(status().isUnauthorized());
+            http.perform(get(ruta).header("Authorization", token).param("branchId", fixture.branchId().toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(fixture.warehouseId().toString()));
+            http.perform(get(ruta).header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+        });
+    }
+
     private JsonNode alta(JdbcTemplate jdbc, MockMvc http, InventoryServiceFullSchemaIntegrationTest.Fixture fixture,
                            String token, String ruta, String fields) throws Exception {
         return json.readTree(http.perform(post(BASE + "/" + ruta).header("Authorization", token)
@@ -324,8 +337,10 @@ class InventarioB2ControllerIntegrationTest {
         var tokens = new SessionTokenGenerator();
         var auth = new AuthService(jdbc, new CredentialEncoder(), tokens);
         var queries = new InventarioB2Consultas(jdbc, auth);
-        var http = MockMvcBuilders.standaloneSetup(new InventarioB2Controller(new InventoryService(jdbc, auth),
-                queries, new InventarioQrService(queries), auth, new InventarioSalonService(jdbc, auth, queries))).build();
+        var service = new InventoryService(jdbc, auth);
+        var http = MockMvcBuilders.standaloneSetup(new InventarioB2Controller(service,
+                queries, new InventarioQrService(queries), auth, new InventarioSalonService(jdbc, auth, queries)),
+                new InventoryController(service, org.mockito.Mockito.mock(InventoryLocationService.class), auth)).build();
         new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
             var fixture = InventoryServiceFullSchemaIntegrationTest.seed(jdbc);
             jdbc.update("""

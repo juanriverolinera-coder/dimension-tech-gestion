@@ -26,7 +26,7 @@ class LegajoLaboral {
     LocalDate fechaIngreso;
     String puesto;
     String modalidad;
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = EstadoLegajoConverter.class)
     @Column(name = "estado_laboral")
     EstadoLaboral estadoLaboral;
     String observaciones;

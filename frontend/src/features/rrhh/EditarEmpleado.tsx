@@ -28,7 +28,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
     const values = new FormData(event.currentTarget);
     const value = (field: string) => String(values.get(field) ?? "").trim();
     try {
-      onSaved(await apiRequest<Ficha>(`/employees/${empleado.empleadoId}`, {
+      onSaved(await apiRequest<Ficha>(`/rrhh/empleados/${encodeURIComponent(empleado.empleadoId)}`, {
         method: "PUT",
         body: JSON.stringify({
           nombres: value("nombres"), apellidos: value("apellidos"), dni: value("dni"),

@@ -180,6 +180,13 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - En RRHH, la acción de edición queda debajo de los datos de cada fila. La ficha abre y permite editar empleados sin asignación laboral previa y con datos históricos incompatibles.
 - Validación local en PostgreSQL 16 con 92 migraciones, 270 pruebas de backend, 63 pruebas web, lint y compilación web. Queda pendiente la comprobación en Caseros.
 
+### Depósitos, legajos y permisos de sesión
+
+- `GET /api/v1/inventory/warehouses` consulta depósitos operativos sin depender del catálogo. Con el selector global en Todas, la web usa la sucursal de sesión cuando está disponible, con Caseros como opción preferida para Administración central.
+- `GET` y `PUT /api/v1/rrhh/empleados/{id}` abren y editan la ficha. Los estados laborales históricos se leen con sus equivalencias y la ficha conserva el funcionamiento sin sesiones ni terminales.
+- La migración `0093` completa depósitos faltantes y concede los permisos `configuracion.*` al administrador principal. El login y `/api/v1/auth/me` devuelven permisos efectivos de la sesión. El backend mantiene el token opaco y verifica la autorización con la base.
+- Validación local en PostgreSQL 16 con 93 migraciones, 272 pruebas de backend, 64 pruebas web, lint y compilación web. Queda pendiente validar en Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |
