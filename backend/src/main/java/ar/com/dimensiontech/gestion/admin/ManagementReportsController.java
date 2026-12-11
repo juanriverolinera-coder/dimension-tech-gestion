@@ -63,6 +63,63 @@ public class ManagementReportsController {
                 totals.sales(), totals.purchases(), totals.treasury(), comparison(previous, totals, prior), alerts);
     }
 
+    @GetMapping("/visuals")
+    public DashboardVisuals visuals(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam LocalDate from, @RequestParam LocalDate to,
+            @RequestParam(required = false) UUID branchId) {
+        UUID scope = auth.managementReportBranch(auth.authenticate(bearer(authorization)), branchId);
+        Period period = checkedPeriod(from, to);
+        var revenue = jdbc.query("""
+                SELECT (confirmado_en AT TIME ZONE 'America/Argentina/Buenos_Aires')::date AS dia, moneda, sum(total)
+                  FROM dimension_tech.ventas
+                 WHERE (?::uuid IS NULL OR sucursal_id = ?) AND confirmado_en >= ? AND confirmado_en < ?
+                   AND anulada_en IS NULL
+                   AND upper(estado) IN ('CONFIRMADA','PARCIALMENTE_PAGADA','PAGADA','DEVUELTA_PARCIAL','DEVUELTA_TOTAL')
+                 GROUP BY 1, 2 ORDER BY 1, 2
+                """, (rs, n) -> new RevenueDay(rs.getObject(1, LocalDate.class), rs.getString(2).trim(), rs.getBigDecimal(3)),
+                scope, scope, period.start(), period.end());
+        var states = jdbc.query("""
+                SELECT e.nombre, count(*)
+                  FROM dimension_tech.ordenes o JOIN dimension_tech.estados_orden e ON e.id = o.estado_orden_id
+                 WHERE (?::uuid IS NULL OR o.sucursal_id = ?) AND o.fecha_recepcion >= ? AND o.fecha_recepcion < ?
+                 GROUP BY e.id, e.nombre ORDER BY count(*) DESC, e.nombre
+                """, (rs, n) -> new CountRow(rs.getString(1), rs.getLong(2)), scope, scope, period.start(), period.end());
+        var branches = jdbc.query("""
+                SELECT s.nombre, count(*)
+                  FROM dimension_tech.ordenes o JOIN dimension_tech.sucursales s ON s.id = o.sucursal_id
+                 WHERE (?::uuid IS NULL OR o.sucursal_id = ?) AND o.fecha_recepcion >= ? AND o.fecha_recepcion < ?
+                 GROUP BY s.id, s.nombre ORDER BY count(*) DESC, s.nombre LIMIT 12
+                """, (rs, n) -> new CountRow(rs.getString(1), rs.getLong(2)), scope, scope, period.start(), period.end());
+        var technicians = jdbc.query("""
+                SELECT concat_ws(' ', p.nombres, p.apellidos), count(DISTINCT i.id)
+                  FROM dimension_tech.orden_intervenciones i
+                  JOIN dimension_tech.ordenes o ON o.id = i.orden_id
+                  JOIN dimension_tech.intervencion_participantes ip ON ip.intervencion_id = i.id
+                  JOIN dimension_tech.empleados e ON e.id = ip.empleado_id
+                  JOIN dimension_tech.personas p ON p.id = e.persona_id
+                 WHERE (?::uuid IS NULL OR o.sucursal_id = ?) AND i.completada_en >= ? AND i.completada_en < ?
+                   AND ip.asignado_en <= i.completada_en
+                   AND (ip.desasignado_en IS NULL OR ip.desasignado_en >= i.completada_en)
+                 GROUP BY e.id, p.nombres, p.apellidos ORDER BY count(DISTINCT i.id) DESC, 1 LIMIT 12
+                """, (rs, n) -> new CountRow(rs.getString(1), rs.getLong(2)), scope, scope, period.start(), period.end());
+        var balances = jdbc.query("""
+                SELECT upper(c.tipo), c.moneda,
+                       coalesce(sum(CASE m.sentido WHEN 'ingreso' THEN m.importe WHEN 'egreso' THEN -m.importe ELSE 0 END), 0)
+                  FROM dimension_tech.tesoreria_cuentas c
+                  LEFT JOIN dimension_tech.tesoreria_movimientos m ON m.cuenta_tesoreria_id = c.id AND m.moneda = c.moneda
+                 WHERE c.activa AND (?::uuid IS NULL OR c.sucursal_id = ?)
+                 GROUP BY 1, 2 ORDER BY 1, 2
+                """, (rs, n) -> new BalanceRow(rs.getString(1), rs.getString(2).trim(), rs.getBigDecimal(3)), scope, scope);
+        return new DashboardVisuals(revenue, states, branches, technicians, balances);
+    }
+
+    public record RevenueDay(LocalDate day, String currency, BigDecimal amount) {}
+    public record CountRow(String label, long count) {}
+    public record BalanceRow(String kind, String currency, BigDecimal amount) {}
+    public record DashboardVisuals(List<RevenueDay> revenue, List<CountRow> states, List<CountRow> branches,
+                                   List<CountRow> technicians, List<BalanceRow> balances) {}
+
     private Totals totals(Period period, UUID branchId) {
         Timestamp start = period.start();
         Timestamp end = period.end();

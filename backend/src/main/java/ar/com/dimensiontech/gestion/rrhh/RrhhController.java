@@ -5,10 +5,12 @@ import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import ar.com.dimensiontech.gestion.rrhh.RrhhDatos.*;
 import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.*;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -39,14 +41,14 @@ public class RrhhController {
     }
 
     @GetMapping("/rrhh/mi-ficha")
-    public Ficha miFicha(@RequestHeader(value = AUTH, required = false) String authorization) {
-        return service.miFicha(actor(authorization));
+    public ResponseEntity<Ficha> miFicha(@RequestHeader(value = AUTH, required = false) String authorization) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.miFicha(actor(authorization)));
     }
 
     @GetMapping({"/rrhh/empleados/{empleadoId}/ficha", "/employees/{empleadoId}"})
-    public Ficha ficha(@RequestHeader(value = AUTH, required = false) String authorization,
+    public ResponseEntity<Ficha> ficha(@RequestHeader(value = AUTH, required = false) String authorization,
                        @PathVariable UUID empleadoId) {
-        return service.ficha(actor(authorization), empleadoId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.ficha(actor(authorization), empleadoId));
     }
 
     @GetMapping("/employees/{empleadoId}/position")
@@ -69,6 +71,12 @@ public class RrhhController {
     }
 
     public record PuestoEmpleado(String puesto, List<String> permisos) {}
+
+    @PutMapping("/rrhh/empleados/{empleadoId}/ficha-base")
+    public FichaBase guardarFichaBase(@RequestHeader(value = AUTH, required = false) String authorization,
+                                     @PathVariable UUID empleadoId, @Valid @RequestBody FichaBase datos) {
+        return service.guardarFichaBase(actor(authorization), empleadoId, datos);
+    }
 
     @PutMapping("/rrhh/empleados/{empleadoId}/legajo")
     public Legajo guardar(@RequestHeader(value = AUTH, required = false) String authorization,
@@ -100,12 +108,14 @@ public class RrhhController {
     @ResponseStatus(HttpStatus.CREATED)
     public Adjunto subir(@RequestHeader(value = AUTH, required = false) String authorization,
                          @PathVariable UUID empleadoId, @RequestParam TipoDocumento tipoDocumento,
-                         @RequestParam(required = false) String observacion, @RequestPart MultipartFile archivo) {
+                         @RequestParam(required = false) String observacion, @RequestPart MultipartFile archivo,
+                         @RequestParam(required = false) Carpeta carpeta, @RequestParam(required = false) String claseDocumental,
+                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaDocumento) {
         SessionUser actor = actor(authorization);
         if (observacion != null && observacion.length() > 255) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La observación no puede superar 255 caracteres");
         }
-        return service.subir(actor, empleadoId, tipoDocumento, observacion, archivo);
+        return service.subir(actor, empleadoId, tipoDocumento, observacion, archivo, carpeta, claseDocumental, fechaDocumento);
     }
 
     @GetMapping("/rrhh/adjuntos/{adjuntoId}/descargar")

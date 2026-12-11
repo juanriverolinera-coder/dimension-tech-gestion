@@ -1,12 +1,13 @@
+import { camposFicha, carpetas, type Carpeta, type FichaBase } from "./legajoDigital";
 import { useState, type FormEvent } from "react";
 import {
   actualizarEstadoLicencia, descargarAdjuntoLegajo, eliminarAdjuntoLegajo, estadoLaboral, estadosLaborales,
-  estadosLicencia, guardarLegajo, mensajeRrhh, registrarEventoHistorial, registrarLicencia, subirAdjuntoLegajo,
+  estadosLicencia, guardarFichaBase, guardarLegajo, mensajeRrhh, registrarEventoHistorial, registrarLicencia, subirAdjuntoLegajo,
   tiposDocumento, tiposEvento, tiposLicencia, type DatosLegajo, type Ficha, type NuevaLicencia, type NuevoEvento,
   type Resolucion, type TipoDocumento,
 } from "./rrhhApi";
 
-const pestañas = ["Datos de Legajo", "Historial Laboral", "Licencias y Ausencias", "Documentación Adjunta"] as const;
+const pestañas = ["Datos de Legajo", "Historial Laboral", "Licencias y Ausencias", "Documentación Adjunta", "Ficha Base"] as const;
 const campos = [
   ["numeroLegajo", "Número de legajo", 40], ["dniCuil", "DNI/CUIL", 30], ["telefono", "Teléfono", 50],
   ["direccion", "Dirección", 200], ["contactoEmergenciaNombre", "Nombre del contacto de emergencia", 120],
@@ -25,11 +26,20 @@ export function FichaLaboral({ inicial, soloLectura, onLegajo }: {
   inicial: Ficha; soloLectura: boolean; onLegajo?: (id: string, numero: string, estado: string, puesto: string | null) => void;
 }) {
   const [ficha, setFicha] = useState(inicial);
+  const [carpeta, setCarpeta] = useState<Carpeta | "GENERAL">("GENERAL");
   const [tab, setTab] = useState(0);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<{ exito: boolean; texto: string }>();
   const { empleado, legajo } = ficha;
   const id = empleado.empleadoId;
+  const adjuntos = ficha.adjuntos.filter(a => carpeta === "GENERAL" ? !a.carpeta : a.carpeta === carpeta)
+    .sort((a, b) => (b.fechaDocumento ?? b.createdAt).localeCompare(a.fechaDocumento ?? a.createdAt) || ordenCronologico(a, b));
+  const base: FichaBase = {
+    nombreCompleto: `${empleado.nombres} ${empleado.apellidos}`, telefono: legajo?.telefono,
+    domicilioReal: legajo?.direccion,
+    contactoEmergencia: [legajo?.contactoEmergenciaNombre, legajo?.contactoEmergenciaTelefono].filter(Boolean).join(" · "),
+    ...ficha.fichaBase,
+  };
   const estadoInicial = empleado.estadoLaboral.toUpperCase() === "EGRESADO" ? "BAJA" : empleado.estadoLaboral.toUpperCase();
 
   async function ejecutar(operacion: () => Promise<void>, mensaje: string) {
@@ -104,7 +114,9 @@ export function FichaLaboral({ inicial, soloLectura, onLegajo }: {
     if (!(archivo instanceof File) || !archivo.size) throw new Error("Seleccioná un archivo PDF, JPG o PNG.");
     if (archivo.size > 10 * 1024 * 1024) throw new Error("El archivo supera el límite de 10 MB.");
     if (!/\.(pdf|jpe?g|png)$/i.test(archivo.name)) throw new Error("Solo se admiten archivos PDF, JPG o PNG.");
-    const adjunto = await subirAdjuntoLegajo(id, archivo, texto(datos, "tipoDocumento") as TipoDocumento, texto(datos, "observacion"));
+    const adjunto = await subirAdjuntoLegajo(id, archivo, texto(datos, "tipoDocumento") as TipoDocumento, texto(datos, "observacion"), carpeta === "GENERAL" ? undefined : {
+      carpeta, claseDocumental: texto(datos, "claseDocumental"), fechaDocumento: texto(datos, "fechaDocumento"),
+    });
     setFicha((a) => ({ ...a, adjuntos: [adjunto, ...a.adjuntos] }));
   }
 
@@ -190,8 +202,14 @@ export function FichaLaboral({ inicial, soloLectura, onLegajo }: {
         </form>}
       </>}
       {tab === 3 && <>
-        {ficha.adjuntos.length ? <ul className="rrhh-registros">{ficha.adjuntos.map((a) => <li key={a.id}>
-          <strong>{a.nombreArchivo}</strong><span>{tiposDocumento[a.tipoDocumento]} · {fecha(a.createdAt.slice(0, 10))}</span>
+        <div className="rrhh-pestanas" aria-label="Carpetas cronológicas">
+          <button type="button" className="button-secondary" aria-pressed={carpeta === "GENERAL"} disabled={ocupado}
+            onClick={() => setCarpeta("GENERAL")}>General</button>
+          {(Object.keys(carpetas) as Carpeta[]).map(item => <button key={item} type="button" className="button-secondary"
+            aria-pressed={carpeta === item} disabled={ocupado} onClick={() => setCarpeta(item)}>{carpetas[item].nombre}</button>)}
+        </div>
+        {adjuntos.length ? <ul className="rrhh-registros">{adjuntos.map((a) => <li key={a.id}>
+          <strong>{a.nombreArchivo}</strong><span>{a.claseDocumental ?? tiposDocumento[a.tipoDocumento]} · {fecha(a.fechaDocumento ?? a.createdAt.slice(0, 10))}</span>
           {a.observacion && <p>{a.observacion}</p>}
           <div className="rrhh-acciones">
             <button type="button" className="button-secondary" disabled={ocupado} aria-label={`Descargar ${a.nombreArchivo}`}
@@ -200,15 +218,37 @@ export function FichaLaboral({ inicial, soloLectura, onLegajo }: {
               aria-label={`Eliminar ${a.nombreArchivo}`} onClick={() => eliminar(a.id, a.nombreArchivo)}>Eliminar</button>}
           </div>
         </li>)}</ul> : <p className="empty-state">No hay documentos adjuntos.</p>}
-        {!soloLectura && <form onSubmit={(e) => enviar(e, subir, "Adjunto cargado.")}>
+        {!soloLectura && <form key={carpeta} onSubmit={(e) => enviar(e, subir, "Adjunto cargado.")}>
           <fieldset disabled={ocupado} className="rrhh-campos"><legend>Adjuntar documento</legend>
-            <label>Tipo de documento<select name="tipoDocumento">{opciones(tiposDocumento)}</select></label>
+            {carpeta === "GENERAL" ? <label>Tipo de documento<select name="tipoDocumento">{opciones(tiposDocumento)}</select></label> : <>
+              <input type="hidden" name="tipoDocumento" value="OTRO" />
+              <label>Clase documental<select name="claseDocumental" required>{carpetas[carpeta].tipos.map(tipo =>
+                <option key={tipo}>{tipo}</option>)}</select></label>
+              <label>Fecha del documento<input name="fechaDocumento" type="date" required /></label>
+            </>}
             <label>Archivo PDF, JPG o PNG (hasta 10 MB)<input name="archivo" type="file" required accept=".pdf,.jpg,.jpeg,.png" /></label>
             <label>Observación<input name="observacion" maxLength={255} /></label>
             <button type="submit" className="button-primary">Subir adjunto</button>
           </fieldset>
         </form>}
       </>}
+      {tab === 4 && (soloLectura ? <dl className="rrhh-campos">{camposFicha.map(([key, label]) =>
+        <div key={key}><dt>{label}</dt><dd>{base[key] || "—"}</dd></div>)}</dl> :
+        <form onSubmit={event => enviar(event, async datos => {
+          const valores = Object.fromEntries(camposFicha.map(([key]) => [key, opcional(datos, key)])) as FichaBase;
+          const guardada = await guardarFichaBase(id, valores);
+          setFicha(prev => ({ ...prev, fichaBase: guardada }));
+        }, "Ficha base guardada.", false)}>
+          <fieldset className="rrhh-campos" disabled={ocupado}>
+            {camposFicha.map(([key, label, max, type]) => <label key={key}>{label}
+              {max >= 500 ? <textarea name={key} maxLength={max} defaultValue={base[key] ?? ""} /> :
+                <input name={key} type={type ?? "text"} maxLength={max} defaultValue={base[key] ?? ""}
+                  inputMode={key === "cuil" || key === "cbu" ? "numeric" : undefined}
+                  pattern={key === "cuil" ? "[0-9]{11}" : key === "cbu" ? "[0-9]{22}" : undefined} />}
+            </label>)}
+            <button type="submit" className="button-primary">Guardar ficha base</button>
+          </fieldset>
+        </form>)}
     </section>
   </article>;
 }

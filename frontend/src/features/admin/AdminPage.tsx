@@ -26,8 +26,12 @@ function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : error instanceof Error ? error.message : "No se pudo completar la operación.";
 }
 
-export function AdminPage({ onBack, isAdministrator, canConfigure = false, selectedBranch = "" }: { onBack: () => void; isAdministrator: boolean; canConfigure?: boolean; selectedBranch?: string }) {
-  const [tab, setTab] = useState<"dashboard" | "branches" | "employees" | "devices" | "positions" | "reports" | "integrations" | "branding" | "assets">("dashboard");
+type AdminTab = "dashboard" | "branches" | "employees" | "devices" | "positions" | "reports" | "integrations" | "branding" | "assets";
+
+export function AdminPage({ onBack, isAdministrator, canConfigure = false, selectedBranch = "", sections }: {
+  onBack: () => void; isAdministrator: boolean; canConfigure?: boolean; selectedBranch?: string; sections?: AdminTab[];
+}) {
+  const [tab, setTab] = useState<AdminTab>(sections?.[0] ?? "dashboard");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
@@ -290,16 +294,16 @@ export function AdminPage({ onBack, isAdministrator, canConfigure = false, selec
   ] as const;
 
   return <section className="workspace-page admin-management">
-    <div className="workspace-heading">
+    {!sections && <div className="workspace-heading">
       <div><p className="eyebrow">CONTROL CENTRAL · SOLO ADMINISTRACIÓN</p><h1>Administración del negocio</h1><p className="muted">Sucursales independientes, empleados con un puesto único y terminales fijadas a su ubicación.</p></div>
       <button type="button" className="button-secondary" onClick={onBack}>Volver al inicio</button>
-    </div>
+    </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="success-note" role="status">{notice}</p>}
     {credential && <div className="data-panel credential-panel"><h2>Credencial temporal</h2><p><strong>Usuario:</strong> {credential.email}</p><p><strong>Clave:</strong> <code>{credential.temporaryCredential}</code></p><p className="field-hint">Vence: {new Date(credential.temporaryCredentialExpiresAt).toLocaleString("es-AR")}. Se exigirá cambiarla al ingresar.</p><button type="button" className="button-secondary" onClick={() => navigator.clipboard?.writeText(credential.temporaryCredential)}>Copiar clave</button></div>}
     {pairing && <div className="data-panel"><h2>Código de vinculación del dispositivo</h2><p className="pairing-code">{pairing.code}</p><p className="field-hint">Autorización para la sucursal seleccionada. Vence: {new Date(pairing.expiresAt).toLocaleString("es-AR")}.</p></div>}
     <nav className="module-tabs" aria-label="Administración">
-      {tabs.filter(([id]) => id === "branding" ? canConfigure : id !== "assets" || isAdministrator).map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>{label}</button>)}
+      {tabs.filter(([id]) => (!sections || sections.includes(id)) && (id === "branding" ? canConfigure : id !== "assets" || isAdministrator)).map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>{label}</button>)}
       <button type="button" className="button-secondary compact" onClick={() => void refresh()} disabled={loading || busy}>Actualizar</button>
     </nav>
     {tab === "branding" && canConfigure ? <ConfigurationPanel /> :

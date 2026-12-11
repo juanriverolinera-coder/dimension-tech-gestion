@@ -34,7 +34,17 @@ it("abre la ficha al seleccionar y gestiona legajo, historial, licencias y adjun
       case "/rrhh/empleados?sucursalId=caseros": return Response.json([empleado, {
         ...empleado, empleadoId: "e2", nombres: "Pablo", apellidos: "Gil", puesto: "Taller", legajo: "L-02",
       }]);
-      case "/rrhh/empleados/e1/ficha": return Response.json(ficha);
+      case "/employees/e1": return Response.json(ficha);
+      case "/rrhh/empleados/e1/ficha-base": {
+        expect(init.method).toBe("PUT");
+        const datos = JSON.parse(String(init.body));
+        expect(datos).toMatchObject({ nombreCompleto: "Lucía Torres", cuil: "27301234561", banco: "Banco de prueba" });
+        return Response.json(datos);
+      }
+      case "/rrhh/empleados/e1/adjuntos?tipoDocumento=OTRO&carpeta=DESARROLLO&claseDocumental=Recibo+de+sueldo&fechaDocumento=2026-11-30":
+        expect(((init.body as FormData).get("archivo") as File).name).toBe("recibo.pdf");
+        return Response.json({ ...adjunto, id: "recibo", nombreArchivo: "recibo.pdf",
+          carpeta: "DESARROLLO", claseDocumental: "Recibo de sueldo", fechaDocumento: "2026-11-30" });
       case "/rrhh/empleados/e1/legajo": {
         expect(init.method).toBe("PUT");
         const datos = JSON.parse(String(init.body));
@@ -82,6 +92,13 @@ it("abre la ficha al seleccionar y gestiona legajo, historial, licencias y adjun
   click("Guardar legajo");
   expect(await screen.findByText("Legajo guardado.")).toBeInTheDocument();
 
+  click("Ficha Base");
+  expect(screen.getByLabelText("Nombre completo")).toHaveValue("Lucía Torres");
+  field("CUIL", "27301234561");
+  field("Banco", "Banco de prueba");
+  click("Guardar ficha base");
+  expect(await screen.findByText("Ficha base guardada.")).toBeInTheDocument();
+
   click("Historial Laboral");
   field("Título", "Cambio de jornada");
   field("Fecha del evento", "2026-12-10");
@@ -114,6 +131,14 @@ it("abre la ficha al seleccionar y gestiona legajo, historial, licencias y adjun
   expect(await screen.findByText("Adjunto eliminado.")).toBeInTheDocument();
   expect(screen.queryByText("alta.pdf")).not.toBeInTheDocument();
   expect(confirm).toHaveBeenCalledTimes(3);
+  click("Desarrollo Laboral");
+  field("Fecha del documento", "2026-11-30");
+  fireEvent.change(screen.getByLabelText(/Archivo PDF/), { target: { files: [new File(["%PDF"], "recibo.pdf")] } });
+  fireEvent.submit(screen.getByRole("button", { name: "Subir adjunto" }).closest("form")!);
+  expect(await screen.findByText("recibo.pdf")).toBeInTheDocument();
+  expect(screen.getByText("Recibo de sueldo · 30/11/2026")).toBeInTheDocument();
+  expect(screen.queryByText("contrato.pdf")).not.toBeInTheDocument();
+
 });
 
 it("muestra Mi Legajo sin acciones de escritura y descarga con la sesión A2", async () => {

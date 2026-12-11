@@ -1,3 +1,4 @@
+import { ApiError } from "../../api/client";
 import { useEffect, useState } from "react";
 import {
   estadoLaboral, listarEmpleadosRrhh, listarSucursalesRrhh, mensajeRrhh, obtenerFichaEmpleado, obtenerMiFicha,
@@ -20,7 +21,15 @@ function FichaSeleccionada({ empleadoId, soloLectura, onLegajo }: {
     const solicitud = empleadoId ? obtenerFichaEmpleado(empleadoId, controller.signal) : obtenerMiFicha(controller.signal);
     solicitud.then(
       (datos) => { if (!controller.signal.aborted) setCarga({ datos }); },
-      (error: unknown) => { if (!controller.signal.aborted) setCarga({ error: mensajeRrhh(error) }); },
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = error instanceof ApiError && error.status === 404
+          ? "No se encontró la ficha laboral. Actualizá el listado e intentá nuevamente."
+          : error instanceof ApiError && error.status >= 500
+            ? "El servidor no pudo cargar la ficha laboral. Reintentá en unos instantes."
+            : mensajeRrhh(error);
+        setCarga({ error: message });
+      },
     );
     return () => controller.abort();
   }, [empleadoId, intento]);

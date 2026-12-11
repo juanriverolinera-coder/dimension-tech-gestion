@@ -1,5 +1,5 @@
 # Contrato Maestro Consolidado (v3) — Dimensión Tech
-**Rama de corrección:** `fix/post-deploy-admin-ux` (desde `main`) | **Sucursal:** Caseros, Buenos Aires.
+**Rama de Administración y legajo:** `feat/admin-erp-layout-legajo` (desde `main`) | **Sucursal:** Caseros, Buenos Aires.
 **Estados permitidos:** `PENDIENTE`, `IMPLEMENTADO SIN VALIDAR`, `VALIDADO AUTOMÁTICAMENTE`, `VALIDADO EN EQUIPOS REALES`.
 
 ## 1. Reglas de Jerarquía y Arquitectura (Inmutables)
@@ -146,6 +146,14 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - La ficha RRHH conserva sus rutas y también responde en `/api/v1/employees/{id}`. El legajo y el historial pueden faltar y los subrecursos de puesto, sesiones y terminales conservan la autorización por sucursal.
 - `0086_deposito_operativo_sucursales.sql` crea un depósito principal donde falta uno operativo. El aprovisionamiento inicial y la activación de sucursales reutilizan esa lógica. El alta de inventario selecciona el depósito principal y muestra un aviso visible si no hay depósito activo.
 - Validación local: 261 pruebas de backend sobre PostgreSQL 16, 56 pruebas Web con lint y build, y 18 pruebas Android. Se reprodujo la migración sobre sucursales preexistentes y se comprobó que Caseros obtiene su depósito y que otro depósito operativo se conserva. Queda pendiente verificar estos flujos en la próxima instalación de Caseros.
+
+### Administración y legajo digital
+
+- Administración abre el Dashboard al iniciar sesión. El menú agrupa Recursos Humanos, Inventario, Proveedores, Finanzas y Equipos en Administración del negocio. Configuración reúne Comercio y Sucursales, Logos e Identidad, Impresoras y Comprobantes y App Android.
+- `GET /api/v1/admin/reports/visuals` conserva el alcance B1. Entrega facturación diaria por moneda, actividad por sucursal y técnico, estados de órdenes y saldos de caja y bancos. El Dashboard combina estas series con alertas de stock y la comparativa de B1.
+- RRHH consume `GET /api/v1/employees/{id}` para abrir la ficha. La migración `0087_legajo_digital.sql` agrega la Ficha Base y clasificación cronológica de adjuntos. Cuando falta una ficha base, se muestran los datos ya registrados en Personas y el legajo anterior. Los documentos previos aparecen en General.
+- La Ficha Base y las carpetas de Ingreso, Desarrollo y Egreso usan los permisos y la auditoría de RRHH. Las lecturas de fichas se sirven sin caché HTTP. El alcance cubre los datos y documentos solicitados para la gestión del legajo.
+- Validación local: 262 pruebas con `mvn test` en PostgreSQL 16 tras aplicar 87 migraciones, ensayo de instalación y restauración, y 56 pruebas Web con lint y build. Queda la comprobación del empleado y las impresoras reales en Caseros.
 
 ### Auditoría de cierre C1
 

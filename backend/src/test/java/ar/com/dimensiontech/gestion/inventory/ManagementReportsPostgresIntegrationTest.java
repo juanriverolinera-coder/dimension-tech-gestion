@@ -8,6 +8,7 @@ import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -68,6 +69,11 @@ class ManagementReportsPostgresIntegrationTest {
                       SET cantidad_fisica = 0, cantidad_disponible = 0 WHERE producto_id = ?
                     """, other.productId());
 
+            var visuals = reports.visuals(token, FROM, TO, null);
+            assertEquals(2, visuals.revenue().size());
+            assertEquals(List.of("ARS", "USD"), visuals.revenue().stream().map(row -> row.currency()).toList());
+            assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                    () -> reports.visuals(token, FROM, TO, other.branchId())).getStatusCode());
             var scoped = reports.summary(token, FROM, TO, null);
             assertEquals(branch.branchId(), scoped.branchId());
             assertEquals(2, scoped.salesCount());

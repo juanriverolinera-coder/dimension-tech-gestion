@@ -119,7 +119,7 @@ function LogoUpload({ variant }: { variant: Variant }) {
   </form>;
 }
 
-export function BrandingSettings() {
+export function BrandingSettings({ mode = "all" }: { mode?: "all" | "identity" | "receipt" }) {
   const { branding, setBranding } = useBranding();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ success: boolean; message: string }>();
@@ -130,7 +130,8 @@ export function BrandingSettings() {
     setNotice(undefined);
     try {
       const { commercialName, slogan, receiptFooter } = await apiRequest<Branding>(endpoint, { method: "PUT", body: JSON.stringify({
-        commercialName: data.get("commercialName"), slogan: data.get("slogan"), receiptFooter: data.get("receiptFooter"),
+        commercialName: data.get("commercialName") ?? branding.commercialName, slogan: data.get("slogan") ?? branding.slogan,
+        receiptFooter: data.get("receiptFooter") ?? branding.receiptFooter,
       }) });
       setBranding(current => ({ ...current, commercialName, slogan, receiptFooter }));
       setNotice({ success: true, message: "Datos de marca guardados." });
@@ -138,16 +139,17 @@ export function BrandingSettings() {
       setNotice({ success: false, message: error instanceof Error ? error.message : "No se pudieron guardar los datos de marca." });
     } finally { setBusy(false); }
   }
-  return <section aria-label="Identidad y Marca">
+  return <section aria-label={mode === "receipt" ? "Comprobantes" : "Identidad y Marca"}>
     <form className="data-panel dt-brand-fields" onSubmit={save} key={JSON.stringify([branding.commercialName, branding.slogan, branding.receiptFooter])}>
-      <h2>Identidad y Marca</h2>
+      <h2>{mode === "receipt" ? "Comprobantes" : "Identidad y Marca"}</h2>
+      {mode !== "receipt" && <>
       <label>Nombre comercial<input name="commercialName" required maxLength={120} defaultValue={branding.commercialName} /></label>
-      <label>Eslogan<input name="slogan" maxLength={160} defaultValue={branding.slogan} /></label>
-      <label>Pie de comprobante<textarea name="receiptFooter" maxLength={1000} defaultValue={branding.receiptFooter} /></label>
-      <button type="submit" disabled={busy}>Guardar datos de marca</button>
+      <label>Eslogan<input name="slogan" maxLength={160} defaultValue={branding.slogan} /></label></>}
+      {mode !== "identity" && <label>Pie de comprobante<textarea name="receiptFooter" maxLength={1000} defaultValue={branding.receiptFooter} /></label>}
+      <button type="submit" disabled={busy}>{mode === "receipt" ? "Guardar pie de comprobante" : "Guardar datos de marca"}</button>
       {notice && <p role={notice.success ? "status" : "alert"} className={notice.success ? "form-success" : "form-error"}>{notice.message}</p>}
     </form>
-    <p className="field-hint">Formatos PNG, SVG estático o WebP. Hasta 2 MB por variante.</p>
-    <div className="dt-logo-grid"><LogoUpload variant="dark" /><LogoUpload variant="light" /></div>
+    {mode !== "receipt" && <><p className="field-hint">Formatos PNG, SVG estático o WebP. Hasta 2 MB por variante.</p>
+    <div className="dt-logo-grid"><LogoUpload variant="dark" /><LogoUpload variant="light" /></div></>}
   </section>;
 }
