@@ -58,6 +58,13 @@ public class RrhhController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.ficha(actor(authorization), empleadoId));
     }
 
+    @PutMapping("/employees/{empleadoId}")
+    public ResponseEntity<Ficha> editarEmpleado(@RequestHeader(value = AUTH, required = false) String authorization,
+            @PathVariable UUID empleadoId, @Valid @RequestBody EditarEmpleado datos) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.editarEmpleado(actor(authorization), empleadoId, datos));
+    }
+
     @GetMapping("/employees/{empleadoId}/position")
     public PuestoEmpleado puesto(@RequestHeader(value = AUTH, required = false) String authorization,
                                  @PathVariable UUID empleadoId) {

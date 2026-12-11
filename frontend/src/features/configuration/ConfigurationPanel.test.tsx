@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { AndroidReleaseSettings } from "./ConfigurationPanel";
+import { AndroidReleaseSettings, ConfigurationPanel } from "./ConfigurationPanel";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -31,4 +31,20 @@ it("muestra el estado inicial y publica el APK firmado con notas y obligatorieda
   expect(body.get("mandatory")).toBe("true");
   expect(body.get("versionCode")).toBe("3");
   expect((body.get("apk") as File).name).toBe("firmado.apk");
+});
+
+
+it("reúne los cuatro ajustes y muestra los horarios en la pestaña Sucursales", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    company: { legalName: "Dimensión Tech", cuit: "30712345671" },
+    branches: [{ id: "caseros", name: "Caseros", address: "Calle 123", phone: null, hours: "Lunes a viernes" }],
+  })));
+  render(<QueryClientProvider client={new QueryClient()}><ConfigurationPanel /></QueryClientProvider>);
+  expect(await screen.findByLabelText("Razón social")).toHaveValue("Dimensión Tech");
+  expect(screen.getByRole("button", { name: "Identidad y Datos Fiscales" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Logos" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "App Móvil (Android)" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Sucursales" }));
+  expect(await screen.findByLabelText("Horarios")).toHaveValue("Lunes a viernes");
+  expect(screen.queryByLabelText("Razón social")).toBeNull();
 });

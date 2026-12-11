@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -45,8 +46,8 @@ public class ManagementReportsController {
     @GetMapping
     public ManagementReport summary(
             @RequestHeader(value = "Authorization", required = false) String authorization,
-            @RequestParam("from") LocalDate from,
-            @RequestParam("to") LocalDate to,
+            @RequestParam("from") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(value = "branchId", required = false) UUID branchId) {
         branchId = auth.managementReportBranch(auth.authenticate(bearer(authorization)), branchId);
         Period current = checkedPeriod(from, to);
@@ -66,7 +67,7 @@ public class ManagementReportsController {
     @GetMapping("/visuals")
     public DashboardVisuals visuals(
             @RequestHeader(value = "Authorization", required = false) String authorization,
-            @RequestParam LocalDate from, @RequestParam LocalDate to,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) UUID branchId) {
         UUID scope = auth.managementReportBranch(auth.authenticate(bearer(authorization)), branchId);
         Period period = checkedPeriod(from, to);
@@ -213,7 +214,7 @@ public class ManagementReportsController {
     @GetMapping("/rankings")
     public Rankings rankings(
             @RequestHeader(value = "Authorization", required = false) String authorization,
-            @RequestParam("from") LocalDate from, @RequestParam("to") LocalDate to,
+            @RequestParam("from") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from, @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(value = "branchId", required = false) UUID branchId) {
         branchId = auth.managementReportBranch(auth.authenticate(bearer(authorization)), branchId);
         Period current = checkedPeriod(from, to);

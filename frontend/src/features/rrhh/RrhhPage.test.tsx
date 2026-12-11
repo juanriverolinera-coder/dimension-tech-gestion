@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { clearAccessToken, setAccessToken } from "../../api/client";
@@ -210,4 +211,31 @@ it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
   click("Dar de alta empleado");
   expect(await screen.findByRole("heading", { name: "Ficha Laboral" })).toBeInTheDocument();
   expect(screen.getByText("Lucía Torres · L-01")).toBeInTheDocument();
+});
+
+
+it("edita un empleado desde la única ficha y actualiza su nombre en el listado", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes("/rrhh/empleados?")) return Response.json([empleado]);
+    if (url.endsWith("/admin/positions")) return Response.json([{ id: "p1", name: "Recepción", roleCode: "RECEPCION" }]);
+    if (url.endsWith("/employees/e1") && init.method === "PUT") {
+      const datos = JSON.parse(String(init.body));
+      expect(datos).toMatchObject({ nombres: "Luciana", apellidos: "Torres", dni: "30123456", puestoId: "p1" });
+      return Response.json({ ...ficha, empleado: { ...empleado, nombres: datos.nombres }, puestoId: "p1",
+        fichaBase: { dni: datos.dni } });
+    }
+    return Response.json({ ...ficha, puestoId: "p1", fichaBase: { dni: "30123456" } });
+  }));
+  render(<QueryClientProvider client={new QueryClient()}>
+    <RrhhPage sucursalAsignada="caseros" permiteAlta onBack={vi.fn()} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /Lucía Torres/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Editar datos del empleado" }));
+  const editor = within(screen.getByRole("form", { name: "Editar datos del empleado" }));
+  await editor.findByRole("option", { name: "Recepción" });
+  fireEvent.change(editor.getByLabelText("Nombres"), { target: { value: "Luciana" } });
+  fireEvent.click(editor.getByRole("button", { name: "Guardar datos del empleado" }));
+  expect(await screen.findByText("Datos del empleado actualizados.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Luciana Torres/ })).toBeInTheDocument();
 });

@@ -12,11 +12,11 @@ const money = (value: number, currency: string) => `${currency} ${number.format(
 
 function Bars({ rows, currency }: { rows: { label: string; value: number }[]; currency?: string }) {
   const max = Math.max(1, ...rows.map(row => Math.abs(row.value)));
-  return rows.length ? <ul className="erp-bars">{rows.map((row, index) => <li key={`${row.label}-${index}`}>
+  return <ul className="erp-bars">{(rows.length ? rows : [{ label: "Sin registros", value: 0 }]).map((row, index) => <li key={`${row.label}-${index}`}>
     <span>{row.label}</span><strong>{currency ? money(row.value, currency) : number.format(row.value)}</strong>
     <div className="erp-bar-track" aria-hidden="true"><span style={{ width: `${Math.abs(row.value) / max * 100}%`,
       background: row.value < 0 ? "#bc3f51" : colors[index % colors.length] }} /></div>
-  </li>)}</ul> : <p className="muted">Sin datos para este período.</p>;
+  </li>)}</ul>;
 }
 
 function Ring({ rows }: { rows: Count[] }) {
@@ -27,18 +27,18 @@ function Ring({ rows }: { rows: Count[] }) {
     end += total ? row.count / total * 100 : 0;
     return `${colors[index % colors.length]} ${start}% ${end}%`;
   });
-  return total ? <div className="erp-ring-layout">
-    <div className="erp-ring" style={{ background: `conic-gradient(${segments.join(",")})` }} aria-hidden="true"><strong>{number.format(total)}</strong></div>
-    <ul className="erp-legend">{rows.map((row, index) => <li key={`${row.label}-${index}`}>
+  return <div className="erp-ring-layout">
+    <div className="erp-ring" style={{ background: total ? `conic-gradient(${segments.join(",")})` : "#dde5ee" }} role="img" aria-label={`Total: ${number.format(total)}`}><strong>{number.format(total)}</strong></div>
+    <ul className="erp-legend">{(rows.length ? rows : [{ label: "Sin registros", count: 0 }]).map((row, index) => <li key={`${row.label}-${index}`}>
       <i style={{ background: colors[index % colors.length] }} /> <span>{row.label}</span>
-      <b>{number.format(row.count)} · {number.format(Math.round(row.count / total * 1000) / 10)} %</b>
+      <b>{number.format(row.count)} · {number.format(total ? Math.round(row.count / total * 1000) / 10 : 0)} %</b>
     </li>)}</ul>
-  </div> : <p className="muted">Sin registros en el alcance seleccionado.</p>;
+  </div>;
 }
 
 function Revenue({ rows, from, to }: { rows: Sale[]; from: string; to: string }) {
   const currencies = [...new Set(rows.map(row => row.currency))];
-  return currencies.length ? currencies.map(currency => {
+  return (currencies.length ? currencies : ["ARS", "USD"]).map(currency => {
     const series = rows.filter(row => row.currency === currency);
     const byDay = new Map(series.map(row => [row.day, row.amount]));
     const start = Date.parse(from);
@@ -61,7 +61,7 @@ function Revenue({ rows, from, to }: { rows: Sale[]; from: string; to: string })
       <div className="erp-axis"><span>{from}</span><span>{to}</span></div>
       <details><summary>Importes diarios</summary><ul>{series.map(row => <li key={row.day}>{row.day} · {money(row.amount, currency)}</li>)}</ul></details>
     </div>;
-  }) : <p className="muted">Sin facturación confirmada para este período.</p>;
+  });
 }
 
 export function DashboardCharts({ data, alerts, from, to }: { data: Visuals; alerts: StockAlert[]; from: string; to: string }) {
@@ -80,10 +80,10 @@ export function DashboardCharts({ data, alerts, from, to }: { data: Visuals; ale
     <section className="data-panel"><h3>Caja y bancos</h3><p className="muted">Saldo registrado en cuentas activas por tipo y moneda.</p>
       {currencies.length ? currencies.map(currency => <Bars key={currency} currency={currency}
         rows={data.balances.filter(row => row.currency === currency).map(row => ({ label: row.kind, value: row.amount }))} />)
-        : <p className="muted">Sin cuentas activas en el alcance seleccionado.</p>}
+        : <><Bars currency="ARS" rows={[]} /><Bars currency="USD" rows={[]} /></>}
     </section>
     <section className="data-panel"><h3>Stock crítico</h3><p className="muted">Alertas vigentes por ítem y depósito.</p>
-      <Ring rows={[{ label: "Sin stock", count: critical.length }, { label: "En el mínimo o por debajo", count: low.length }].filter(row => row.count > 0)} />
+      <Ring rows={[{ label: "Sin stock", count: critical.length }, { label: "En el mínimo o por debajo", count: low.length }]} />
     </section>
   </div>;
 }

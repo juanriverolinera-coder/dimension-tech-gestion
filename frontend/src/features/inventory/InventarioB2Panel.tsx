@@ -132,7 +132,9 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
   const cache = useQueryClient();
   const [vista, setVista] = useState<"catalogo" | "ingreso" | "historial">("catalogo");
   const [tipoAlta, setTipoAlta] = useState<"REPUESTO" | "PRODUCTO" | null>(null);
-  const [depositoId, setDepositoId] = useState("");
+  const [depositoSeleccionado, setDepositoId] = useState<string>();
+  const depositoId = depositoSeleccionado ?? (depositos.find(deposito => deposito.type?.toUpperCase() === "PRINCIPAL")
+    ?? depositos[0])?.id ?? "";
   const [filtro, setFiltro] = useState<Filtro>("REPUESTO");
   const [texto, setTexto] = useState("");
   const [q, setQ] = useState("");
@@ -253,8 +255,15 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
         </section>}
         {listado.isPending && <p role="status">Cargando inventario…</p>}
         {listado.isError && <p role="alert" className="form-error">{mensajeInventario(listado.error, "No se pudo consultar el catálogo.")}</p>}
-        {listado.data?.items.length === 0 && <p>No hay ítems con los filtros seleccionados.</p>}
-        {!!listado.data?.items.length && <div className="table-scroll"><table className="data-table">
+        {listado.data?.items.length === 0 && <div className="empty-state">
+          <p>No hay ítems con los filtros seleccionados.</p>
+          {esAdministrador && <button type="button" onClick={() => {
+            setTipoAlta(filtro === "REPUESTO" ? "REPUESTO" : "PRODUCTO");
+            setAlta(null);
+            setVista("ingreso");
+          }}>+ Alta de producto o repuesto</button>}
+        </div>}
+        {listado.data && <div className="table-scroll"><table className="data-table">
           <thead><tr><th>Ítem</th><th>Tipo</th><th>Detalle</th><th>Stock disponible</th><th>Stock en cuarentena</th><th>Acciones</th></tr></thead>
           <tbody>{listado.data.items.map((item) => <tr key={item.itemId}>
             <td><strong>{item.nombre}</strong><small>{item.sku}</small></td><td><span className="status-pill">{item.tipoItem}</span></td>

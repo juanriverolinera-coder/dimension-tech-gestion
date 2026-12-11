@@ -49,13 +49,15 @@ public class CommerceController {
         var actor = access.administrator(authorization);
         String address = trim(details.address());
         String phone = trim(details.phone());
-        if (address.length() > 180 || phone.length() > 32) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La dirección o el teléfono supera el largo permitido.");
+        String hours = details.hours() == null ? null : trim(details.hours());
+        if (address.length() > 180 || phone.length() > 32 || (hours != null && hours.length() > 500)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La dirección, el teléfono o los horarios superan el largo permitido.");
         }
         int updated = jdbc.update("""
-                UPDATE dimension_tech.sucursales SET direccion_linea = nullif(?, ''), telefono = nullif(?, ''), actualizada_en = now()
+                UPDATE dimension_tech.sucursales SET direccion_linea = nullif(?, ''), telefono = nullif(?, ''),
+                       horarios_atencion = nullif(coalesce(?, horarios_atencion), ''), actualizada_en = now()
                  WHERE id = ?
-                """, address, phone, branchId);
+                """, address, phone, hours, branchId);
         if (updated == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sucursal no encontrada.");
         audit(actor.userId(), "CONTACTO_SUCURSAL_EDITADO", "sucursales", branchId);
         return commerce();
@@ -65,8 +67,8 @@ public class CommerceController {
         var company = jdbc.queryForObject("SELECT legal_name, company_cuit FROM dimension_tech.company_branding WHERE id = 1",
                 (rs, row) -> new Company(rs.getString(1), rs.getString(2)));
         var branches = jdbc.query("""
-                SELECT id, nombre, direccion_linea, telefono FROM dimension_tech.sucursales ORDER BY nombre, id
-                """, (rs, row) -> new Branch(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4)));
+                SELECT id, nombre, direccion_linea, telefono, horarios_atencion FROM dimension_tech.sucursales ORDER BY nombre, id
+                """, (rs, row) -> new Branch(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)));
         return new Commerce(company, branches);
     }
 
@@ -93,7 +95,7 @@ public class CommerceController {
     }
 
     public record Company(String legalName, String cuit) {}
-    public record Contact(String address, String phone) {}
-    public record Branch(UUID id, String name, String address, String phone) {}
+    public record Contact(String address, String phone, String hours) {}
+    public record Branch(UUID id, String name, String address, String phone, String hours) {}
     public record Commerce(Company company, List<Branch> branches) {}
 }

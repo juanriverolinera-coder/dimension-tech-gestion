@@ -1,6 +1,6 @@
 import { ManagementDashboard } from "./features/admin/ManagementDashboard";
 import { InternalAssets } from "./features/admin/InternalAssets";
-import { ConfigurationPanel, CommerceSettings, PrintSettings, AndroidReleaseSettings } from "./features/configuration/ConfigurationPanel";
+import { ConfigurationPanel } from "./features/configuration/ConfigurationPanel";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "./api/client";
 import { CustomerPage } from "./features/customers/CustomerPage";
@@ -13,7 +13,7 @@ import { ProcurementTreasuryPage } from "./features/procurement/ProcurementTreas
 import { isWebTerminalRecognized, useAuth } from "./auth/AuthContext";
 import { MiLegajoPage, RrhhPage } from "./features/rrhh/RrhhPage";
 import { ReportsPage } from "./features/admin/ReportsPage";
-import { BrandingSettings, BrandLogo, useBranding } from "./features/branding/Branding";
+import { BrandLogo, useBranding } from "./features/branding/Branding";
 import { AdminPage } from "./features/admin/AdminPage";
 
 const modules = [
@@ -443,22 +443,21 @@ function Dashboard() {
             <InternalAssets key={selectedBranch + branches.length} branches={branches} selectedBranch={selectedBranch} />
             <AdminPage key="terminales" sections={["devices"]} selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />
           </section>}
-        {activeModule === "configuracion" && canConfigure &&
-          <section className="workspace-page" aria-label="Configuración"><ConfigurationPanel /></section>}
-        {isAdmin && canConfigure && activeModule === "comercio" && <section className="workspace-page" aria-label="Comercio y Sucursales">
-          <CommerceSettings />
-          <AdminPage key="sucursales" sections={["branches", "integrations"]} selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />
-        </section>}
-        {isAdmin && canConfigure && activeModule === "identidad" && <section className="workspace-page"><BrandingSettings mode="identity" /></section>}
-        {isAdmin && canConfigure && activeModule === "impresion" && <section className="workspace-page"><PrintSettings /></section>}
-        {isAdmin && canConfigure && activeModule === "android-apk" && <section className="workspace-page"><AndroidReleaseSettings /></section>}
+        {canConfigure && (activeModule === "configuracion" || activeModule === "comercio" ||
+          activeModule === "identidad" || activeModule === "impresion" || activeModule === "android-apk") &&
+          <section className="workspace-page" aria-label="Configuración">
+            <ConfigurationPanel key={activeModule}
+              initial={activeModule === "android-apk" ? "android" : activeModule === "identidad" || activeModule === "impresion" ? "logos" : "fiscal"}
+              branchTools={isAdmin && <AdminPage key="sucursales" sections={["branches", "integrations"]}
+                selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />} />
+          </section>}
         {activeModule === "rrhh" && puedeGestionarRrhh && <>
           {isAdmin && <div className="module-tabs" aria-label="Recursos humanos">
             <button type="button" className={!manageAccounts ? "tab active" : "tab"} onClick={() => setManageAccounts(false)}>Legajos digitales</button>
             <button type="button" className={manageAccounts ? "tab active" : "tab"} onClick={() => setManageAccounts(true)}>Puestos y cuentas</button>
           </div>}
           {isAdmin && manageAccounts
-            ? <AdminPage key="personal" sections={["employees", "positions"]} selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />
+            ? <AdminPage key="personal" sections={["positions"]} selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />
             : <RrhhPage key={selectedBranch} permiteAlta={isAdmin} sucursalAsignada={workContext?.branchId || selectedBranch} onBack={() => setActiveModule(null)} />}
         </>}
         {activeModule === "mi-legajo" && workContext && !puedeGestionarRrhh &&

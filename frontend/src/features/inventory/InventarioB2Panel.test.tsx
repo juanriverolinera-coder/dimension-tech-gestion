@@ -187,7 +187,7 @@ describe("Inventario B2 web", () => {
     fill("QR, SKU o código de barras", "REP-123");
     fireEvent.click(screen.getByRole("button", { name: "Escanear / Validar QR" }));
     expect(await screen.findByRole("region", { name: "Ficha escaneada" })).toHaveTextContent("Pantalla OLED");
-    expect(request).toHaveBeenCalledWith("/api/v1/inventario/escanear?sucursalId=suc-1&codigo=REP-123",
+    expect(request).toHaveBeenCalledWith("/api/v1/inventario/escanear?sucursalId=suc-1&depositoId=dep-1&codigo=REP-123",
       expect.anything());
   });
 
@@ -209,4 +209,20 @@ describe("Inventario B2 web", () => {
     fireEvent.click(within(modal).getByRole("button", { name: "Imprimir" }));
     await waitFor(() => expect(print).toHaveBeenCalledOnce());
   });
+});
+
+
+it("muestra la tabla vacía, selecciona el depósito principal y permite iniciar el alta", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input).includes("/categorias")
+    ? Response.json([{ id: "cat-1", nombre: "Categoría inicial", codigo: "C1" }])
+    : Response.json({ items: [], total: 0 })));
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <InventarioB2Panel sucursalId={sucursalId} depositos={[
+      { id: "auxiliar", name: "Auxiliar", type: "AUXILIAR", code: "AUX" }, ...depositos,
+    ]} esAdministrador puedeAjustar />
+  </QueryClientProvider>);
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+  expect(screen.getByLabelText("Filtrar por depósito")).toHaveValue("dep-1");
+  fireEvent.click(screen.getByRole("button", { name: "+ Alta de producto o repuesto" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Guardar repuesto" })).toBeEnabled());
 });

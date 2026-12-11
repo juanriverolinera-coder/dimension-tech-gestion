@@ -78,6 +78,15 @@ class RrhhAcceso {
         return empleado;
     }
 
+    UUID puestoVigente(UUID empleadoId) {
+        return jdbc.query("""
+                SELECT puesto_id FROM dimension_tech.asignaciones_laborales
+                 WHERE empleado_id = ? AND vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+                   AND (vigente_hasta IS NULL OR vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+                 ORDER BY vigente_desde DESC, id LIMIT 1
+                """, (rs, row) -> rs.getObject(1, UUID.class), empleadoId).stream().findFirst().orElse(null);
+    }
+
     AccesoLaboral accesoPuesto(Empleado empleado) {
         if (empleado.sucursalId() == null) {
             return new AccesoLaboral(empleado.puesto(), List.of(), List.of(), List.of());
