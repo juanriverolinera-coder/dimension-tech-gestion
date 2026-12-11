@@ -33,11 +33,19 @@ public class CommerceController {
                            @RequestBody Company details) {
         var actor = access.administrator(authorization);
         String name = trim(details.legalName());
+        String commercialName = details.commercialName() == null ? null : trim(details.commercialName());
         String cuit = trim(details.cuit()).replace("-", "").replace(" ", "");
         if (name.isEmpty() || name.length() > 150 || !validCuit(cuit)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresá una razón social y un CUIT válido de 11 dígitos.");
         }
-        jdbc.update("UPDATE dimension_tech.company_branding SET legal_name = ?, company_cuit = ? WHERE id = 1", name, cuit);
+        if (commercialName != null && (commercialName.isEmpty() || commercialName.length() > 120)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresá un nombre comercial de hasta 120 caracteres.");
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.company_branding
+                   SET legal_name = ?, company_cuit = ?, commercial_name = coalesce(?, commercial_name)
+                 WHERE id = 1
+                """, name, cuit, commercialName);
         audit(actor.userId(), "COMERCIO_EDITADO", "company_branding", null);
         return commerce();
     }
@@ -53,22 +61,33 @@ public class CommerceController {
         if (address.length() > 180 || phone.length() > 32 || (hours != null && hours.length() > 500)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La dirección, el teléfono o los horarios superan el largo permitido.");
         }
+        String name = details.name() == null ? null : trim(details.name());
+        String city = details.city() == null ? null : trim(details.city());
+        String province = details.province() == null ? null : trim(details.province());
+        if ((name != null && (name.isEmpty() || name.length() > 100))
+                || (city != null && city.length() > 100) || (province != null && province.length() > 100)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Revisá el nombre, la localidad y la provincia de la sucursal.");
+        }
         int updated = jdbc.update("""
                 UPDATE dimension_tech.sucursales SET direccion_linea = nullif(?, ''), telefono = nullif(?, ''),
-                       horarios_atencion = nullif(coalesce(?, horarios_atencion), ''), actualizada_en = now()
+                       horarios_atencion = nullif(coalesce(?, horarios_atencion), ''), nombre = coalesce(?, nombre),
+                       localidad = nullif(coalesce(?, localidad), ''), provincia = nullif(coalesce(?, provincia), ''),
+                       actualizada_en = now()
                  WHERE id = ?
-                """, address, phone, hours, branchId);
+                """, address, phone, hours, name, city, province, branchId);
         if (updated == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sucursal no encontrada.");
         audit(actor.userId(), "CONTACTO_SUCURSAL_EDITADO", "sucursales", branchId);
         return commerce();
     }
 
     private Commerce commerce() {
-        var company = jdbc.queryForObject("SELECT legal_name, company_cuit FROM dimension_tech.company_branding WHERE id = 1",
-                (rs, row) -> new Company(rs.getString(1), rs.getString(2)));
+        var company = jdbc.queryForObject("SELECT legal_name, company_cuit, commercial_name FROM dimension_tech.company_branding WHERE id = 1",
+                (rs, row) -> new Company(rs.getString(1), rs.getString(2), rs.getString(3)));
         var branches = jdbc.query("""
-                SELECT id, nombre, direccion_linea, telefono, horarios_atencion FROM dimension_tech.sucursales ORDER BY nombre, id
-                """, (rs, row) -> new Branch(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)));
+                SELECT id, nombre, direccion_linea, telefono, horarios_atencion, codigo, localidad, provincia, estado
+                  FROM dimension_tech.sucursales ORDER BY nombre, id
+                """, (rs, row) -> new Branch(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
+                        rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9)));
         return new Commerce(company, branches);
     }
 
@@ -94,8 +113,9 @@ public class CommerceController {
         return ResponseEntity.status(error.getStatusCode()).body(Map.of("message", error.getReason()));
     }
 
-    public record Company(String legalName, String cuit) {}
-    public record Contact(String address, String phone, String hours) {}
-    public record Branch(UUID id, String name, String address, String phone, String hours) {}
+    public record Company(String legalName, String cuit, String commercialName) {}
+    public record Contact(String address, String phone, String hours, String name, String city, String province) {}
+    public record Branch(UUID id, String name, String address, String phone, String hours,
+                         String code, String city, String province, String status) {}
     public record Commerce(Company company, List<Branch> branches) {}
 }

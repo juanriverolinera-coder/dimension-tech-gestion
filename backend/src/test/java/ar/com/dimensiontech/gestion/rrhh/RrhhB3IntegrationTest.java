@@ -89,7 +89,7 @@ class RrhhB3IntegrationTest {
         jdbc.update("DELETE FROM dimension_tech.puesto_roles WHERE puesto_id = ?", puesto);
         for (Cuenta cuenta : new Cuenta[]{tecnico, recepcion, gerente, admin}) {
             if (cuenta == null) continue;
-            jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ? AND modulo = 'RRHH'", cuenta.usuario());
+            jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ?", cuenta.usuario());
             for (String tabla : new String[]{"rrhh_adjuntos", "rrhh_licencias", "rrhh_historial_laboral", "rrhh_legajos", "rrhh_fichas_base"}) {
                 jdbc.update("DELETE FROM dimension_tech." + tabla + " WHERE empleado_id = ?", cuenta.empleado());
             }
@@ -121,6 +121,41 @@ class RrhhB3IntegrationTest {
         http.perform(get("/api/v1/auth/me/permissions").header(AUTH, tecnico.token()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$", org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.hasItem("configuracion.administrar"))));
+    }
+
+    @Test
+    void abreYEditaEmpleadoHeredadoSinDniYActualizaPermisosDelPuesto() throws Exception {
+        UUID nuevoPuesto = UUID.randomUUID();
+        String ruta = "/api/v1/employees/" + tecnico.empleado();
+        jdbc.update("INSERT INTO dimension_tech.puestos (id, area_id, nombre, activo) VALUES (?, ?, 'Recepción de prueba', true)",
+                nuevoPuesto, area);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
+                SELECT ?, id, true, ? FROM dimension_tech.roles WHERE codigo = 'RECEPCION'
+                """, nuevoPuesto, admin.usuario());
+        jdbc.update("""
+                INSERT INTO dimension_tech.rrhh_fichas_base (empleado_id, datos)
+                VALUES (?, '{"telefono":{"numero":"anterior"},"banco":"Banco válido"}'::jsonb)
+                """, tecnico.empleado());
+        try {
+            http.perform(get(ruta).header(AUTH, admin.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.fichaBase.banco").value("Banco válido"));
+            http.perform(put(ruta).header(AUTH, admin.token()).contentType("application/json").content("""
+                    {"nombres":"Nombre corregido","apellidos":"RRHH","fechaIngreso":"2026-01-01",
+                     "telefono":"1145678900","puestoId":"%s"}
+                    """.formatted(nuevoPuesto)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.nombres").value("Nombre corregido"))
+                    .andExpect(jsonPath("$.puestoId").value(nuevoPuesto.toString()))
+                    .andExpect(jsonPath("$.acceso.permisos", org.hamcrest.Matchers.hasItem("clientes.ver")));
+            assertEquals("OTRO", jdbc.queryForObject("SELECT tipo_documento FROM dimension_tech.personas WHERE id = ?",
+                    String.class, tecnico.persona()));
+            http.perform(get(ruta).header(AUTH, tecnico.token())).andExpect(status().isUnauthorized());
+        } finally {
+            jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE puesto_id = ?", nuevoPuesto);
+            jdbc.update("DELETE FROM dimension_tech.asignaciones_laborales WHERE puesto_id = ?", nuevoPuesto);
+            jdbc.update("DELETE FROM dimension_tech.puesto_roles WHERE puesto_id = ?", nuevoPuesto);
+            jdbc.update("DELETE FROM dimension_tech.puestos WHERE id = ?", nuevoPuesto);
+        }
     }
 
     @Test

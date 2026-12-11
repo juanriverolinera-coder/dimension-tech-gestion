@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { AndroidReleaseSettings, ConfigurationPanel } from "./ConfigurationPanel";
@@ -47,4 +47,52 @@ it("reúne los cuatro ajustes y muestra los horarios en la pestaña Sucursales",
   fireEvent.click(screen.getByRole("button", { name: "Sucursales" }));
   expect(await screen.findByLabelText("Horarios")).toHaveValue("Lunes a viernes");
   expect(screen.queryByLabelText("Razón social")).toBeNull();
+});
+
+it("guarda el comercio y permite crear y editar una sucursal desde Configuración", async () => {
+  const company = { legalName: "Empresa anterior", commercialName: "Marca anterior", cuit: "30712345671" };
+  const branches: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/admin/organizations")) return Response.json([{ id: "org", name: "Dimensión Tech" }]);
+    if (url.endsWith("/admin/branches") && init.method === "POST") {
+      branches.push({ ...JSON.parse(String(init.body)), id: "caseros", status: "SUSPENDIDO" });
+      return Response.json({ id: "caseros" }, { status: 201 });
+    }
+    if (url.endsWith("/branches/caseros") && init.method === "PUT") {
+      Object.assign(branches[0], JSON.parse(String(init.body)));
+    } else if (init.method === "PUT") {
+      Object.assign(company, JSON.parse(String(init.body)));
+      company.cuit = company.cuit.replaceAll("-", "");
+    }
+    return Response.json({ company, branches });
+  }));
+  render(<QueryClientProvider client={new QueryClient()}><ConfigurationPanel manageBranches /></QueryClientProvider>);
+  const change = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
+  change(await screen.findByLabelText("Razón social"), "Empresa nueva SA");
+  change(screen.getByLabelText("CUIT de la empresa"), "30-71234567-1");
+  change(screen.getByLabelText("Nombre comercial"), "Marca nueva");
+  fireEvent.click(screen.getByRole("button", { name: "Guardar datos del comercio" }));
+  expect(await screen.findByText("Datos guardados.")).toBeInTheDocument();
+  expect(company).toEqual({ legalName: "Empresa nueva SA", commercialName: "Marca nueva", cuit: "30712345671" });
+  expect(screen.getByLabelText("CUIT de la empresa")).toHaveValue("30712345671");
+
+  fireEvent.click(screen.getByRole("button", { name: "Sucursales" }));
+  fireEvent.click(await screen.findByRole("button", { name: "+ Nueva sucursal" }));
+  const create = within(screen.getByRole("form", { name: "Nueva sucursal" }));
+  await create.findByRole("option", { name: "Dimensión Tech" });
+  change(create.getByLabelText("Organización"), "org");
+  change(create.getByLabelText("Código de sucursal"), "CASEROS");
+  change(create.getByLabelText("Nombre de sucursal"), "Caseros");
+  change(create.getByLabelText("Dirección"), "Calle 123");
+  change(create.getByLabelText("Teléfono"), "1145670123");
+  change(create.getByLabelText("Horarios"), "Lunes a viernes");
+  fireEvent.click(create.getByRole("button", { name: "Crear sucursal" }));
+  expect(await screen.findByText(/Sucursal creada/)).toBeInTheDocument();
+
+  const edit = within(await screen.findByRole("form", { name: "Editar sucursal Caseros" }));
+  expect(edit.getByLabelText("Teléfono")).toHaveValue("1145670123");
+  change(edit.getByLabelText("Horarios"), "Sábado por la mañana");
+  fireEvent.click(edit.getByRole("button", { name: "Guardar sucursal" }));
+  expect(await edit.findByText("Datos guardados.")).toBeInTheDocument();
+  expect(branches[0]).toMatchObject({ organizationId: "org", address: "Calle 123", hours: "Sábado por la mañana" });
 });

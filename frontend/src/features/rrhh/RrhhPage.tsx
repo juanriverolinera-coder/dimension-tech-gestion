@@ -20,6 +20,7 @@ function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = fals
   const [carga, setCarga] = useState<Carga<Ficha>>();
   const [intento, setIntento] = useState(0);
   const [editando, setEditando] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [guardado, setGuardado] = useState(false);
   const [cuenta, setCuenta] = useState(false);
   useEffect(() => {
@@ -54,13 +55,14 @@ function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = fals
         onEmpleado?.(actualizada.empleado);
         setEditando(false);
         setGuardado(true);
+        setRevision(value => value + 1);
       }} />
       : <button type="button" className="button-secondary" onClick={() => {
         setGuardado(false);
         setEditando(true);
       }}>Editar datos del empleado</button>)}
     {guardado && <p role="status">Datos del empleado actualizados.</p>}
-    <FichaLaboral key={JSON.stringify([ficha.empleado, ficha.fichaBase])} inicial={ficha} soloLectura={soloLectura} onLegajo={onLegajo} />
+    <FichaLaboral key={revision} inicial={ficha} soloLectura={soloLectura} onLegajo={onLegajo} />
     {administraEmpleados && empleadoId && <details className="customer-create" onToggle={event => setCuenta(event.currentTarget.open)}>
       <summary>Cuenta de acceso</summary>
       {cuenta && <AdminPage sections={["employees"]} employeeId={empleadoId} isAdministrator onBack={() => setCuenta(false)} />}

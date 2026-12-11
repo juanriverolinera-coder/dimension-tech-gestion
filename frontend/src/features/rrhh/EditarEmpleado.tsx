@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../../api/client";
 import { mensajeRrhh, type Ficha } from "./rrhhApi";
 
-type Puesto = { id: string; name: string; roleCode: string | null };
+type Puesto = { id: string; name: string; roleCode: string | null; roleName?: string | null };
 
 export function EditarEmpleado({ ficha, onSaved, onCancel }: {
   ficha: Ficha; onSaved(ficha: Ficha): void; onCancel(): void;
@@ -17,6 +17,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
       .filter(puesto => puesto.roleCode && !/^ADMIN/i.test(puesto.roleCode)),
   });
   const { empleado, fichaBase, puestoId } = ficha;
+  const perfil = puestos.data?.find(puesto => puesto.id === position);
   const puestoEnCatalogo = puestos.data?.some(puesto => puesto.id === puestoId);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -47,7 +48,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
       <legend>Datos del empleado</legend>
       <label>Nombres<input name="nombres" defaultValue={empleado.nombres} required maxLength={120} /></label>
       <label>Apellidos<input name="apellidos" defaultValue={empleado.apellidos} required maxLength={120} /></label>
-      <label>DNI<input name="dni" defaultValue={fichaBase?.dni ?? ""} inputMode="numeric" required maxLength={16} /></label>
+      <label>DNI<input name="dni" defaultValue={fichaBase?.dni ?? ""} inputMode="numeric" maxLength={16} /></label>
       <label>Teléfono<input name="telefono" type="tel" defaultValue={fichaBase?.telefono ?? ""} maxLength={32} /></label>
       <label>Correo electrónico<input name="email" type="email" defaultValue={fichaBase?.email ?? ""} maxLength={254} /></label>
       <label>Fecha de ingreso<input name="fechaIngreso" type="date" defaultValue={empleado.fechaIngreso} required /></label>
@@ -56,8 +57,14 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
         {puestoId && !puestoEnCatalogo && <option value={puestoId}>{empleado.puesto ?? "Puesto actual"}</option>}
         {puestos.data?.map(puesto => <option key={puesto.id} value={puesto.id}>{puesto.name}</option>)}
       </select></label>
+      <p className="field-hint">Los permisos se asignan mediante el puesto. Elegí otro puesto para aplicar su perfil de permisos.</p>
+      {perfil && <p role="status">Perfil de permisos: {perfil.roleName ?? perfil.roleCode}</p>}
     </fieldset>
-    {puestos.isError && <p role="alert">No se pudieron cargar los puestos. Podés guardar los demás datos.</p>}
+    {puestos.isPending && <p role="status">Cargando perfiles de puesto…</p>}
+    {puestos.isError && <div role="alert">
+      <p>No se pudieron cargar los puestos. Podés guardar los demás datos.</p>
+      <button type="button" className="button-secondary" onClick={() => void puestos.refetch()}>Reintentar puestos</button>
+    </div>}
     {error && <p role="alert" className="form-error">{error}</p>}
     <div className="action-row">
       <button type="submit" disabled={saving}>Guardar datos del empleado</button>

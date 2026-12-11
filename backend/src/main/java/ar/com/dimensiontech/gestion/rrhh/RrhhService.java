@@ -98,7 +98,11 @@ public class RrhhService {
                     'email', p.email_principal, 'telefono', COALESCE(l.telefono, p.telefono_principal),
                     'domicilioReal', COALESCE(l.direccion, p.direccion_linea),
                     'contactoEmergencia', nullif(concat_ws(' · ', l.contacto_emergencia_nombre, l.contacto_emergencia_telefono), '')
-                ) || COALESCE(f.datos, '{}'::jsonb))::text
+                ) || COALESCE((
+                     SELECT jsonb_object_agg(key, value)
+                       FROM jsonb_each(f.datos)
+                      WHERE jsonb_typeof(value) = 'string'
+                ), '{}'::jsonb))::text, p.fecha_nacimiento
                   FROM dimension_tech.empleados e JOIN dimension_tech.personas p ON p.id = e.persona_id
                   LEFT JOIN dimension_tech.rrhh_legajos l ON l.empleado_id = e.id
                   LEFT JOIN dimension_tech.rrhh_fichas_base f ON f.empleado_id = e.id
@@ -110,7 +114,9 @@ public class RrhhService {
                     try {
                         LocalDate.parse(datos.path("fechaNacimiento").asText());
                     } catch (java.time.format.DateTimeParseException error) {
-                        datos.remove("fechaNacimiento");
+                        LocalDate fechaRegistrada = rs.getObject(2, LocalDate.class);
+                        if (fechaRegistrada == null) datos.remove("fechaNacimiento");
+                        else datos.put("fechaNacimiento", fechaRegistrada.toString());
                     }
                 }
                 return json.readerFor(FichaBase.class)
@@ -128,19 +134,28 @@ public class RrhhService {
         // Serializa ediciones y cambios de puesto del mismo empleado.
         jdbc.query("SELECT id FROM dimension_tech.empleados WHERE id = ? FOR UPDATE", rs -> null, empleadoId);
         var empleado = acceso.empleado(actor, empleadoId, true);
-        String dni = datos.dni().strip().replaceAll("[ .-]", "");
-        if (!dni.matches("[0-9]{7,9}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El DNI debe contener entre 7 y 9 dígitos");
-        }
-        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null, "empleado-dni:" + dni);
-        if (Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (
-                    SELECT 1 FROM dimension_tech.personas p
-                     WHERE upper(p.tipo_documento) = 'DNI' AND p.numero_documento = ? AND p.pais_documento = 'AR'
-                       AND p.id <> (SELECT persona_id FROM dimension_tech.empleados WHERE id = ?)
-                )
-                """, Boolean.class, dni, empleadoId))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una persona con ese DNI");
+        String dniActual = jdbc.queryForObject("""
+                SELECT CASE WHEN upper(p.tipo_documento) = 'DNI' THEN p.numero_documento END
+                  FROM dimension_tech.empleados e JOIN dimension_tech.personas p ON p.id = e.persona_id
+                 WHERE e.id = ?
+                """, String.class, empleadoId);
+        String dniIngresado = datos.dni() == null ? "" : datos.dni().strip();
+        String dni = dniIngresado.isEmpty() || dniIngresado.equals(dniActual)
+                ? null : dniIngresado.replaceAll("[ .-]", "");
+        if (dni != null) {
+            if (!dni.matches("[0-9]{7,9}")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El DNI debe contener entre 7 y 9 dígitos");
+            }
+            jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null, "empleado-dni:" + dni);
+            if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM dimension_tech.personas p
+                         WHERE upper(p.tipo_documento) = 'DNI' AND p.numero_documento = ? AND p.pais_documento = 'AR'
+                           AND p.id <> (SELECT persona_id FROM dimension_tech.empleados WHERE id = ?)
+                    )
+                    """, Boolean.class, dni, empleadoId))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una persona con ese DNI");
+            }
         }
         if (datos.puestoId() != null && !datos.puestoId().equals(acceso.puestoVigente(empleadoId))) {
             var cuentas = jdbc.query("SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ?",
@@ -159,11 +174,16 @@ public class RrhhService {
         String telefono = datos.telefono() == null ? null : datos.telefono().strip();
         String email = datos.email() == null ? null : datos.email().strip();
         jdbc.update("""
-                UPDATE dimension_tech.personas SET nombres = ?, apellidos = ?, tipo_documento = 'DNI',
-                   numero_documento = ?, pais_documento = 'AR', telefono_principal = nullif(?, ''),
+                UPDATE dimension_tech.personas SET nombres = ?, apellidos = ?, telefono_principal = nullif(?, ''),
                    email_principal = nullif(?, ''), actualizado_en = now(), actualizado_por = ?
                  WHERE id = (SELECT persona_id FROM dimension_tech.empleados WHERE id = ?)
-                """, nombres, apellidos, dni, telefono, email, actor.userId(), empleadoId);
+                """, nombres, apellidos, telefono, email, actor.userId(), empleadoId);
+        if (dni != null) {
+            jdbc.update("""
+                    UPDATE dimension_tech.personas SET tipo_documento = 'DNI', numero_documento = ?, pais_documento = 'AR'
+                     WHERE id = (SELECT persona_id FROM dimension_tech.empleados WHERE id = ?)
+                    """, dni, empleadoId);
+        }
         jdbc.update("UPDATE dimension_tech.empleados SET fecha_ingreso = ? WHERE id = ?", datos.fechaIngreso(), empleadoId);
         jdbc.update("""
                 UPDATE dimension_tech.rrhh_legajos SET fecha_ingreso = ?, telefono = nullif(?, ''), updated_at = now()
@@ -174,7 +194,7 @@ public class RrhhService {
                    SET datos = datos || jsonb_build_object('nombreCompleto', ?::text, 'dni', ?::text,
                        'telefono', nullif(?::text, ''), 'email', nullif(?::text, '')), actualizado_en = now()
                  WHERE empleado_id = ?
-                """, nombres + " " + apellidos, dni, telefono, email, empleadoId);
+                """, nombres + " " + apellidos, dni == null ? dniActual : dni, telefono, email, empleadoId);
         auditar(actor, "DATOS_EMPLEADO_EDITADOS", "empleados", empleadoId);
         return ficha(actor, empleadoId);
     }

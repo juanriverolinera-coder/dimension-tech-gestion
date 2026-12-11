@@ -6,6 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.admin.AdministrationController;
+import ar.com.dimensiontech.gestion.admin.EmployeeRegistration;
+import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -93,23 +96,49 @@ class AndroidReleaseIntegrationTest {
             doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Acceso denegado"))
                     .when(auth).requirePermission(employee, ConfigurationAccess.MANAGE, null);
             var controller = new CommerceController(new ConfigurationAccess(auth), jdbc);
-            assertThrows(ResponseStatusException.class, () -> controller.get("Bearer operativo"));
-            assertThrows(ResponseStatusException.class, () -> controller.update("Bearer admin", new CommerceController.Company("Empresa", "00")));
-            assertEquals("30712345671", controller.update("Bearer admin",
-                    new CommerceController.Company("Empresa", "30-71234567-1")).company().cuit());
+            var adminController = new AdministrationController(jdbc, auth, mock(SessionTokenGenerator.class),
+                    mock(EmployeeRegistration.class));
+            var http = MockMvcBuilders.standaloneSetup(controller, adminController).build();
             UUID organization = UUID.randomUUID();
-            UUID branch = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.organizaciones (id, razon_social, tipo_organizacion, pais, estado, creado_en, actualizado_en)
                     VALUES (?, 'C2', 'empresa', 'AR', 'activa', now(), now())
                     """, organization);
-            jdbc.update("""
-                    INSERT INTO dimension_tech.sucursales (id, organizacion_id, codigo, nombre, tipo, pais, zona_horaria, estado, creada_en, actualizada_en)
-                    VALUES (?, ?, 'C2', 'C2', 'principal', 'AR', 'America/Argentina/Buenos_Aires', 'activa', now(), now())
-                    """, branch, organization);
-            assertTrue(controller.updateBranch("Bearer admin", branch, new CommerceController.Contact("Calle 123", "1112345600", "Lunes a viernes 9 a 18"))
-                    .branches().stream().anyMatch(row -> row.id().equals(branch) && row.address().equals("Calle 123")
-                            && row.hours().equals("Lunes a viernes 9 a 18")));
+            assertDoesNotThrow(() -> {
+                http.perform(get(COMMERCE).header("Authorization", "Bearer operativo"))
+                        .andExpect(status().isForbidden());
+                http.perform(put(COMMERCE).header("Authorization", "Bearer admin").contentType("application/json")
+                                .content("""
+                                        {"legalName":"Empresa","cuit":"00","commercialName":"Nombre de prueba"}
+                                        """))
+                        .andExpect(status().isBadRequest());
+                http.perform(put(COMMERCE).header("Authorization", "Bearer admin").contentType("application/json")
+                                .content("""
+                                        {"legalName":"Empresa SA","cuit":"30-71234567-1","commercialName":"Comercio de prueba"}
+                                        """))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.company.cuit").value("30712345671"));
+                var created = http.perform(post("/api/v1/admin/branches").header("Authorization", "Bearer admin")
+                                .contentType("application/json").content("""
+                                        {"organizationId":"%s","code":"C2-NUEVA","name":"Sucursal de prueba",
+                                         "address":"Calle 123","phone":"1112345600","hours":"Lunes a viernes"}
+                                        """.formatted(organization)))
+                        .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("SUSPENDIDO"))
+                        .andReturn().getResponse().getContentAsString();
+                String branch = com.jayway.jsonpath.JsonPath.read(created, "$.id");
+                String branchPath = "$.branches[?(@.id == '" + branch + "')]";
+                http.perform(get(COMMERCE).header("Authorization", "Bearer admin"))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.company.commercialName").value("Comercio de prueba"))
+                        .andExpect(jsonPath(branchPath + ".hours").value(org.hamcrest.Matchers.contains("Lunes a viernes")));
+                http.perform(put(COMMERCE + "/branches/" + branch).header("Authorization", "Bearer admin")
+                                .contentType("application/json").content("""
+                                        {"name":"Sede nueva","address":"Av. San Martín 450","phone":"1155550134",
+                                         "hours":"Sábados de 9 a 13","city":"Caseros","province":"Buenos Aires"}
+                                        """))
+                        .andExpect(status().isOk()).andExpect(jsonPath(branchPath + ".name").value(org.hamcrest.Matchers.contains("Sede nueva")));
+                http.perform(get(COMMERCE).header("Authorization", "Bearer admin"))
+                        .andExpect(status().isOk()).andExpect(jsonPath(branchPath + ".hours").value(org.hamcrest.Matchers.contains("Sábados de 9 a 13")))
+                        .andExpect(jsonPath(branchPath + ".phone").value(org.hamcrest.Matchers.contains("1155550134")));
+            });
             assertEquals(2, jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.auditoria_eventos
                     WHERE actor_usuario_id = ? AND accion IN ('COMERCIO_EDITADO', 'CONTACTO_SUCURSAL_EDITADO')
