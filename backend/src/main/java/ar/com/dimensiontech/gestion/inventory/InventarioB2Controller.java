@@ -196,7 +196,7 @@ public class InventarioB2Controller {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
-    public record AltaRequest(@NotNull UUID sucursalId, @NotNull UUID depositoId, UUID categoriaId,
+    public record AltaRequest(@NotNull UUID sucursalId, UUID depositoId, UUID categoriaId,
                               @Size(max = 48) String sku, @NotBlank @Size(max = 180) String nombre,
                               @Positive int stockInicial, @Size(max = 120) String referenciaExterna,
                               BigDecimal stockMinimo, BigDecimal costoUnitario, @Size(max = 3) String monedaCosto,

@@ -149,7 +149,7 @@ class RrhhAcceso {
                     JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
                     WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
                       AND (
-                        (upper(r.codigo) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                        (upper(btrim(r.codigo)) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
                                              'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
                          AND (ur.sucursal_id IS NULL OR ur.sucursal_id = ?))
                         OR (upper(r.codigo) = 'GERENCIA'

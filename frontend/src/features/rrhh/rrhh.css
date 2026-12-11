@@ -4,8 +4,9 @@
 .rrhh-lista input { width: 100%; margin-top: .35rem; }
 .rrhh-lista ul, .rrhh-registros { list-style: none; padding: 0; display: grid; gap: .6rem; }
 .rrhh-lista button, .rrhh-registros li { display: grid; gap: .35rem; text-align: left; overflow-wrap: anywhere; }
-.rrhh-lista button { width: 100%; justify-items: start; }
-.rrhh-lista .rrhh-abrir-edicion { margin-top: .25rem; justify-items: center; }
+.rrhh-lista > ul > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+.rrhh-lista button { width: 100%; height: auto; min-height: 40px; padding-block: .45rem; justify-items: start; white-space: normal; }
+.rrhh-lista .rrhh-abrir-edicion { justify-items: center; }
 .rrhh-pestanas, .rrhh-acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
 .rrhh-pestanas { margin: 1rem 0; }
 .rrhh button[aria-pressed="true"] { background: #142e50; color: white; }

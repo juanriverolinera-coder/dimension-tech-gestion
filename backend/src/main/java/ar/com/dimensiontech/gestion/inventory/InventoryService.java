@@ -45,7 +45,8 @@ public class InventoryService {
             throw badInventoryRequest("El nombre del ítem es obligatorio");
         }
         auth.requireAdministrator(actor);
-        validatePosition(datos.sucursalId(), datos.depositoId());
+        UUID deposito = DepositoOperativo.resolver(jdbc, datos.sucursalId(), datos.depositoId());
+        validatePosition(datos.sucursalId(), deposito);
         if (datos.cantidadInicial() <= 0) throw badInventoryRequest("La cantidad inicial debe ser mayor que cero");
         String nombre = optionalText(datos.nombre(), 180);
         String referencia = optionalText(datos.referencia(), 120);
@@ -112,7 +113,7 @@ public class InventoryService {
                 comercial.precioVentaArs(), comercial.precioVentaUsd(), marcaId, modeloProducto, colorProducto);
         if (inserted == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un ítem con ese SKU");
 
-        return moverStockB2(actor, datos.sucursalId(), datos.depositoId(), itemId, datos.cantidadInicial(),
+        return moverStockB2(actor, datos.sucursalId(), deposito, itemId, datos.cantidadInicial(),
                 TipoMovimientoInventario.INGRESO, "Alta inicial de inventario", referencia);
     }
 
@@ -160,15 +161,7 @@ public class InventoryService {
     private UUID resolverDepositoB2(SessionUser actor, UUID sucursalId, UUID itemId) {
         if (sucursalId == null || itemId == null) throw badInventoryRequest("La sucursal y el ítem son obligatorios");
         auth.requirePermission(actor, "inventario.ajustar", sucursalId);
-        List<UUID> deposits = jdbc.query("""
-                SELECT e.deposito_id FROM dimension_tech.inventario_existencias e
-                  JOIN dimension_tech.depositos d ON d.id = e.deposito_id
-                 WHERE e.producto_id = ? AND d.sucursal_id = ? AND d.activo AND upper(d.tipo) <> 'CUARENTENA'
-                """, (rs, row) -> rs.getObject(1, UUID.class), itemId, sucursalId);
-        if (deposits.size() != 1) {
-            throw badInventoryRequest("Indicá el depósito si el ítem no tiene un único depósito activo en la sucursal");
-        }
-        return deposits.getFirst();
+        return DepositoOperativo.resolver(jdbc, sucursalId, null);
     }
 
     @Transactional

@@ -54,7 +54,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
       }
       const costoUnitario = esAdministrador ? number("costoUnitario") : undefined;
       const common: Alta = {
-        sucursalId, depositoId: text("depositoId") ?? "", categoriaId: text("categoriaId"),
+        sucursalId, depositoId, categoriaId: text("categoriaId"),
         nombre: text("nombre") ?? "", descripcion: text("descripcion"), sku: text("sku"),
         stockInicial: Number(text("stockInicial")), stockMinimo: number("stockMinimo"),
         costoUnitario, monedaCosto: costoUnitario === undefined ? undefined : text("monedaCosto"),
@@ -87,10 +87,10 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
               <option value="">Seleccionar</option>
               {categorias.data?.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
             </select></label>}
-            <label>Depósito<select name="depositoId" required value={depositoId} onChange={event => setElegido(event.target.value)} disabled={!depositos.length}>
+            {depositos.length === 1 ? <p>Depósito: <strong>{depositos[0].name}</strong></p> : <label>Depósito<select name="depositoId" required value={depositoId} onChange={event => setElegido(event.target.value)} disabled={!depositos.length}>
               <option value="">Seleccionar</option>
               {depositos.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select></label>
+            </select></label>}
             {repuesto ? <>
               <label>Marca del dispositivo<input name="marcaDispositivo" maxLength={100} /></label>
               <label>Modelo compatible<input name="modeloCompatible" maxLength={150} /></label>

@@ -27,11 +27,11 @@ public class InventarioSalonService {
 
     @Transactional
     public Transferencia transferir(SessionUser actor, UUID producto, Solicitud solicitud) {
-        UUID deposito = solicitud.depositoId();
         auth.requirePermission(actor, "inventario.ajustar", solicitud.sucursalId());
+        UUID deposito = DepositoOperativo.resolver(jdbc, solicitud.sucursalId(), solicitud.depositoId());
         var item = consultas.porId(actor, solicitud.sucursalId(), deposito, producto);
         if (item.tipoItem() != TipoItemInventario.PRODUCTO || !Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT permite_venta FROM dimension_tech.depositos WHERE id = ? AND activo
+                SELECT permite_venta FROM dimension_tech.depositos WHERE id = ? AND activo AND upper(tipo) <> 'CUARENTENA'
                 """, Boolean.class, deposito))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La transferencia al salón requiere un producto de venta y un depósito habilitado");
         }
@@ -66,7 +66,7 @@ public class InventarioSalonService {
     }
 
     private record Saldo(BigDecimal total, BigDecimal salon) {}
-    public record Solicitud(@NotNull UUID sucursalId, @NotNull UUID depositoId, @NotNull Boolean haciaSalon,
+    public record Solicitud(@NotNull UUID sucursalId, UUID depositoId, @NotNull Boolean haciaSalon,
                             @NotNull @DecimalMin("0.0001") @Digits(integer = 14, fraction = 4) BigDecimal cantidad) {}
     public record Transferencia(UUID movimientoId, BigDecimal stockSalon, BigDecimal stockDeposito, BigDecimal stockDisponible) {}
 }
