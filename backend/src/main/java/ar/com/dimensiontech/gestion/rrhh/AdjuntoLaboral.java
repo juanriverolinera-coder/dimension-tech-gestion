@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.rrhh;
 import ar.com.dimensiontech.gestion.rrhh.RrhhDatos.*;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -30,10 +31,17 @@ class AdjuntoLaboral {
     String storageKey;
     String sha256;
 
+    @Enumerated(EnumType.STRING)
+    Carpeta carpeta;
+    @Column(name = "clase_documental")
+    String claseDocumental;
+    @Column(name = "fecha_documento")
+    LocalDate fechaDocumento;
+
     protected AdjuntoLaboral() {}
 
     Adjunto datos() {
         return new Adjunto(id, empleadoId, tipoDocumento, nombreArchivo, contentType, tamanoBytes,
-                observacion, subidoPor, createdAt);
+                observacion, subidoPor, createdAt, carpeta, claseDocumental, fechaDocumento);
     }
 }

@@ -29,8 +29,13 @@ describe("inicio de sesión web", () => {
       if (url.endsWith("/auth/me/permissions")) return Response.json(["clientes.ver", "inventario.ver", "configuracion.administrar"]);
       if (url.endsWith("/auth/me/context")) return Response.json({ isAdministrator: true, branchName: "Administración central" });
       if (url.endsWith("/admin/branches")) return Response.json([]);
+      if (url.includes("/admin/reports/visuals?")) return Response.json({
+        revenue: [{ day: "2026-01-01", currency: "ARS", amount: 140 }],
+        states: [{ label: "En reparación", count: 3 }, { label: "Recibida", count: 1 }],
+        branches: [{ label: "Caseros", count: 4 }], technicians: [], balances: [],
+      });
       if (url.includes("/admin/reports?")) return Response.json({
-        branchName: "Todas las sucursales", ordersReceived: 4, salesByCurrency: [],
+        branchName: "Todas las sucursales", ordersReceived: 4, from: "2026-01-01", to: "2026-01-02", salesByCurrency: [],
         purchasesByCurrency: [], treasuryByCurrency: [], stockAlerts: [],
       });
       return Response.json({});
@@ -42,11 +47,17 @@ describe("inicio de sesión web", () => {
     const submit = screen.getByRole("button", { name: "Ingresar al sistema" });
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.click(submit);
-    expect(await screen.findByRole("heading", { name: "Panel de control" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Todas las sucursales" })).toBeInTheDocument();
     expect(screen.getByText("Órdenes ingresadas en el período").parentElement).toHaveTextContent("4");
-    expect(screen.getByRole("button", { name: "Activos internos" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Configuración" })).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "Facturación diaria en ARS" })).toBeInTheDocument();
+    expect(screen.getByText("3 · 75 %")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Equipos (Notebooks y Teléfonos operativos)" })).toBeInTheDocument();
+    const config = screen.getByText("Configuración", { selector: "summary" });
+    expect(config.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(config);
+    expect(screen.getByRole("button", { name: "App Android (APK)" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Resumen" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clientes" })).not.toBeInTheDocument();
   });
 

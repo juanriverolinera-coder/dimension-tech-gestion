@@ -2,7 +2,10 @@ package ar.com.dimensiontech.gestion.rrhh;
 
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import ar.com.dimensiontech.gestion.rrhh.RrhhDatos.*;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -23,9 +26,10 @@ public class RrhhService {
     private final LicenciaLaboralRepository licencias;
     private final AdjuntoLaboralRepository adjuntos;
     private final RrhhStorage storage;
+    private final ObjectMapper json;
 
     RrhhService(JdbcTemplate jdbc, RrhhAcceso acceso, LegajoRepository legajos, HistorialLaboralRepository historial,
-            LicenciaLaboralRepository licencias, AdjuntoLaboralRepository adjuntos, RrhhStorage storage) {
+            LicenciaLaboralRepository licencias, AdjuntoLaboralRepository adjuntos, RrhhStorage storage, ObjectMapper json) {
         this.jdbc = jdbc;
         this.acceso = acceso;
         this.legajos = legajos;
@@ -33,6 +37,7 @@ public class RrhhService {
         this.licencias = licencias;
         this.adjuntos = adjuntos;
         this.storage = storage;
+        this.json = json;
     }
 
     @Transactional(readOnly = true)
@@ -56,7 +61,45 @@ public class RrhhService {
                 licencias.findByEmpleadoIdOrderByFechaInicioDescCreatedAtDescId(empleadoId).stream()
                         .map(LicenciaLaboral::datos).toList(),
                 adjuntos.findByEmpleadoIdOrderByCreatedAtDescId(empleadoId).stream()
-                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoLaboral(empleado));
+                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoLaboral(empleado), leerFichaBase(empleadoId));
+    }
+
+    private FichaBase leerFichaBase(UUID empleadoId) {
+        return jdbc.query("""
+                SELECT COALESCE(f.datos, jsonb_build_object(
+                    'nombreCompleto', concat_ws(' ', p.nombres, p.apellidos),
+                    'dni', CASE WHEN upper(p.tipo_documento) = 'DNI' THEN p.numero_documento END,
+                    'cuil', p.cuil, 'fechaNacimiento', p.fecha_nacimiento,
+                    'email', p.email_principal, 'telefono', COALESCE(l.telefono, p.telefono_principal),
+                    'domicilioReal', COALESCE(l.direccion, p.direccion_linea),
+                    'contactoEmergencia', nullif(concat_ws(' · ', l.contacto_emergencia_nombre, l.contacto_emergencia_telefono), '')
+                ))::text
+                  FROM dimension_tech.empleados e JOIN dimension_tech.personas p ON p.id = e.persona_id
+                  LEFT JOIN dimension_tech.rrhh_legajos l ON l.empleado_id = e.id
+                  LEFT JOIN dimension_tech.rrhh_fichas_base f ON f.empleado_id = e.id
+                 WHERE e.id = ?
+                """, (rs, row) -> {
+            try {
+                return json.readValue(rs.getString(1), FichaBase.class);
+            } catch (JsonProcessingException error) {
+                throw new IllegalStateException("Ficha base con formato inválido", error);
+            }
+        }, empleadoId).stream().findFirst().orElse(null);
+    }
+
+    @Transactional
+    public FichaBase guardarFichaBase(SessionUser actor, UUID empleadoId, FichaBase ficha) {
+        acceso.empleado(actor, empleadoId, true);
+        try {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.rrhh_fichas_base (empleado_id, datos) VALUES (?, ?::jsonb)
+                    ON CONFLICT (empleado_id) DO UPDATE SET datos = excluded.datos, actualizado_en = now()
+                    """, empleadoId, json.writeValueAsString(ficha));
+            auditar(actor, "FICHA_BASE_EDITADA", "rrhh_fichas_base", empleadoId);
+            return ficha;
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException("No se pudo guardar la ficha base", error);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -155,12 +198,21 @@ public class RrhhService {
     }
 
     @Transactional
-    public Adjunto subir(SessionUser actor, UUID empleadoId, TipoDocumento tipo, String observacion, MultipartFile archivo) {
+    public Adjunto subir(SessionUser actor, UUID empleadoId, TipoDocumento tipo, String observacion, MultipartFile archivo,
+                        Carpeta carpeta, String clase, LocalDate fechaDocumento) {
         acceso.empleado(actor, empleadoId, true);
         var adjunto = new AdjuntoLaboral();
         adjunto.id = UUID.randomUUID();
         adjunto.empleadoId = empleadoId;
         adjunto.tipoDocumento = tipo;
+        if (carpeta != null || clase != null || fechaDocumento != null) {
+            if (carpeta == null || clase == null || clase.isBlank() || clase.strip().length() > 100 || fechaDocumento == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indicá la carpeta, el tipo y la fecha del documento");
+            }
+            adjunto.carpeta = carpeta;
+            adjunto.claseDocumental = clase.strip();
+            adjunto.fechaDocumento = fechaDocumento;
+        }
         adjunto.observacion = observacion;
         adjunto.subidoPor = actor.userId();
         adjunto.createdAt = Instant.now();

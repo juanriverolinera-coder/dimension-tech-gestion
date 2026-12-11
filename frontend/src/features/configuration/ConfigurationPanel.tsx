@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
-import { BrandingSettings } from "../branding/Branding";
+import { BrandingSettings, DocumentBrand, DocumentFooter } from "../branding/Branding";
 
 type Version = {
   versionCode: number; versionName: string; notes: string; mandatory: boolean;
@@ -25,7 +25,7 @@ export function ConfigurationPanel() {
   </>;
 }
 
-function CommerceSettings() {
+export function CommerceSettings() {
   const query = useQuery({ queryKey: commerceKey, queryFn: () => apiRequest<Commerce>(commercePath), gcTime: 0 });
   return <section className="data-panel" aria-label="Datos del comercio">
     <h2>Datos del comercio</h2>
@@ -68,6 +68,27 @@ function CommerceForm({ company, branch }: { company?: Company; branch?: Branch 
     {saved && <p role="status">Datos guardados.</p>}
     {save.isError && <p role="alert">{message(save.error, "No se pudieron guardar los datos.")}</p>}
   </form>;
+}
+
+export function PrintSettings() {
+  const sample = useRef<HTMLElement>(null);
+  function printSample() {
+    if (!sample.current) return;
+    const copy = sample.current.cloneNode(true) as HTMLElement;
+    copy.classList.add("dt-print-copy");
+    document.body.append(copy);
+    try { window.print(); } finally { copy.remove(); }
+  }
+
+  return <>
+    <BrandingSettings mode="receipt" />
+    <section className="data-panel">
+      <h2>Impresoras</h2>
+      <p>Elegí la impresora, el papel y la escala en el diálogo de impresión del navegador.</p>
+      <section ref={sample}><DocumentBrand /><h3>Comprobante de prueba</h3><DocumentFooter /></section>
+      <button type="button" className="button-secondary" onClick={printSample}>Imprimir prueba</button>
+    </section>
+  </>;
 }
 
 export function AndroidReleaseSettings() {

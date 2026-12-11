@@ -18,7 +18,7 @@ type SupplierQuarantineCandidate = { inventoryReturnId: string; receiptId: strin
 type SupplierReturn = { id: string; number: string; state: string; reason: string; dispatchNote: string | null; supplierReference: string | null; receiptId: string; lines: { id: string; receiptDetailId: string; inventoryReturnId: string | null; quantity: number; sku: string; productName: string }[] };
 const amount = (n: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(n);
 
-export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, initialSection }: { permissions: string[]; isAdministrator: boolean; onBack(): void; initialSection?: "purchases" | "suppliers" | "treasury" }) {
+export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, initialSection, allowedSections }: { permissions: string[]; isAdministrator: boolean; onBack(): void; initialSection?: "purchases" | "suppliers" | "treasury"; allowedSections?: ("purchases" | "suppliers" | "treasury")[] }) {
   const [section, setSection] = useState<"purchases" | "suppliers" | "treasury">(initialSection ?? "purchases");
   useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
   useEffect(() => { if (!isAdministrator && section === "treasury") setSection("purchases"); }, [isAdministrator, section]);
@@ -335,14 +335,17 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
   }
 
   return <section className="workspace-page">
-    <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · ABASTECIMIENTO Y FINANZAS</p><h1>Compras y tesorería</h1><p className="muted">Proveedores, órdenes de compra, recepciones, cuentas por pagar, transferencias y conciliación bancaria.</p>
+    <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · ABASTECIMIENTO Y FINANZAS</p><h1>{allowedSections?.includes("treasury") ? "Bancos y tesorería" : allowedSections ? "Proveedores" : "Compras y tesorería"}</h1><p className="muted">Proveedores, órdenes de compra, recepciones, cuentas por pagar, transferencias y conciliación bancaria.</p>
     {branches.isError && <p className="form-error" role="alert">No se pudieron consultar las sucursales para compras y tesorería.</p>}
     {catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos y depósitos.</p>}
     {suppliers.isError && <p className="form-error" role="alert">No se pudieron consultar los proveedores.</p>}
     {accounts.isError && <p className="form-error" role="alert">No se pudieron consultar las cuentas de tesorería.</p>}
       <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setProductId(""); setWarehouseId(""); setPurchase(null); setPurchaseId(""); setReceiptLineId(""); setPayables([]); setPaymentId(""); setPayInvoiceId(""); setSourceAccountId(""); setDestinationAccountId(""); setReconciliationAccountId(""); setReconciliationId(""); setReconciliationData(null); setReconciliationDetailId(""); setTreasuryMovementId(""); setMovementCandidates([]); setMessage(""); setError(""); }} disabled={!branches.data?.length || busy}><option value="">Seleccionar sucursal</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
     </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
-    <div className="module-tabs"><button className={section === "purchases" ? "tab active" : "tab"} onClick={() => setSection("purchases")}>Compras y recepción</button><button className={section === "suppliers" ? "tab active" : "tab"} onClick={() => setSection("suppliers")}>Proveedores y pagos</button>{isAdministrator && <button className={section === "treasury" ? "tab active" : "tab"} onClick={() => setSection("treasury")}>Tesorería y conciliación</button>}</div>
+    {allowedSections?.length !== 1 && <div className="module-tabs">{([
+      ["purchases", "Compras y recepción"], ["suppliers", "Proveedores y pagos"], ["treasury", "Tesorería y conciliación"],
+    ] as const).filter(([id]) => (id !== "treasury" || isAdministrator) && (!allowedSections || allowedSections.includes(id)))
+      .map(([id, label]) => <button key={id} className={section === id ? "tab active" : "tab"} onClick={() => setSection(id)}>{label}</button>)}</div>}
     {section === "purchases" && <>
       {permissions.includes("compras.aprobar") && <div className="data-panel"><div className="data-panel-heading"><strong>Solicitudes de repuestos pendientes</strong><span>{pendingSparePartRequests.data?.length ?? 0}</span></div>
         {pendingSparePartRequests.isPending && <p className="empty-state">Cargando solicitudes pendientes…</p>}

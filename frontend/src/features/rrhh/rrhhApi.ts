@@ -1,3 +1,4 @@
+import type { Carpeta, FichaBase } from "./legajoDigital";
 import { apiBlob, apiRequest } from "../../api/client";
 
 export const estadosLaborales = {
@@ -40,8 +41,9 @@ type Licencia = NuevaLicencia & { id: string; estado: keyof typeof estadosLicenc
 type Adjunto = {
   id: string; tipoDocumento: TipoDocumento; nombreArchivo: string; contentType: string;
   tamanoBytes: number; observacion: string | null; createdAt: string;
+  carpeta?: Carpeta | null; claseDocumental?: string | null; fechaDocumento?: string | null;
 };
-export type Ficha = { empleado: Empleado; legajo: Legajo | null; historial: Evento[]; licencias: Licencia[]; adjuntos: Adjunto[]; acceso?: { puesto: string | null; permisos: string[] } };
+export type Ficha = { fichaBase?: FichaBase | null; empleado: Empleado; legajo: Legajo | null; historial: Evento[]; licencias: Licencia[]; adjuntos: Adjunto[]; acceso?: { puesto: string | null; permisos: string[] } };
 
 const base = "/rrhh";
 const empleado = (id: string) => `${base}/empleados/${encodeURIComponent(id)}`;
@@ -52,8 +54,10 @@ export const listarSucursalesRrhh = (signal?: AbortSignal) => apiRequest<Sucursa
 export const listarEmpleadosRrhh = (sucursalId: string, signal?: AbortSignal) =>
   apiRequest<Empleado[]>(`${base}/empleados?${new URLSearchParams({ sucursalId })}`, { signal });
 export const obtenerFichaEmpleado = (id: string, signal?: AbortSignal) =>
-  apiRequest<Ficha>(`${empleado(id)}/ficha`, { signal });
+  apiRequest<Ficha>(`/employees/${encodeURIComponent(id)}`, { signal });
 export const obtenerMiFicha = (signal?: AbortSignal) => apiRequest<Ficha>(`${base}/mi-ficha`, { signal });
+export const guardarFichaBase = (id: string, datos: FichaBase) =>
+  apiRequest<FichaBase>(`${empleado(id)}/ficha-base`, json("PUT", datos));
 export const guardarLegajo = (id: string, datos: DatosLegajo) =>
   apiRequest<Legajo>(`${empleado(id)}/legajo`, json("PUT", datos));
 export const registrarEventoHistorial = (id: string, datos: NuevoEvento) =>
@@ -64,9 +68,11 @@ export const actualizarEstadoLicencia = (id: string, estado: Resolucion) =>
   apiRequest<Licencia>(`${base}/licencias/${encodeURIComponent(id)}/estado`, json("PATCH", { estado }));
 export const eliminarAdjuntoLegajo = (id: string) => apiRequest<void>(adjunto(id), { method: "DELETE" });
 
-export function subirAdjuntoLegajo(id: string, file: File, tipoDocumento: TipoDocumento, observacion: string) {
+export function subirAdjuntoLegajo(id: string, file: File, tipoDocumento: TipoDocumento, observacion: string,
+  cronologia?: { carpeta: Carpeta; claseDocumental: string; fechaDocumento: string }) {
   const params = new URLSearchParams({ tipoDocumento });
   if (observacion) params.set("observacion", observacion);
+  if (cronologia) for (const [key, value] of Object.entries(cronologia)) params.set(key, value);
   const body = new FormData();
   body.set("archivo", file);
   return apiRequest<Adjunto>(`${empleado(id)}/adjuntos?${params}`, { method: "POST", body });

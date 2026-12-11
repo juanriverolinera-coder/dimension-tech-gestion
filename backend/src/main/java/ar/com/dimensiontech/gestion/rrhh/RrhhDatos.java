@@ -32,7 +32,18 @@ public final class RrhhDatos {
     public record Empleado(UUID empleadoId, UUID sucursalId, String nombres, String apellidos, String legajo,
             LocalDate fechaIngreso, String puesto, String estadoLaboral) {}
     public record Ficha(Empleado empleado, Legajo legajo, List<Evento> historial, List<Licencia> licencias,
-            List<Adjunto> adjuntos, AccesoLaboral acceso) {}
+            List<Adjunto> adjuntos, AccesoLaboral acceso, FichaBase fichaBase) {}
+    public enum Carpeta { INGRESO, DESARROLLO, EGRESO }
+    public record FichaBase(@Size(max = 180) String nombreCompleto, @Size(max = 16) String dni,
+            @jakarta.validation.constraints.Pattern(regexp = "[0-9]{11}") String cuil,
+            @jakarta.validation.constraints.Past LocalDate fechaNacimiento,
+            @Size(max = 100) String nacionalidad, @Size(max = 80) String estadoCivil,
+            @Size(max = 200) String domicilioReal, @Size(max = 50) String telefono,
+            @jakarta.validation.constraints.Email @Size(max = 254) String email,
+            @Size(max = 180) String contactoEmergencia, @Size(max = 1000) String grupoFamiliar,
+            @Size(max = 1000) String beneficiarios, @jakarta.validation.constraints.Pattern(regexp = "[0-9]{22}") String cbu,
+            @Size(max = 100) String banco, @Size(max = 100) String estudios, @Size(max = 500) String titulos,
+            @Size(max = 150) String matricula, @Size(max = 1000) String pluriempleo) {}
     public record AccesoLaboral(String puesto, List<String> permisos, List<Sesion> sesiones, List<Terminal> terminales) {}
     public record Sesion(UUID id, UUID terminalId, Instant creadaEn, Instant expiraEn, Instant revocadaEn) {}
     public record Terminal(UUID id, String nombre, String plataforma, Instant revocadaEn) {}
@@ -46,5 +57,6 @@ public final class RrhhDatos {
             LocalDate fechaInicio, LocalDate fechaFin, int diasTotales, EstadoLicencia estado, String motivo,
             UUID aprobadoPor, Instant createdAt) {}
     public record Adjunto(UUID id, UUID empleadoId, TipoDocumento tipoDocumento, String nombreArchivo,
-            String contentType, long tamanoBytes, String observacion, UUID subidoPor, Instant createdAt) {}
+            String contentType, long tamanoBytes, String observacion, UUID subidoPor, Instant createdAt,
+            Carpeta carpeta, String claseDocumental, LocalDate fechaDocumento) {}
 }

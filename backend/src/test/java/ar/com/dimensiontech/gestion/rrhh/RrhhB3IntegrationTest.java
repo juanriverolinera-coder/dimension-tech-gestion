@@ -89,7 +89,7 @@ class RrhhB3IntegrationTest {
         for (Cuenta cuenta : new Cuenta[]{tecnico, recepcion, gerente, admin}) {
             if (cuenta == null) continue;
             jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ? AND modulo = 'RRHH'", cuenta.usuario());
-            for (String tabla : new String[]{"rrhh_adjuntos", "rrhh_licencias", "rrhh_historial_laboral", "rrhh_legajos"}) {
+            for (String tabla : new String[]{"rrhh_adjuntos", "rrhh_licencias", "rrhh_historial_laboral", "rrhh_legajos", "rrhh_fichas_base"}) {
                 jdbc.update("DELETE FROM dimension_tech." + tabla + " WHERE empleado_id = ?", cuenta.empleado());
             }
         }
@@ -117,6 +117,8 @@ class RrhhB3IntegrationTest {
         String employee = "/api/v1/employees/" + tecnico.empleado();
         http.perform(get(employee).header(AUTH, gerente.token()))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.fichaBase.nombreCompleto").value("Prueba RRHH"))
                 .andExpect(jsonPath("$.empleado.legajo").isNotEmpty())
                 .andExpect(jsonPath("$.empleado.puesto").value("Prueba RRHH"))
                 .andExpect(jsonPath("$.legajo").isEmpty())
@@ -135,6 +137,36 @@ class RrhhB3IntegrationTest {
                 .andExpect(jsonPath("$.acceso.puesto").isEmpty())
                 .andExpect(jsonPath("$.acceso.permisos").isEmpty());
         http.perform(get(employee).header(AUTH, recepcion.token())).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void guardaFichaBaseYDocumentosCronologicosConControlDeAcceso() throws Exception {
+        String ficha = tecnico.path() + "/ficha-base";
+        String body = """
+                {"nombreCompleto":"Prueba RRHH", "cuil":"20123456789",
+                 "fechaNacimiento":"1990-04-10", "cbu":"1234567890123456789012", "banco":"Banco de prueba"}
+                """;
+        http.perform(put(ficha).header(AUTH, tecnico.token()).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        http.perform(put(ficha).header(AUTH, gerente.token()).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fechaNacimiento").value("1990-04-10"));
+        http.perform(get("/api/v1/employees/" + tecnico.empleado()).header(AUTH, gerente.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fichaBase.cuil").value("20123456789"))
+                .andExpect(jsonPath("$.legajo").isEmpty());
+        http.perform(put(ficha).header(AUTH, gerente.token()).contentType("application/json")
+                        .content("{\"cbu\":\"123\"}")).andExpect(status().isBadRequest());
+        var response = http.perform(multipart(tecnico.path() + "/adjuntos")
+                .file(new MockMultipartFile("archivo", "recibo.pdf", "application/pdf", PDF))
+                .header(AUTH, gerente.token()).param("tipoDocumento", "OTRO")
+                .param("carpeta", "DESARROLLO").param("claseDocumental", "Recibo de sueldo")
+                .param("fechaDocumento", "2026-03-31"));
+        String adjunto = id(response.andExpect(status().isCreated()).andExpect(jsonPath("$.carpeta").value("DESARROLLO")));
+        http.perform(get("/api/v1/employees/" + tecnico.empleado()).header(AUTH, tecnico.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.adjuntos[0].fechaDocumento").value("2026-03-31"));
+        http.perform(get(BASE + "/adjuntos/" + adjunto + "/descargar").header(AUTH, recepcion.token()))
+                .andExpect(status().isForbidden());
+        http.perform(get(BASE + "/adjuntos/" + adjunto + "/descargar").header(AUTH, tecnico.token()))
+                .andExpect(status().isOk()).andExpect(content().bytes(PDF));
     }
 
     @Test

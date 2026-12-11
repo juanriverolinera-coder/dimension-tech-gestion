@@ -1,3 +1,4 @@
+import { DashboardCharts, type Visuals } from "./DashboardCharts";
 import { DocumentBrand, DocumentFooter } from "../branding/Branding";
 import { useEffect, useState } from "react";
 import { ApiError, apiRequest } from "../../api/client";
@@ -53,12 +54,14 @@ function currency(value: number, code = "ARS") {
   }
 }
 
-export function ReportsPage({ branches, fixedBranchId, initialBranchId = "" }: { branches: BranchOption[]; fixedBranchId?: string; initialBranchId?: string }) {
+export function ReportsPage({ branches, fixedBranchId, initialBranchId = "", visual = false }: { branches: BranchOption[]; fixedBranchId?: string; initialBranchId?: string; visual?: boolean }) {
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(today);
   const [branchId, setBranchId] = useState(fixedBranchId ?? initialBranchId);
   const [reportKind, setReportKind] = useState<ReportKind>("general");
   const show = (kind: ReportKind) => reportKind === "general" || reportKind === kind;
+  const [visuals, setVisuals] = useState<Visuals | null>(null);
+  const [visualError, setVisualError] = useState("");
   const [report, setReport] = useState<ManagementReport | null>(null);
   const [rankings, setRankings] = useState<Rankings | null>(null);
   const [ascending, setAscending] = useState(false);
@@ -82,6 +85,8 @@ export function ReportsPage({ branches, fixedBranchId, initialBranchId = "" }: {
   async function generate() {
     setReport(null);
     setRankings(null);
+    setVisuals(null);
+    setVisualError("");
     setLoading(true);
     setError("");
     try {
@@ -93,6 +98,14 @@ export function ReportsPage({ branches, fixedBranchId, initialBranchId = "" }: {
       }
       const result = await apiRequest<ManagementReport>(`/admin/reports?${params.toString()}`);
       setReport(result);
+      if (visual && reportKind === "general") {
+        try {
+          const charts = await apiRequest<Visuals>(`/admin/reports/visuals?${params}`);
+          setVisuals(charts);
+        } catch {
+          setVisualError("No se pudieron cargar las gráficas del período.");
+        }
+      }
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : "No se pudo generar el informe.");
       setReport(null);
@@ -184,6 +197,9 @@ export function ReportsPage({ branches, fixedBranchId, initialBranchId = "" }: {
     </div>}
     {reportKind !== "rankings" && report && <div className="report-print-content"><DocumentBrand />
       <div className="report-heading"><div><p className="eyebrow">{reportNames[reportKind].toUpperCase()}</p><h2>{report.branchName}</h2><p className="field-hint">Período: {report.from} al {report.to}</p></div><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()}>Imprimir</button><button type="button" onClick={exportCsv}>Exportar CSV</button></div></div>
+      {visual && reportKind === "general" && visualError && <p role="alert" className="form-error">{visualError}</p>}
+      {visual && reportKind === "general" && visuals && <DashboardCharts data={visuals} alerts={report.stockAlerts ?? []}
+        from={report.from ?? from} to={report.to ?? to} />}
       {show("sales") && report.comparison && <div className="admin-metrics report-metrics">
         {report.comparison.metrics.filter(row => row.metric === "Facturación" && row.currency).map(row => <article key={row.currency}>
           <span>Facturación · {row.currency}</span><strong>{currency(row.current, row.currency!)}</strong>
