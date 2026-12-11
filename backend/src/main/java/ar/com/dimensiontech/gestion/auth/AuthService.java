@@ -325,7 +325,7 @@ public class AuthService {
                    AND upper(r.codigo) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
                                            'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
                 """, (rs, row) -> rs.getObject("sucursal_id", UUID.class), actor.userId());
-        if (adminBranches.contains(null)) return requestedBranch;
+        if (adminBranches.stream().anyMatch(java.util.Objects::isNull)) return requestedBranch;
         if (requestedBranch != null && adminBranches.contains(requestedBranch)) return requestedBranch;
         if (requestedBranch == null && adminBranches.size() == 1) return adminBranches.getFirst();
         if (adminBranches.isEmpty()) {

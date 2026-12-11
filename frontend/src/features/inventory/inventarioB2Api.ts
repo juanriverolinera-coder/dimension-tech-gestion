@@ -6,7 +6,7 @@ export type Item = Sucursal & {
   itemId: string; sku: string; nombre: string; descripcion: string | null; sucursalNombre: string;
   tipoItem: TipoItem; marcaDispositivo: string | null; modeloCompatible: string | null;
   calidadRepuesto: string | null; ubicacionGaveta: string | null; categoriaComercial: string | null;
-  codigoBarrasFabricante: string | null; stockMinimo: number; stockDisponible: number; stockCuarentena: number;
+  codigoBarrasFabricante: string | null; stockMinimo: number; stockDisponible: number; stockCuarentena: number; stockSalon?: number; stockDeposito?: number;
   precioVentaArs: number | null; precioVentaUsd: number | null;
 };
 export type Alta = Required<Sucursal> & {
@@ -61,3 +61,6 @@ export const listarMovimientosCuarentena = (filters: Paginacion & { itemId?: str
   get<Pagina<Movimiento>>("/cuarentena/movimientos", filters);
 export const obtenerEtiquetaQr = (itemId: string, scope: Sucursal) => get<Etiqueta>(`/${itemId}/etiqueta-qr`, scope);
 export const escanearCodigo = (codigo: string, scope: Sucursal) => get<Item>("/escanear", { ...scope, codigo });
+
+export const transferirStockInterno = (itemId: string, payload: Required<Sucursal> & { haciaSalon: boolean; cantidad: number }) =>
+  post(`/${encodeURIComponent(itemId)}/transferencias-internas`, payload);

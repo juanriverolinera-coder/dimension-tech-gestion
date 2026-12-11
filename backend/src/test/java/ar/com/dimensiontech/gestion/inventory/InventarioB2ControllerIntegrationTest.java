@@ -33,6 +33,37 @@ class InventarioB2ControllerIntegrationTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test
+    void transfiereStockEntreDepositoYSalonSinCambiarElTotal() {
+        withDatabase((jdbc, http, fixture, token) -> {
+            var product = alta(jdbc, http, fixture, token, "productos", """
+                    "nombre":"Producto con salón", "categoriaComercial":"Mostrador"
+                    """);
+            var path = BASE + "/" + product.get("itemId").asText() + "/transferencias-internas";
+            String payload = """
+                    {"sucursalId":"%s","depositoId":"%s","haciaSalon":%s,"cantidad":%d}
+                    """;
+            http.perform(post(path).header("Authorization", token).contentType("application/json")
+                            .content(payload.formatted(fixture.branchId(), fixture.warehouseId(), true, 3)))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.stockSalon").value(3))
+                    .andExpect(jsonPath("$.stockDeposito").value(2)).andExpect(jsonPath("$.stockDisponible").value(5));
+            http.perform(post(path).header("Authorization", token).contentType("application/json")
+                            .content(payload.formatted(fixture.branchId(), fixture.warehouseId(), true, 3)))
+                    .andExpect(status().isConflict());
+            http.perform(post(path).header("Authorization", token).contentType("application/json")
+                            .content(payload.formatted(fixture.branchId(), fixture.warehouseId(), false, 2)))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.stockSalon").value(1))
+                    .andExpect(jsonPath("$.stockDeposito").value(4));
+            http.perform(get(BASE).header("Authorization", token).param("sucursalId", fixture.branchId().toString())
+                            .param("tipoItem", "PRODUCTO").param("q", "Producto con salón"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].stockSalon").value(1))
+                    .andExpect(jsonPath("$.items[0].stockDeposito").value(4));
+            assertEquals(2, jdbc.queryForObject("""
+                    SELECT count(*) FROM dimension_tech.inventario_transferencias_internas WHERE producto_id = ?
+                    """, Integer.class, UUID.fromString(product.get("itemId").asText())));
+        });
+    }
+
+    @Test
     void altasPorRamaConBusquedaPaginadaYPrecios() {
         withDatabase((jdbc, http, fixture, token) -> {
             var part = alta(jdbc, http, fixture, token, "repuestos", """
@@ -227,7 +258,7 @@ class InventarioB2ControllerIntegrationTest {
         var auth = new AuthService(jdbc, new CredentialEncoder(), tokens);
         var queries = new InventarioB2Consultas(jdbc, auth);
         var http = MockMvcBuilders.standaloneSetup(new InventarioB2Controller(new InventoryService(jdbc, auth),
-                queries, new InventarioQrService(queries), auth)).build();
+                queries, new InventarioQrService(queries), auth, new InventarioSalonService(jdbc, auth, queries))).build();
         new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
             var fixture = InventoryServiceFullSchemaIntegrationTest.seed(jdbc);
             jdbc.update("""

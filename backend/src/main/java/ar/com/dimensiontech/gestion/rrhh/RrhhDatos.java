@@ -33,6 +33,9 @@ public final class RrhhDatos {
             LocalDate fechaIngreso, String puesto, String estadoLaboral) {}
     public record Ficha(Empleado empleado, Legajo legajo, List<Evento> historial, List<Licencia> licencias,
             List<Adjunto> adjuntos, AccesoLaboral acceso, FichaBase fichaBase) {}
+    public record AltaEmpleado(@NotBlank @Size(max = 120) String nombres, @NotBlank @Size(max = 120) String apellidos,
+            @NotBlank @Size(max = 16) String dni, @NotNull UUID sucursalId, @NotNull UUID puestoId,
+            @jakarta.validation.Valid @NotNull FichaBase fichaBase) {}
     public enum Carpeta { INGRESO, DESARROLLO, EGRESO }
     public record FichaBase(@Size(max = 180) String nombreCompleto, @Size(max = 16) String dni,
             @jakarta.validation.constraints.Pattern(regexp = "[0-9]{11}") String cuil,

@@ -24,11 +24,13 @@ public class AdministrationController {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final SessionTokenGenerator tokens;
+    private final EmployeeRegistration registration;
 
-    public AdministrationController(JdbcTemplate jdbc, AuthService auth, SessionTokenGenerator tokens) {
+    public AdministrationController(JdbcTemplate jdbc, AuthService auth, SessionTokenGenerator tokens, EmployeeRegistration registration) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.tokens = tokens;
+        this.registration = registration;
     }
 
     @GetMapping("/access")
@@ -233,48 +235,7 @@ public class AdministrationController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody CreateEmployeeRequest request) {
         AuthService.SessionUser actor = administrator(authorization);
-        String firstName = request.firstName().trim();
-        String lastName = request.lastName().trim();
-        String documentNumber = request.documentNumber().replaceAll("[^0-9]", "");
-        if (!documentNumber.matches("\\d{7,9}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El DNI debe contener entre 7 y 9 dígitos");
-        }
-        String employeeCode = request.employeeCode().trim().toUpperCase(Locale.ROOT);
-        Integer duplicateDocument = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.personas
-                 WHERE tipo_documento = 'DNI' AND numero_documento = ? AND pais_documento = 'AR'
-                """, Integer.class, documentNumber);
-        Integer duplicateCode = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.empleados WHERE upper(legajo) = upper(?)
-                """, Integer.class, employeeCode);
-        if (duplicateDocument != null && duplicateDocument > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una persona con ese DNI");
-        }
-        if (duplicateCode != null && duplicateCode > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "El legajo ya está utilizado");
-        }
-        UUID personId = UUID.randomUUID();
-        UUID employeeId = UUID.randomUUID();
-        Instant now = Instant.now();
-        jdbc.update("""
-                INSERT INTO dimension_tech.personas
-                    (id, nombres, apellidos, tipo_documento, numero_documento, pais_documento,
-                     email_principal, telefono_principal, estado, creado_en, actualizado_en,
-                     creado_por, actualizado_por)
-                VALUES (?, ?, ?, 'DNI', ?, 'AR', ?, ?, 'ACTIVO', ?, ?, ?, ?)
-                """, personId, firstName, lastName, documentNumber,
-                blankToNull(request.email()), blankToNull(request.phone()),
-                timestamp(now), timestamp(now), actor.userId(), actor.userId());
-        LocalDate hireDate = request.hireDate() == null
-                ? LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires")) : request.hireDate();
-        jdbc.update("""
-                INSERT INTO dimension_tech.empleados
-                    (id, persona_id, legajo, fecha_ingreso, estado_laboral, tipo_contratacion, creado_en)
-                VALUES (?, ?, ?, ?, 'ACTIVO', 'EMPLEADO', ?)
-                """, employeeId, personId, employeeCode, java.sql.Date.valueOf(hireDate), timestamp(now));
-        auth.assignEmployeeAtHire(actor, employeeId, request.branchId(), request.positionId(), hireDate);
-        audit(actor.userId(), "EMPLEADO_CREADO", "empleados", employeeId, employeeCode + " - " + firstName + " " + lastName);
-        return new EmployeeCreated(employeeId, personId, employeeCode, firstName + " " + lastName, "ACTIVO");
+        return registration.create(actor, request);
     }
 
     @PostMapping("/employees/{employeeId}/unlock")

@@ -333,6 +333,11 @@ public class SalesService {
         Stock stock = rows.get(0);
         BigDecimal physical = stock.physical().subtract(line.quantity());
         BigDecimal available = stock.available().subtract(line.quantity());
+        jdbc.update("""
+                UPDATE dimension_tech.inventario_salon_saldos
+                   SET cantidad = greatest(0, cantidad - ?)
+                 WHERE producto_id = ? AND deposito_id = ? AND cantidad > 0
+                """, line.quantity(), line.product().id(), warehouseId);
         int updated = jdbc.update("""
                 UPDATE dimension_tech.inventario_existencias
                    SET cantidad_fisica = ?, cantidad_disponible = ?, actualizado_en = now(), version = version + 1

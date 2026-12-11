@@ -185,3 +185,29 @@ it("explica que falta el legajo sin intentar cargar otros empleados", async () =
   expect(await screen.findByText("Administración todavía no cargó el legajo laboral.")).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledOnce();
 });
+
+it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/admin/positions")) return Response.json([{ id: "p1", name: "Recepción", roleCode: "RECEPCION" }]);
+    if (url.endsWith("/employees") && init.method === "POST") {
+      expect(JSON.parse(String(init.body))).toMatchObject({ nombres: "Lucía", apellidos: "Torres",
+        dni: "30123456", sucursalId: "caseros", puestoId: "p1", fichaBase: { cuil: "27301234561" } });
+      return Response.json({ employeeId: "e1" });
+    }
+    if (url.endsWith("/employees/e1")) return Response.json({ ...ficha, historial: [], adjuntos: [], legajo: null });
+    if (url.includes("/rrhh/empleados?")) return Response.json([empleado]);
+    return Response.json({}, { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<RrhhPage permiteAlta sucursalAsignada="caseros" onBack={vi.fn()} />);
+  click("+ Nuevo empleado");
+  await screen.findByRole("option", { name: "Recepción" });
+  field("Nombres", "Lucía");
+  field("Apellidos", "Torres");
+  field("DNI", "30123456");
+  field("CUIL", "27301234561");
+  field("Puesto asignado", "p1");
+  click("Dar de alta empleado");
+  expect(await screen.findByRole("heading", { name: "Ficha Laboral" })).toBeInTheDocument();
+  expect(screen.getByText("Lucía Torres · L-01")).toBeInTheDocument();
+});

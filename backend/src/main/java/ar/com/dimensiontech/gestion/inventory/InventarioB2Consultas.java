@@ -23,9 +23,10 @@ public class InventarioB2Consultas {
     private static final String CATALOGO = """
             WITH saldos AS (
                 SELECT e.producto_id, sum(e.cantidad_disponible) AS disponible,
-                       sum(e.stock_cuarentena) AS cuarentena
+                       sum(e.stock_cuarentena) AS cuarentena, sum(coalesce(s.cantidad, 0)) AS salon
                   FROM dimension_tech.inventario_existencias e
                   JOIN dimension_tech.depositos d ON d.id = e.deposito_id
+                  LEFT JOIN dimension_tech.inventario_salon_saldos s USING (producto_id, deposito_id)
                  WHERE d.sucursal_id = :sucursalId AND d.activo
                    AND (CAST(:depositoId AS uuid) IS NULL OR d.id = :depositoId)
                  GROUP BY e.producto_id
@@ -38,7 +39,7 @@ public class InventarioB2Consultas {
                    CASE WHEN :administrador THEN p.moneda_costo_referencia END AS moneda_costo,
                    COALESCE(p.precio_venta_ars, CASE WHEN p.moneda_precio_venta = 'ARS' THEN p.precio_venta_actual END) AS precio_ars,
                    COALESCE(p.precio_venta_usd, CASE WHEN p.moneda_precio_venta = 'USD' THEN p.precio_venta_actual END) AS precio_usd,
-                   COALESCE(s.disponible, 0) AS disponible, COALESCE(s.cuarentena, 0) AS cuarentena
+                   COALESCE(s.disponible, 0) AS disponible, COALESCE(s.cuarentena, 0) AS cuarentena, COALESCE(s.salon, 0) AS salon
               FROM dimension_tech.productos p
               LEFT JOIN saldos s ON s.producto_id = p.id
              WHERE p.controla_stock AND upper(p.estado) = 'ACTIVO'
@@ -172,7 +173,8 @@ public class InventarioB2Consultas {
                 rs.getString("ubicacion_gaveta"), rs.getString("categoria_comercial"), rs.getString("codigo_barras"),
                 rs.getBigDecimal("stock_minimo"), rs.getBigDecimal("disponible"), rs.getLong("cuarentena"),
                 rs.getBigDecimal("costo_unitario"), rs.getString("moneda_costo"),
-                rs.getBigDecimal("precio_ars"), rs.getBigDecimal("precio_usd"));
+                rs.getBigDecimal("precio_ars"), rs.getBigDecimal("precio_usd"),
+                rs.getBigDecimal("salon"), rs.getBigDecimal("disponible").subtract(rs.getBigDecimal("salon")));
     }
 
     private record Scope(UUID sucursalId, String sucursalNombre, UUID depositoId, boolean administrador,
@@ -183,7 +185,7 @@ public class InventarioB2Consultas {
                        String marcaDispositivo, String modeloCompatible, String calidadRepuesto, String ubicacionGaveta,
                        String categoriaComercial, String codigoBarrasFabricante, BigDecimal stockMinimo,
                        BigDecimal stockDisponible, long stockCuarentena, BigDecimal costoUnitario, String monedaCosto,
-                       BigDecimal precioVentaArs, BigDecimal precioVentaUsd) {}
+                       BigDecimal precioVentaArs, BigDecimal precioVentaUsd, BigDecimal stockSalon, BigDecimal stockDeposito) {}
     public record Movimiento(UUID id, UUID itemId, String sku, UUID sucursalId, UUID depositoId, UUID usuarioId,
                              Instant creadoEn, TipoMovimientoInventario tipoMovimiento, int cantidad, String motivo,
                              String referenciaExterna) {}

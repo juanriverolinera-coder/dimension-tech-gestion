@@ -155,6 +155,13 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - La Ficha Base y las carpetas de Ingreso, Desarrollo y Egreso usan los permisos y la auditoría de RRHH. Las lecturas de fichas se sirven sin caché HTTP. El alcance cubre los datos y documentos solicitados para la gestión del legajo.
 - Validación local: 262 pruebas con `mvn test` en PostgreSQL 16 tras aplicar 87 migraciones, ensayo de instalación y restauración, y 56 pruebas Web con lint y build. Queda la comprobación del empleado y las impresoras reales en Caseros.
 
+### Dashboard, inventario comercial y alta de personal
+
+- El Dashboard consulta tanto el consolidado como una sucursal. Administración del negocio incluye Informes como pantalla propia y Configuración mantiene sus cuatro accesos diferenciados. La migración `0089` alinea el permiso con los códigos administrativos heredados.
+- Inventario conserva un depósito operativo por sucursal. La migración `0088` agrega el saldo disponible de Salón de Ventas dentro del total del producto y registra las transferencias internas sin alterar el consolidado ni la cuarentena.
+- `POST /api/v1/employees` crea y asigna al empleado junto con la Ficha Base en una transacción. `GET /api/v1/employees/{id}` carga el legajo, el puesto y sus permisos independientemente del historial de sesiones y terminales, disponible en sus subrecursos.
+- Validación local: 89 migraciones sobre PostgreSQL 16, instalación y restauración, 264 pruebas de backend y 58 pruebas Web con lint y build. Las pruebas cubren el alta, la ficha sin historial y la transferencia en ambos sentidos. Falta repetir el circuito con datos de Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

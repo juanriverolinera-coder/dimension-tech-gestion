@@ -23,7 +23,7 @@ class AdministrationControllerTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final AuthService auth = mock(AuthService.class);
     private final AdministrationController controller =
-            new AdministrationController(jdbc, auth, new SessionTokenGenerator());
+            new AdministrationController(jdbc, auth, new SessionTokenGenerator(), new EmployeeRegistration(jdbc, auth));
     private final UUID employeeId = UUID.randomUUID();
     private final AuthService.SessionUser actor =
             new AuthService.SessionUser(UUID.randomUUID(), UUID.randomUUID(), "usuario@example.test", false);

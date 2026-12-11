@@ -4,7 +4,7 @@ import "./dashboardCharts.css";
 type Count = { label: string; count: number };
 type Sale = { day: string; currency: string; amount: number };
 type Balance = { kind: string; currency: string; amount: number };
-export type Visuals = { revenue: Sale[]; states: Count[]; branches: Count[]; technicians: Count[]; balances: Balance[] };
+export type Visuals = { revenue: Sale[]; states: Count[]; branches: Count[]; technicians: Count[]; balances: Balance[]; ordersActive: number; ordersDelivered: number };
 
 const colors = ["#0A84FF", "#087e86", "#7559d2", "#dc7437", "#238c68", "#b2447b", "#536680"];
 const number = new Intl.NumberFormat("es-AR");

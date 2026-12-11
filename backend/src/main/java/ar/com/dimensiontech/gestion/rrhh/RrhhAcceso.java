@@ -78,7 +78,7 @@ class RrhhAcceso {
         return empleado;
     }
 
-    AccesoLaboral accesoLaboral(Empleado empleado) {
+    AccesoLaboral accesoPuesto(Empleado empleado) {
         if (empleado.sucursalId() == null) {
             return new AccesoLaboral(empleado.puesto(), List.of(), List.of(), List.of());
         }
@@ -97,6 +97,14 @@ class RrhhAcceso {
                    AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
                  ORDER BY permiso.codigo
                 """, (rs, row) -> rs.getString(1), id, sucursal);
+        return new AccesoLaboral(empleado.puesto(), permisos, List.of(), List.of());
+    }
+
+    AccesoLaboral accesoLaboral(Empleado empleado) {
+        var puesto = accesoPuesto(empleado);
+        if (empleado.sucursalId() == null) return puesto;
+        UUID id = empleado.empleadoId();
+        UUID sucursal = empleado.sucursalId();
         List<Sesion> sesiones = jdbc.query("""
                 SELECT s.id, s.dispositivo_id, s.creada_en, s.expira_en, s.revocada_en
                   FROM dimension_tech.usuarios u
@@ -116,7 +124,7 @@ class RrhhAcceso {
                  ORDER BY t.nombre, t.id
                 """, (rs, row) -> new Terminal(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
                 instant(rs, 4)), id, sucursal);
-        return new AccesoLaboral(empleado.puesto(), permisos, sesiones, terminales);
+        return new AccesoLaboral(puesto.puesto(), puesto.permisos(), sesiones, terminales);
     }
 
     private static Instant instant(ResultSet rs, int column) throws SQLException {

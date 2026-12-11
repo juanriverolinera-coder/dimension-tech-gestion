@@ -5,14 +5,14 @@ import { IngresoInventario, mensajeInventario } from "./IngresoInventario";
 import { InventarioDialog } from "./InventarioDialog";
 import {
   enviarACuarentena, escanearCodigo, listarInventario, listarMovimientosCuarentena,
-  registrarDevolucion, resolverCuarentena, type Item, type Sucursal
+  registrarDevolucion, resolverCuarentena, transferirStockInterno, type Item, type Sucursal
 } from "./inventarioB2Api";
 import type { Warehouse } from "./inventoryApi";
 import "./inventarioB2.css";
 
 const PAGE_SIZE = 25;
 const filtros = [
-  ["TODOS", "Todos"], ["REPUESTO", "Repuestos"], ["PRODUCTO", "Productos"], ["CUARENTENA", "En Cuarentena"]
+  ["REPUESTO", "Repuestos (Taller)"], ["PRODUCTO", "Productos (Venta al público)"], ["CUARENTENA", "En Cuarentena"]
 ] as const;
 type Filtro = (typeof filtros)[number][0];
 type Accion = "cuarentena" | "devolucion" | "resolver";
@@ -86,6 +86,46 @@ function MovimientoDialog({ item, accion, scope, depositos, onClose, onSaved }: 
   </InventarioDialog>;
 }
 
+function StockComercial({ item }: { item: Item }) {
+  if (item.tipoItem !== "PRODUCTO") return <>{item.stockDisponible}</>;
+  return <dl className="b2-stock-comercial">
+    <div><dt>Salón de Ventas</dt><dd>{item.stockSalon ?? 0}</dd></div>
+    <div><dt>Depósito</dt><dd>{item.stockDeposito ?? item.stockDisponible}</dd></div>
+    <div><dt>Total disponible</dt><dd>{item.stockDisponible}</dd></div>
+  </dl>;
+}
+
+function TransferenciaDialog({ item, scope, onClose, onSaved }: {
+  item: Item; scope: Required<Sucursal>; onClose(): void; onSaved(): void;
+}) {
+  const [haciaSalon, setHaciaSalon] = useState(true);
+  const max = haciaSalon ? item.stockDeposito ?? item.stockDisponible : item.stockSalon ?? 0;
+  const save = useMutation({
+    mutationFn: (cantidad: number) => transferirStockInterno(item.itemId, { ...scope, cantidad, haciaSalon }),
+    onSuccess: onSaved,
+  });
+  return <InventarioDialog title="Transferencia interna" busy={save.isPending} onClose={onClose}>
+    <p>{item.nombre} · {item.sku}</p>
+    <StockComercial item={item} />
+    <form className="customer-form" onSubmit={event => {
+      event.preventDefault();
+      const cantidad = Number(new FormData(event.currentTarget).get("cantidad"));
+      if (!save.isPending && cantidad > 0 && cantidad <= max) save.mutate(cantidad);
+    }}>
+      <fieldset disabled={save.isPending} className="form-grid">
+        <label>Dirección<select value={haciaSalon ? "salon" : "deposito"} onChange={e => setHaciaSalon(e.target.value === "salon")}>
+          <option value="salon">Depósito → Salón de Ventas</option>
+          <option value="deposito">Salón de Ventas → Depósito</option>
+        </select></label>
+        <label>Cantidad<input name="cantidad" type="number" min="0.0001" max={max} step="0.0001" required /></label>
+        <button type="submit" disabled={max <= 0}>Confirmar transferencia</button>
+      </fieldset>
+      {max <= 0 && <p className="field-hint">El origen no tiene unidades disponibles.</p>}
+      {save.isError && <p role="alert" className="form-error">{mensajeInventario(save.error, "No se pudo registrar la transferencia.")}</p>}
+    </form>
+  </InventarioDialog>;
+}
+
 export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, puedeAjustar }: {
   sucursalId: string; depositos: Warehouse[]; esAdministrador: boolean; puedeAjustar: boolean;
 }) {
@@ -93,7 +133,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
   const [vista, setVista] = useState<"catalogo" | "ingreso" | "historial">("catalogo");
   const [tipoAlta, setTipoAlta] = useState<"REPUESTO" | "PRODUCTO" | null>(null);
   const [depositoId, setDepositoId] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>("TODOS");
+  const [filtro, setFiltro] = useState<Filtro>("REPUESTO");
   const [texto, setTexto] = useState("");
   const [q, setQ] = useState("");
   const [codigo, setCodigo] = useState("");
@@ -103,6 +143,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
   const [alta, setAlta] = useState<{ sku: string; itemId: string; depositoId: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [etiqueta, setEtiqueta] = useState<{ itemId: string; scope: Sucursal } | null>(null);
+  const [transferencia, setTransferencia] = useState<Item | null>(null);
   const [movimiento, setMovimiento] = useState<{ item: Item; accion: Accion } | null>(null);
   const scope = { sucursalId, depositoId: depositoId || undefined };
 
@@ -135,9 +176,13 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
     setEtiqueta({ itemId, scope: { sucursalId, depositoId: deposito || scope.depositoId } });
   }
 
+  const depositoTransferencia = depositoId || (depositos.length === 1 ? depositos[0].id : "");
+
   function botones(item: Item) {
     return <div className="b2-actions">
       <button type="button" className="button-secondary compact" onClick={() => imprimir(item.itemId)}>Imprimir QR</button>
+      {item.tipoItem === "PRODUCTO" && puedeAjustar && depositoTransferencia && <button type="button"
+        className="button-secondary compact" onClick={() => setTransferencia(item)}>Transferencia interna</button>}
       {puedeAjustar && (Object.entries(acciones) as [Accion, string][]).map(([accion, label]) =>
         <button key={accion} type="button" className="button-secondary compact"
           disabled={accion === "resolver" ? item.stockCuarentena === 0 : accion === "cuarentena" && item.stockDisponible < 1}
@@ -203,7 +248,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
           {scan.data.descripcion && <p>{scan.data.descripcion}</p>}
           <p>{[scan.data.marcaDispositivo, scan.data.modeloCompatible, scan.data.calidadRepuesto, scan.data.ubicacionGaveta,
             scan.data.categoriaComercial, preciosEtiqueta(scan.data)].filter(Boolean).join(" · ")}</p>
-          <p>Disponible: {scan.data.stockDisponible} · En cuarentena: {scan.data.stockCuarentena}</p>
+          <StockComercial item={scan.data} /><p>En cuarentena: {scan.data.stockCuarentena}</p>
           {botones(scan.data)}
         </section>}
         {listado.isPending && <p role="status">Cargando inventario…</p>}
@@ -215,7 +260,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
             <td><strong>{item.nombre}</strong><small>{item.sku}</small></td><td><span className="status-pill">{item.tipoItem}</span></td>
             <td>{(item.tipoItem === "REPUESTO" ? [item.modeloCompatible, item.ubicacionGaveta] :
               [item.categoriaComercial, preciosEtiqueta(item)]).filter(Boolean).join(" · ") || "—"}</td>
-            <td>{item.stockDisponible}</td><td><span className={item.stockCuarentena > 0 ? "b2-cuarentena" : undefined}>{item.stockCuarentena}</span></td>
+            <td><StockComercial item={item} /></td><td><span className={item.stockCuarentena > 0 ? "b2-cuarentena" : undefined}>{item.stockCuarentena}</span></td>
             <td>{botones(item)}</td>
           </tr>)}</tbody>
         </table></div>}
@@ -240,5 +285,8 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
     {etiqueta && <EtiquetaQrPrintModal itemId={etiqueta.itemId} scope={etiqueta.scope} onClose={() => setEtiqueta(null)} />}
     {movimiento && <MovimientoDialog item={movimiento.item} accion={movimiento.accion} scope={scope} depositos={depositos}
       onClose={() => setMovimiento(null)} onSaved={(message) => { setMovimiento(null); setNotice(message); actualizar(); }} />}
+    {transferencia && depositoTransferencia && <TransferenciaDialog item={transferencia}
+      scope={{ sucursalId, depositoId: depositoTransferencia }} onClose={() => setTransferencia(null)}
+      onSaved={() => { setTransferencia(null); setNotice("Transferencia interna registrada."); actualizar(); }} />}
   </div>;
 }

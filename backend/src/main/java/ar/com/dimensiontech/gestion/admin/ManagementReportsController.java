@@ -111,14 +111,26 @@ public class ManagementReportsController {
                  WHERE c.activa AND (?::uuid IS NULL OR c.sucursal_id = ?)
                  GROUP BY 1, 2 ORDER BY 1, 2
                 """, (rs, n) -> new BalanceRow(rs.getString(1), rs.getString(2).trim(), rs.getBigDecimal(3)), scope, scope);
-        return new DashboardVisuals(revenue, states, branches, technicians, balances);
+        Long active = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.ordenes o
+                  JOIN dimension_tech.estados_orden e ON e.id = o.estado_orden_id
+                 WHERE NOT e.es_final AND (?::uuid IS NULL OR o.sucursal_id = ?)
+                """, Long.class, scope, scope);
+        Long delivered = jdbc.queryForObject("""
+                SELECT count(DISTINCT h.orden_id) FROM dimension_tech.orden_estados_historial h
+                  JOIN dimension_tech.ordenes o ON o.id = h.orden_id
+                  JOIN dimension_tech.estados_orden e ON e.id = h.estado_nuevo_id
+                 WHERE upper(e.codigo) = 'ENTREGADA' AND h.ocurrido_en >= ? AND h.ocurrido_en < ?
+                   AND (?::uuid IS NULL OR o.sucursal_id = ?)
+                """, Long.class, period.start(), period.end(), scope, scope);
+        return new DashboardVisuals(revenue, states, branches, technicians, balances, active, delivered);
     }
 
     public record RevenueDay(LocalDate day, String currency, BigDecimal amount) {}
     public record CountRow(String label, long count) {}
     public record BalanceRow(String kind, String currency, BigDecimal amount) {}
     public record DashboardVisuals(List<RevenueDay> revenue, List<CountRow> states, List<CountRow> branches,
-                                   List<CountRow> technicians, List<BalanceRow> balances) {}
+                                   List<CountRow> technicians, List<BalanceRow> balances, long ordersActive, long ordersDelivered) {}
 
     private Totals totals(Period period, UUID branchId) {
         Timestamp start = period.start();
@@ -233,7 +245,7 @@ public class ManagementReportsController {
                     SELECT e.producto_id, sum(e.cantidad_disponible) AS available
                     FROM dimension_tech.inventario_existencias e
                     JOIN dimension_tech.depositos d ON d.id=e.deposito_id
-                    WHERE d.activo AND d.tipo='principal' AND (?::uuid IS NULL OR d.sucursal_id=?)
+                    WHERE d.activo AND upper(d.tipo)='PRINCIPAL' AND (?::uuid IS NULL OR d.sucursal_id=?)
                     GROUP BY e.producto_id
                 )
                 SELECT p.sku, p.nombre, COALESCE(u.units,0) AS units,
@@ -293,7 +305,7 @@ public class ManagementReportsController {
                     UNION ALL
                     SELECT p.id, d.id
                       FROM dimension_tech.productos p
-                      JOIN dimension_tech.depositos d ON p.sucursal_id = d.sucursal_id AND d.tipo = 'principal'
+                      JOIN dimension_tech.depositos d ON p.sucursal_id = d.sucursal_id AND upper(d.tipo) = 'PRINCIPAL'
                      WHERE p.controla_stock AND lower(p.estado) = 'activo'
                        AND NOT EXISTS (SELECT 1 FROM dimension_tech.inventario_existencias e
                                         WHERE e.producto_id = p.id AND e.deposito_id = d.id)
@@ -310,7 +322,7 @@ public class ManagementReportsController {
                      WHERE d.activo AND upper(b.estado) IN ('ACTIVA', 'ACTIVO')
                        AND (?::uuid IS NULL OR b.id = ?)
                        AND p.controla_stock AND lower(p.estado) = 'activo'
-                       AND ((p.tipo_item = 'REPUESTO' AND d.tipo = 'principal')
+                       AND ((p.tipo_item = 'REPUESTO' AND upper(d.tipo) = 'PRINCIPAL')
                             OR (p.tipo_item = 'PRODUCTO' AND d.permite_venta))
                        AND (p.sucursal_id IS NULL OR p.sucursal_id = b.id)
                        AND (COALESCE(e.cantidad_disponible, 0) = 0

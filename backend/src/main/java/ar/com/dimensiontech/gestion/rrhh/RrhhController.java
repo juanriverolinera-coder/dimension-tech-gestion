@@ -34,6 +34,13 @@ public class RrhhController {
         this.service = service;
     }
 
+    @PostMapping("/employees")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ar.com.dimensiontech.gestion.admin.AdministrationController.EmployeeCreated alta(
+            @RequestHeader(value = AUTH, required = false) String authorization, @Valid @RequestBody AltaEmpleado datos) {
+        return service.alta(actor(authorization), datos);
+    }
+
     @GetMapping("/rrhh/empleados")
     public List<Empleado> empleados(@RequestHeader(value = AUTH, required = false) String authorization,
                                     @RequestParam UUID sucursalId) {
