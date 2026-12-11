@@ -25,9 +25,11 @@ describe("inicio de sesión web", () => {
   it("abre el informe gerencial desde el panel principal y separa sus accesos del mostrador", async () => {
     const fetchMock = vi.fn(async (request: RequestInfo | URL) => {
       const url = String(request);
-      if (url.endsWith("/auth/login")) return Response.json({ accessToken: "admin-test", mustChangeCredential: false });
-      if (url.endsWith("/auth/me/permissions")) return Response.json(["clientes.ver", "inventario.ver", "configuracion.administrar"]);
-      if (url.endsWith("/auth/me/context")) return Response.json({ isAdministrator: true, branchName: "Administración central" });
+      if (url.endsWith("/auth/login")) return Response.json({
+        accessToken: "admin-test", mustChangeCredential: false,
+        permissions: ["clientes.ver", "inventario.ver", "configuracion.administrar"],
+        workContext: { isAdministrator: true, branchName: "Administración central" },
+      });
       if (url.endsWith("/admin/branches")) return Response.json([]);
       if (url.includes("/admin/reports/visuals?")) return Response.json({
         revenue: [{ day: "2026-01-01", currency: "ARS", amount: 140 }],
@@ -58,7 +60,10 @@ describe("inicio de sesión web", () => {
     expect(screen.getByRole("button", { name: "Equipos (Notebooks y Teléfonos operativos)" })).toBeInTheDocument();
     const config = screen.getByText("Configuración", { selector: "summary" });
     expect(config.closest("details")).toHaveAttribute("open");
-    expect(screen.getByRole("button", { name: "App Android (APK)" })).toBeVisible();
+    for (const name of ["Comercio y Sucursales", "Logos e Identidad", "Impresoras y Comprobantes", "App Android (APK)"]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/auth/me/"))).toBe(false);
     expect(screen.queryByRole("button", { name: "Resumen" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clientes" })).not.toBeInTheDocument();
     const scopeRequests = fetchMock.mock.calls.filter(([url]) => String(url).includes("/admin/reports"));

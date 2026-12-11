@@ -35,7 +35,7 @@ it("abre la ficha al seleccionar y gestiona legajo, historial, licencias y adjun
       case "/rrhh/empleados?sucursalId=caseros": return Response.json([empleado, {
         ...empleado, empleadoId: "e2", nombres: "Pablo", apellidos: "Gil", puesto: "Taller", legajo: "L-02",
       }]);
-      case "/employees/e1": return Response.json(ficha);
+      case "/rrhh/empleados/e1": return Response.json(ficha);
       case "/rrhh/empleados/e1/ficha-base": {
         expect(init.method).toBe("PUT");
         const datos = JSON.parse(String(init.body));
@@ -198,7 +198,7 @@ it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
         dni: "30123456", sucursalId: "caseros", puestoId: "p1", fichaBase: { cuil: "27301234561" } });
       return Response.json({ employeeId: "e1" });
     }
-    if (url.endsWith("/employees/e1")) return Response.json({ ...ficha, historial: [], adjuntos: [], legajo: null });
+    if (url.endsWith("/rrhh/empleados/e1")) return Response.json({ ...ficha, historial: [], adjuntos: [], legajo: null });
     if (url.includes("/rrhh/empleados?")) return Response.json([empleado]);
     return Response.json({}, { status: 404 });
   });
@@ -227,7 +227,7 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
       { id: "p1", name: "Recepción", roleCode: "RECEPCION" },
       { id: "p2", name: "Taller", roleCode: "TALLER_TECNICO" },
     ]);
-    if (url.endsWith("/employees/e1") && init.method === "PUT") {
+    if (url.endsWith("/rrhh/empleados/e1") && init.method === "PUT") {
       const datos = JSON.parse(String(init.body));
       enviados = datos;
       if (rechazar) {

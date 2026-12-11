@@ -292,7 +292,7 @@ public class AuthService {
                        AND ? = false
                  )
                  )
-                 OR (p.codigo = 'configuracion.administrar' AND EXISTS (
+                 OR (p.codigo LIKE 'configuracion.%' AND EXISTS (
                      SELECT 1 FROM dimension_tech.usuario_roles ur
                        JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
                       WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL

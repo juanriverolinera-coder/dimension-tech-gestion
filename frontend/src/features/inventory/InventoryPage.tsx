@@ -2,15 +2,21 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import { InventarioB2Panel } from "./InventarioB2Panel";
-import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock, linkWorkshopQuarantineToSupplierReceipt } from "./inventoryApi";
+import { adjustStock, getStock, inventoryBranches, inventoryCatalog, inventoryWarehouses, inventoryLocations, createInventoryLocation, resolveInventoryLocationQr, listQuarantine, writeOffQuarantine, ordersForInventory, releaseReservation, reservationsForOrder, supplierReceiptOrigins, quarantineSupplierStock, linkWorkshopQuarantineToSupplierReceipt } from "./inventoryApi";
 import { listInterventions } from "../workshop/workshopApi";
 import { labelPaperOptions, printLocationLabel, type LabelPaper } from "./printLocationLabel";
 
-export function InventoryPage({ permissions, isAdministrator = false, initialBranchId = "", onBack }: { permissions: string[]; isAdministrator?: boolean; initialBranchId?: string; onBack(): void }) {
+export function InventoryPage({ permissions, isAdministrator = false, initialBranchId = "", sessionBranchId, onBack }: { permissions: string[]; isAdministrator?: boolean; initialBranchId?: string; sessionBranchId?: string | null; onBack(): void }) {
   const client = useQueryClient();
   const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const [branchId, setBranchId] = useState(initialBranchId);
-  const activeBranch = branches.data?.some((branch) => branch.id === branchId) ? branchId : branches.data?.[0]?.id ?? "";
+  const activeBranch = branches.data?.find(branch => branch.id === branchId)?.id
+    ?? branches.data?.find(branch => branch.id === sessionBranchId)?.id
+    ?? branches.data?.find(branch => branch.code.trim().toUpperCase() === "CASEROS")?.id
+    ?? branches.data?.[0]?.id ?? "";
+  const warehouses = useQuery({ queryKey: ["inventory-warehouses", activeBranch],
+    queryFn: () => inventoryWarehouses(activeBranch), enabled: Boolean(activeBranch), retry: false });
+  const depositos = warehouses.data ?? [];
   const catalog = useQuery({ queryKey: ["inventory-catalog", activeBranch], queryFn: () => inventoryCatalog(activeBranch), enabled: Boolean(activeBranch) });
   const [productId, setProductId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
@@ -37,7 +43,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
   const activeProduct = productId || catalog.data?.products[0]?.id || "";
-  const activeWarehouse = warehouseId || catalog.data?.warehouses.find(w => w.type.toUpperCase() === "PRINCIPAL")?.id || catalog.data?.warehouses[0]?.id || "";
+  const activeWarehouse = warehouseId || depositos.find(w => w.type.toUpperCase() === "PRINCIPAL")?.id || depositos[0]?.id || "";
   const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
   const quarantine = useQuery({ queryKey: ["inventory-quarantine", activeBranch], queryFn: () => listQuarantine(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
   const locations = useQuery({ queryKey: ["inventory-locations", activeBranch], queryFn: () => inventoryLocations(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
@@ -45,7 +51,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
   const supplierOrigins = useQuery({ queryKey: ["inventory-supplier-receipt-origins", activeBranch], queryFn: () => supplierReceiptOrigins(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("*") });
   const selectedSupplierOrigin = supplierOrigins.data?.find((item) => item.receiptDetailId === supplierReceiptDetailId);
   const product = catalog.data?.products.find((p) => p.id === activeProduct);
-  const warehouse = catalog.data?.warehouses.find((w) => w.id === activeWarehouse);
+  const warehouse = depositos.find((w) => w.id === activeWarehouse);
 
   async function run(action: () => Promise<unknown>, success: string) {
     setError(""); setMessage("");
@@ -60,18 +66,21 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
     {branches.data && <div className="data-panel"><div className="form-grid">
       <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); setOrderId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div>
     </div></div>}
-    {activeBranch && catalog.isPending && <p role="status">Cargando depósitos de la sucursal…</p>}
+    {activeBranch && warehouses.isPending && <p role="status">Cargando depósitos de la sucursal…</p>}
     {activeBranch && permissions.includes("inventario.ver") && <InventarioB2Panel key={activeBranch}
-      sucursalId={activeBranch} depositos={catalog.data?.warehouses ?? []} esAdministrador={isAdministrator}
+      sucursalId={activeBranch} depositos={depositos} esAdministrador={isAdministrator}
       puedeAjustar={permissions.includes("inventario.ajustar")} />}
-    {activeBranch && catalog.isError && <p role="alert" className="form-error">No se pudieron cargar los depósitos.</p>}
+    {activeBranch && warehouses.isError && <div role="alert" className="form-error">
+      <p>{warehouses.error instanceof ApiError ? warehouses.error.message : "No se pudieron cargar los depósitos."}</p>
+      <button type="button" className="button-secondary" onClick={() => void warehouses.refetch()}>Reintentar depósitos</button>
+    </div>}
     {activeBranch && permissions.includes("inventario.ver") && <button type="button" className="button-secondary"
       aria-expanded={showAdjustment} aria-controls="inventory-adjustments"
       onClick={() => setShowAdjustment(open => !open)}>{permissions.includes("inventario.ajustar") ? "Registrar entrada o salida" : "Consultar existencias por depósito"}</button>}
     <section id="inventory-adjustments" aria-label="Ajustes de stock" hidden={!showAdjustment}>
     {branches.data && <div className="data-panel"><div className="form-grid">
       <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div>
-      {catalog.data?.warehouses.length === 1 ? <p>Depósito: <strong>{catalog.data.warehouses[0].name}</strong></p> : <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>}
+      {depositos.length === 1 ? <p>Depósito: <strong>{depositos[0].name}</strong></p> : <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{depositos.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>}
     </div></div>}
 
     {catalog.data && <div className="data-panel"><div className="data-panel-heading"><strong>{product?.name ?? "Producto"} · {warehouse?.name ?? "Depósito"}</strong><span>Stock mínimo: {product?.minimumStock ?? "—"}</span></div>
@@ -178,7 +187,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
         <div><label htmlFor="supplier-quarantine-warehouse">Depósito físico de origen</label>
           <select id="supplier-quarantine-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>
             <option value="">Seleccionar depósito</option>
-            {catalog.data?.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}
+            {depositos.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}
           </select>
         </div>
         <div><label htmlFor="supplier-quarantine-quantity">Cantidad</label>

@@ -27,6 +27,7 @@ export const linkWorkshopQuarantineToSupplierReceipt = (returnId: string, receip
 export const releaseQuarantine = (returnId: string, destinationWarehouseId: string, reason: string) =>
   apiRequest<{ returnId: string; productId: string; quarantineWarehouseId: string; destinationWarehouseId: string; quantity: number; resolution: string; resolvedAt: string }>(`/inventory/quarantine/${returnId}/release`, { method: "POST", body: JSON.stringify({ destinationWarehouseId, reason }) });
 export const inventoryBranches = () => apiRequest<InventoryBranch[]>("/inventory/branches");
+export const inventoryWarehouses = (branchId: string) => apiRequest<Warehouse[]>(`/inventory/warehouses?branchId=${encodeURIComponent(branchId)}`);
 export const inventoryCatalog = (branchId: string) => apiRequest<InventoryCatalog>(`/inventory/catalog?branchId=${encodeURIComponent(branchId)}`);
 export const inventoryLocations = (branchId: string) => apiRequest<InventoryLocation[]>(`/inventory/locations?branchId=${encodeURIComponent(branchId)}`);
 export const createInventoryLocation = (warehouseId: string, productId: string, code: string, name: string) =>

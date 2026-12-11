@@ -6,6 +6,8 @@ type LoginResult = {
   sessionId: string;
   expiresAt: string;
   mustChangeCredential: boolean;
+  permissions?: string[];
+  workContext?: WorkContext | null;
 };
 
 type WorkContext = {
@@ -76,10 +78,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const [permissions, workContext] = result.mustChangeCredential
         ? [[], null] as [string[], null]
-        : await Promise.all([
-            apiRequest<string[]>("/auth/me/permissions"),
-            apiRequest<WorkContext>("/auth/me/context")
-          ]);
+        : result.permissions && result.workContext
+          ? [result.permissions, result.workContext] as const
+          : await Promise.all([
+              apiRequest<string[]>("/auth/me/permissions"),
+              apiRequest<WorkContext>("/auth/me/context")
+            ]);
       setState({ email, mustChangeCredential: result.mustChangeCredential, permissions, workContext });
     } catch (error) {
       clearAccessToken();

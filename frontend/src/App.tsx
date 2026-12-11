@@ -465,7 +465,7 @@ function Dashboard() {
         {visitedModules.includes("equipos") && <div hidden={activeModule !== "equipos"}><EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("ordenes") && <div hidden={activeModule !== "ordenes"}><OrdersPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("taller") && <div hidden={activeModule !== "taller"}><WorkshopPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
-        {visitedModules.includes("inventario") && <div hidden={activeModule !== "inventario"}><InventoryPage key={selectedBranch} initialBranchId={selectedBranch} permissions={permissions} isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
+        {visitedModules.includes("inventario") && <div hidden={activeModule !== "inventario"}><InventoryPage key={selectedBranch} initialBranchId={selectedBranch} sessionBranchId={workContext?.branchId} permissions={permissions} isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
         {(visitedModules.includes("ventas") || visitedModules.includes("caja")) && <div hidden={activeModule !== "ventas" && activeModule !== "caja"}><SalesCashPage permissions={permissions} onBack={() => setActiveModule(null)} initialSection={activeModule === "caja" ? "cash" : "sales"} /></div>}
         {isAdmin && activeModule === "proveedores" && <ProcurementTreasuryPage key="proveedores" permissions={permissions}
           isAdministrator initialSection="suppliers" allowedSections={["suppliers", "purchases"]} onBack={() => setActiveModule(null)} />}

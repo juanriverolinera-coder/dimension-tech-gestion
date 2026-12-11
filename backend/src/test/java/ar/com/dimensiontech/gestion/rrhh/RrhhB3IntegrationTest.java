@@ -303,6 +303,26 @@ class RrhhB3IntegrationTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void legajoDeRecepcionLeeEstadosHeredadosSinSesionesNiTerminales() throws Exception {
+        jdbc.execute("ALTER TABLE dimension_tech.rrhh_legajos DROP CONSTRAINT rrhh_legajos_estado_laboral_check");
+        jdbc.update("UPDATE dimension_tech.puestos SET nombre = '001 - Recepción' WHERE id = ?", puesto);
+        jdbc.update("""
+                INSERT INTO dimension_tech.rrhh_legajos (empleado_id, numero_legajo, fecha_ingreso, estado_laboral)
+                VALUES (?, ?, current_date, ' activo ')
+                """, tecnico.empleado(), "HER-" + tecnico.empleado().toString().substring(0, 8));
+        jdbc.update("DELETE FROM dimension_tech.sesiones WHERE usuario_id = ?", tecnico.usuario());
+        String ruta = "/api/v1/rrhh/empleados/" + tecnico.empleado();
+        http.perform(get(ruta).header(AUTH, admin.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.legajo.estadoLaboral").value("ACTIVO"))
+                .andExpect(jsonPath("$.empleado.puesto").value("001 - Recepción"))
+                .andExpect(jsonPath("$.acceso.sesiones").isEmpty());
+        http.perform(put(ruta).header(AUTH, admin.token()).contentType("application/json").content("""
+                {"nombres":"Recepción corregida","apellidos":"RRHH","fechaIngreso":"2026-01-01"}
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.empleado.nombres").value("Recepción corregida"));
+    }
+
+    @Test
     void guardaFichaBaseYDocumentosCronologicosConControlDeAcceso() throws Exception {
         String ficha = tecnico.path() + "/ficha-base";
         String body = """

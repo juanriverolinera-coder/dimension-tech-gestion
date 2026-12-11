@@ -79,6 +79,11 @@ class FirstAdministratorBootstrapHttpIntegrationTest {
                          WHERE administrator_user_id = ?::uuid
                         """, Integer.class, administratorId));
 
+                jdbc.update("""
+                        INSERT INTO dimension_tech.permisos (codigo, modulo, accion, recurso, descripcion)
+                        VALUES ('configuracion.prueba_integracion', 'configuracion', 'editar', 'prueba', 'Prueba de permiso')
+                        """);
+
                 MvcResult login = http.perform(post("/api/v1/auth/login")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(json.writeValueAsBytes(new AuthController.LoginRequest(
@@ -86,11 +91,16 @@ class FirstAdministratorBootstrapHttpIntegrationTest {
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.accessToken").isNotEmpty())
                         .andExpect(jsonPath("$.mustChangeCredential").value(false))
+                        .andExpect(jsonPath("$.workContext.isAdministrator").value(true))
+                        .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItems("configuracion.administrar", "configuracion.prueba_integracion")))
                         .andReturn();
 
                 String accessToken = json.readTree(login.getResponse().getContentAsByteArray())
                         .get("accessToken").asText();
                 assertNotNull(accessToken);
+                http.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + accessToken))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItems("configuracion.administrar", "configuracion.prueba_integracion")));
                 http.perform(get("/api/v1/auth/me/context")
                                 .header("Authorization", "Bearer " + accessToken))
                         .andExpect(status().isOk())

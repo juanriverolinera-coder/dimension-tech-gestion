@@ -21,9 +21,12 @@ public class AuthController {
     public AuthController(AuthService auth) { this.auth = auth; }
 
     @PostMapping("/auth/login")
-    public AuthService.LoginResult login(@Valid @RequestBody LoginRequest request) {
-        return auth.login(request.email(), request.password(), request.deviceFingerprint(),
+    public LoginResponse login(@Valid @RequestBody LoginRequest request) {
+        var result = auth.login(request.email(), request.password(), request.deviceFingerprint(),
                 request.deviceName(), request.devicePlatform(), request.pairingCode());
+        var access = result.mustChangeCredential() ? new SessionAccess(java.util.List.of(), null) : me("Bearer " + result.accessToken());
+        return new LoginResponse(result.accessToken(), result.sessionId(), result.expiresAt(), result.mustChangeCredential(),
+                access.permissions(), access.workContext());
     }
 
     @PostMapping("/auth/terminal-status")
@@ -42,6 +45,16 @@ public class AuthController {
     public Map<String, String> invalidForm() {
         return Map.of("message", "Revisá los datos del formulario y completá los campos obligatorios.");
     }
+
+    @GetMapping("/auth/me")
+    public SessionAccess me(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        var actor = auth.authenticate(bearer(authorization));
+        return new SessionAccess(auth.effectivePermissions(actor, null), auth.workContext(actor));
+    }
+
+    public record SessionAccess(java.util.List<String> permissions, AuthService.WorkContext workContext) {}
+    public record LoginResponse(String accessToken, UUID sessionId, java.time.Instant expiresAt, boolean mustChangeCredential,
+                                java.util.List<String> permissions, AuthService.WorkContext workContext) {}
 
     @GetMapping("/auth/me/context")
     public AuthService.WorkContext workContext(

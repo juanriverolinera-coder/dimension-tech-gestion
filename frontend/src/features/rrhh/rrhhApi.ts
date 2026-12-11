@@ -54,7 +54,7 @@ export const listarSucursalesRrhh = (signal?: AbortSignal) => apiRequest<Sucursa
 export const listarEmpleadosRrhh = (sucursalId: string, signal?: AbortSignal) =>
   apiRequest<Empleado[]>(`${base}/empleados?${new URLSearchParams({ sucursalId })}`, { signal });
 export const obtenerFichaEmpleado = (id: string, signal?: AbortSignal) =>
-  apiRequest<Ficha>(`/employees/${encodeURIComponent(id)}`, { signal });
+  apiRequest<Ficha>(`/rrhh/empleados/${encodeURIComponent(id)}`, { signal });
 export const obtenerMiFicha = (signal?: AbortSignal) => apiRequest<Ficha>(`${base}/mi-ficha`, { signal });
 export const guardarFichaBase = (id: string, datos: FichaBase) =>
   apiRequest<FichaBase>(`${empleado(id)}/ficha-base`, json("PUT", datos));
