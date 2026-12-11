@@ -5,6 +5,7 @@
 .rrhh-lista ul, .rrhh-registros { list-style: none; padding: 0; display: grid; gap: .6rem; }
 .rrhh-lista button, .rrhh-registros li { display: grid; gap: .35rem; text-align: left; overflow-wrap: anywhere; }
 .rrhh-lista button { width: 100%; justify-items: start; }
+.rrhh-lista .rrhh-abrir-edicion { margin-top: .25rem; justify-items: center; }
 .rrhh-pestanas, .rrhh-acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
 .rrhh-pestanas { margin: 1rem 0; }
 .rrhh button[aria-pressed="true"] { background: #142e50; color: white; }

@@ -29,21 +29,20 @@ public class InventoryService {
         if (command == null) throw badInventoryRequest("Los datos del repuesto son obligatorios");
         return altaItem(actor, command.datos(), TipoItemInventario.REPUESTO,
                 optionalText(command.marcaDispositivo(), 100), optionalText(command.modeloCompatible(), 150),
-                optionalText(command.calidadRepuesto(), 80), optionalText(command.ubicacionGaveta(), 80), null, null);
+                optionalText(command.calidadRepuesto(), 80), optionalText(command.ubicacionGaveta(), 80), null);
     }
 
     @Transactional
     public InventarioB2.Saldo altaProducto(SessionUser actor, InventarioB2.AltaProducto command) {
         if (command == null) throw badInventoryRequest("Los datos del producto son obligatorios");
-        return altaItem(actor, command.datos(), TipoItemInventario.PRODUCTO, null, null, null, null,
-                optionalText(command.categoriaComercial(), 100), optionalText(command.codigoBarrasFabricante(), 100));
+        return altaItem(actor, command.datos(), TipoItemInventario.PRODUCTO, null, null, null, null, command);
     }
 
     private InventarioB2.Saldo altaItem(SessionUser actor, InventarioB2.Alta datos, TipoItemInventario tipo,
                                       String marca, String modelo, String calidad, String gaveta,
-                                      String categoriaComercial, String codigoBarras) {
-        if (datos == null || datos.categoriaId() == null || blank(datos.nombre())) {
-            throw badInventoryRequest("Nombre y categoría son obligatorios");
+                                      InventarioB2.AltaProducto producto) {
+        if (datos == null || blank(datos.nombre())) {
+            throw badInventoryRequest("El nombre del ítem es obligatorio");
         }
         auth.requireAdministrator(actor);
         validatePosition(datos.sucursalId(), datos.depositoId());
@@ -57,10 +56,33 @@ public class InventoryService {
                 ? comercial.precioVentaArs() : comercial.precioVentaUsd();
         String monedaPrincipal = comercial.precioVentaArs() != null ? "ARS"
                 : comercial.precioVentaUsd() != null ? "USD" : null;
+        UUID categoriaId = datos.categoriaId();
+        String categoriaComercial = producto == null ? null : optionalText(producto.categoriaComercial(), 100);
+        if (producto != null && producto.rubroId() != null) {
+            categoriaId = producto.rubroId();
+            categoriaComercial = jdbc.query("""
+                    SELECT nombre FROM dimension_tech.categorias_productos
+                     WHERE id = ? AND activa AND tipo_item = 'PRODUCTO'
+                    """, (rs, row) -> rs.getString(1), categoriaId).stream().findFirst()
+                    .orElseThrow(() -> badInventoryRequest("El rubro comercial no existe o está inactivo"));
+        }
+        if (categoriaId == null) throw badInventoryRequest(tipo == TipoItemInventario.REPUESTO
+                ? "Seleccioná una categoría de repuestos" : "Seleccioná un rubro comercial");
         boolean activeCategory = Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM dimension_tech.categorias_productos WHERE id = ? AND activa)
-                """, Boolean.class, datos.categoriaId()));
-        if (!activeCategory) throw badInventoryRequest("La categoría no existe o está inactiva");
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.categorias_productos
+                    WHERE id = ? AND activa AND (? = 'PRODUCTO' OR tipo_item IS DISTINCT FROM 'PRODUCTO'))
+                """, Boolean.class, categoriaId, tipo.name()));
+        if (!activeCategory) throw badInventoryRequest("La categoría no corresponde a la rama o está inactiva");
+
+        String nombreMarca = producto == null ? null : optionalText(producto.marca(), 100);
+        UUID marcaId = nombreMarca == null ? null : jdbc.queryForObject("""
+                INSERT INTO dimension_tech.marcas_productos (nombre, activa, creado_en)
+                VALUES (?, true, now()) ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre
+                RETURNING id
+                """, UUID.class, nombreMarca);
+        String modeloProducto = producto == null ? null : optionalText(producto.modelo(), 150);
+        String colorProducto = producto == null ? null : optionalText(producto.color(), 80);
+        String codigoBarras = producto == null ? null : optionalText(producto.codigoBarrasFabricante(), 100);
 
         UUID itemId = UUID.randomUUID();
         String sku = optionalText(datos.sku(), 48);
@@ -78,16 +100,16 @@ public class InventoryService {
                      stock_minimo, estado, creado_en, actualizado_en, marca_dispositivo, modelo_compatible,
                      calidad_repuesto, ubicacion_gaveta, categoria_comercial, codigo_barras_fabricante, descripcion,
                      costo_referencia_actual, moneda_costo_referencia, precio_venta_actual, moneda_precio_venta,
-                     precio_venta_ars, precio_venta_usd)
+                     precio_venta_ars, precio_venta_usd, marca_producto_id, modelo_producto, color_producto)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'unidad', true, false, false, ?, 'activo', now(), now(), ?, ?, ?, ?, ?, ?, ?,
-                        ?, ?, ?, ?, ?, ?)
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (sku) DO NOTHING
-                """, itemId, datos.sucursalId(), sku, nombre, datos.categoriaId(),
+                """, itemId, datos.sucursalId(), sku, nombre, categoriaId,
                 tipo == TipoItemInventario.REPUESTO ? "repuesto" : "accesorio", tipo.name(),
                 comercial.stockMinimo() == null ? BigDecimal.ZERO : comercial.stockMinimo(),
                 marca, modelo, calidad, gaveta, categoriaComercial, codigoBarras, optionalText(datos.descripcion(), 2000),
                 comercial.costoUnitario(), comercial.monedaCosto(), precioPrincipal, monedaPrincipal,
-                comercial.precioVentaArs(), comercial.precioVentaUsd());
+                comercial.precioVentaArs(), comercial.precioVentaUsd(), marcaId, modeloProducto, colorProducto);
         if (inserted == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un ítem con ese SKU");
 
         return moverStockB2(actor, datos.sucursalId(), datos.depositoId(), itemId, datos.cantidadInicial(),

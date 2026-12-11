@@ -20,6 +20,9 @@ function setup(administrator = true) {
   const request = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     const path = url.pathname;
+    if (path.endsWith("/categorias/comerciales")) {
+      return Response.json({ id: "nuevo-rubro", nombre: "Fundas", codigo: "COM-1" }, { status: 201 });
+    }
     if (init?.method === "POST") {
       const data = JSON.parse(String(init.body));
       if (path.endsWith("/repuestos") || path.endsWith("/productos")) {
@@ -68,9 +71,9 @@ describe("Inventario B2 web", () => {
     const { request } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Ingreso a Inventario" }));
     fireEvent.click(screen.getByRole("button", { name: "Ingresar repuesto (Taller)" }));
-    await screen.findByRole("option", { name: "Categoría inicial · C1" });
+    await screen.findByRole("option", { name: "Categoría inicial" });
     fill("Nombre del repuesto", "Pantalla nueva");
-    fill("Categoría de inventario", "cat-1");
+    fill("Categoría de repuesto", "cat-1");
     fill("Modelo compatible", "Modelo 5");
     fill("Descripción", "Incluye marco");
     fill("Costo unitario", "1250");
@@ -85,15 +88,27 @@ describe("Inventario B2 web", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Ingresar producto / accesorio (Mostrador)" }));
-    fill("Nombre comercial", "Funda");
-    fill("Categoría de inventario", "cat-1");
+    fill("Nombre del producto", "Funda");
+    expect(screen.queryByLabelText("Categoría de repuesto")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "+ Nueva" }));
+    fill("Nombre del rubro", "Fundas");
+    fireEvent.click(screen.getByRole("button", { name: "Guardar rubro" }));
+    expect(await screen.findByRole("option", { name: "Fundas" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Rubro / Categoría comercial")).toHaveValue("nuevo-rubro");
+    fill("Marca", "Marca comercial");
+    fill("Modelo", "Modelo 12");
+    fill("Color", "Azul");
     fill("Código de barras fabricante", "7612345");
     fill("Precio de venta USD", "2.50");
     expect(screen.queryByLabelText("Modelo compatible")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Guardar producto" }));
     expect(await screen.findByText("PROD-NUEVO")).toBeInTheDocument();
     const product = request.mock.calls.find(([url]) => String(url).endsWith("/productos"));
-    expect(JSON.parse(String(product?.[1]?.body))).toMatchObject({ codigoBarrasFabricante: "7612345", precioVentaUsd: 2.5 });
+    expect(JSON.parse(String(product?.[1]?.body))).toMatchObject({
+      nombre: "Funda", rubroId: "nuevo-rubro", marca: "Marca comercial", modelo: "Modelo 12", color: "Azul",
+      codigoBarrasFabricante: "7612345", precioVentaUsd: 2.5,
+    });
+    expect(JSON.parse(String(product?.[1]?.body))).not.toHaveProperty("categoriaId");
   });
 
   it("avisa si no hay depósito y selecciona el principal cuando llega el catálogo", async () => {
@@ -106,7 +121,7 @@ describe("Inventario B2 web", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/no tiene un depósito operativo activo/);
     expect(screen.getByRole("button", { name: "Guardar repuesto" })).toBeDisabled();
     view.rerender(form([{ id: "dep-2", name: "Secundario", code: "D2", type: "LOCAL" }, ...depositos]));
-    await screen.findByRole("option", { name: "Categoría inicial · C1" });
+    await screen.findByRole("option", { name: "Categoría inicial" });
     expect(screen.getByLabelText("Depósito")).toHaveValue("dep-1");
     expect(screen.getByRole("button", { name: "Guardar repuesto" })).toBeEnabled();
   });

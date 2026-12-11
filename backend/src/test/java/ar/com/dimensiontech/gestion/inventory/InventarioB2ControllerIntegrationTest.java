@@ -217,6 +217,51 @@ class InventarioB2ControllerIntegrationTest {
         });
     }
 
+    @Test
+    void rubrosComercialesSeparadosYProductoConMarcaModeloColor() {
+        withDatabase((jdbc, http, fixture, token) -> {
+            String sucursal = fixture.branchId().toString();
+            String body = """
+                    {"sucursalId":"%s","nombre":"Accesorios de viaje"}
+                    """.formatted(sucursal);
+            var creado = json.readTree(http.perform(post(BASE + "/categorias/comerciales").header("Authorization", token)
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray());
+            String rubro = creado.get("id").asText();
+            http.perform(post(BASE + "/categorias/comerciales").header("Authorization", token)
+                            .contentType("application/json").content(body.replace("Accesorios de viaje", "  accesorios de viaje  ")))
+                    .andExpect(status().isConflict());
+            http.perform(get(BASE + "/categorias").header("Authorization", token).param("sucursalId", sucursal)
+                            .param("tipoItem", "PRODUCTO"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[*].nombre", org.hamcrest.Matchers.hasItem("Accesorios de viaje")))
+                    .andExpect(jsonPath("$[*].codigo", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("REP_BATERIA"))));
+            http.perform(get(BASE + "/categorias").header("Authorization", token).param("sucursalId", sucursal)
+                            .param("tipoItem", "REPUESTO"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[*].codigo", org.hamcrest.Matchers.hasItem("REP_BATERIA")))
+                    .andExpect(jsonPath("$[*].nombre", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("Accesorios de viaje"))));
+            String producto = """
+                    {"sucursalId":"%s","depositoId":"%s","rubroId":"%s","stockInicial":2,
+                     "nombre":"Adaptador universal","marca":"Prueba marca","modelo":"Viaje X1","color":"Azul"}
+                    """.formatted(sucursal, fixture.warehouseId(), rubro);
+            String repuesto = jdbc.queryForObject("SELECT id FROM dimension_tech.categorias_productos WHERE codigo = 'REP_BATERIA'", UUID.class)
+                    .toString();
+            http.perform(post(BASE + "/productos").header("Authorization", token).contentType("application/json")
+                            .content(producto.replace(rubro, repuesto)))
+                    .andExpect(status().isBadRequest());
+            http.perform(post(BASE + "/productos").header("Authorization", token).contentType("application/json").content(producto))
+                    .andExpect(status().isCreated());
+            http.perform(get(BASE).header("Authorization", token).param("sucursalId", sucursal)
+                            .param("tipoItem", "PRODUCTO").param("q", "Viaje X1"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                    .andExpect(jsonPath("$.items[0].categoriaComercial").value("Accesorios de viaje"))
+                    .andExpect(jsonPath("$.items[0].marca").value("Prueba marca"))
+                    .andExpect(jsonPath("$.items[0].modelo").value("Viaje X1"))
+                    .andExpect(jsonPath("$.items[0].color").value("Azul"));
+        });
+    }
+
     private JsonNode alta(JdbcTemplate jdbc, MockMvc http, InventoryServiceFullSchemaIntegrationTest.Fixture fixture,
                            String token, String ruta, String fields) throws Exception {
         return json.readTree(http.perform(post(BASE + "/" + ruta).header("Authorization", token)

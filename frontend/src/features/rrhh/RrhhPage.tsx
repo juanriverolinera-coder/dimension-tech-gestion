@@ -14,12 +14,12 @@ type Carga<T> = { datos: T; error?: never } | { datos?: never; error: string };
 
 const normalizar = (valor: string) => valor.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
-function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = false, onLegajo, onEmpleado }: {
-  empleadoId?: string; soloLectura: boolean; administraEmpleados?: boolean; onEmpleado?: (empleado: Empleado) => void; onLegajo?: (id: string, numero: string, estado: string, puesto: string | null) => void;
+function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = false, editarAlAbrir = false, onLegajo, onEmpleado }: {
+  empleadoId?: string; soloLectura: boolean; administraEmpleados?: boolean; editarAlAbrir?: boolean; onEmpleado?: (empleado: Empleado) => void; onLegajo?: (id: string, numero: string, estado: string, puesto: string | null) => void;
 }) {
   const [carga, setCarga] = useState<Carga<Ficha>>();
   const [intento, setIntento] = useState(0);
-  const [editando, setEditando] = useState(false);
+  const [editando, setEditando] = useState(editarAlAbrir);
   const [revision, setRevision] = useState(0);
   const [guardado, setGuardado] = useState(false);
   const [cuenta, setCuenta] = useState(false);
@@ -80,6 +80,7 @@ export function MiLegajoPage({ onBack }: { onBack: () => void }) {
 function PersonalSucursal({ sucursalId, seleccionInicial = "", administraEmpleados }: { sucursalId: string; seleccionInicial?: string; administraEmpleados: boolean }) {
   const [carga, setCarga] = useState<Carga<Empleado[]>>();
   const [seleccion, seleccionar] = useState(seleccionInicial);
+  const [editar, setEditar] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   useEffect(() => {
     const controller = new AbortController();
@@ -102,15 +103,17 @@ function PersonalSucursal({ sucursalId, seleccionInicial = "", administraEmplead
       {empleados?.length === 0 && <p className="muted">No hay empleados que coincidan con la búsqueda.</p>}
       {empleados?.length ? <ul>{empleados.map((e) => <li key={e.empleadoId}>
         <button type="button" className="button-secondary" aria-pressed={seleccion === e.empleadoId}
-          onClick={() => seleccionar(e.empleadoId)}>
-          <strong>{e.nombres} {e.apellidos}</strong>
+          onClick={() => { setEditar(false); seleccionar(e.empleadoId); }}>
+          <strong id={`rrhh-empleado-${e.empleadoId}`}>{e.nombres} {e.apellidos}</strong>
           <span>{e.legajo}{e.puesto ? ` · ${e.puesto}` : ""}</span>
           <span className={e.estadoLaboral.toUpperCase() === "ACTIVO" ? "status-pill active" : "status-pill"}>{estadoLaboral(e.estadoLaboral)}</span>
         </button>
+        {administraEmpleados && <button type="button" className="button-secondary rrhh-abrir-edicion" aria-describedby={`rrhh-empleado-${e.empleadoId}`}
+          onClick={() => { setEditar(true); seleccionar(e.empleadoId); }}>Ver / Editar ficha</button>}
       </li>)}</ul> : null}
     </aside>
     <div className="rrhh-detalle">{seleccion
-      ? <FichaSeleccionada key={seleccion} empleadoId={seleccion} soloLectura={false} administraEmpleados={administraEmpleados}
+      ? <FichaSeleccionada key={`${seleccion}-${editar}`} editarAlAbrir={editar} empleadoId={seleccion} soloLectura={false} administraEmpleados={administraEmpleados}
           onEmpleado={actualizado => setCarga(prev => prev?.datos
             ? { datos: prev.datos.map(e => e.empleadoId === actualizado.empleadoId ? actualizado : e) } : prev)}
           onLegajo={(id, legajo, estadoLaboral, puesto) => setCarga((prev) => prev?.datos

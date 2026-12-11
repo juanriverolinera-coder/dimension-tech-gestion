@@ -96,7 +96,7 @@ class RrhhB3IntegrationTest {
         }
         for (Cuenta cuenta : new Cuenta[]{tecnico, recepcion, gerente, admin}) {
             if (cuenta == null) continue;
-            for (String tabla : new String[]{"sesiones", "usuario_roles", "usuario_sucursal_asignaciones"}) {
+            for (String tabla : new String[]{"sesiones", "usuario_permisos", "usuario_roles", "usuario_sucursal_asignaciones"}) {
                 jdbc.update("DELETE FROM dimension_tech." + tabla + " WHERE usuario_id = ?", cuenta.usuario());
             }
             jdbc.update("DELETE FROM dimension_tech.usuarios WHERE id = ?", cuenta.usuario());
@@ -115,6 +115,12 @@ class RrhhB3IntegrationTest {
 
     @Test
     void administracionTieneLosPermisosDeConfiguracionInformesYRrhh() throws Exception {
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_permisos (id, usuario_id, permiso_id, efecto, asignado_por, asignado_en)
+                SELECT gen_random_uuid(), ?, id, 'DENEGAR', ?, now() FROM dimension_tech.permisos WHERE codigo = 'configuracion.administrar'
+                """, admin.usuario(), admin.usuario());
+        http.perform(get("/api/v1/configuration/commerce").header(AUTH, admin.token()))
+                .andExpect(status().isOk());
         http.perform(get("/api/v1/auth/me/permissions").header(AUTH, admin.token()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$", org.hamcrest.Matchers.hasItems(
                         "configuracion.administrar", "informes.ver", "rrhh.gestionar")));

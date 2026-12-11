@@ -242,9 +242,8 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
   render(<QueryClientProvider client={new QueryClient()}>
     <RrhhPage sucursalAsignada="caseros" permiteAlta onBack={vi.fn()} />
   </QueryClientProvider>);
-  fireEvent.click(await screen.findByRole("button", { name: /Lucía Torres/ }));
-  fireEvent.click(await screen.findByRole("button", { name: "Editar datos del empleado" }));
-  const editor = within(screen.getByRole("form", { name: "Editar datos del empleado" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ver / Editar ficha" }));
+  const editor = within(await screen.findByRole("form", { name: "Editar datos del empleado" }));
   await waitFor(() => expect(editor.getByLabelText("Puesto")).toBeEnabled());
   expect(editor.getByLabelText("Puesto")).toHaveValue("p1");
   fireEvent.change(editor.getByLabelText("Puesto"), { target: { value: "p2" } });
