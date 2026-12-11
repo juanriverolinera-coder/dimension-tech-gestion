@@ -53,6 +53,7 @@ import ar.com.dimensiontech.gestion.data.remote.OperationsApi
 import ar.com.dimensiontech.gestion.data.remote.FinanceApi
 import ar.com.dimensiontech.gestion.ui.CustomerScreen
 import ar.com.dimensiontech.gestion.ui.EquipmentScreen
+import ar.com.dimensiontech.gestion.ui.AppUpdateDialog
 import ar.com.dimensiontech.gestion.ui.OrderIntakeScreen
 import ar.com.dimensiontech.gestion.ui.WorkshopScreen
 import ar.com.dimensiontech.gestion.ui.InventoryScreen
@@ -86,7 +87,10 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalBranding provides branding) {
                 DimensionTheme {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        val session by authViewModel.state.collectAsState()
+                        val updateApi = remember { NetworkModule.updateApi(tokenStore) }
                         AuthApplication(authViewModel, NetworkModule.authApi(tokenStore), NetworkModule.operationsApi(tokenStore), NetworkModule.financeApi(tokenStore))
+                        AppUpdateDialog(updateApi, tokenStore, session, authViewModel::isTerminalRecognized)
                     }
                 }
             }

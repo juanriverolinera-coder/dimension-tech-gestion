@@ -257,11 +257,27 @@ jobs:
           distribution="$HOME/gradle/gradle-8.9"
           if [[ ! -x "$distribution/bin/gradle" ]]; then
             mkdir -p "$HOME/gradle"
-            archive="$RUNNER_TEMP/gradle-8.9-bin.zip"
-            curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$archive"
-            printf '%s  %s\n' 'd725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab24' "$archive" | sha256sum -c -
-            unzip -q "$archive" -d "$HOME/gradle"
+            stage=$(mktemp -d "$RUNNER_TEMP/gradle-8.9.XXXXXXXX")
+            trap 'rm -rf "$stage"' EXIT
+            archive="$stage/gradle.zip"
+            checksum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab
+            verified=false
+            for url in \
+              https://downloads.gradle.org/distributions/gradle-8.9-bin.zip \
+              https://services.gradle.org/distributions/gradle-8.9-bin.zip; do
+              if curl --fail --silent --show-error --location --retry 3 --output "$archive" "$url" &&
+                 printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check --status; then
+                verified=true
+                break
+              fi
+            done
+            if [[ "$verified" != true ]]; then
+              echo "No se pudo descargar una distribución verificable de Gradle 8.9." >&2
+              exit 1
+            fi
+            unzip -oq "$archive" -d "$HOME/gradle"
           fi
+          "$distribution/bin/gradle" --version
           echo "$distribution/bin" >> "$GITHUB_PATH"
       - name: Run Android unit tests and assemble debug APK
         run: gradle :app:testDebugUnitTest :app:assembleDebug
@@ -301,3 +317,11 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs \
             android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload verified CI-only signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ci-only-signed-release
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7

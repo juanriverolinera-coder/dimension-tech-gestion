@@ -118,6 +118,13 @@ export function FichaLaboral({ inicial, soloLectura, onLegajo }: {
 
   return <article className="rrhh-ficha">
     <header><h2>Ficha Laboral</h2><p>{empleado.nombres} {empleado.apellidos} · {legajo?.numeroLegajo ?? empleado.legajo}</p></header>
+    {inicial.acceso && <section aria-label="Puesto y permisos" className="data-panel">
+      <strong>{inicial.acceso.puesto ?? "Sin puesto vigente"}</strong>
+      {inicial.acceso.permisos.length
+        ? <details><summary>Permisos del puesto</summary><ul>{inicial.acceso.permisos.map(permiso =>
+          <li key={permiso}>{permiso}</li>)}</ul></details>
+        : <p className="muted">Sin permisos de puesto registrados.</p>}
+    </section>}
     <nav className="rrhh-pestanas" aria-label="Secciones de la ficha laboral">
       {pestañas.map((nombre, i) => <button key={nombre} className="button-secondary" type="button"
         aria-pressed={i === tab} onClick={() => { setTab(i); setAviso(undefined); }}>{nombre}</button>)}

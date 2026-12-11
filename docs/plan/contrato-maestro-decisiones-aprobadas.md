@@ -1,5 +1,5 @@
 # Contrato Maestro Consolidado (v3) — Dimensión Tech
-**Rama activa:** `feature/admin-gerencial-accesos-empleados` (PR #56) | **Sucursal:** Caseros, Buenos Aires.
+**Rama de corrección:** `fix/post-deploy-admin-ux` (desde `main`) | **Sucursal:** Caseros, Buenos Aires.
 **Estados permitidos:** `PENDIENTE`, `IMPLEMENTADO SIN VALIDAR`, `VALIDADO AUTOMÁTICAMENTE`, `VALIDADO EN EQUIPOS REALES`.
 
 ## 1. Reglas de Jerarquía y Arquitectura (Inmutables)
@@ -42,7 +42,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | **6.1** | **B3, paso 1** | Migración y API de legajo, historial, licencias y adjuntos privados. Demo inicial sin datos simulados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **6.2** | **B3, paso 2** | RRHH Web para Administración y Gerencia y vista Mi Legajo de solo lectura para empleados. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 | **7** | **C1 (Infra)** | Optimización CI (sin duplicados, `npm ci`, descubrimiento SQL `LC_ALL=C`) y `scripts/deploy-linux.sh` + `init-db-prod.sh` idempotentes para Ubuntu 4GB RAM (`dimensiontech.lan`). | `VALIDADO AUTOMÁTICAMENTE` (local) |
-| **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `PENDIENTE` |
+| **8** | **C2 (Android)** | Compilación APK release firmado con descarga en CI y endpoint seguro `/api/v1/app/version` para actualización sin desinstalar. | `VALIDADO AUTOMÁTICAMENTE` (local) |
 
 ### Evidencia de A1.1
 
@@ -132,6 +132,21 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 
 - Validación automática local: `mvn test` pasó 257 pruebas con las 83 migraciones y Maven generó el JAR. Web pasó lint, 53 pruebas y build. Android pasó `lintDebug`, 16 pruebas unitarias y compilación de APK de aplicación y de pruebas instrumentadas. Queda pendiente ejecutar las pruebas de interfaz en un dispositivo o emulador.
 
+### Evidencia de C2
+
+- `GET /api/v1/app/version` devuelve los metadatos vigentes y marca la obligatoriedad. `POST /api/v1/app/releases` exige `configuracion.administrar` y verifica la firma, el paquete y los metadatos de un APK de hasta 150 MB. `GET /api/v1/app/download` exige una sesión activa o una terminal Android autorizada por A2.
+- Configuración reúne razón social, CUIT de la empresa, contactos por sucursal, identidad y App Móvil. La migración `0085_android_releases_and_commerce.sql` agrega los datos comerciales, versiones auditables y el permiso asignado a roles administrativos. Los APK se conservan en `android-releases/` dentro del almacén persistente incluido en los respaldos.
+- Android usa `keystore.properties` o credenciales de entorno para firmar release. Al iniciar consulta la versión, comprueba el tamaño y SHA-256 de la descarga y abre el instalador con `FileProvider`. CI conserva un APK firmado con su clave efímera para validación.
+- Validación local: `mvn test` pasó 261 pruebas sobre PostgreSQL 16 con las 85 migraciones. Web pasó lint, 56 pruebas y build. Android pasó 20 pruebas unitarias, lint y compilación de APK debug, de pruebas instrumentadas y release. Se verificaron localmente firma y manifiesto con un APK firmado usando una clave temporal. Nginx pasó la prueba TLS con el límite ampliado exclusivo de publicación.
+- Quedan la provisión del certificado de distribución en la configuración de oficina y la prueba física de actualización sin desinstalar en una terminal A2, con verificación de la vinculación después de instalar.
+
+### Correcciones posteriores al despliegue en Caseros
+
+- El Panel de control carga el informe gerencial B1 al entrar. Configuración y Activos internos tienen acceso directo en el menú de Administración. Configuración incluye el alcance C2, incorporado desde el PR #58 a esta rama basada en `main`. Se conserva la migración original `0084` para actualizar instalaciones con historial SQL de A3.
+- La ficha RRHH conserva sus rutas y también responde en `/api/v1/employees/{id}`. El legajo y el historial pueden faltar y los subrecursos de puesto, sesiones y terminales conservan la autorización por sucursal.
+- `0086_deposito_operativo_sucursales.sql` crea un depósito principal donde falta uno operativo. El aprovisionamiento inicial y la activación de sucursales reutilizan esa lógica. El alta de inventario selecciona el depósito principal y muestra un aviso visible si no hay depósito activo.
+- Validación local: 261 pruebas de backend sobre PostgreSQL 16, 56 pruebas Web con lint y build, y 18 pruebas Android. Se reprodujo la migración sobre sucursales preexistentes y se comprobó que Caseros obtiene su depósito y que otro depósito operativo se conserva. Queda pendiente verificar estos flujos en la próxima instalación de Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |
@@ -143,7 +158,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 | B3 · Legajos Web y API, demo Web/Android | Permisos, descargas privadas y demo Web validados. Se retiraron las operaciones ficticias que quedaban en la demo Android y se añadió una prueba Compose de los estados en cero. | Ejecución de UI Android en dispositivo o emulador. |
 | Identidad visual y activos internos | Marca dinámica Web/Android, archivos por variante y registro Web de activos por sucursal validados en el alcance acordado. | Prueba con los logos oficiales, comprobantes impresos y verificación de la UI Android. |
 | A3 · Recepción continua | `PENDIENTE`. Queda el flujo único Web y Android que define UX-03. | Implementación y aceptación. |
-| C2 · Distribución Android | `PENDIENTE`. CI verifica firma con clave efímera. | Firma de distribución, endpoint de versión y prueba de actualización. |
+| C2 · Distribución Android | `VALIDADO AUTOMÁTICAMENTE` (local). Publicación y descarga protegidas, validación de APK y compilación release firmada. | Probar en oficina la actualización con el certificado de distribución y comprobar que conserva la vinculación A2. |
 
 ### Evidencia de C1
 

@@ -22,6 +22,34 @@ afterEach(() => {
 });
 
 describe("inicio de sesión web", () => {
+  it("abre el informe gerencial desde el panel principal y separa sus accesos del mostrador", async () => {
+    const fetchMock = vi.fn(async (request: RequestInfo | URL) => {
+      const url = String(request);
+      if (url.endsWith("/auth/login")) return Response.json({ accessToken: "admin-test", mustChangeCredential: false });
+      if (url.endsWith("/auth/me/permissions")) return Response.json(["clientes.ver", "inventario.ver", "configuracion.administrar"]);
+      if (url.endsWith("/auth/me/context")) return Response.json({ isAdministrator: true, branchName: "Administración central" });
+      if (url.endsWith("/admin/branches")) return Response.json([]);
+      if (url.includes("/admin/reports?")) return Response.json({
+        branchName: "Todas las sucursales", ordersReceived: 4, salesByCurrency: [],
+        purchasesByCurrency: [], treasuryByCurrency: [], stockAlerts: [],
+      });
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    const submit = screen.getByRole("button", { name: "Ingresar al sistema" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect(await screen.findByRole("heading", { name: "Panel de control" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Todas las sucursales" })).toBeInTheDocument();
+    expect(screen.getByText("Órdenes ingresadas en el período").parentElement).toHaveTextContent("4");
+    expect(screen.getByRole("button", { name: "Activos internos" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Configuración" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clientes" })).not.toBeInTheDocument();
+  });
+
   it("autentica, consulta permisos y muestra solo módulos autorizados", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({

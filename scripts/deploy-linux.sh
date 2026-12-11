@@ -28,7 +28,7 @@ systemd-analyze verify "$root/deploy/systemd/dimension-tech-backend.service"
 lock_maintenance
 install -d -m 0755 "$base" "$base/releases"
 install -d -o dimension-tech -g dimension-tech -m 0750 \
-    "$DT_STORAGE_ROOT" "$DT_STORAGE_ROOT/rrhh" "$DT_STORAGE_ROOT/branding"
+    "$DT_STORAGE_ROOT" "$DT_STORAGE_ROOT/rrhh" "$DT_STORAGE_ROOT/branding" "$DT_STORAGE_ROOT/android-releases"
 
 release_id=$({ sha256sum < "$jar"; cd "$web"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum; } | sha256sum | cut -d' ' -f1)
 release="$base/releases/$release_id"

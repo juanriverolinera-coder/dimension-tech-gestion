@@ -96,6 +96,21 @@ describe("Inventario B2 web", () => {
     expect(JSON.parse(String(product?.[1]?.body))).toMatchObject({ codigoBarrasFabricante: "7612345", precioVentaUsd: 2.5 });
   });
 
+  it("avisa si no hay depósito y selecciona el principal cuando llega el catálogo", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([{ id: "cat-1", nombre: "Categoría inicial", codigo: "C1" }])));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const form = (options: typeof depositos) => <QueryClientProvider client={client}>
+      <IngresoInventario tipo="REPUESTO" sucursalId={sucursalId} depositos={options} esAdministrador onCreated={vi.fn()} />
+    </QueryClientProvider>;
+    const view = render(form([]));
+    expect(screen.getByRole("alert")).toHaveTextContent(/no tiene un depósito operativo activo/);
+    expect(screen.getByRole("button", { name: "Guardar repuesto" })).toBeDisabled();
+    view.rerender(form([{ id: "dep-2", name: "Secundario", code: "D2", type: "LOCAL" }, ...depositos]));
+    await screen.findByRole("option", { name: "Categoría inicial · C1" });
+    expect(screen.getByLabelText("Depósito")).toHaveValue("dep-1");
+    expect(screen.getByRole("button", { name: "Guardar repuesto" })).toBeEnabled();
+  });
+
   it("oculta el alta y el costo unitario sin rol de administración", async () => {
     setup(false);
     await screen.findByText("Pantalla OLED");

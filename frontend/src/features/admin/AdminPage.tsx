@@ -1,5 +1,5 @@
 import { InternalAssets } from "./InternalAssets";
-import { BrandingSettings } from "../branding/Branding";
+import { ConfigurationPanel } from "../configuration/ConfigurationPanel";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 import { ReportsPage } from "./ReportsPage";
@@ -26,7 +26,7 @@ function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : error instanceof Error ? error.message : "No se pudo completar la operación.";
 }
 
-export function AdminPage({ onBack, isAdministrator, selectedBranch = "" }: { onBack: () => void; isAdministrator: boolean; selectedBranch?: string }) {
+export function AdminPage({ onBack, isAdministrator, canConfigure = false, selectedBranch = "" }: { onBack: () => void; isAdministrator: boolean; canConfigure?: boolean; selectedBranch?: string }) {
   const [tab, setTab] = useState<"dashboard" | "branches" | "employees" | "devices" | "positions" | "reports" | "integrations" | "branding" | "assets">("dashboard");
   const [branches, setBranches] = useState<Branch[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -286,7 +286,7 @@ export function AdminPage({ onBack, isAdministrator, selectedBranch = "" }: { on
   const scopedIndicators = indicators.filter(row => !selectedBranch || row.branchId === selectedBranch);
   const activeBranches = branches.filter((branch) => branch.status === "ACTIVO");
   const tabs = [
-    ["branding", "Identidad y Marca"], ["assets", "Activos internos"], ["dashboard", "Indicadores"], ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"], ["reports", "Informes"], ["integrations", "Integraciones"]
+    ["branding", "Configuración"], ["assets", "Activos internos"], ["dashboard", "Indicadores"], ["branches", "Sucursales"], ["employees", "Empleados"], ["devices", "Dispositivos"], ["positions", "Puestos"], ["reports", "Informes"], ["integrations", "Integraciones"]
   ] as const;
 
   return <section className="workspace-page admin-management">
@@ -299,10 +299,10 @@ export function AdminPage({ onBack, isAdministrator, selectedBranch = "" }: { on
     {credential && <div className="data-panel credential-panel"><h2>Credencial temporal</h2><p><strong>Usuario:</strong> {credential.email}</p><p><strong>Clave:</strong> <code>{credential.temporaryCredential}</code></p><p className="field-hint">Vence: {new Date(credential.temporaryCredentialExpiresAt).toLocaleString("es-AR")}. Se exigirá cambiarla al ingresar.</p><button type="button" className="button-secondary" onClick={() => navigator.clipboard?.writeText(credential.temporaryCredential)}>Copiar clave</button></div>}
     {pairing && <div className="data-panel"><h2>Código de vinculación del dispositivo</h2><p className="pairing-code">{pairing.code}</p><p className="field-hint">Autorización para la sucursal seleccionada. Vence: {new Date(pairing.expiresAt).toLocaleString("es-AR")}.</p></div>}
     <nav className="module-tabs" aria-label="Administración">
-      {tabs.filter(([id]) => (id !== "branding" && id !== "assets") || isAdministrator).map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>{label}</button>)}
+      {tabs.filter(([id]) => id === "branding" ? canConfigure : id !== "assets" || isAdministrator).map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>{label}</button>)}
       <button type="button" className="button-secondary compact" onClick={() => void refresh()} disabled={loading || busy}>Actualizar</button>
     </nav>
-    {tab === "branding" && isAdministrator ? <BrandingSettings /> :
+    {tab === "branding" && canConfigure ? <ConfigurationPanel /> :
       tab === "assets" && isAdministrator ? <InternalAssets key={selectedBranch + branches.length} branches={branches} selectedBranch={selectedBranch} /> : tab === "reports" ? <ReportsPage key={selectedBranch} branches={branches} initialBranchId={selectedBranch} /> : tab === "integrations" ? <IntegrationsPage /> : loading ? <div className="empty-state">Cargando información administrativa…</div> : <>
       {tab === "dashboard" && <section className="admin-live-dashboard" aria-label="Panel de control gerencial">
         <div className="demo-heading">

@@ -32,7 +32,10 @@ public final class RrhhDatos {
     public record Empleado(UUID empleadoId, UUID sucursalId, String nombres, String apellidos, String legajo,
             LocalDate fechaIngreso, String puesto, String estadoLaboral) {}
     public record Ficha(Empleado empleado, Legajo legajo, List<Evento> historial, List<Licencia> licencias,
-            List<Adjunto> adjuntos) {}
+            List<Adjunto> adjuntos, AccesoLaboral acceso) {}
+    public record AccesoLaboral(String puesto, List<String> permisos, List<Sesion> sesiones, List<Terminal> terminales) {}
+    public record Sesion(UUID id, UUID terminalId, Instant creadaEn, Instant expiraEn, Instant revocadaEn) {}
+    public record Terminal(UUID id, String nombre, String plataforma, Instant revocadaEn) {}
     public record Legajo(UUID empleadoId, String numeroLegajo, String dniCuil, String telefono, String direccion,
             String contactoEmergenciaNombre, String contactoEmergenciaTelefono, LocalDate fechaIngreso,
             String puesto, String modalidad, EstadoLaboral estadoLaboral, String observaciones,

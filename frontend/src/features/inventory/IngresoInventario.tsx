@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { crearProducto, crearRepuesto, listarCategorias, type Alta, type TipoItem } from "./inventarioB2Api";
 import type { Warehouse } from "./inventoryApi";
@@ -15,6 +15,9 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
   esAdministrador: boolean;
   onCreated(item: { itemId: string; sku: string; depositoId: string }): void;
 }) {
+  const [elegido, setElegido] = useState("");
+  const depositoId = depositos.some(deposito => deposito.id === elegido)
+    ? elegido : (depositos.find(deposito => deposito.type.toUpperCase() === "PRINCIPAL") ?? depositos[0])?.id ?? "";
   const repuesto = tipo === "REPUESTO";
   const categorias = useQuery({
     queryKey: ["inventario-b2-categorias", sucursalId],
@@ -50,7 +53,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (esAdministrador && !alta.isPending) alta.mutate(new FormData(event.currentTarget));
+    if (esAdministrador && depositoId && categorias.data?.length && !alta.isPending) alta.mutate(new FormData(event.currentTarget));
   }
 
   const titulo = repuesto ? "Ingresar repuesto (Taller)" : "Ingresar producto / accesorio (Mostrador)";
@@ -66,7 +69,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
               <option value="">Seleccionar</option>
               {categorias.data?.map((item) => <option key={item.id} value={item.id}>{item.nombre} · {item.codigo}</option>)}
             </select></label>
-            <label>Depósito<select name="depositoId" required defaultValue={depositos.length === 1 ? depositos[0].id : ""}>
+            <label>Depósito<select name="depositoId" required value={depositoId} onChange={event => setElegido(event.target.value)} disabled={!depositos.length}>
               <option value="">Seleccionar</option>
               {depositos.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select></label>
@@ -91,7 +94,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
           {categorias.isPending && <p role="status">Cargando categorías…</p>}
           {categorias.isError && <p role="alert" className="form-error">{mensajeInventario(categorias.error, "No se pudieron cargar las categorías.")}</p>}
           {categorias.data?.length === 0 && <p className="field-hint">La sucursal no tiene categorías activas disponibles.</p>}
-          {depositos.length === 0 && <p className="field-hint">Seleccioná una sucursal con depósitos habilitados.</p>}
+          {depositos.length === 0 && <p role="alert" className="form-error">Esta sucursal no tiene un depósito operativo activo. Solicitá a Administración que revise su configuración.</p>}
           {alta.isError && <p role="alert" className="form-error">{mensajeInventario(alta.error, "No se pudo registrar el ítem.")}</p>}
           <button type="submit" disabled={!categorias.data?.length || !depositos.length}>{alta.isPending ? "Guardando…" : repuesto ? "Guardar repuesto" : "Guardar producto"}</button>
         </fieldset>

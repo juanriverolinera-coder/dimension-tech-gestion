@@ -127,6 +127,9 @@ public class AdministrationController {
         }
         jdbc.update("UPDATE dimension_tech.sucursales SET estado = ?, actualizada_en = now() WHERE id = ?",
                 status, branchId);
+        if ("ACTIVO".equals(status)) {
+            jdbc.query("SELECT dimension_tech.asegurar_deposito_operativo(?)", rs -> null, branchId);
+        }
         if ("SUSPENDIDO".equals(status)) {
             jdbc.update("""
                     UPDATE dimension_tech.sesiones s
