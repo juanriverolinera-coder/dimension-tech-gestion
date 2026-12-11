@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { IntegrationsPage } from "./features/admin/IntegrationsPage";
 import { ManagementDashboard } from "./features/admin/ManagementDashboard";
 import { InternalAssets } from "./features/admin/InternalAssets";
 import { ConfigurationPanel } from "./features/configuration/ConfigurationPanel";
@@ -314,16 +316,14 @@ function Dashboard() {
   const { branding } = useBranding();
   const isAdmin = workContext?.isAdministrator === true;
   const canConfigure = permissions.includes("configuracion.administrar");
-  const [branches, setBranches] = useState<{ id: string; name: string; status: string }[]>([]);
-  const [selectedBranch, setSelectedBranch] = useState("");
-  useEffect(() => {
-    if (!isAdmin) return;
-    const controller = new AbortController();
-    void apiRequest<typeof branches>("/admin/branches", { signal: controller.signal }).then(
-      rows => { if (!controller.signal.aborted) setBranches(rows.filter(row => /^ACTIV[AO]$/i.test(row.status))); }, () => {},
-    );
-    return () => controller.abort();
-  }, [isAdmin]);
+  const { data: branches = [] } = useQuery({
+    queryKey: ["admin-branches"],
+    queryFn: async ({ signal }) => (await apiRequest<{ id: string; name: string; status: string }[]>("/admin/branches", { signal }))
+      .filter(row => /^ACTIV[AO]$/i.test(row.status)),
+    enabled: isAdmin,
+  });
+  const [branchSelection, setSelectedBranch] = useState("");
+  const selectedBranch = branches.some(branch => branch.id === branchSelection) ? branchSelection : "";
   const [activeModule, setActiveModule] = useState<string | null>(null);
   const [businessOpen, setBusinessOpen] = useState(true);
   const [configOpen, setConfigOpen] = useState(true);
@@ -448,8 +448,7 @@ function Dashboard() {
           <section className="workspace-page" aria-label="Configuración">
             <ConfigurationPanel key={activeModule}
               initial={activeModule === "android-apk" ? "android" : activeModule === "identidad" || activeModule === "impresion" ? "logos" : "fiscal"}
-              branchTools={isAdmin && <AdminPage key="sucursales" sections={["branches", "integrations"]}
-                selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />} />
+              manageBranches={isAdmin} branchTools={isAdmin && <IntegrationsPage />} />
           </section>}
         {activeModule === "rrhh" && puedeGestionarRrhh && <>
           {isAdmin && <div className="module-tabs" aria-label="Recursos humanos">

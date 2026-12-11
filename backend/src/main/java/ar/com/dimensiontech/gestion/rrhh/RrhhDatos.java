@@ -34,7 +34,7 @@ public final class RrhhDatos {
     public record Ficha(Empleado empleado, Legajo legajo, List<Evento> historial, List<Licencia> licencias,
             List<Adjunto> adjuntos, AccesoLaboral acceso, FichaBase fichaBase, UUID puestoId) {}
     public record EditarEmpleado(@NotBlank @Size(max = 120) String nombres, @NotBlank @Size(max = 120) String apellidos,
-            @NotBlank @Size(max = 16) String dni, @Size(max = 32) String telefono,
+            @Size(max = 16) String dni, @Size(max = 32) String telefono,
             @jakarta.validation.constraints.Email @Size(max = 254) String email, @NotNull LocalDate fechaIngreso,
             UUID puestoId) {}
     public record AltaEmpleado(@NotBlank @Size(max = 120) String nombres, @NotBlank @Size(max = 120) String apellidos,

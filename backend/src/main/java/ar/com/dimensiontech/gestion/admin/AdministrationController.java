@@ -90,6 +90,8 @@ public class AdministrationController {
         if (organizationExists == null || organizationExists == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La organización no existe o está inactiva");
         }
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null,
+                "sucursal:" + request.organizationId() + ":" + code);
         Integer duplicate = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.sucursales
                  WHERE organizacion_id = ? AND upper(codigo) = upper(?)
@@ -101,11 +103,12 @@ public class AdministrationController {
         jdbc.update("""
                 INSERT INTO dimension_tech.sucursales
                     (id, organizacion_id, codigo, nombre, tipo, direccion_linea,
-                     localidad, provincia, pais, zona_horaria, estado, creada_en, actualizada_en)
-                VALUES (?, ?, ?, ?, 'LOCAL', ?, ?, ?, 'AR',
+                     localidad, provincia, telefono, horarios_atencion, pais, zona_horaria, estado, creada_en, actualizada_en)
+                VALUES (?, ?, ?, ?, 'LOCAL', ?, ?, ?, ?, ?, 'AR',
                         'America/Argentina/Buenos_Aires', 'SUSPENDIDO', now(), now())
                 """, id, request.organizationId(), code, name, blankToNull(request.address()),
-                blankToNull(request.city()), blankToNull(request.province()));
+                blankToNull(request.city()), blankToNull(request.province()),
+                blankToNull(request.phone()), blankToNull(request.hours()));
         audit(actor.userId(), "SUCURSAL_CREADA", "sucursales", id, code + " - " + name);
         return new BranchCreated(id, code, name, "SUSPENDIDO");
     }
@@ -648,7 +651,8 @@ public class AdministrationController {
                              String province, String status, int employeeCount, int deviceCount) {}
     public record CreateBranchRequest(@NotNull UUID organizationId, @NotBlank @Size(max = 24) String code,
                                       @NotBlank @Size(max = 100) String name, @Size(max = 180) String address,
-                                      @Size(max = 100) String city, @Size(max = 100) String province) {}
+                                      @Size(max = 100) String city, @Size(max = 100) String province,
+                                      @Size(max = 32) String phone, @Size(max = 500) String hours) {}
     public record BranchCreated(UUID id, String code, String name, String status) {}
     public record BranchStatusRequest(@NotBlank String status) {}
     public record BranchStatus(UUID id, String status) {}

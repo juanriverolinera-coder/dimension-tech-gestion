@@ -220,6 +220,7 @@ it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
 it("edita un empleado desde la única ficha y actualiza su nombre en el listado", async () => {
   vi.spyOn(window, "confirm").mockReturnValue(true);
   let enviados: unknown;
+  let rechazar = true;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     if (url.includes("/rrhh/empleados?")) return Response.json([empleado]);
     if (url.endsWith("/admin/positions")) return Response.json([
@@ -229,6 +230,10 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
     if (url.endsWith("/employees/e1") && init.method === "PUT") {
       const datos = JSON.parse(String(init.body));
       enviados = datos;
+      if (rechazar) {
+        rechazar = false;
+        return Response.json({ message: "El puesto ya no está activo" }, { status: 409 });
+      }
       return Response.json({ ...ficha, empleado: { ...empleado, nombres: datos.nombres }, puestoId: "p1",
         fichaBase: { dni: datos.dni } });
     }
@@ -244,6 +249,10 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
   expect(editor.getByLabelText("Puesto")).toHaveValue("p1");
   fireEvent.change(editor.getByLabelText("Puesto"), { target: { value: "p2" } });
   fireEvent.change(editor.getByLabelText("Nombres"), { target: { value: "Luciana" } });
+  fireEvent.click(editor.getByRole("button", { name: "Guardar datos del empleado" }));
+  expect(await editor.findByRole("alert")).toHaveTextContent("El puesto ya no está activo");
+  expect(editor.getByLabelText("Nombres")).toHaveValue("Luciana");
+  expect(editor.getByText("Perfil de permisos: TALLER_TECNICO")).toBeInTheDocument();
   fireEvent.click(editor.getByRole("button", { name: "Guardar datos del empleado" }));
   expect(await screen.findByText("Datos del empleado actualizados.")).toBeInTheDocument();
   expect(enviados).toMatchObject({ nombres: "Luciana", apellidos: "Torres", dni: "30123456", puestoId: "p2" });
