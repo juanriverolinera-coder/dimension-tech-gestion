@@ -262,6 +262,28 @@ class InventarioB2ControllerIntegrationTest {
         });
     }
 
+    @Test
+    void altasYMovimientosUsanElDepositoUnicoInclusoSinExistenciaPrevia() {
+        withDatabase((jdbc, http, fixture, token) -> {
+            String sucursal = fixture.branchId().toString();
+            String sinDeposito = "\"depositoId\":\"" + fixture.warehouseId() + "\",";
+            for (String ruta : java.util.List.of("productos", "repuestos")) {
+                http.perform(post(BASE + "/" + ruta).header("Authorization", token).contentType("application/json")
+                                .content(altaBody(fixture, jdbc, "\"nombre\":\"Alta automática\"").replace(sinDeposito, "")))
+                        .andExpect(status().isCreated()).andExpect(jsonPath("$.depositoId").value(fixture.warehouseId().toString()));
+            }
+            var item = alta(jdbc, http, fixture, token, "productos", "\"nombre\":\"Devuelto al depósito\"");
+            var id = item.get("itemId").asText();
+            jdbc.update("DELETE FROM dimension_tech.inventario_existencias WHERE producto_id = ?", UUID.fromString(id));
+            http.perform(post(BASE + "/" + id + "/devoluciones").header("Authorization", token)
+                            .contentType("application/json").content("""
+                                    {"sucursalId":"%s","cantidad":1,"motivo":"Devolución sin existencia previa"}
+                                    """.formatted(sucursal)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.depositoId").value(fixture.warehouseId().toString()))
+                    .andExpect(jsonPath("$.stockCuarentena").value(1));
+        });
+    }
+
     private JsonNode alta(JdbcTemplate jdbc, MockMvc http, InventoryServiceFullSchemaIntegrationTest.Fixture fixture,
                            String token, String ruta, String fields) throws Exception {
         return json.readTree(http.perform(post(BASE + "/" + ruta).header("Authorization", token)

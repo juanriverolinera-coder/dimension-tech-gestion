@@ -123,6 +123,9 @@ describe("Inventario B2 web", () => {
     view.rerender(form([{ id: "dep-2", name: "Secundario", code: "D2", type: "LOCAL" }, ...depositos]));
     await screen.findByRole("option", { name: "Categoría inicial" });
     expect(screen.getByLabelText("Depósito")).toHaveValue("dep-1");
+    view.rerender(form(depositos));
+    expect(screen.getByText("Principal")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Depósito" })).toBeNull();
     expect(screen.getByRole("button", { name: "Guardar repuesto" })).toBeEnabled();
   });
 

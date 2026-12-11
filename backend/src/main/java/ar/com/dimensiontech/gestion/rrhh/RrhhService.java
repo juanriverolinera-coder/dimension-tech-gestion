@@ -100,7 +100,8 @@ public class RrhhService {
                     'contactoEmergencia', nullif(concat_ws(' · ', l.contacto_emergencia_nombre, l.contacto_emergencia_telefono), '')
                 ) || COALESCE((
                      SELECT jsonb_object_agg(key, value)
-                       FROM jsonb_each(f.datos)
+                       FROM jsonb_each(CASE WHEN jsonb_typeof(f.datos) = 'object'
+                                            THEN f.datos ELSE '{}'::jsonb END)
                       WHERE jsonb_typeof(value) = 'string'
                 ), '{}'::jsonb))::text, p.fecha_nacimiento
                   FROM dimension_tech.empleados e JOIN dimension_tech.personas p ON p.id = e.persona_id
@@ -191,7 +192,8 @@ public class RrhhService {
                 """, datos.fechaIngreso(), telefono, empleadoId);
         jdbc.update("""
                 UPDATE dimension_tech.rrhh_fichas_base
-                   SET datos = datos || jsonb_build_object('nombreCompleto', ?::text, 'dni', ?::text,
+                   SET datos = (CASE WHEN jsonb_typeof(datos) = 'object' THEN datos ELSE '{}'::jsonb END)
+                       || jsonb_build_object('nombreCompleto', ?::text, 'dni', ?::text,
                        'telefono', nullif(?::text, ''), 'email', nullif(?::text, '')), actualizado_en = now()
                  WHERE empleado_id = ?
                 """, nombres + " " + apellidos, dni == null ? dniActual : dni, telefono, email, empleadoId);

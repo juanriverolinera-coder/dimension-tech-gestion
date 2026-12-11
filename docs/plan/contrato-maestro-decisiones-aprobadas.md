@@ -174,6 +174,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - RRHH ofrece «Ver / Editar ficha» por empleado. El administrador principal conserva el acceso a las cuatro áreas de Configuración a través del permiso global.
 - Validación local en PostgreSQL 16 con 91 migraciones y una actualización desde `0090` con sucursales preexistentes. Pasaron 267 pruebas de backend, 63 pruebas web, lint y compilación web. Queda pendiente comprobar los flujos en Caseros.
 
+### Depósito único y compatibilidad con datos heredados
+
+- La migración `0092` completa los depósitos operativos faltantes y garantiza el permiso de Configuración del administrador principal. Inventario infiere el depósito único en altas y movimientos, incluso para devoluciones sin existencias previas. Los formularios muestran el depósito único sin selector y conservan los rubros y atributos de la migración 0091.
+- En RRHH, la acción de edición queda debajo de los datos de cada fila. La ficha abre y permite editar empleados sin asignación laboral previa y con datos históricos incompatibles.
+- Validación local en PostgreSQL 16 con 92 migraciones, 270 pruebas de backend, 63 pruebas web, lint y compilación web. Queda pendiente la comprobación en Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

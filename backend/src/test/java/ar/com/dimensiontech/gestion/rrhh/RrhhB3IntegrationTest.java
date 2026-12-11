@@ -255,6 +255,54 @@ class RrhhB3IntegrationTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void fichaAbreYSeEditaConFormatoHeredadoYAntecedentesAusentes() throws Exception {
+        // Reproduce un esquema heredado que aceptaba valores JSON escalares.
+        jdbc.execute("ALTER TABLE dimension_tech.rrhh_fichas_base DROP CONSTRAINT rrhh_fichas_base_datos_check");
+        jdbc.update("""
+                INSERT INTO dimension_tech.rrhh_fichas_base (empleado_id, datos)
+                VALUES (?, '"pendiente de carga"'::jsonb)
+                """, tecnico.empleado());
+        jdbc.update("DELETE FROM dimension_tech.asignaciones_laborales WHERE empleado_id = ?", tecnico.empleado());
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
+                SELECT ?, id, true, ? FROM dimension_tech.roles WHERE codigo = 'RECEPCION'
+                """, puesto, admin.usuario());
+        String ruta = "/api/v1/employees/" + tecnico.empleado();
+        http.perform(get(ruta).header(AUTH, admin.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fichaBase.nombreCompleto").value("Prueba RRHH"))
+                .andExpect(jsonPath("$.historial").isEmpty());
+        http.perform(put(ruta).header(AUTH, admin.token()).contentType("application/json").content("""
+                {"nombres":"Nombre actualizado","apellidos":"RRHH","telefono":"1145678900",
+                 "email":"contacto@example.invalid","fechaIngreso":"2026-01-01","puestoId":"%s"}
+                """.formatted(puesto)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.nombres").value("Nombre actualizado"))
+                .andExpect(jsonPath("$.fichaBase.telefono").value("1145678900"))
+                .andExpect(jsonPath("$.puestoId").value(puesto.toString()));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void configuracionReconoceRolPrincipalHeredadoConEspacios() throws Exception {
+        UUID rol = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.roles (id, codigo, nombre, nivel, activo)
+                VALUES (?, ' admin_principal ', 'Principal heredado', 100, true)
+                """, rol);
+        jdbc.update("UPDATE dimension_tech.usuario_roles SET rol_id = ? WHERE usuario_id = ?", rol, admin.usuario());
+        http.perform(get("/api/v1/auth/me/context").header(AUTH, admin.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.isAdministrator").value(true));
+        http.perform(get("/api/v1/configuration/commerce").header(AUTH, admin.token()))
+                .andExpect(status().isOk());
+        http.perform(put("/api/v1/configuration/commerce").header(AUTH, admin.token()).contentType("application/json")
+                        .content("{\"legalName\":\"Dimensión de prueba\",\"cuit\":\"30712345671\"}"))
+                .andExpect(status().isOk());
+        http.perform(get("/api/v1/configuration/commerce").header(AUTH, tecnico.token()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void guardaFichaBaseYDocumentosCronologicosConControlDeAcceso() throws Exception {
         String ficha = tecnico.path() + "/ficha-base";
         String body = """

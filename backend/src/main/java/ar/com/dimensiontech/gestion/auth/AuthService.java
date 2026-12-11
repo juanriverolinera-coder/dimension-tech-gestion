@@ -296,7 +296,7 @@ public class AuthService {
                      SELECT 1 FROM dimension_tech.usuario_roles ur
                        JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
                       WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
-                        AND upper(r.codigo) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMINISTRADOR_PRINCIPAL')
+                        AND upper(btrim(r.codigo)) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMINISTRADOR_PRINCIPAL')
                  ))
                  ORDER BY p.codigo
                 """, (rs, n) -> rs.getString(1),
@@ -329,7 +329,7 @@ public class AuthService {
                   FROM dimension_tech.usuario_roles ur
                   JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
                  WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
-                   AND upper(r.codigo) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                   AND upper(btrim(r.codigo)) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
                                            'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
                 """, (rs, row) -> rs.getObject("sucursal_id", UUID.class), actor.userId());
         if (adminBranches.stream().anyMatch(java.util.Objects::isNull)) return requestedBranch;
@@ -672,7 +672,7 @@ public class AuthService {
         Integer count = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.roles
                  WHERE id = ? AND activo = true
-                   AND upper(codigo) IN (
+                   AND upper(btrim(codigo)) IN (
                      'ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
                      'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
                    )
@@ -1137,7 +1137,7 @@ public class AuthService {
                  WHERE ur.usuario_id = ?
                    AND ur.revocado_en IS NULL
                    AND r.activo = true
-                   AND upper(r.codigo) IN (
+                   AND upper(btrim(r.codigo)) IN (
                        'ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
                        'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO'
                    )

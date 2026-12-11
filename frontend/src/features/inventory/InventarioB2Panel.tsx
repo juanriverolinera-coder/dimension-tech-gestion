@@ -40,7 +40,7 @@ function MovimientoDialog({ item, accion, scope, depositos, onClose, onSaved }: 
   const mutation = useMutation({
     mutationFn: (data: FormData) => {
       const deposito = String(data.get("depositoId") ?? "");
-      const request = { sucursalId: scope.sucursalId, depositoId: deposito || undefined,
+      const request = { sucursalId: scope.sucursalId, depositoId: depositos.length === 1 ? depositos[0].id : deposito || undefined,
         cantidad: Number(data.get("cantidad")), motivo: String(data.get("motivo")).trim() };
       const referenciaExterna = String(data.get("referenciaExterna") ?? "").trim() || undefined;
       switch (accion) {
@@ -67,10 +67,10 @@ function MovimientoDialog({ item, accion, scope, depositos, onClose, onSaved }: 
     <form className="customer-form" onSubmit={submit}>
       <fieldset disabled={mutation.isPending}>
         <div className="form-grid">
-          <label>Depósito<select name="depositoId" defaultValue={scope.depositoId ?? ""}>
+          {depositos.length === 1 ? <p>Depósito: <strong>{depositos[0].name}</strong></p> : <label>Depósito<select name="depositoId" defaultValue={scope.depositoId ?? ""}>
             <option value="">Detectar depósito del ítem</option>
             {depositos.map((deposito) => <option key={deposito.id} value={deposito.id}>{deposito.name}</option>)}
-          </select></label>
+          </select></label>}
           <label>Cantidad<input name="cantidad" type="number" min={1} max={max} step={1} defaultValue={1} required /></label>
           <label>Motivo<input name="motivo" required maxLength={2000} /></label>
           {accion === "resolver" ? <label>Resolución<select name="resultado" required defaultValue="">
