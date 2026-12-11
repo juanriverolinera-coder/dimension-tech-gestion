@@ -32,7 +32,7 @@ describe("inicio de sesión web", () => {
       if (url.includes("/admin/reports/visuals?")) return Response.json({
         revenue: [{ day: "2026-01-01", currency: "ARS", amount: 140 }],
         states: [{ label: "En reparación", count: 3 }, { label: "Recibida", count: 1 }],
-        branches: [{ label: "Caseros", count: 4 }], technicians: [], balances: [],
+        branches: [{ label: "Caseros", count: 4 }], technicians: [], balances: [], ordersActive: 4, ordersDelivered: 1,
       });
       if (url.includes("/admin/reports?")) return Response.json({
         branchName: "Todas las sucursales", ordersReceived: 4, from: "2026-01-01", to: "2026-01-02", salesByCurrency: [],
@@ -48,17 +48,24 @@ describe("inicio de sesión web", () => {
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.click(submit);
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Todas las sucursales" })).toBeInTheDocument();
-    expect(screen.getByText("Órdenes ingresadas en el período").parentElement).toHaveTextContent("4");
+    expect(await screen.findByText("Todas las sucursales", { selector: "p" })).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "Facturación diaria en ARS" })).toBeInTheDocument();
+    expect(screen.getByText("Órdenes activas").parentElement).toHaveTextContent("4");
+    expect(screen.getByText("Órdenes entregadas").parentElement).toHaveTextContent("1");
+    expect(screen.queryByText("Generador de informes")).not.toBeInTheDocument();
     expect(await screen.findByRole("img", { name: "Facturación diaria en ARS" })).toBeInTheDocument();
     expect(screen.getByText("3 · 75 %")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Equipos (Notebooks y Teléfonos operativos)" })).toBeInTheDocument();
     const config = screen.getByText("Configuración", { selector: "summary" });
-    expect(config.closest("details")).not.toHaveAttribute("open");
-    fireEvent.click(config);
+    expect(config.closest("details")).toHaveAttribute("open");
     expect(screen.getByRole("button", { name: "App Android (APK)" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Resumen" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clientes" })).not.toBeInTheDocument();
+    const scopeRequests = fetchMock.mock.calls.filter(([url]) => String(url).includes("/admin/reports"));
+    expect(scopeRequests.every(([url]) => !String(url).includes("branchId="))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Informes" }));
+    expect(screen.getByText("Generador de informes")).toBeInTheDocument();
+
   });
 
   it("autentica, consulta permisos y muestra solo módulos autorizados", async () => {

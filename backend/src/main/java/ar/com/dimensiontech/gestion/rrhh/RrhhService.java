@@ -1,6 +1,9 @@
 package ar.com.dimensiontech.gestion.rrhh;
 
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import ar.com.dimensiontech.gestion.admin.EmployeeRegistration;
+import ar.com.dimensiontech.gestion.admin.AdministrationController.CreateEmployeeRequest;
+import ar.com.dimensiontech.gestion.admin.AdministrationController.EmployeeCreated;
 import ar.com.dimensiontech.gestion.rrhh.RrhhDatos.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,9 +30,10 @@ public class RrhhService {
     private final AdjuntoLaboralRepository adjuntos;
     private final RrhhStorage storage;
     private final ObjectMapper json;
+    private final EmployeeRegistration registro;
 
     RrhhService(JdbcTemplate jdbc, RrhhAcceso acceso, LegajoRepository legajos, HistorialLaboralRepository historial,
-            LicenciaLaboralRepository licencias, AdjuntoLaboralRepository adjuntos, RrhhStorage storage, ObjectMapper json) {
+            LicenciaLaboralRepository licencias, AdjuntoLaboralRepository adjuntos, RrhhStorage storage, ObjectMapper json, EmployeeRegistration registro) {
         this.jdbc = jdbc;
         this.acceso = acceso;
         this.legajos = legajos;
@@ -38,6 +42,23 @@ public class RrhhService {
         this.adjuntos = adjuntos;
         this.storage = storage;
         this.json = json;
+        this.registro = registro;
+    }
+
+    @Transactional
+    public EmployeeCreated alta(SessionUser actor, AltaEmpleado datos) {
+        String dni = datos.dni().replaceAll("[^0-9]", "");
+        var base = datos.fichaBase();
+        if (base.telefono() != null && base.telefono().length() > 32) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El teléfono no puede superar 32 caracteres");
+        }
+        var alta = registro.create(actor, new CreateEmployeeRequest(datos.nombres(), datos.apellidos(), dni,
+                "DNI-" + dni, base.email(), base.telefono(), null, datos.sucursalId(), datos.puestoId()));
+        guardarFichaBase(actor, alta.employeeId(), new FichaBase(alta.name(), dni, base.cuil(), base.fechaNacimiento(),
+                base.nacionalidad(), base.estadoCivil(), base.domicilioReal(), base.telefono(), base.email(),
+                base.contactoEmergencia(), base.grupoFamiliar(), base.beneficiarios(), base.cbu(),
+                base.banco(), base.estudios(), base.titulos(), base.matricula(), base.pluriempleo()));
+        return alta;
     }
 
     @Transactional(readOnly = true)
@@ -61,7 +82,7 @@ public class RrhhService {
                 licencias.findByEmpleadoIdOrderByFechaInicioDescCreatedAtDescId(empleadoId).stream()
                         .map(LicenciaLaboral::datos).toList(),
                 adjuntos.findByEmpleadoIdOrderByCreatedAtDescId(empleadoId).stream()
-                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoLaboral(empleado), leerFichaBase(empleadoId));
+                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoPuesto(empleado), leerFichaBase(empleadoId));
     }
 
     private FichaBase leerFichaBase(UUID empleadoId) {

@@ -97,6 +97,8 @@ class ManagementReportsPostgresIntegrationTest {
                     INSERT INTO dimension_tech.usuario_roles (usuario_id, rol_id, asignado_por, asignado_en)
                     SELECT ?, id, ?, now() FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL'
                     """, other.userId(), other.userId());
+            var dashboard = reports.visuals(otherToken, FROM, TO, null);
+            assertEquals(4, dashboard.revenue().size());
             var consolidated = reports.summary(otherToken, FROM, TO, null);
             amount("400", consolidated.salesByCurrency().get(0).revenue());
             amount("25", consolidated.salesByCurrency().get(1).revenue());

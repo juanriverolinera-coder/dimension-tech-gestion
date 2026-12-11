@@ -1,3 +1,4 @@
+import { ManagementDashboard } from "./features/admin/ManagementDashboard";
 import { InternalAssets } from "./features/admin/InternalAssets";
 import { ConfigurationPanel, CommerceSettings, PrintSettings, AndroidReleaseSettings } from "./features/configuration/ConfigurationPanel";
 import { useEffect, useState, type FormEvent } from "react";
@@ -300,7 +301,7 @@ function LoginSlogan() {
 }
 
 const businessNav = [
-  ["rrhh", "Recursos Humanos / Personal"], ["inventario", "Inventario"], ["proveedores", "Proveedores"],
+  ["informes", "Informes"], ["rrhh", "Recursos Humanos / Personal"], ["inventario", "Inventario"], ["proveedores", "Proveedores"],
   ["tesoreria", "Finanzas (Caja y Bancos)"], ["activos", "Equipos (Notebooks y Teléfonos operativos)"],
 ] as const;
 const configNav = [
@@ -325,7 +326,7 @@ function Dashboard() {
   }, [isAdmin]);
   const [activeModule, setActiveModule] = useState<string | null>(null);
   const [businessOpen, setBusinessOpen] = useState(true);
-  const [configOpen, setConfigOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(true);
   const [financeSection, setFinanceSection] = useState<"banks" | "cash">("banks");
   const [manageAccounts, setManageAccounts] = useState(false);
   const adminTitle = [...businessNav, ...configNav].find(([id]) => id === activeModule)?.[1] ?? "Dashboard";
@@ -375,11 +376,12 @@ function Dashboard() {
                 <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
                   aria-current={activeModule === id ? "page" : undefined} onClick={() => openModule(id)}>{label}</button>)}
             </details>
-            {canConfigure && <details className="erp-nav" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
+            <details className="erp-nav" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
               <summary><span aria-hidden="true">⚙️ </span>Configuración</summary>
               {configNav.map(([id, label]) => <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
-                aria-current={activeModule === id ? "page" : undefined} onClick={() => openModule(id)}>{label}</button>)}
-            </details>}
+                aria-current={activeModule === id ? "page" : undefined} disabled={!canConfigure} onClick={() => openModule(id)}>{label}</button>)}
+              {!canConfigure && <p className="nav-caption">Se requiere el permiso de configuración.</p>}
+            </details>
           </> : <>
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
           {canConfigure && <button className="nav-link" onClick={() => openModule("configuracion")}>Configuración</button>}
@@ -409,7 +411,7 @@ function Dashboard() {
         </header>
         {isAdmin && activeModule === null && <section className="workspace-page">
           <header className="workspace-heading"><div><p className="eyebrow">Administración y supervisión</p><h1>Dashboard</h1></div></header>
-          <ReportsPage key={selectedBranch} branches={branches} initialBranchId={selectedBranch} visual />
+          <ManagementDashboard branchId={selectedBranch} />
         </section>}
         {!isAdmin && activeModule === null && (
           <>
@@ -432,6 +434,8 @@ function Dashboard() {
             <footer className="app-footer">Los importes, permisos, estados y movimientos se validan siempre en el servidor.</footer>
           </>
         )}
+        {activeModule === "informes" && isAdmin &&
+          <ReportsPage key={selectedBranch} branches={branches} initialBranchId={selectedBranch} />}
         {activeModule === "informes" && esGerencia && workContext?.branchId &&
           <ReportsPage branches={[{ id: workContext.branchId, name: workContext.branchName }]} fixedBranchId={workContext.branchId} />}
         {activeModule === "activos" && isAdmin &&
@@ -455,7 +459,7 @@ function Dashboard() {
           </div>}
           {isAdmin && manageAccounts
             ? <AdminPage key="personal" sections={["employees", "positions"]} selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />
-            : <RrhhPage key={selectedBranch} sucursalAsignada={workContext?.branchId || selectedBranch} onBack={() => setActiveModule(null)} />}
+            : <RrhhPage key={selectedBranch} permiteAlta={isAdmin} sucursalAsignada={workContext?.branchId || selectedBranch} onBack={() => setActiveModule(null)} />}
         </>}
         {activeModule === "mi-legajo" && workContext && !puedeGestionarRrhh &&
           <MiLegajoPage onBack={() => setActiveModule(null)} />}

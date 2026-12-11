@@ -29,13 +29,23 @@ public class InventarioB2Controller {
     private final InventarioB2Consultas consultas;
     private final InventarioQrService qr;
     private final AuthService auth;
+    private final InventarioSalonService salon;
 
     public InventarioB2Controller(InventoryService inventory, InventarioB2Consultas consultas,
-                                  InventarioQrService qr, AuthService auth) {
+                                  InventarioQrService qr, AuthService auth, InventarioSalonService salon) {
         this.inventory = inventory;
         this.consultas = consultas;
         this.qr = qr;
         this.auth = auth;
+        this.salon = salon;
+    }
+
+    @PostMapping("/{itemId}/transferencias-internas")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventarioSalonService.Transferencia transferir(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID itemId, @Valid @RequestBody InventarioSalonService.Solicitud solicitud) {
+        return salon.transferir(actor(authorization), itemId, solicitud);
     }
 
     @PostMapping("/repuestos")

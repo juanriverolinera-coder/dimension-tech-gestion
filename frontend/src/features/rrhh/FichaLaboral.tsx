@@ -14,7 +14,7 @@ const campos = [
   ["contactoEmergenciaTelefono", "Teléfono del contacto de emergencia", 50],
   ["puesto", "Puesto", 80], ["modalidad", "Modalidad", 50],
 ] as const;
-const fecha = (valor: string) => valor.split("-").reverse().join("/");
+const fecha = (valor?: string | null) => valor ? valor.split("-").reverse().join("/") : "—";
 const texto = (datos: FormData, campo: string) => String(datos.get(campo) ?? "").trim();
 const opcional = (datos: FormData, campo: string) => texto(datos, campo) || null;
 const opciones = (valores: Record<string, string>) => Object.entries(valores).map(([valor, etiqueta]) =>

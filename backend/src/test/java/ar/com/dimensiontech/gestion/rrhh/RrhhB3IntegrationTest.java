@@ -86,6 +86,7 @@ class RrhhB3IntegrationTest {
 
     @AfterEach
     void limpiar() throws IOException {
+        jdbc.update("DELETE FROM dimension_tech.puesto_roles WHERE puesto_id = ?", puesto);
         for (Cuenta cuenta : new Cuenta[]{tecnico, recepcion, gerente, admin}) {
             if (cuenta == null) continue;
             jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ? AND modulo = 'RRHH'", cuenta.usuario());
@@ -109,6 +110,42 @@ class RrhhB3IntegrationTest {
         jdbc.update("DELETE FROM dimension_tech.organizaciones WHERE id = ?", organizacion);
         try (var files = Files.list(storage)) {
             for (Path file : files.toList()) Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void altaCompletaAbreFichaSinCuentaNiHistorial() throws Exception {
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
+                SELECT ?, id, true, ? FROM dimension_tech.roles WHERE codigo = 'RECEPCION'
+                """, puesto, admin.usuario());
+        String payload = """
+                {"nombres":"Nombre de prueba","apellidos":"Empleado","dni":"88123456",
+                 "sucursalId":"%s","puestoId":"%s",
+                 "fichaBase":{"cuil":"20881234560","fechaNacimiento":"1990-01-02","banco":"Banco de prueba"}}
+                """.formatted(caseros, puesto);
+        http.perform(post("/api/v1/employees").header(AUTH, tecnico.token()).contentType("application/json")
+                .content(payload)).andExpect(status().isForbidden());
+        var response = http.perform(post("/api/v1/employees").header(AUTH, admin.token())
+                .contentType("application/json").content(payload)).andExpect(status().isCreated());
+        var created = json.readTree(response.andReturn().getResponse().getContentAsByteArray());
+        UUID employeeId = UUID.fromString(created.get("employeeId").asText());
+        UUID personId = UUID.fromString(created.get("personId").asText());
+        try {
+            http.perform(get("/api/v1/employees/" + employeeId).header(AUTH, admin.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.sucursalId").value(caseros.toString()))
+                    .andExpect(jsonPath("$.empleado.puesto").value("Prueba RRHH"))
+                    .andExpect(jsonPath("$.fichaBase.nombreCompleto").value("Nombre de prueba Empleado"))
+                    .andExpect(jsonPath("$.fichaBase.fechaNacimiento").value("1990-01-02"))
+                    .andExpect(jsonPath("$.historial").isEmpty()).andExpect(jsonPath("$.adjuntos").isEmpty());
+            http.perform(post("/api/v1/employees").header(AUTH, admin.token())
+                    .contentType("application/json").content(payload)).andExpect(status().isConflict());
+        } finally {
+            jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ?", admin.usuario());
+            jdbc.update("DELETE FROM dimension_tech.rrhh_fichas_base WHERE empleado_id = ?", employeeId);
+            jdbc.update("DELETE FROM dimension_tech.asignaciones_laborales WHERE empleado_id = ?", employeeId);
+            jdbc.update("DELETE FROM dimension_tech.empleados WHERE id = ?", employeeId);
+            jdbc.update("DELETE FROM dimension_tech.personas WHERE id = ?", personId);
         }
     }
 

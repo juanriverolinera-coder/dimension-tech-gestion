@@ -1,3 +1,4 @@
+import { AltaEmpleado } from "./AltaEmpleado";
 import { ApiError } from "../../api/client";
 import { useEffect, useState } from "react";
 import {
@@ -49,9 +50,9 @@ export function MiLegajoPage({ onBack }: { onBack: () => void }) {
   </section>;
 }
 
-function PersonalSucursal({ sucursalId }: { sucursalId: string }) {
+function PersonalSucursal({ sucursalId, seleccionInicial = "" }: { sucursalId: string; seleccionInicial?: string }) {
   const [carga, setCarga] = useState<Carga<Empleado[]>>();
-  const [seleccion, seleccionar] = useState("");
+  const [seleccion, seleccionar] = useState(seleccionInicial);
   const [busqueda, setBusqueda] = useState("");
   useEffect(() => {
     const controller = new AbortController();
@@ -89,9 +90,11 @@ function PersonalSucursal({ sucursalId }: { sucursalId: string }) {
   </div>;
 }
 
-export function RrhhPage({ sucursalAsignada, onBack }: { sucursalAsignada?: string | null; onBack: () => void }) {
+export function RrhhPage({ sucursalAsignada, onBack, permiteAlta = false }: { sucursalAsignada?: string | null; onBack: () => void; permiteAlta?: boolean }) {
   const [sucursales, setSucursales] = useState<Carga<Sucursal[]>>();
   const [sucursalId, setSucursalId] = useState("");
+  const [alta, setAlta] = useState(false);
+  const [nuevo, setNuevo] = useState<{ id: string; sucursal: string }>();
   useEffect(() => {
     if (sucursalAsignada) return;
     const controller = new AbortController();
@@ -108,8 +111,9 @@ export function RrhhPage({ sucursalAsignada, onBack }: { sucursalAsignada?: stri
   }, [sucursalAsignada]);
 
   const activa = sucursalAsignada || sucursalId;
+  const opcionesAlta = sucursalAsignada ? [{ id: sucursalAsignada, name: "Sucursal activa" }] : sucursales?.datos ?? [];
   return <section className="module-section rrhh">
-    <div className="section-heading"><h1>RRHH / Personal</h1><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
+    <div className="section-heading"><h1>RRHH / Personal</h1>{permiteAlta && <button type="button" onClick={() => setAlta(true)} disabled={alta}>+ Nuevo empleado</button>}<button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     {!sucursalAsignada && <>
       {!sucursales && <p role="status">Cargando sucursales…</p>}
       {sucursales?.error && <p className="form-error" role="alert">{sucursales.error}</p>}
@@ -121,6 +125,9 @@ export function RrhhPage({ sucursalAsignada, onBack }: { sucursalAsignada?: stri
         </select>
       </div>}
     </>}
-    {activa && <PersonalSucursal key={activa} sucursalId={activa} />}
+    {alta ? <AltaEmpleado sucursales={opcionesAlta} inicial={activa} onCancel={() => setAlta(false)}
+      onCreated={(id, sucursal) => { setSucursalId(sucursal); setNuevo({ id, sucursal }); setAlta(false); }} />
+      : activa && <PersonalSucursal key={`${activa}-${nuevo?.id ?? ""}`} sucursalId={activa}
+          seleccionInicial={nuevo?.sucursal === activa ? nuevo.id : ""} />}
   </section>;
 }

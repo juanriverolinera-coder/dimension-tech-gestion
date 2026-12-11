@@ -111,6 +111,30 @@ describe("Inventario B2 web", () => {
     expect(screen.getByRole("button", { name: "Guardar repuesto" })).toBeEnabled();
   });
 
+  it("muestra los dos saldos de productos y transfiere desde el depósito", async () => {
+    const stock = { ...item, tipoItem: "PRODUCTO", nombre: "Cargador", stockSalon: 2, stockDeposito: 3 };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        expect(url).toContain("/transferencias-internas");
+        expect(JSON.parse(String(init.body))).toEqual({ sucursalId, depositoId: "dep-1", haciaSalon: true, cantidad: 1 });
+        return Response.json({ movimientoId: "mov" });
+      }
+      return Response.json({ items: String(url).includes("tipoItem=PRODUCTO") ? [stock] : [], total: 1 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<QueryClientProvider client={new QueryClient()}><InventarioB2Panel sucursalId={sucursalId}
+      depositos={depositos} esAdministrador puedeAjustar /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Productos (Venta al público)" }));
+    const row = (await screen.findByText("Cargador")).closest("tr")!;
+    expect(within(row).getByText("Salón de Ventas").parentElement).toHaveTextContent("2");
+    expect(within(row).getByText("Depósito").parentElement).toHaveTextContent("3");
+    expect(within(row).getByText("Total disponible").parentElement).toHaveTextContent("5");
+    fireEvent.click(within(row).getByRole("button", { name: "Transferencia interna" }));
+    fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar transferencia" }));
+    expect(await screen.findByText("Transferencia interna registrada.")).toBeInTheDocument();
+  });
+
   it("oculta el alta y el costo unitario sin rol de administración", async () => {
     setup(false);
     await screen.findByText("Pantalla OLED");

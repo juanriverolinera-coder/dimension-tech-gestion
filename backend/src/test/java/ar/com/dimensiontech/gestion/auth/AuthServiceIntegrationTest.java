@@ -553,6 +553,10 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.inventario_salon_saldos (
+                  producto_id UUID NOT NULL, deposito_id UUID NOT NULL, cantidad NUMERIC(18,4) NOT NULL,
+                  PRIMARY KEY (producto_id, deposito_id)
+                );
                 CREATE TABLE dimension_tech.inventario_existencias (
                     id UUID PRIMARY KEY, producto_id UUID, deposito_id UUID,
                     cantidad_fisica NUMERIC(18,4), cantidad_reservada NUMERIC(18,4),
