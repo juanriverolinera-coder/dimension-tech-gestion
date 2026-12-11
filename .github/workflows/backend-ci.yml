@@ -260,7 +260,7 @@ jobs:
             stage=$(mktemp -d "$RUNNER_TEMP/gradle-8.9.XXXXXXXX")
             trap 'rm -rf "$stage"' EXIT
             archive="$stage/gradle.zip"
-            checksum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab24
+            checksum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab
             verified=false
             for url in \
               https://downloads.gradle.org/distributions/gradle-8.9-bin.zip \
