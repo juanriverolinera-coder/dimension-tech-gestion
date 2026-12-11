@@ -142,7 +142,7 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 
 ### Correcciones posteriores al despliegue en Caseros
 
-- El Panel de control carga el informe gerencial B1 al entrar. Configuración y Activos internos tienen acceso directo en el menú de Administración. Configuración incluye el alcance C2, incorporado desde el PR #58 a esta rama basada en `main`.
+- El Panel de control carga el informe gerencial B1 al entrar. Configuración y Activos internos tienen acceso directo en el menú de Administración. Configuración incluye el alcance C2, incorporado desde el PR #58 a esta rama basada en `main`. Se conserva la migración original `0084` para actualizar instalaciones con historial SQL de A3.
 - La ficha RRHH conserva sus rutas y también responde en `/api/v1/employees/{id}`. El legajo y el historial pueden faltar y los subrecursos de puesto, sesiones y terminales conservan la autorización por sucursal.
 - `0086_deposito_operativo_sucursales.sql` crea un depósito principal donde falta uno operativo. El aprovisionamiento inicial y la activación de sucursales reutilizan esa lógica. El alta de inventario selecciona el depósito principal y muestra un aviso visible si no hay depósito activo.
 - Validación local: 261 pruebas de backend sobre PostgreSQL 16, 56 pruebas Web con lint y build, y 18 pruebas Android. Se reprodujo la migración sobre sucursales preexistentes y se comprobó que Caseros obtiene su depósito y que otro depósito operativo se conserva. Queda pendiente verificar estos flujos en la próxima instalación de Caseros.

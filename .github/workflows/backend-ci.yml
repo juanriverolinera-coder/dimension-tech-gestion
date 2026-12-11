@@ -239,30 +239,11 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
-      - name: Cache Gradle 8.9 distribution
-        uses: actions/cache@v4
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
         with:
-          path: ~/gradle/gradle-8.9
-          key: ${{ runner.os }}-${{ runner.arch }}-gradle-dist-8.9
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.gradle/caches/modules-2
-          key: ${{ runner.os }}-${{ runner.arch }}-jdk17-gradle-8.9-deps-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-jdk17-gradle-8.9-deps-
-      - name: Set up verified Gradle 8.9
-        run: |
-          set -euo pipefail
-          distribution="$HOME/gradle/gradle-8.9"
-          if [[ ! -x "$distribution/bin/gradle" ]]; then
-            mkdir -p "$HOME/gradle"
-            archive="$RUNNER_TEMP/gradle-8.9-bin.zip"
-            curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$archive"
-            printf '%s  %s\n' 'd725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab24' "$archive" | sha256sum -c -
-            unzip -q "$archive" -d "$HOME/gradle"
-          fi
-          echo "$distribution/bin" >> "$GITHUB_PATH"
+          gradle-version: '8.9'
+          cache-read-only: false
       - name: Run Android unit tests and assemble debug APK
         run: gradle :app:testDebugUnitTest :app:assembleDebug
         working-directory: android
