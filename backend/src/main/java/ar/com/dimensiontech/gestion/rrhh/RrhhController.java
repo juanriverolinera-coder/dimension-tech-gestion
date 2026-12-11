@@ -21,7 +21,7 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
-@RequestMapping("/api/v1/rrhh")
+@RequestMapping("/api/v1")
 public class RrhhController {
     private static final String AUTH = HttpHeaders.AUTHORIZATION;
     private final AuthService auth;
@@ -32,50 +32,71 @@ public class RrhhController {
         this.service = service;
     }
 
-    @GetMapping("/empleados")
+    @GetMapping("/rrhh/empleados")
     public List<Empleado> empleados(@RequestHeader(value = AUTH, required = false) String authorization,
                                     @RequestParam UUID sucursalId) {
         return service.listar(actor(authorization), sucursalId);
     }
 
-    @GetMapping("/mi-ficha")
+    @GetMapping("/rrhh/mi-ficha")
     public Ficha miFicha(@RequestHeader(value = AUTH, required = false) String authorization) {
         return service.miFicha(actor(authorization));
     }
 
-    @GetMapping("/empleados/{empleadoId}/ficha")
+    @GetMapping({"/rrhh/empleados/{empleadoId}/ficha", "/employees/{empleadoId}"})
     public Ficha ficha(@RequestHeader(value = AUTH, required = false) String authorization,
                        @PathVariable UUID empleadoId) {
         return service.ficha(actor(authorization), empleadoId);
     }
 
-    @PutMapping("/empleados/{empleadoId}/legajo")
+    @GetMapping("/employees/{empleadoId}/position")
+    public PuestoEmpleado puesto(@RequestHeader(value = AUTH, required = false) String authorization,
+                                 @PathVariable UUID empleadoId) {
+        var acceso = service.accesoLaboral(actor(authorization), empleadoId);
+        return new PuestoEmpleado(acceso.puesto(), acceso.permisos());
+    }
+
+    @GetMapping("/employees/{empleadoId}/sessions")
+    public List<Sesion> sesiones(@RequestHeader(value = AUTH, required = false) String authorization,
+                                 @PathVariable UUID empleadoId) {
+        return service.accesoLaboral(actor(authorization), empleadoId).sesiones();
+    }
+
+    @GetMapping("/employees/{empleadoId}/terminals")
+    public List<Terminal> terminales(@RequestHeader(value = AUTH, required = false) String authorization,
+                                     @PathVariable UUID empleadoId) {
+        return service.accesoLaboral(actor(authorization), empleadoId).terminales();
+    }
+
+    public record PuestoEmpleado(String puesto, List<String> permisos) {}
+
+    @PutMapping("/rrhh/empleados/{empleadoId}/legajo")
     public Legajo guardar(@RequestHeader(value = AUTH, required = false) String authorization,
                           @PathVariable UUID empleadoId, @Valid @RequestBody DatosLegajo datos) {
         return service.guardarLegajo(actor(authorization), empleadoId, datos);
     }
 
-    @PostMapping("/empleados/{empleadoId}/historial")
+    @PostMapping("/rrhh/empleados/{empleadoId}/historial")
     @ResponseStatus(HttpStatus.CREATED)
     public Evento historial(@RequestHeader(value = AUTH, required = false) String authorization,
                             @PathVariable UUID empleadoId, @Valid @RequestBody NuevoEvento datos) {
         return service.registrarEvento(actor(authorization), empleadoId, datos);
     }
 
-    @PostMapping("/empleados/{empleadoId}/licencias")
+    @PostMapping("/rrhh/empleados/{empleadoId}/licencias")
     @ResponseStatus(HttpStatus.CREATED)
     public Licencia licencia(@RequestHeader(value = AUTH, required = false) String authorization,
                              @PathVariable UUID empleadoId, @Valid @RequestBody NuevaLicencia datos) {
         return service.crearLicencia(actor(authorization), empleadoId, datos);
     }
 
-    @PatchMapping("/licencias/{licenciaId}/estado")
+    @PatchMapping("/rrhh/licencias/{licenciaId}/estado")
     public Licencia resolver(@RequestHeader(value = AUTH, required = false) String authorization,
                               @PathVariable UUID licenciaId, @Valid @RequestBody ResolverLicencia datos) {
         return service.resolverLicencia(actor(authorization), licenciaId, datos.estado());
     }
 
-    @PostMapping(value = "/empleados/{empleadoId}/adjuntos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/rrhh/empleados/{empleadoId}/adjuntos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Adjunto subir(@RequestHeader(value = AUTH, required = false) String authorization,
                          @PathVariable UUID empleadoId, @RequestParam TipoDocumento tipoDocumento,
@@ -87,7 +108,7 @@ public class RrhhController {
         return service.subir(actor, empleadoId, tipoDocumento, observacion, archivo);
     }
 
-    @GetMapping("/adjuntos/{adjuntoId}/descargar")
+    @GetMapping("/rrhh/adjuntos/{adjuntoId}/descargar")
     public ResponseEntity<byte[]> descargar(@RequestHeader(value = AUTH, required = false) String authorization,
                                             @PathVariable UUID adjuntoId) {
         var descarga = service.descargar(actor(authorization), adjuntoId);
@@ -97,7 +118,7 @@ public class RrhhController {
                 .header("X-Content-Type-Options", "nosniff").body(descarga.bytes());
     }
 
-    @DeleteMapping("/adjuntos/{adjuntoId}")
+    @DeleteMapping("/rrhh/adjuntos/{adjuntoId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void eliminar(@RequestHeader(value = AUTH, required = false) String authorization, @PathVariable UUID adjuntoId) {
         service.eliminar(actor(authorization), adjuntoId);

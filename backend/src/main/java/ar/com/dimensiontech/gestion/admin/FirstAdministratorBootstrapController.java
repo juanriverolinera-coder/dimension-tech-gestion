@@ -114,6 +114,8 @@ public class FirstAdministratorBootstrapController {
                 blankToNull(request.branchAddress()), blankToNull(request.locality()),
                 blankToNull(request.province()), timestamp(now), timestamp(now));
 
+        jdbc.query("SELECT dimension_tech.asegurar_deposito_operativo(?)", rs -> null, branchId);
+
         String systemDocument = "BOOTSTRAP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         jdbc.update("""
                 INSERT INTO dimension_tech.personas

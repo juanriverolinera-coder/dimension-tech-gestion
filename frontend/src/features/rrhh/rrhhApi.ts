@@ -41,7 +41,7 @@ type Adjunto = {
   id: string; tipoDocumento: TipoDocumento; nombreArchivo: string; contentType: string;
   tamanoBytes: number; observacion: string | null; createdAt: string;
 };
-export type Ficha = { empleado: Empleado; legajo: Legajo | null; historial: Evento[]; licencias: Licencia[]; adjuntos: Adjunto[] };
+export type Ficha = { empleado: Empleado; legajo: Legajo | null; historial: Evento[]; licencias: Licencia[]; adjuntos: Adjunto[]; acceso?: { puesto: string | null; permisos: string[] } };
 
 const base = "/rrhh";
 const empleado = (id: string) => `${base}/empleados/${encodeURIComponent(id)}`;

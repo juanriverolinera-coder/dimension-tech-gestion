@@ -56,7 +56,12 @@ public class RrhhService {
                 licencias.findByEmpleadoIdOrderByFechaInicioDescCreatedAtDescId(empleadoId).stream()
                         .map(LicenciaLaboral::datos).toList(),
                 adjuntos.findByEmpleadoIdOrderByCreatedAtDescId(empleadoId).stream()
-                        .map(AdjuntoLaboral::datos).toList());
+                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoLaboral(empleado));
+    }
+
+    @Transactional(readOnly = true)
+    public AccesoLaboral accesoLaboral(SessionUser actor, UUID empleadoId) {
+        return acceso.accesoLaboral(acceso.empleado(actor, empleadoId, false));
     }
 
     @Transactional

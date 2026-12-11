@@ -113,6 +113,31 @@ class RrhhB3IntegrationTest {
     }
 
     @Test
+    void fichaYSubrecursosToleranHistoriaIncompletaSinAmpliarPermisos() throws Exception {
+        String employee = "/api/v1/employees/" + tecnico.empleado();
+        http.perform(get(employee).header(AUTH, gerente.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.empleado.legajo").isNotEmpty())
+                .andExpect(jsonPath("$.empleado.puesto").value("Prueba RRHH"))
+                .andExpect(jsonPath("$.legajo").isEmpty())
+                .andExpect(jsonPath("$.historial").isEmpty());
+        http.perform(get(employee + "/position").header(AUTH, gerente.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.permisos").isArray());
+        for (String resource : new String[]{"/sessions", "/terminals"}) {
+            http.perform(get(employee + resource).header(AUTH, gerente.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+            http.perform(get(employee + resource).header(AUTH, recepcion.token()))
+                    .andExpect(status().isForbidden());
+        }
+        jdbc.update("DELETE FROM dimension_tech.asignaciones_laborales WHERE empleado_id = ?", tecnico.empleado());
+        http.perform(get(employee).header(AUTH, gerente.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.sucursalId").value(caseros.toString()))
+                .andExpect(jsonPath("$.acceso.puesto").isEmpty())
+                .andExpect(jsonPath("$.acceso.permisos").isEmpty());
+        http.perform(get(employee).header(AUTH, recepcion.token())).andExpect(status().isForbidden());
+    }
+
+    @Test
     void guardaLegajoHistorialYLicenciaConAuditoria() throws Exception {
         http.perform(get(BASE + "/empleados").header(AUTH, gerente.token()).param("sucursalId", caseros.toString()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));

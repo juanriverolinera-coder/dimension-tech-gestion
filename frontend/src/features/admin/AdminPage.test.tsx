@@ -31,6 +31,7 @@ describe("administración central Web", () => {
 
     render(<AdminPage isAdministrator onBack={() => undefined} />);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Panel de control" })).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Configuración" })).not.toBeInTheDocument();
     expect(screen.getByText("Órdenes abiertas")).toBeInTheDocument();
     expect(screen.getByText("Actividad por sucursal")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Caseros: 4 órdenes abiertas/ })).toBeInTheDocument();

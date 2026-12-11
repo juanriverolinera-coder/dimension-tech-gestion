@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -8,10 +10,19 @@ plugins {
 val configuredApiBaseUrl = providers.gradleProperty("dimensionTechApiBaseUrl")
     .getOrElse("https://api.dimensiontech.invalid/")
 
-val releaseStoreFile = providers.environmentVariable("ANDROID_RELEASE_STORE_FILE").orNull
-val releaseStorePassword = providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").orNull
-val releaseKeyAlias = providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").orNull
-val releaseKeyPassword = providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").orNull
+val keystoreProperties = Properties().apply {
+    val propertiesFile = rootProject.file("keystore.properties")
+    if (propertiesFile.isFile) propertiesFile.inputStream().use { load(it) }
+}
+fun releaseSigningValue(property: String, variable: String): String? =
+    providers.environmentVariable(variable).orNull ?: keystoreProperties.getProperty(property)
+
+val releaseStoreFile = releaseSigningValue("storeFile", "ANDROID_RELEASE_STORE_FILE")
+val releaseStorePassword = releaseSigningValue("storePassword", "ANDROID_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseSigningValue("keyAlias", "ANDROID_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = releaseSigningValue("keyPassword", "ANDROID_RELEASE_KEY_PASSWORD")
+val configuredVersionCode = providers.gradleProperty("dimensionTechVersionCode").map(String::toInt).getOrElse(2)
+val configuredVersionName = providers.gradleProperty("dimensionTechVersionName").getOrElse("0.2.0")
 val releaseSigningConfigured = listOf(
     releaseStoreFile,
     releaseStorePassword,
@@ -24,7 +35,7 @@ val releaseTaskRequested = gradle.startParameter.taskNames.any {
 
 if (releaseTaskRequested && !releaseSigningConfigured) {
     throw GradleException(
-        "Release signing is not configured. Set ANDROID_RELEASE_STORE_FILE, " +
+        "Release signing is not configured. Provide android/keystore.properties or set ANDROID_RELEASE_STORE_FILE, " +
             "ANDROID_RELEASE_STORE_PASSWORD, ANDROID_RELEASE_KEY_ALIAS and " +
             "ANDROID_RELEASE_KEY_PASSWORD in the secure build environment."
     )
@@ -47,8 +58,8 @@ android {
         applicationId = "ar.com.dimensiontech.gestion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = configuredVersionCode
+        versionName = configuredVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$configuredApiBaseUrl\"")
     }
@@ -66,7 +77,7 @@ android {
     signingConfigs {
         if (releaseSigningConfigured) {
             create("release") {
-                storeFile = file(releaseStoreFile!!)
+                storeFile = rootProject.file(releaseStoreFile!!)
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword

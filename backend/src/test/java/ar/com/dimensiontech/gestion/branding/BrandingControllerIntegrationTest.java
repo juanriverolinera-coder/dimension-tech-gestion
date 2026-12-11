@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.configuration.ConfigurationAccess;
 import ar.com.dimensiontech.gestion.admin.InternalAssetsController;
 import java.nio.file.Path;
 import java.util.Base64;
@@ -37,7 +38,7 @@ class BrandingControllerIntegrationTest {
                 System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres"));
         var jdbc = new JdbcTemplate(dataSource);
         var auth = mock(AuthService.class);
-        var http = MockMvcBuilders.standaloneSetup(new BrandingController(new BrandingService(jdbc, directory.toString()), auth),
+        var http = MockMvcBuilders.standaloneSetup(new BrandingController(new BrandingService(jdbc, directory.toString()), new ConfigurationAccess(auth)),
                 new InternalAssetsController(auth, jdbc)).build();
 
         new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(tx -> {
@@ -48,6 +49,8 @@ class BrandingControllerIntegrationTest {
             when(auth.authenticate("admin")).thenReturn(admin);
             when(auth.authenticate("employee")).thenReturn(employee);
             doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Se requiere Administración")).when(auth).requireAdministrator(employee);
+            doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Se requiere Administración"))
+                    .when(auth).requirePermission(employee, ConfigurationAccess.MANAGE, null);
             jdbc.update("""
                     INSERT INTO dimension_tech.usuarios
                         (id, persona_id, email_login, hash_credencial, estado, mfa_obligatorio, credencial_actualizada_en, creado_en)

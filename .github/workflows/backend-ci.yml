@@ -301,3 +301,11 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs \
             android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload verified CI-only signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ci-only-signed-release
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
