@@ -9,7 +9,7 @@ User=dimension-tech
 Group=dimension-tech
 WorkingDirectory=/opt/dimension-tech
 EnvironmentFile=/etc/dimension-tech/backend.env
-ExecStart=/usr/bin/java -Xmx1536m -jar /opt/dimension-tech/current/backend.jar
+ExecStart=/usr/bin/java -Xmx1536m -jar /opt/dimension-tech/current/backend.jar --spring.profiles.active=prod
 SuccessExitStatus=143
 Restart=on-failure
 RestartSec=5

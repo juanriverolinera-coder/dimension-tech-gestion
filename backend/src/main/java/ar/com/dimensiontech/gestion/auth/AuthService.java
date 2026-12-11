@@ -296,7 +296,8 @@ public class AuthService {
                      SELECT 1 FROM dimension_tech.usuario_roles ur
                        JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
                       WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
-                        AND upper(btrim(r.codigo)) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMINISTRADOR_PRINCIPAL')
+                        AND upper(btrim(r.codigo)) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                                                     'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
                  ))
                  ORDER BY p.codigo
                 """, (rs, n) -> rs.getString(1),
