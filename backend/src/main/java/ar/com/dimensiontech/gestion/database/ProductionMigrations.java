@@ -91,12 +91,11 @@ public class ProductionMigrations implements InitializingBean {
                 applyMigration(connection, statement, migration);
             }
             statement.execute("SELECT dimension_tech.asegurar_configuracion_supervision()");
-            var repair = migrations.stream()
-                    .filter(migration -> migration.name().equals("0097_reparacion_integral_esquema_caseros.sql"))
-                    .findFirst().orElseThrow();
-            if (applied.containsKey(repair.name())) {
-                log.info("Verificando y reparando esquema mediante {}", repair.name());
-                statement.execute(repair.sql());
+            for (var repair : migrations) {
+                if (applied.containsKey(repair.name()) && (repair.name().startsWith("0097_") || repair.name().startsWith("0099_"))) {
+                    log.info("Verificando y reparando esquema mediante {}", repair.name());
+                    statement.execute(repair.sql());
+                }
             }
         }
     }

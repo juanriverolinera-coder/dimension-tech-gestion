@@ -1,3 +1,4 @@
+import { NewEquipmentType } from "./QuickEquipment";
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
@@ -78,7 +79,7 @@ export function EquipmentPage({ permissions, onBack }: { permissions: string[]; 
 
   const equipmentForm = catalog.isPending ? <p className="empty-state">Cargando catálogos…</p> : catalog.isError ? <p className="form-error">No se pudieron cargar los catálogos de equipos.</p> :
       <form className="customer-form" onSubmit={submit}><div className="form-grid">
-        <div><label htmlFor="equipment-type">Tipo *</label><select id="equipment-type" required value={form.typeId} onChange={(e) => update("typeId", e.target.value)}><option value="">Seleccionar</option>{catalog.data?.types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+        <div><label htmlFor="equipment-type">Tipo *</label><select id="equipment-type" required value={form.typeId} onChange={(e) => update("typeId", e.target.value)}><option value="">Seleccionar</option>{catalog.data?.types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>{canCreate && catalog.data && <NewEquipmentType onSelect={id => update("typeId", id)} />}</div>
         <div><label htmlFor="equipment-brand">Marca *</label><select id="equipment-brand" required value={form.brandId} onChange={(e) => { update("brandId", e.target.value); update("modelId", null); }}><option value="">Seleccionar</option>{catalog.data?.brands.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
         <div><label htmlFor="equipment-model">Modelo</label><select id="equipment-model" value={form.modelId ?? ""} onChange={(e) => update("modelId", e.target.value || null)}><option value="">Sin modelo de catálogo</option>{models.map((x) => <option key={x.id} value={x.id}>{x.name}{x.variant ? ` · ${x.variant}` : ""}</option>)}</select></div>
         <div><label htmlFor="equipment-manufacturer-model">Modelo / variante libre</label><input id="equipment-manufacturer-model" maxLength={160} value={form.manufacturerModel} onChange={(e) => update("manufacturerModel", e.target.value)}/></div>

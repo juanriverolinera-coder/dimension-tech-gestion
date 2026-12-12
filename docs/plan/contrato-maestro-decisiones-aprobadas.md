@@ -213,6 +213,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Proveedores registra los datos comerciales y crea la organización y el contacto principal en una sola transacción. El código interno se genera cuando se deja vacío.
 - La migración `0098_operacion_comercial.sql` se registra en el historial de arranque del JAR. Se verificaron PostgreSQL 16, persistencia de fotos al reiniciar, alta comercial por API y pruebas web de ambas hojas de impresión. Queda pendiente la comprobación con la impresora física.
 
+### Recepción, ventas y caja de mostrador
+
+- La migración `0099_catalogos_mostrador.sql` garantiza los tipos de equipo iniciales, el estado Recibida, los cinco medios de pago activos y la Caja principal con su Puesto POS principal por sucursal. El JAR repite la reparación al arrancar con el historial al día. El alta de sucursales provisiona también su caja y POS.
+- Clientes muestra tanto los equipos vinculados directamente como los equipos de sus órdenes visibles. En recepción se pueden crear y seleccionar cliente y equipo sin perder el borrador de la orden. El catálogo permite dar de alta un tipo desde el mismo formulario.
+- Ventas selecciona Efectivo inicialmente y ofrece los otros medios disponibles. Los cobros electrónicos conservan sus requisitos de confirmación y tesorería. Caja preselecciona la caja y el POS principales. Configuración permite agregar cajas y puestos POS por sucursal.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

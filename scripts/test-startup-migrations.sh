@@ -52,14 +52,14 @@ start_backend
 expected=$(find "$root/db/migrations" -maxdepth 1 -name '*.sql' | wc -l)
 [[ $(psql_test -Atc 'SELECT count(*) FROM dimension_deploy.schema_migrations') -eq $expected ]]
 grep -q 'Aplicando 0081_' "$work/backend.log"
-grep -q 'Aplicando 0098_' "$work/backend.log"
+grep -q 'Aplicando 0099_' "$work/backend.log"
 grep -q 'Aplicando 0094_' "$work/backend.log"
 stop_backend
 
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099');
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -118,6 +118,8 @@ ALTER TABLE dimension_tech.categorias_productos DROP COLUMN tipo_item, DROP COLU
 ALTER TABLE dimension_tech.productos DROP COLUMN sucursal_id;
 DROP TABLE dimension_tech.inventario_salon_saldos;
 DROP TABLE dimension_tech.rrhh_legajos;
+DELETE FROM dimension_tech.tipos_equipo WHERE codigo = 'TABLET';
+UPDATE dimension_tech.medios_pago SET activo = false WHERE codigo = 'DEBITO';
 SQL
 start_backend
 grep -q 'Verificando y reparando esquema.*0097_' "$work/backend.log"
@@ -133,7 +135,15 @@ grep -q 'Verificando y reparando esquema.*0097_' "$work/backend.log"
 
 api="http://127.0.0.1:$port/api/v1"
 json_field() { python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
-request() { curl --fail-with-body --silent --show-error -H 'Content-Type: application/json' "$@"; }
+request() {
+    local body
+    if body=$(curl --fail-with-body --silent --show-error -H 'Content-Type: application/json' "$@"); then
+        printf '%s' "$body"
+    else
+        printf '%s\n' "$body" >&2
+        return 1
+    fi
+}
 setup=$(request -H 'X-Installation-Bootstrap-Token: token-sintetico-migraciones-2026' \
     --data '{"firstName":"Admin","lastName":"Prueba","email":"arranque@example.invalid","password":"ClaveSintetica2026","organizationLegalName":"Caseros de prueba","branchCode":"CASEROS-CI","branchName":"Caseros de prueba"}' \
     "$api/bootstrap/first-administrator")
@@ -142,15 +152,55 @@ login=$(request --data '{"email":"arranque@example.invalid","password":"ClaveSin
 token=$(json_field accessToken <<<"$login")
 auth="Authorization: Bearer $token"
 request -H "$auth" "$api/configuration/commerce" > /dev/null
+tipos=$(request -H "$auth" "$api/equipment/catalog")
+python3 -c 'import json,sys; assert {"CELULAR","TABLET","NOTEBOOK","PC_ESCRITORIO","CONSOLA","ACCESORIO_AUDIO","OTRO"} <= {r["code"] for r in json.load(sys.stdin)["types"]}' <<<"$tipos"
+marca=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["brands"][0]["id"])' <<<"$tipos")
+tipo=$(request -H "$auth" --data '{"name":"Dispositivo de prueba","requiresImei":false}' "$api/equipment/types")
+tipo_id=$(json_field id <<<"$tipo")
+cliente=$(request -H "$auth" --data '{"firstName":"Cliente","lastName":"Mostrador","documentType":"DNI","documentNumber":"806429751","documentCountry":"AR"}' "$api/customers")
+cliente_id=$(json_field id <<<"$cliente")
+equipo=$(request -H "$auth" --data "{\"brandId\":\"$marca\",\"typeId\":\"$tipo_id\",\"manufacturerModel\":\"Modelo de prueba\"}" "$api/equipment/customers/$cliente_id")
+equipo_id=$(json_field id <<<"$equipo")
+ficha_cliente=$(request -H "$auth" "$api/customers/$cliente_id/detail")
+python3 -c 'import json,sys; assert sys.argv[1] in [r["id"] for r in json.load(sys.stdin)["equipment"]]' "$equipo_id" <<<"$ficha_cliente"
+estado=$(request -H "$auth" "$api/orders/catalog" | python3 -c 'import json,sys; print(next(r["id"] for r in json.load(sys.stdin)["statuses"] if r["code"]=="RECIBIDA"))')
+orden=$(request -H "$auth" -H 'Idempotency-Key: recepcion-arranque-0099' --data "{\"branchId\":\"$branch\",\"customerId\":\"$cliente_id\",\"equipmentId\":\"$equipo_id\",\"initialStatusId\":\"$estado\",\"intakeChannel\":\"MOSTRADOR\",\"priority\":\"NORMAL\",\"declaredFault\":\"No enciende\",\"lockPatternDeclared\":false,\"diagnosticConsent\":true,\"dataConsent\":true,\"conditionsVersion\":\"RECEPCION-1\"}" "$api/orders")
+[[ $(json_field statusCode <<<"$orden") == RECIBIDA ]]
+caja=$(request -H "$auth" "$api/cash/catalog?branchId=$branch")
+python3 -c 'import json,sys; assert {"EFECTIVO","TRANSFERENCIA","DEBITO","CREDITO","MERCADO_PAGO_QR"} <= {r["code"] for r in json.load(sys.stdin)["paymentMethods"]}' <<<"$caja"
+caja_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["boxes"][0]["id"])' <<<"$caja")
+pos_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["positions"][0]["id"])' <<<"$caja")
+sesion_caja=$(request -H "$auth" --data "{\"boxId\":\"$caja_id\",\"posId\":\"$pos_id\",\"initialFund\":0}" "$api/cash/sessions")
+[[ $(json_field state <<<"$sesion_caja") == ABIERTA ]]
+cajas_config=$(request -H "$auth" --data '{"name":"Caja secundaria"}' "$api/configuration/commerce/branches/$branch/cash/boxes")
+secundaria=$(python3 -c 'import json,sys; print(next(r["id"] for r in json.load(sys.stdin)["boxes"] if r["name"]=="Caja secundaria"))' <<<"$cajas_config")
+request -H "$auth" --data '{"name":"Puesto secundario"}' "$api/configuration/commerce/branches/$branch/cash/boxes/$secundaria/positions" > /dev/null
 rubro=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"nombre\":\"Accesorios de prueba\"}" "$api/inventario/categorias/comerciales")
 rubro_id=$(json_field id <<<"$rubro")
 request -H "$auth" "$api/inventario/categorias?sucursalId=$branch&tipoItem=PRODUCTO" | grep -q 'Accesorios de prueba'
 printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUioAAAAASUVORK5CYII=' |
     base64 --decode > "$work/producto.png"
-datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":1}"
+datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":2,\"precioVentaArs\":100,\"costoUnitario\":50,\"monedaCosto\":\"ARS\"}"
 producto=$(curl --fail-with-body --silent --show-error -H "$auth" \
     -F "datos=$datos;type=application/json" -F "foto=@$work/producto.png;type=image/png" "$api/inventario/productos")
 producto_id=$(json_field itemId <<<"$producto")
+efectivo=$(python3 -c 'import json,sys; print(next(r["id"] for r in json.load(sys.stdin)["paymentMethods"] if r["code"]=="EFECTIVO"))' <<<"$caja")
+deposito=$(json_field depositoId <<<"$producto")
+sesion_id=$(json_field id <<<"$sesion_caja")
+# El vendedor debe ser empleado vigente. El administrador inicial puede operar la caja,
+# pero su cuenta de arranque no trae un legajo.
+admin_id=$(json_field administratorId <<<"$setup")
+psql_test --set=admin_id="$admin_id" <<'SQL'
+WITH vendedor AS (
+    INSERT INTO dimension_tech.empleados (persona_id, legajo, fecha_ingreso, estado_laboral, tipo_contratacion, creado_en)
+    SELECT persona_id, 'VENTAS-CI', current_date, 'ACTIVO', 'EMPLEADO', now()
+      FROM dimension_tech.usuarios WHERE id = :'admin_id'::uuid
+    RETURNING id
+)
+UPDATE dimension_tech.usuarios SET empleado_id = vendedor.id FROM vendedor WHERE usuarios.id = :'admin_id'::uuid;
+SQL
+venta=$(request -H "$auth" --data "{\"cashSessionId\":\"$sesion_id\",\"warehouseId\":\"$deposito\",\"customerId\":\"$cliente_id\",\"paymentMethodId\":\"$efectivo\",\"idempotencyKey\":\"venta-arranque-0099\",\"lines\":[{\"productId\":\"$producto_id\",\"quantity\":1}],\"payments\":[{\"paymentMethodId\":\"$efectivo\",\"amount\":100}]}" "$api/sales")
+[[ -n $(json_field id <<<"$venta") ]]
 curl --fail --silent --show-error -H "$auth" \
     "$api/inventario/$producto_id/foto?sucursalId=$branch" > "$work/foto-descargada.png"
 cmp "$work/producto.png" "$work/foto-descargada.png"
@@ -158,7 +208,6 @@ proveedor=$(request -H "$auth" --data '{"name":"Proveedor de prueba comercial","
 [[ $(json_field code <<<"$proveedor") == PROV-* ]]
 proveedor_id=$(json_field id <<<"$proveedor")
 [[ $(psql_test -Atc "SELECT email FROM dimension_tech.proveedor_contactos WHERE proveedor_id = '$proveedor_id' AND es_principal") == ventas@example.invalid ]]
-admin_id=$(json_field administratorId <<<"$setup")
 psql_test --set=admin_id="$admin_id" <<'SQL'
 WITH nuevo AS (
     INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
@@ -182,6 +231,8 @@ psql_test --set=admin_id="$admin_id" --set=producto_id="$producto_id" <<'SQL'
 INSERT INTO dimension_tech.inventario_salon_saldos (producto_id, deposito_id, cantidad)
 SELECT producto_id, deposito_id, 1 FROM dimension_tech.inventario_existencias WHERE producto_id = :'producto_id'::uuid
 ON CONFLICT (producto_id, deposito_id) DO UPDATE SET cantidad = EXCLUDED.cantidad;
+UPDATE dimension_tech.puestos_pos SET activo = false WHERE codigo = 'PRINCIPAL';
+UPDATE dimension_tech.cajas SET estado = 'INACTIVA' WHERE codigo LIKE 'PRINCIPAL-%';
 DROP TABLE IF EXISTS dimension_tech.puesto_permisos;
 INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
 SELECT p.id, r.id, true, :'admin_id'::uuid
@@ -190,6 +241,8 @@ SELECT p.id, r.id, true, :'admin_id'::uuid
 DELETE FROM dimension_tech.rol_permisos WHERE alcance = 'PUESTO_SUPERVISION';
 SQL
 start_backend
+[[ $(psql_test -Atc "SELECT upper(estado) FROM dimension_tech.cajas WHERE id = '$caja_id'") == ACTIVA ]]
+[[ $(psql_test -Atc "SELECT activo FROM dimension_tech.puestos_pos WHERE id = '$pos_id'") == t ]]
 curl --fail --silent --show-error -H "$auth" "$api/inventario/$producto_id/foto?sucursalId=$branch" > "$work/foto-reinicio.png"
 cmp "$work/producto.png" "$work/foto-reinicio.png"
 [[ $(psql_test -Atc "SELECT cantidad = 1 FROM dimension_tech.inventario_salon_saldos WHERE producto_id = '$producto_id'") == t ]]
@@ -207,4 +260,4 @@ me=$(request -H "Authorization: Bearer $token" "$api/auth/me")
 for respuesta in "$login" "$me"; do
     python3 -c 'import json, sys; assert {"configuracion.administrar", "configuracion.prueba_caseros"} <= set(json.load(sys.stdin)["permissions"])' <<<"$respuesta"
 done
-printf 'Arranque y reparación de esquema, Inventario, RRHH, login y /auth/me verificados sobre PostgreSQL.\n'
+printf 'Arranque y reparación de esquema, Recepción, Caja, Ventas, Inventario, RRHH y login verificados sobre PostgreSQL.\n'

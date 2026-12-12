@@ -110,6 +110,7 @@ public class AdministrationController {
                 blankToNull(request.city()), blankToNull(request.province()),
                 blankToNull(request.phone()), blankToNull(request.hours()));
         jdbc.query("SELECT dimension_tech.asegurar_deposito_operativo(?)", rs -> null, id);
+        jdbc.query("SELECT dimension_tech.asegurar_caja_pos_principales(?)", rs -> null, id);
         audit(actor.userId(), "SUCURSAL_CREADA", "sucursales", id, code + " - " + name);
         return new BranchCreated(id, code, name, "SUSPENDIDO");
     }
@@ -135,6 +136,7 @@ public class AdministrationController {
                 status, branchId);
         if ("ACTIVO".equals(status)) {
             jdbc.query("SELECT dimension_tech.asegurar_deposito_operativo(?)", rs -> null, branchId);
+            jdbc.query("SELECT dimension_tech.asegurar_caja_pos_principales(?)", rs -> null, branchId);
         }
         if ("SUSPENDIDO".equals(status)) {
             jdbc.update("""
