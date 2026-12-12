@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { OrdersPage } from "./OrdersPage";
 import { createOrder, uploadReceptionAttachment } from "./orderApi";
@@ -42,6 +42,57 @@ const reception = {
 };
 
 describe("recepción de órdenes", () => {
+  it("crea cliente y equipo asociados y los selecciona sin perder la recepción", async () => {
+    const permissions = ["ordenes.ver", "ordenes.crear", "clientes.crear", "equipos.crear"];
+    const request = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/orders/catalog")) return Response.json(catalog);
+      if (url.includes("/auth/me/permissions")) return Response.json(permissions);
+      if (url.endsWith("/equipment/catalog")) return Response.json({
+        types: [{ id: "tipo", name: "Tablet" }], brands: [{ id: "marca", name: "Samsung" }], models: [],
+      });
+      if (url.endsWith("/customers") && init?.method === "POST") return Response.json({
+        id: "customer-1", code: "CLI-01", firstName: "Ana", lastName: "Pérez",
+      });
+      if (url.endsWith("/equipment/customers/customer-1") && init?.method === "POST") return Response.json({
+        id: "equipment-1", brandName: "Samsung", manufacturerModel: "Galaxy Tab",
+      });
+      if (url.endsWith("/orders") && init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toMatchObject({ customerId: "customer-1", equipmentId: "equipment-1",
+          declaredFault: "No enciende", diagnosticConsent: true, dataConsent: true });
+        return Response.json(order);
+      }
+      if (url.endsWith("/reception")) return Response.json(reception);
+      return Response.json([]);
+    });
+    vi.stubGlobal("fetch", request);
+    renderPage(permissions);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar recepción" })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Falla declarada por el cliente *"), { target: { value: "No enciende" } });
+    expect(screen.getByRole("button", { name: "+ Nuevo equipo" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "+ Nuevo cliente" }));
+    const customer = within(screen.getByRole("form", { name: "Nuevo cliente" }));
+    fireEvent.change(customer.getByLabelText("Nombre"), { target: { value: "Ana" } });
+    fireEvent.change(customer.getByLabelText("Apellido"), { target: { value: "Pérez" } });
+    fireEvent.change(customer.getByLabelText("Número de documento"), { target: { value: "12345678" } });
+    fireEvent.click(customer.getByRole("button", { name: "Registrar cliente" }));
+    expect(await screen.findByRole("option", { name: /Pérez, Ana/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("Cliente *")).toHaveValue("customer-1");
+    fireEvent.click(screen.getByRole("button", { name: "+ Nuevo equipo" }));
+    const equipment = within(screen.getByRole("form", { name: "Nuevo equipo del cliente" }));
+    await equipment.findByRole("option", { name: "Tablet" });
+    fireEvent.change(equipment.getByLabelText("Tipo de equipo"), { target: { value: "tipo" } });
+    fireEvent.change(equipment.getByLabelText("Marca"), { target: { value: "marca" } });
+    fireEvent.change(equipment.getByLabelText("Modelo / variante libre"), { target: { value: "Galaxy Tab" } });
+    fireEvent.click(equipment.getByRole("button", { name: "Registrar equipo" }));
+    expect(await screen.findByRole("option", { name: /Galaxy Tab/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("Equipo *")).toHaveValue("equipment-1");
+    expect(screen.getByLabelText("Falla declarada por el cliente *")).toHaveValue("No enciende");
+    fireEvent.click(screen.getByLabelText("Autoriza diagnóstico *"));
+    fireEvent.click(screen.getByLabelText("Acepta condiciones de tratamiento de datos *"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar recepción" }));
+    expect(await screen.findByText(/recibida correctamente/)).toBeInTheDocument();
+  });
+
   it("no consulta catálogos ni expone acciones sin permisos de órdenes", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

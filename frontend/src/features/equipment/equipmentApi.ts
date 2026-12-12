@@ -37,3 +37,13 @@ export type EquipmentDetail = {
 export function getEquipmentDetail(id: string) {
   return apiRequest<EquipmentDetail>(`/equipment/${id}/detail`);
 }
+
+export function createEquipmentType(name: string, requiresImei: boolean) {
+  return apiRequest<EquipmentType>("/equipment/types", { method: "POST", body: JSON.stringify({ name, requiresImei }) });
+}
+
+export function createCustomerEquipment(customerId: string, input: CreateEquipmentInput) {
+  return apiRequest<Equipment>(`/equipment/customers/${encodeURIComponent(customerId)}`, {
+    method: "POST", body: JSON.stringify(input),
+  });
+}

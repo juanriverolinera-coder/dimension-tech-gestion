@@ -189,7 +189,16 @@ public class CustomerService {
                 (rs, row) -> new CustomerOrder(rs.getObject("id", UUID.class), rs.getString("numero_orden"),
                     rs.getTimestamp("fecha_recepcion").toInstant(), rs.getString("estado"),
                     new CustomerEquipment(rs.getObject("equipo_id", UUID.class), rs.getString("equipo"))));
-        List<CustomerEquipment> equipment = orders.stream().map(CustomerOrder::equipment).distinct().toList();
+        List<CustomerEquipment> registered = jdbc.query("""
+                SELECT e.id, concat_ws(' ', b.nombre, COALESCE(m.nombre, e.fabricante_modelo_texto)) AS nombre
+                  FROM dimension_tech.clientes_equipos ce
+                  JOIN dimension_tech.equipos e ON e.id = ce.equipo_id
+                  JOIN dimension_tech.marcas b ON b.id = e.marca_id
+                  LEFT JOIN dimension_tech.modelos m ON m.id = e.modelo_id
+                 WHERE ce.cliente_id = ? ORDER BY nombre, e.id
+                """, (rs, row) -> new CustomerEquipment(rs.getObject(1, UUID.class), rs.getString(2)), customerId);
+        List<CustomerEquipment> equipment = java.util.stream.Stream.concat(registered.stream(),
+                orders.stream().map(CustomerOrder::equipment)).distinct().toList();
         return new CustomerDetail(customer, contact.documentCountry(), contact.notes(), equipment, orders);
     }
 

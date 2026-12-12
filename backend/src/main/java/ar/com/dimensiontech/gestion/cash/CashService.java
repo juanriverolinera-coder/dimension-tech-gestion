@@ -37,7 +37,7 @@ public class CashService {
                 SELECT id, codigo, nombre, moneda_base, estado
                   FROM dimension_tech.cajas
                  WHERE sucursal_id = ? AND upper(estado) = 'ACTIVA'
-                 ORDER BY codigo
+                 ORDER BY (codigo LIKE 'PRINCIPAL-%') DESC, codigo
                 """, (rs, row) -> new CashBoxOption(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre"), rs.getString("moneda_base").trim(),
                 rs.getString("estado")), branchId);
@@ -45,15 +45,15 @@ public class CashService {
                 SELECT p.id, p.caja_id, p.codigo, p.nombre
                   FROM dimension_tech.puestos_pos p
                   JOIN dimension_tech.cajas c ON c.id = p.caja_id
-                 WHERE p.sucursal_id = ? AND p.activo = true AND upper(c.estado) = 'ACTIVA'
-                 ORDER BY c.codigo, p.codigo
+                 WHERE p.sucursal_id = ? AND p.activo = true AND c.sucursal_id = p.sucursal_id AND upper(c.estado) = 'ACTIVA'
+                 ORDER BY (p.codigo = 'PRINCIPAL') DESC, c.codigo, p.codigo
                 """, (rs, row) -> new PosOption(rs.getObject("id", UUID.class),
                 rs.getObject("caja_id", UUID.class), rs.getString("codigo"), rs.getString("nombre")), branchId);
         List<PaymentMethodOption> paymentMethods = jdbc.query("""
                 SELECT id, codigo, nombre, proveedor, requiere_confirmacion, afecta_caja_fisica
                   FROM dimension_tech.medios_pago
                  WHERE activo = true
-                 ORDER BY nombre
+                 ORDER BY (codigo = 'EFECTIVO') DESC, nombre
                 """, (rs, row) -> new PaymentMethodOption(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre"), rs.getString("proveedor"),
                 rs.getBoolean("requiere_confirmacion"), rs.getBoolean("afecta_caja_fisica")));

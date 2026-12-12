@@ -80,6 +80,89 @@ public class CommerceController {
         return commerce();
     }
 
+    @GetMapping("/branches/{branchId}/cash")
+    public CashSetup cashSetup(@RequestHeader(value = "Authorization", required = false) String authorization,
+                               @PathVariable UUID branchId) {
+        access.administrator(authorization);
+        return cashSetup(branchId);
+    }
+
+    @PostMapping("/branches/{branchId}/cash/boxes")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    public CashSetup addBox(@RequestHeader(value = "Authorization", required = false) String authorization,
+                            @PathVariable UUID branchId, @RequestBody NamedResource request) {
+        var actor = access.administrator(authorization);
+        String name = cashName(request);
+        requireActiveBranch(branchId);
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.cajas (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
+                VALUES (?, ?, ?, ?, 'ARS', 'ACTIVA', true, now())
+                """, id, branchId, cashCode("CJ-", id), name);
+        audit(actor.userId(), "CAJA_CREADA", "cajas", id);
+        return cashSetup(branchId);
+    }
+
+    @PostMapping("/branches/{branchId}/cash/boxes/{boxId}/positions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    public CashSetup addPosition(@RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID branchId, @PathVariable UUID boxId, @RequestBody NamedResource request) {
+        var actor = access.administrator(authorization);
+        String name = cashName(request);
+        requireActiveBranch(branchId);
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.cajas WHERE id = ? AND sucursal_id = ? AND upper(estado) = 'ACTIVA')
+                """, Boolean.class, boxId, branchId))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La caja no está activa en esta sucursal");
+        }
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.puestos_pos (id, sucursal_id, caja_id, codigo, nombre, activo)
+                VALUES (?, ?, ?, ?, ?, true)
+                """, id, branchId, boxId, cashCode("POS-", id), name);
+        audit(actor.userId(), "PUESTO_POS_CREADO", "puestos_pos", id);
+        return cashSetup(branchId);
+    }
+
+    private CashSetup cashSetup(UUID branchId) {
+        var boxes = jdbc.query("""
+                SELECT id, nombre FROM dimension_tech.cajas WHERE sucursal_id = ? AND upper(estado) = 'ACTIVA'
+                 ORDER BY (codigo LIKE 'PRINCIPAL-%') DESC, nombre
+                """, (rs, row) -> new ConfigBox(rs.getObject(1, UUID.class), rs.getString(2)), branchId);
+        var positions = jdbc.query("""
+                SELECT p.id, p.caja_id, p.nombre FROM dimension_tech.puestos_pos p
+                  JOIN dimension_tech.cajas c ON c.id = p.caja_id AND c.sucursal_id = p.sucursal_id
+                 WHERE p.sucursal_id = ? AND p.activo AND upper(c.estado) = 'ACTIVA' ORDER BY p.nombre
+                """, (rs, row) -> new ConfigPos(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3)), branchId);
+        return new CashSetup(boxes, positions);
+    }
+
+    private void requireActiveBranch(UUID id) {
+        var rows = jdbc.query("""
+                SELECT id FROM dimension_tech.sucursales WHERE id = ? AND upper(estado) IN ('ACTIVA', 'ACTIVO') FOR SHARE
+                """, (rs, row) -> rs.getObject(1, UUID.class), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La sucursal no existe o está inactiva");
+    }
+
+    private static String cashName(NamedResource request) {
+        String name = trim(request.name());
+        if (name.isEmpty() || name.length() > 80) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresá un nombre de hasta 80 caracteres");
+        }
+        return name;
+    }
+
+    private static String cashCode(String prefix, UUID id) {
+        return prefix + id.toString().replace("-", "").substring(0, 18);
+    }
+
+    public record NamedResource(String name) {}
+    public record ConfigBox(UUID id, String name) {}
+    public record ConfigPos(UUID id, UUID boxId, String name) {}
+    public record CashSetup(List<ConfigBox> boxes, List<ConfigPos> positions) {}
+
     private Commerce commerce() {
         var company = jdbc.queryForObject("SELECT legal_name, company_cuit, commercial_name FROM dimension_tech.company_branding WHERE id = 1",
                 (rs, row) -> new Company(rs.getString(1), rs.getString(2), rs.getString(3)));

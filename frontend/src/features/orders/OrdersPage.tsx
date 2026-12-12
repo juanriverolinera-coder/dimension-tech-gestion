@@ -1,3 +1,7 @@
+import { QuickCustomer } from "../customers/QuickCustomer";
+import { QuickEquipment } from "../equipment/QuickEquipment";
+import type { Customer } from "../customers/customerApi";
+import type { Equipment } from "../equipment/equipmentApi";
 import { DocumentBrand, DocumentFooter } from "../branding/Branding";
 import { useEffect, useState, type FormEvent } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
@@ -13,6 +17,9 @@ const initial: CreateOrderInput = { branchId: "", customerId: "", equipmentId: "
 export function OrdersPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
   const client = useQueryClient();
   const canAccessCatalog = permissions.includes("ordenes.ver") || permissions.includes("ordenes.crear");
+  const [quick, setQuick] = useState<"customer" | "equipment" | null>(null);
+  const [newCustomers, setNewCustomers] = useState<Customer[]>([]);
+  const [newEquipment, setNewEquipment] = useState<Equipment[]>([]);
   const [form, setForm] = useState(initial);
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const [error, setError] = useState("");
@@ -104,10 +111,28 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         {orders.data && <div className="table-scroll"><table className="data-table"><thead><tr><th>Número</th><th>Estado</th><th>Prioridad</th><th>Recepción</th><th>Entrega prometida</th>{canView && <th>Ficha</th>}</tr></thead><tbody>{orders.data.map((x) => <tr key={x.id}><td><strong>{x.number}</strong></td><td><span className="status-pill">{x.statusCode}</span></td><td>{x.priority}</td><td>{new Date(x.receivedAt).toLocaleString("es-AR")}</td><td>{x.promisedAt ? new Date(x.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</td>{canView && <td><button type="button" className="button-secondary" onClick={() => { setSelectedOrderId(x.id); setError(""); setNotice(""); }}>Abrir ficha</button></td>}</tr>)}</tbody></table></div>}
       </div>
       {canCreate && <details className="customer-create" open><summary>Registrar recepción de equipo</summary>
+        <div className="action-row">
+          {effectivePermissions.includes("clientes.crear") && <button type="button" onClick={() => setQuick("customer")}>+ Nuevo cliente</button>}
+          {effectivePermissions.includes("equipos.crear") && <button type="button" disabled={!form.customerId}
+            onClick={() => setQuick("equipment")}>+ Nuevo equipo</button>}
+        </div>
+        {quick === "customer" && <QuickCustomer onCancel={() => setQuick(null)} onCreated={customer => {
+          setNewCustomers(current => [...current, customer]);
+          setForm(current => ({ ...current, customerId: customer.id, equipmentId: "" }));
+          setQuick(null);
+          void client.invalidateQueries({ queryKey: ["customers"] });
+        }} />}
+        {quick === "equipment" && form.customerId && <QuickEquipment customerId={form.customerId}
+          onCancel={() => setQuick(null)} onCreated={device => {
+            setNewEquipment(current => [...current, device]);
+            update("equipmentId", device.id);
+            setQuick(null);
+            void client.invalidateQueries({ queryKey: ["equipment"] });
+          }} />}
         {(customers.isPending || equipment.isPending) ? <p className="empty-state">Cargando clientes y equipos…</p> : customers.isError || equipment.isError ? <p className="form-error">No se pudieron cargar los clientes o equipos.</p> : <>
           <form className="customer-form" onSubmit={submit}><div className="form-grid">
-            <div><label htmlFor="intake-customer">Cliente *</label><select id="intake-customer" required value={form.customerId} onChange={(e) => update("customerId", e.target.value)}><option value="">Seleccionar cliente</option>{customers.data?.map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {x.code}</option>)}</select></div>
-            <div><label htmlFor="intake-equipment">Equipo *</label><select id="intake-equipment" required value={form.equipmentId} onChange={(e) => update("equipmentId", e.target.value)}><option value="">Seleccionar equipo</option>{equipment.data?.map((x) => <option key={x.id} value={x.id}>{x.brandName} {x.modelName ?? x.manufacturerModel ?? ""} · {x.serialNumber ?? "Sin serie"}</option>)}</select></div>
+            <div><label htmlFor="intake-customer">Cliente *</label><select id="intake-customer" required value={form.customerId} onChange={e => { setQuick(null); setForm(current => ({ ...current, customerId: e.target.value, equipmentId: "" })); }}><option value="">Seleccionar cliente</option>{[...newCustomers.filter(row => !customers.data?.some(item => item.id === row.id)), ...customers.data ?? []].map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {x.code}</option>)}</select></div>
+            <div><label htmlFor="intake-equipment">Equipo *</label><select id="intake-equipment" required value={form.equipmentId} onChange={(e) => update("equipmentId", e.target.value)}><option value="">Seleccionar equipo</option>{[...newEquipment.filter(row => !equipment.data?.some(item => item.id === row.id)), ...equipment.data ?? []].map((x) => <option key={x.id} value={x.id}>{x.brandName} {x.modelName ?? x.manufacturerModel ?? ""} · {x.serialNumber ?? "Sin serie"}</option>)}</select></div>
             <div><label htmlFor="intake-priority">Prioridad</label><select id="intake-priority" value={form.priority} onChange={(e) => update("priority", e.target.value)}><option>NORMAL</option><option>ALTA</option><option>URGENTE</option></select></div>
             <div><label htmlFor="intake-promised">Fecha prometida</label><input id="intake-promised" type="datetime-local" value={form.promisedAt ? form.promisedAt.slice(0,16) : ""} onChange={(e) => update("promisedAt", e.target.value ? new Date(e.target.value).toISOString() : null)}/></div>
             <div className="form-span"><label htmlFor="intake-fault">Falla declarada por el cliente *</label><textarea id="intake-fault" required value={form.declaredFault} onChange={(e) => update("declaredFault", e.target.value)}/></div>
@@ -117,7 +142,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
             <div><label className="check-label"><input type="checkbox" required checked={form.diagnosticConsent} onChange={(e) => update("diagnosticConsent", e.target.checked)}/> Autoriza diagnóstico *</label></div>
             <div><label className="check-label"><input type="checkbox" required checked={form.dataConsent} onChange={(e) => update("dataConsent", e.target.checked)}/> Acepta condiciones de tratamiento de datos *</label></div>
             <div className="form-span"><label htmlFor="intake-notes">Observaciones generales</label><textarea id="intake-notes" value={form.generalNotes} onChange={(e) => update("generalNotes", e.target.value)}/></div>
-          </div>{error && <p className="form-error" role="alert">{error}</p>}<button disabled={create.isPending || !branch || !form.initialStatusId}>{create.isPending ? "Registrando…" : "Confirmar recepción"}</button></form>
+          </div>{error && <p className="form-error" role="alert">{error}</p>}<button disabled={create.isPending || quick !== null || !branch || !form.initialStatusId}>{create.isPending ? "Registrando…" : "Confirmar recepción"}</button></form>
         </>}
       </details>}
     </>}

@@ -1,3 +1,4 @@
+import { QuickEquipment } from "../equipment/QuickEquipment";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
@@ -21,10 +22,11 @@ function customerError(error: unknown, fallback: string) {
   return error.message;
 }
 
-function CustomerRecord({ id, canEdit, onClose }: { id: string; canEdit: boolean; onClose(): void }) {
+function CustomerRecord({ id, canEdit, canCreateEquipment, onClose }: { id: string; canEdit: boolean; canCreateEquipment: boolean; onClose(): void }) {
   const queryClient = useQueryClient();
   const queryKey = ["customer-detail", id];
   const detail = useQuery({ queryKey, queryFn: () => getCustomerDetail(id) });
+  const [newEquipment, setNewEquipment] = useState(false);
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [notice, setNotice] = useState("");
   const save = useMutation({
@@ -84,7 +86,15 @@ function CustomerRecord({ id, canEdit, onClose }: { id: string; canEdit: boolean
       }}>Editar cliente</button>)}
       <h3>Equipos asociados</h3>
       {data.equipment.length ? <ul>{data.equipment.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
-        : <p>No hay equipos en el historial disponible.</p>}
+        : <p>No hay equipos asociados.</p>}
+      {canCreateEquipment && (newEquipment ? <QuickEquipment customerId={id} onCancel={() => setNewEquipment(false)}
+        onCreated={() => {
+          setNewEquipment(false);
+          setNotice("Equipo registrado y asociado al cliente.");
+          void queryClient.invalidateQueries({ queryKey });
+          void queryClient.invalidateQueries({ queryKey: ["equipment-for-order"] });
+          void queryClient.invalidateQueries({ queryKey: ["equipment"] });
+        }} /> : <button type="button" onClick={() => setNewEquipment(true)}>+ Nuevo equipo</button>)}
       <h3>Historial de órdenes</h3>
       {data.orders.length ? <div className="table-scroll"><table className="data-table">
         <thead><tr><th>Orden</th><th>Fecha de recepción</th><th>Equipo</th><th>Estado</th></tr></thead>
@@ -197,7 +207,7 @@ export function CustomerPage({
         </details>
       )}
 
-      {selectedCustomerId && <CustomerRecord key={selectedCustomerId} id={selectedCustomerId} canEdit={canEdit}
+      {selectedCustomerId && <CustomerRecord canCreateEquipment={permissions.includes("equipos.crear")} key={selectedCustomerId} id={selectedCustomerId} canEdit={canEdit}
         onClose={() => setSelectedCustomerId(null)} />}
       {notice && <p className="success-note" role="status">{notice}</p>}
       {customersQuery.isPending && <p className="empty-state">Cargando clientes…</p>}

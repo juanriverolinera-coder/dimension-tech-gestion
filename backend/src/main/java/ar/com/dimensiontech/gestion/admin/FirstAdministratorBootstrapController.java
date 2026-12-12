@@ -115,6 +115,7 @@ public class FirstAdministratorBootstrapController {
                 blankToNull(request.province()), timestamp(now), timestamp(now));
 
         jdbc.query("SELECT dimension_tech.asegurar_deposito_operativo(?)", rs -> null, branchId);
+        jdbc.query("SELECT dimension_tech.asegurar_caja_pos_principales(?)", rs -> null, branchId);
 
         String systemDocument = "BOOTSTRAP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         jdbc.update("""

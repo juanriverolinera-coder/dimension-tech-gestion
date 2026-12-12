@@ -660,6 +660,11 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.clientes_equipos (
+                    cliente_id UUID NOT NULL, equipo_id UUID NOT NULL, PRIMARY KEY (cliente_id, equipo_id)
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.empleados (
                     id UUID PRIMARY KEY,
                     persona_id UUID NOT NULL,

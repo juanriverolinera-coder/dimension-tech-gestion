@@ -39,6 +39,26 @@ public class EquipmentController {
                         request.serialNumber(), request.notes()));
     }
 
+    @PostMapping("/types")
+    @ResponseStatus(HttpStatus.CREATED)
+    public EquipmentService.EquipmentType createType(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody NewType request) {
+        return equipment.createType(auth.authenticate(bearer(authorization)), request.name(), request.requiresImei());
+    }
+
+    @PostMapping("/customers/{customerId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    public EquipmentService.Equipment createForCustomer(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID customerId, @Valid @RequestBody CreateEquipmentRequest request) {
+        return equipment.createForCustomer(auth.authenticate(bearer(authorization)), customerId,
+                new EquipmentService.CreateEquipment(request.typeId(), request.brandId(), request.modelId(),
+                        request.manufacturerModel(), request.color(), request.capacity(), request.serialNumber(), request.notes()));
+    }
+
+    public record NewType(@jakarta.validation.constraints.NotBlank @Size(max = 80) String name, boolean requiresImei) {}
+
     @GetMapping
     public java.util.List<EquipmentService.Equipment> list(
             @RequestHeader(value = "Authorization", required = false) String authorization,

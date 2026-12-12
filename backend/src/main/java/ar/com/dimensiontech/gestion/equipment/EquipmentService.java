@@ -54,6 +54,41 @@ public class EquipmentService {
     }
 
     @Transactional
+    public EquipmentType createType(SessionUser actor, String name, boolean requiresImei) {
+        auth.requirePermission(actor, "equipos.crear", null);
+        if (name == null || name.isBlank() || name.strip().length() > 80) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresá un nombre de tipo de equipo");
+        }
+        String normalized = name.strip();
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(lower(?), 99))", rs -> null, normalized);
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.tipos_equipo WHERE lower(btrim(nombre)) = lower(?))
+                """, Boolean.class, normalized))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un tipo de equipo con ese nombre");
+        }
+        UUID id = UUID.randomUUID();
+        String code = "TIPO-" + id.toString().replace("-", "").substring(0, 18);
+        jdbc.update("""
+                INSERT INTO dimension_tech.tipos_equipo (id, codigo, nombre, requiere_imei, estado)
+                VALUES (?, ?, ?, ?, 'ACTIVO')
+                """, id, code, normalized, requiresImei);
+        return new EquipmentType(id, code, normalized, requiresImei);
+    }
+
+    @Transactional
+    public Equipment createForCustomer(SessionUser actor, UUID customerId, CreateEquipment command) {
+        auth.requirePermission(actor, "clientes.ver", null);
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.clientes WHERE id = ? AND upper(estado) = 'ACTIVO')
+                """, Boolean.class, customerId))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "El cliente no existe o está inactivo");
+        }
+        Equipment created = create(actor, command);
+        jdbc.update("INSERT INTO dimension_tech.clientes_equipos (cliente_id, equipo_id) VALUES (?, ?)", customerId, created.id());
+        return created;
+    }
+
+    @Transactional
     public Equipment create(SessionUser actor, CreateEquipment command) {
         auth.requirePermission(actor, "equipos.crear", null);
         validateCommand(command);

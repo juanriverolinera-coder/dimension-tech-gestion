@@ -123,7 +123,9 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   }, [pointPaymentQuery.data?.state]);
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const activeCustomer = customerId;
-  const activeMethod = paymentMethodId || cashCatalog.data?.paymentMethods[0]?.id || "";
+  const methods = cashCatalog.data?.paymentMethods ?? [];
+  const activeMethod = methods.find(method => method.id === paymentMethodId)?.id
+    ?? methods.find(method => method.code === "EFECTIVO")?.id ?? methods[0]?.id ?? "";
   const activeSessionCurrency = cashCatalog.data?.openSessions.find(s => s.id === cashSessionId)?.currency ?? "";
   const saleProducts = catalog.data?.products.filter(p => p.salePrice != null
     && (!activeSessionCurrency || p.currency === activeSessionCurrency)) ?? [];
@@ -143,8 +145,14 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   const expectedPaymentDue = Math.max(0, Math.round((estimatedSaleTotal - appliedCreditAmount) * 100) / 100);
   const pointTerminal = ["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data?.state ?? "");
   const pointBlocking = Boolean(pointOperationId) && (!pointPaymentQuery.data || !pointTerminal);
-  const activeBox = boxId || cashCatalog.data?.boxes[0]?.id || "";
-  const activePos = posId || cashCatalog.data?.positions.find(p => p.boxId === activeBox)?.id || "";
+  const boxes = cashCatalog.data?.boxes ?? [];
+  const positions = cashCatalog.data?.positions ?? [];
+  const activeBox = boxes.find(box => box.id === boxId)?.id
+    ?? boxes.find(box => box.code.startsWith("PRINCIPAL-"))?.id
+    ?? boxes.find(box => positions.some(pos => pos.boxId === box.id))?.id ?? boxes[0]?.id ?? "";
+  const boxPositions = positions.filter(pos => pos.boxId === activeBox);
+  const activePos = boxPositions.find(pos => pos.id === posId)?.id
+    ?? boxPositions.find(pos => pos.code === "PRINCIPAL")?.id ?? boxPositions[0]?.id ?? "";
 
   async function run<T>(action: () => Promise<T>, success: string): Promise<T | undefined> {
     setBusy(true); setError(""); setMessage("");
@@ -339,9 +347,9 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
               <p className="field-hint">Disponible: {money(selectedCredit.availableAmount, selectedCredit.currency)}</p>
             </div>}
             {creditDocumentId && <div><label>Saldo restante a cobrar</label><strong>{money(expectedPaymentDue, activeSessionCurrency || "ARS")}</strong></div>}
-            <div><label>Medio de pago principal</label><select required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={activeMethod} onChange={e => setPaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
+            <div><label htmlFor="primary-payment-method">Medio de pago principal</label><select id="primary-payment-method" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={activeMethod} onChange={e => setPaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
             <div><label>Importe del medio principal</label><input type="number" min="0.01" step="0.01" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div>
-            <div><label>Medio adicional</label><select value={additionalMethodId} onChange={e => setAdditionalMethodId(e.target.value)}><option value="">Agregar otro medio…</option>{cashCatalog.data?.paymentMethods.filter(m => !isExternalPaymentMethod(m) && m.id !== activeMethod && !additionalPayments.some(p => p.paymentMethodId === m.id)).map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
+            <div><label htmlFor="secondary-payment-method">Medio adicional</label><select id="secondary-payment-method" value={additionalMethodId} onChange={e => setAdditionalMethodId(e.target.value)}><option value="">Agregar otro medio…</option>{cashCatalog.data?.paymentMethods.filter(m => !isExternalPaymentMethod(m) && m.id !== activeMethod && !additionalPayments.some(p => p.paymentMethodId === m.id)).map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
             <div><label>Importe adicional</label><input type="number" min="0.01" step="0.01" value={additionalAmount} onChange={e => setAdditionalAmount(e.target.value)}/></div>
             <div className="form-span"><button type="button" className="button-secondary" disabled={!additionalMethodId || Number(additionalAmount) <= 0 || busy} onClick={() => { setAdditionalPayments(rows => [...rows, { paymentMethodId: additionalMethodId, amount: Number(additionalAmount) }]); setAdditionalMethodId(""); setAdditionalAmount(""); }}>Agregar pago adicional</button>
               {additionalPayments.map((p, index) => <div className="supplier-row" key={p.paymentMethodId}><span>{cashCatalog.data?.paymentMethods.find(m => m.id === p.paymentMethodId)?.name ?? "Medio"} · {money(p.amount)}</span><button type="button" className="button-secondary" onClick={() => setAdditionalPayments(rows => rows.filter((_, i) => i !== index))}>Quitar</button></div>)}
@@ -396,7 +404,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
       </div>}
     </>}
     {section === "cash" && canViewCash && <>
-      {permissions.includes("caja.abrir") && <div className="data-panel"><h2>Abrir sesión de caja</h2><p className="muted">Seleccioná una caja y un puesto POS habilitados para la sucursal.</p><form className="customer-form" onSubmit={openCash}><div className="form-grid"><div><label>Caja</label><select required value={activeBox} onChange={e => { setBoxId(e.target.value); setPosId(""); }}>{cashCatalog.data?.boxes.map(b => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}</select></div><div><label>Puesto POS</label><select required value={activePos} onChange={e => setPosId(e.target.value)}>{cashCatalog.data?.positions.filter(p => p.boxId === activeBox).map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></div><div><label>Fondo inicial</label><input type="number" min="0" step="0.01" required value={initialFund} onChange={e => setInitialFund(e.target.value)}/></div></div><button disabled={busy || !activeBox || !activePos}>Abrir caja</button></form></div>}
+      {permissions.includes("caja.abrir") && <div className="data-panel"><h2>Abrir sesión de caja</h2><p className="muted">Seleccioná una caja y un puesto POS habilitados para la sucursal.</p><form className="customer-form" onSubmit={openCash}><div className="form-grid"><div><label htmlFor="opening-box">Caja</label><select id="opening-box" required value={activeBox} onChange={e => { setBoxId(e.target.value); setPosId(""); }}>{cashCatalog.data?.boxes.map(b => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}</select></div><div><label htmlFor="opening-pos">Puesto POS</label><select id="opening-pos" required value={activePos} onChange={e => setPosId(e.target.value)}>{cashCatalog.data?.positions.filter(p => p.boxId === activeBox).map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></div><div><label>Fondo inicial</label><input type="number" min="0" step="0.01" required value={initialFund} onChange={e => setInitialFund(e.target.value)}/></div></div><button disabled={busy || !activeBox || !activePos}>Abrir caja</button></form></div>}
       <div className="data-panel"><h2>Sesión activa</h2><form className="search-controls" onSubmit={loadCash}><select required value={cashSessionId} onChange={e => setCashSessionId(e.target.value)}><option value="">Seleccionar sesión abierta</option>{cashCatalog.data?.openSessions.map(s => <option key={s.id} value={s.id}>{s.boxCode} · {s.posCode}</option>)}</select><button disabled={busy || !cashSessionId}>Consultar sesión</button></form>
         {session && <><PrintableDocument label="Imprimir comprobante de caja"><h3>Comprobante de caja</h3><div className="sale-summary"><div><small>Estado</small><strong>{session.state}</strong></div><div><small>Fondo inicial</small><strong>{money(session.initialFund, session.currency)}</strong></div><div><small>Saldo teórico</small><strong>{money(session.theoreticalCash, session.currency)}</strong></div></div></PrintableDocument>
           {session.state === "ABIERTA" && permissions.includes("caja.movimiento") && <form className="customer-form" onSubmit={cashMovement}><h3>Movimiento manual</h3><div className="form-grid"><div><label>Sentido</label><select value={movementDirection} onChange={e => setMovementDirection(e.target.value)}><option value="entrada">Entrada</option><option value="salida">Salida</option></select></div><div><label>Importe</label><input type="number" min="0.01" step="0.01" required value={movementAmount} onChange={e => setMovementAmount(e.target.value)}/></div><div className="form-span"><label>Motivo obligatorio</label><input required value={movementReason} onChange={e => setMovementReason(e.target.value)}/></div></div><button disabled={busy}>Registrar movimiento</button></form>}
