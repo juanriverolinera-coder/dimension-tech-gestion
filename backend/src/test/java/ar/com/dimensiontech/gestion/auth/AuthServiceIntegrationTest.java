@@ -766,6 +766,15 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.asignacion_puestos_adicionales (
+                    asignacion_id UUID NOT NULL REFERENCES dimension_tech.asignaciones_laborales(id) ON DELETE CASCADE,
+                    puesto_id UUID NOT NULL REFERENCES dimension_tech.puestos(id),
+                    asignado_por UUID NOT NULL REFERENCES dimension_tech.usuarios(id),
+                    asignado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    PRIMARY KEY (asignacion_id, puesto_id)
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.usuario_roles (
                     id UUID PRIMARY KEY,
                     usuario_id UUID NOT NULL,

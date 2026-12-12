@@ -60,11 +60,12 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
         costoUnitario, monedaCosto: costoUnitario === undefined ? undefined : text("monedaCosto"),
         precioVentaArs: number("precioVentaArs"), precioVentaUsd: number("precioVentaUsd")
       };
+      const foto = data.get("foto");
       return repuesto
         ? crearRepuesto({ ...common, marcaDispositivo: text("marcaDispositivo"), modeloCompatible: text("modeloCompatible"),
           calidadRepuesto: text("calidadRepuesto"), ubicacionGaveta: text("ubicacionGaveta") })
         : crearProducto({ ...common, rubroId, marca: text("marca"), modelo: text("modelo"), color: text("color"),
-          codigoBarrasFabricante: text("codigoBarrasFabricante") });
+          codigoBarrasFabricante: text("codigoBarrasFabricante") }, foto instanceof File ? foto : undefined);
     },
     onSuccess: onCreated
   });
@@ -139,6 +140,9 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
           {categorias.isError && <p role="alert" className="form-error">{mensajeInventario(categorias.error, "No se pudieron cargar las categorías.")}</p>}
           {categorias.data?.length === 0 && <p className="field-hint">La sucursal no tiene categorías activas disponibles.</p>}
           {depositos.length === 0 && <p role="alert" className="form-error">Esta sucursal no tiene un depósito operativo activo. Solicitá a Administración que revise su configuración.</p>}
+          {!repuesto && <label>Foto del producto (JPG, PNG o WebP, hasta 5 MB)
+            <input name="foto" type="file" accept="image/jpeg,image/png,image/webp" />
+          </label>}
           {alta.isError && <p role="alert" className="form-error">{mensajeInventario(alta.error, "No se pudo registrar el ítem.")}</p>}
           <button type="submit" disabled={!(repuesto ? categorias.data?.length : rubroId) || nuevoRubro || !depositos.length}>{alta.isPending ? "Guardando…" : repuesto ? "Guardar repuesto" : "Guardar producto"}</button>
         </fieldset>

@@ -348,7 +348,7 @@ function Dashboard() {
     ? { id: "management", title: "Administración y supervisión", description: "Indicadores e informes gerenciales, empleados y configuración central.",
         availableModules: visibleModules.filter((module) => module.id === "inventario" && permissions.includes(module.permission)) }
     : availableWorkstations.find((station) => station.title === workContext?.workstationTitle);
-  const workstationModules = currentWorkstation?.availableModules ?? [];
+  const workstationModules = currentWorkstation ? (isAdmin ? currentWorkstation.availableModules : visibleModules) : [];
 
   return (
     <div className="app-shell">

@@ -12,7 +12,7 @@ const item = { itemId: "item-1", sku: "REP-123", nombre: "Pantalla OLED", tipoIt
   modeloCompatible: "Modelo 5", ubicacionGaveta: "G-1", sucursalNombre: "Caseros",
   stockDisponible: 5, stockCuarentena: 0 };
 const etiqueta = { ...item, qrImageBase64: "dGVzdA==", qrPayload: "DT-INV|SUC:suc-1|SKU:REP-123",
-  formatosImpresion: [{ formato: "TERMICA_50X25", columnas: 1, filas: 1 }, { formato: "A4", columnas: 4, filas: 11 }] };
+  formatosImpresion: [{ formato: "TERMICA_50X25", margenMm: 0, columnas: 1, filas: 1 }, { formato: "A4", margenMm: 5, columnas: 4, filas: 11 }] };
 
 function setup(administrator = true) {
   let current = item;
@@ -209,23 +209,52 @@ describe("Inventario B2 web", () => {
       expect.anything());
   });
 
+  it("descarga la foto del catálogo por la API y permite ampliarla", async () => {
+    const objectUrl = URL.createObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:foto-producto");
+    URL.revokeObjectURL ??= vi.fn();
+    const request = vi.fn(async (input: string) => input.includes("/foto?")
+      ? new Response("foto", { headers: { "Content-Type": "image/png" } })
+      : Response.json({ items: [{ ...item, tipoItem: "PRODUCTO", sku: "PROD-100", nombre: "Funda",
+          sucursalId, fotoVersion: "v1" }], total: 1 }));
+    vi.stubGlobal("fetch", request);
+    try {
+      render(<QueryClientProvider client={new QueryClient()}><InventarioB2Panel
+        sucursalId={sucursalId} depositos={depositos} esAdministrador puedeAjustar
+      /></QueryClientProvider>);
+      fireEvent.click(await screen.findByRole("button", { name: "Ampliar foto de Funda" }));
+      expect(within(screen.getByRole("dialog", { name: "Foto de Funda" })).getByRole("img", { name: "Funda" }))
+        .toHaveAttribute("src", "blob:foto-producto");
+      expect(request).toHaveBeenCalledWith("/api/v1/inventario/item-1/foto?sucursalId=suc-1", expect.anything());
+    } finally {
+      URL.createObjectURL = objectUrl;
+    }
+  });
+
   it("previsualiza el QR en etiqueta térmica y en planchas A4 y llama a imprimir", async () => {
     setup();
     const print = vi.fn();
-    vi.stubGlobal("print", print);
+
     fireEvent.click(await screen.findByRole("button", { name: "Imprimir QR" }));
     const modal = screen.getByRole("dialog", { name: "Imprimir etiqueta QR" });
     expect(await within(modal).findByText("Etiqueta térmica · 50 × 25 mm")).toBeInTheDocument();
     const preview = within(modal).getByLabelText("Vista previa de etiquetas");
     expect(within(preview).getByRole("img", { name: "QR de REP-123" })).toHaveAttribute("src", "data:image/png;base64,dGVzdA==");
-    expect(document.querySelector(".b2-print-output style")).toHaveTextContent("size: 50mm 25mm; margin: 0");
+    const frame = within(modal).getByTitle("Documento de etiquetas QR") as HTMLIFrameElement;
+    frame.contentWindow!.print = print;
+    fireEvent.click(within(modal).getByRole("button", { name: "Imprimir" }));
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    expect(frame.contentDocument?.head).toHaveTextContent("size: 50mm 25mm; margin: 0mm");
+    expect(frame.contentDocument?.body).toHaveTextContent(/dimensión tech/i);
     fill("Formato de etiqueta", "A4");
     fill("Cantidad de etiquetas", "45");
     expect(within(modal).getByText("Plancha A4 · 4 columnas · 11 filas por hoja")).toBeInTheDocument();
     expect(preview.querySelectorAll(".b2-hoja-a4")).toHaveLength(2);
-    expect(document.querySelector(".b2-print-output style")).toHaveTextContent("size: A4; margin: 5mm");
+
     fireEvent.click(within(modal).getByRole("button", { name: "Imprimir" }));
-    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(2));
+    expect(frame.contentDocument?.head).toHaveTextContent("size: A4; margin: 5mm");
+    expect(frame.contentDocument?.body.querySelectorAll(".b2-hoja-a4")).toHaveLength(2);
   });
 });
 

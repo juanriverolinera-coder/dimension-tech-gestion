@@ -1,3 +1,4 @@
+import { PuestosAdicionales } from "./PuestosAdicionales";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../../api/client";
@@ -8,6 +9,7 @@ type Puesto = { id: string; name: string; roleCode: string | null; roleName?: st
 export function EditarEmpleado({ ficha, onSaved, onCancel }: {
   ficha: Ficha; onSaved(ficha: Ficha): void; onCancel(): void;
 }) {
+  const [adicionales, setAdicionales] = useState(ficha.puestosAdicionales ?? []);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [requiereAcceso, setRequiereAcceso] = useState(ficha.requiereAcceso ?? false);
@@ -35,6 +37,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
           nombres: value("nombres"), apellidos: value("apellidos"), dni: value("dni"),
           telefono: value("telefono") || null, email: value("email") || null,
           fechaIngreso: value("fechaIngreso"), puestoId: value("puestoId") || null, requiereAcceso,
+          puestosAdicionales: puestos.data ? adicionales.filter(id => id !== (position || puestoId)) : undefined,
         }),
       }));
     } catch (reason) {
@@ -56,11 +59,13 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
       {ficha.requiereAcceso && !requiereAcceso && <p className="field-hint">Al guardar se deshabilitará la cuenta y se cerrarán sus sesiones.</p>}
       <label>Correo electrónico<input name="email" type="email" required={requiereAcceso && !ficha.requiereAcceso} defaultValue={fichaBase?.email ?? ""} maxLength={254} /></label>
       <label>Fecha de ingreso<input name="fechaIngreso" type="date" defaultValue={empleado.fechaIngreso} required /></label>
-      <label>Puesto<select name="puestoId" value={position} onChange={event => setPosition(event.target.value)} disabled={!puestos.data}>
+      <label>Puesto principal<select name="puestoId" value={position} onChange={event => setPosition(event.target.value)} disabled={!puestos.data}>
         <option value="">Conservar puesto actual</option>
         {puestoId && !puestoEnCatalogo && <option value={puestoId}>{empleado.puesto ?? "Puesto actual"}</option>}
         {puestos.data?.map(puesto => <option key={puesto.id} value={puesto.id}>{puesto.name}</option>)}
       </select></label>
+      {puestos.data && <PuestosAdicionales puestos={puestos.data} principal={position || puestoId || ""}
+        seleccion={adicionales} onChange={setAdicionales} />}
       <p className="field-hint">Los permisos se asignan mediante el puesto. Elegí otro puesto para aplicar su perfil de permisos.</p>
       {perfil?.roleCode && <p role="status">Perfil de permisos: {perfil.roleName ?? perfil.roleCode}</p>}
     </fieldset>

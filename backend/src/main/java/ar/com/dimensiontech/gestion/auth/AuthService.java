@@ -291,6 +291,25 @@ public class AuthService {
                                         AND lower(btrim(puesto.nombre)) IN ('administración y supervisión', 'administracion y supervision')
                                   )))
                     )
+                    OR (? AND EXISTS (
+                        SELECT 1
+                          FROM dimension_tech.usuarios u
+                          JOIN dimension_tech.asignaciones_laborales al ON al.empleado_id = u.empleado_id
+                          JOIN dimension_tech.asignacion_puestos_adicionales apa ON apa.asignacion_id = al.id
+                          JOIN dimension_tech.puestos puesto ON puesto.id = apa.puesto_id AND puesto.activo
+                          JOIN dimension_tech.areas area ON area.id = puesto.area_id AND area.activa
+                          JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = puesto.id AND pr.activo
+                          JOIN dimension_tech.roles rol ON rol.id = pr.rol_id AND rol.activo
+                          JOIN dimension_tech.rol_permisos rp ON rp.rol_id = rol.id AND rp.permiso_id = p.id
+                         WHERE u.id = ? AND al.sucursal_id = ?
+                           AND al.vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+                           AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+                           AND upper(btrim(rol.codigo)) NOT IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                               'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
+                           AND (rp.alcance IN ('GLOBAL', 'SUCURSAL')
+                                OR (rp.alcance = 'PUESTO_SUPERVISION' AND p.codigo LIKE 'configuracion.%'
+                                    AND lower(btrim(puesto.nombre)) IN ('administración y supervisión', 'administracion y supervision')))
+                    ))
                  )
                  AND NOT EXISTS (
                     SELECT 1 FROM dimension_tech.usuario_permisos denied
@@ -306,6 +325,7 @@ public class AuthService {
                 """, (rs, n) -> rs.getString(1),
                 actor.userId(), branchId, puestoExclusivo,
                 actor.userId(), puestoExclusivo, branchId,
+                puestoExclusivo, actor.userId(), branchId,
                 actor.userId(), branchId, puestoExclusivo, administrator);
     }
 
@@ -887,15 +907,27 @@ public class AuthService {
                     reason == null ? "CAMBIO DE PUESTO" : reason, current.id());
         }
         if (current == null || current.effectiveFrom().isBefore(today.toLocalDate())) {
+            UUID newAssignmentId = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.asignaciones_laborales
                         (id, empleado_id, sucursal_id, area_id, puesto_id, supervisor_empleado_id,
                          jornada, vigente_desde, motivo_cambio)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, UUID.randomUUID(), employeeId, branchId, areaId, newPositionId,
+                    """, newAssignmentId, employeeId, branchId, areaId, newPositionId,
                     current == null ? null : current.supervisorEmployeeId(),
                     current == null ? "COMPLETA" : current.workday(), today,
                     reason == null ? "CAMBIO DE PUESTO" : reason);
+            if (current != null) {
+                jdbc.update("""
+                        INSERT INTO dimension_tech.asignacion_puestos_adicionales
+                            (asignacion_id, puesto_id, asignado_por, asignado_en)
+                        SELECT ?, puesto_id, asignado_por, asignado_en FROM dimension_tech.asignacion_puestos_adicionales
+                         WHERE asignacion_id = ? AND puesto_id <> ?
+                        """, newAssignmentId, current.id(), newPositionId);
+            }
+        } else {
+            jdbc.update("DELETE FROM dimension_tech.asignacion_puestos_adicionales WHERE asignacion_id = ? AND puesto_id = ?",
+                    current.id(), newPositionId);
         }
     }
 

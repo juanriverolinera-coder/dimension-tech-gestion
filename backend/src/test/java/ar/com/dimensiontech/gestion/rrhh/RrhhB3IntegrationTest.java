@@ -86,7 +86,15 @@ class RrhhB3IntegrationTest {
 
     @AfterEach
     void limpiar() throws IOException {
-        jdbc.update("DELETE FROM dimension_tech.puesto_roles WHERE puesto_id = ?", puesto);
+        jdbc.update("""
+                DELETE FROM dimension_tech.asignacion_puestos_adicionales apa
+                 USING dimension_tech.asignaciones_laborales al
+                 WHERE al.id = apa.asignacion_id AND al.area_id = ?
+                """, area);
+        jdbc.update("""
+                DELETE FROM dimension_tech.puesto_roles
+                 WHERE puesto_id IN (SELECT id FROM dimension_tech.puestos WHERE area_id = ?)
+                """, area);
         for (Cuenta cuenta : new Cuenta[]{tecnico, recepcion, gerente, admin}) {
             if (cuenta == null) continue;
             jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ?", cuenta.usuario());
@@ -104,7 +112,7 @@ class RrhhB3IntegrationTest {
             jdbc.update("DELETE FROM dimension_tech.empleados WHERE id = ?", cuenta.empleado());
             jdbc.update("DELETE FROM dimension_tech.personas WHERE id = ?", cuenta.persona());
         }
-        jdbc.update("DELETE FROM dimension_tech.puestos WHERE id = ?", puesto);
+        jdbc.update("DELETE FROM dimension_tech.puestos WHERE area_id = ?", area);
         jdbc.update("DELETE FROM dimension_tech.areas WHERE id = ?", area);
         jdbc.update("DELETE FROM dimension_tech.sucursales WHERE id IN (?, ?)", caseros, otraSucursal);
         jdbc.update("DELETE FROM dimension_tech.organizaciones WHERE id = ?", organizacion);
@@ -378,19 +386,37 @@ class RrhhB3IntegrationTest {
                      puesto_codigo, asignado_por, asignado_en, registrado_en)
                 VALUES (?, ?, 'Terminal de prueba', 'WEB', 'CONFIABLE', ?, 'RECEPCION', ?, now(), now())
                 """, terminal, tokens.digest(huella), caseros, admin.usuario());
+        UUID caja = UUID.randomUUID();
+        jdbc.update("INSERT INTO dimension_tech.puestos (id, area_id, nombre, activo) VALUES (?, ?, 'Caja de prueba', true)", caja, area);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
+                SELECT ?, id, true, ? FROM dimension_tech.roles WHERE codigo = 'CAJA_VENTAS'
+                """, caja, admin.usuario());
+        String editar = """
+                {"nombres":"Prueba","apellidos":"RRHH","fechaIngreso":"2026-01-01","puestosAdicionales":["%s"]}
+                """;
+        http.perform(put(tecnico.path()).header(AUTH, admin.token()).contentType("application/json")
+                .content(editar.formatted(puesto))).andExpect(status().isBadRequest());
+        http.perform(put(tecnico.path()).header(AUTH, admin.token()).contentType("application/json")
+                .content(editar.formatted(caja))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.puestosAdicionales[0]").value(caja.toString()));
         try {
             var ingreso = http.perform(post("/api/v1/auth/login").contentType("application/json").content("""
                     {"email":"%s","password":"%s","deviceFingerprint":"%s","deviceName":"Terminal de prueba","devicePlatform":"WEB"}
                     """.formatted(email, clave, huella)))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.workContext.isAdministrator").value(false))
-                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItems("configuracion.administrar", "configuracion.prueba_supervision")))
+                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItems("configuracion.administrar", "configuracion.prueba_supervision", "caja.ver", "ventas.ver", "ordenes.crear")))
                     .andReturn().getResponse().getContentAsByteArray();
             String bearer = "Bearer " + json.readTree(ingreso).path("accessToken").asText();
             http.perform(get("/api/v1/auth/me").header(AUTH, bearer))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItems("configuracion.administrar", "configuracion.prueba_supervision")));
+                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItems("configuracion.administrar", "configuracion.prueba_supervision", "caja.ver", "ventas.ver", "ordenes.crear")));
             http.perform(get("/api/v1/configuration/commerce").header(AUTH, bearer))
                     .andExpect(status().isOk());
+            http.perform(put(tecnico.path()).header(AUTH, admin.token()).contentType("application/json")
+                    .content(editar.formatted(caja).replace("[\"" + caja + "\"]", "[]"))).andExpect(status().isOk());
+            http.perform(get("/api/v1/auth/me").header(AUTH, bearer)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem("caja.ver"))));
             jdbc.update("UPDATE dimension_tech.puestos SET nombre = ? WHERE id = ?", "Recepción sin supervisión", puesto);
             http.perform(get("/api/v1/configuration/commerce").header(AUTH, bearer))
                     .andExpect(status().isForbidden());

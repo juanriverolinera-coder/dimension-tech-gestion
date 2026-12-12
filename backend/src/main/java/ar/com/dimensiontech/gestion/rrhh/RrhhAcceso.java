@@ -96,7 +96,14 @@ class RrhhAcceso {
         List<String> permisos = jdbc.query("""
                 SELECT DISTINCT permiso.codigo
                   FROM dimension_tech.asignaciones_laborales al
-                  JOIN dimension_tech.puestos puesto ON puesto.id = al.puesto_id AND puesto.activo
+                  JOIN LATERAL (
+                      SELECT al.puesto_id
+                      UNION
+                      SELECT apa.puesto_id FROM dimension_tech.asignacion_puestos_adicionales apa
+                       WHERE apa.asignacion_id = al.id
+                  ) asignado ON true
+                  JOIN dimension_tech.puestos puesto ON puesto.id = asignado.puesto_id AND puesto.activo
+                  JOIN dimension_tech.areas area ON area.id = puesto.area_id AND area.activa
                   JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = puesto.id AND pr.activo
                   JOIN dimension_tech.roles rol ON rol.id = pr.rol_id AND rol.activo
                   JOIN dimension_tech.rol_permisos rp ON rp.rol_id = rol.id
@@ -104,6 +111,9 @@ class RrhhAcceso {
                  WHERE al.empleado_id = ? AND al.sucursal_id = ?
                    AND al.vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
                    AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+                   AND (rp.alcance <> 'PUESTO_SUPERVISION' OR (
+                       permiso.codigo LIKE 'configuracion.%' AND lower(btrim(puesto.nombre))
+                           IN ('administración y supervisión', 'administracion y supervision')))
                  ORDER BY permiso.codigo
                 """, (rs, row) -> rs.getString(1), id, sucursal);
         return new AccesoLaboral(empleado.puesto(), permisos, List.of(), List.of());

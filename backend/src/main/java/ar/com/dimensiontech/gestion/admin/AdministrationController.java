@@ -422,9 +422,12 @@ public class AdministrationController {
                 """, (rs, row) -> rs.getObject(1, UUID.class), positionId);
         if (locked.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Puesto inexistente");
         Integer assigned = jdbc.queryForObject("""
-                SELECT count(*) FROM dimension_tech.asignaciones_laborales
-                 WHERE puesto_id = ? AND vigente_hasta IS NULL
-                """, Integer.class, positionId);
+                SELECT count(*) FROM dimension_tech.asignaciones_laborales al
+                 WHERE al.vigente_hasta IS NULL AND (al.puesto_id = ? OR EXISTS (
+                     SELECT 1 FROM dimension_tech.asignacion_puestos_adicionales apa
+                      WHERE apa.asignacion_id = al.id AND apa.puesto_id = ?
+                 ))
+                """, Integer.class, positionId, positionId);
         if (assigned != null && assigned > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "No se puede desactivar un puesto con empleados asignados. Reasigná primero esos empleados.");

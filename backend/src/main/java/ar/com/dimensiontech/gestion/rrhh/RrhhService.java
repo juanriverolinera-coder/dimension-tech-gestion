@@ -64,6 +64,9 @@ public class RrhhService {
                 base.nacionalidad(), base.estadoCivil(), base.domicilioReal(), base.telefono(), base.email(),
                 base.contactoEmergencia(), base.grupoFamiliar(), base.beneficiarios(), base.cbu(),
                 base.banco(), base.estudios(), base.titulos(), base.matricula(), base.pluriempleo()));
+        if (datos.puestosAdicionales() != null && !datos.puestosAdicionales().isEmpty()) {
+            guardarPuestosAdicionales(actor, alta.employeeId(), datos.sucursalId(), datos.puestosAdicionales());
+        }
         return new AltaResultado(alta.employeeId(), alta.personId(), alta.employeeCode(), alta.name(), alta.status(), credencial);
     }
 
@@ -92,8 +95,63 @@ public class RrhhService {
                 licencias.findByEmpleadoIdOrderByFechaInicioDescCreatedAtDescId(empleadoId).stream()
                         .map(LicenciaLaboral::datos).toList(),
                 adjuntos.findByEmpleadoIdOrderByCreatedAtDescId(empleadoId).stream()
-                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoPuesto(empleado), leerFichaBase(empleadoId), acceso.puestoVigente(empleadoId), !cuentasActivas(empleadoId).isEmpty(), credencial);
+                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoPuesto(empleado), leerFichaBase(empleadoId), acceso.puestoVigente(empleadoId), !cuentasActivas(empleadoId).isEmpty(), puestosAdicionales(empleadoId, empleado.sucursalId()), credencial);
     }
+
+    private static final String ASIGNACION_VIGENTE = """
+            FROM dimension_tech.asignaciones_laborales al
+             WHERE al.empleado_id = ? AND al.sucursal_id = ?
+               AND al.vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+               AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+            """;
+
+    private List<UUID> puestosAdicionales(UUID empleadoId, UUID sucursalId) {
+        return jdbc.query("""
+                SELECT apa.puesto_id FROM dimension_tech.asignacion_puestos_adicionales apa
+                 WHERE apa.asignacion_id IN (SELECT al.id
+                """ + ASIGNACION_VIGENTE + ") ORDER BY apa.puesto_id",
+                (rs, row) -> rs.getObject(1, UUID.class), empleadoId, sucursalId);
+    }
+
+    private void guardarPuestosAdicionales(SessionUser actor, UUID empleadoId, UUID sucursalId, List<UUID> adicionales) {
+        var asignaciones = jdbc.query("SELECT al.id, al.puesto_id " + ASIGNACION_VIGENTE + " FOR UPDATE",
+                (rs, row) -> new AsignacionPrincipal(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
+                empleadoId, sucursalId);
+        if (asignaciones.size() != 1) {
+            if (adicionales.isEmpty()) return;
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Asigná un puesto principal vigente en la sucursal antes de agregar otros puestos");
+        }
+        var principal = asignaciones.getFirst();
+        var puestos = new java.util.LinkedHashSet<>(adicionales);
+        if (puestos.size() != adicionales.size() || puestos.contains(principal.puestoId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Los puestos adicionales deben ser distintos del puesto principal y entre sí");
+        }
+        for (UUID puestoId : puestos) {
+            var validos = jdbc.query("""
+                    SELECT p.id FROM dimension_tech.puestos p
+                      JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa
+                     WHERE p.id = ? AND p.activo AND NOT EXISTS (
+                       SELECT 1 FROM dimension_tech.puesto_roles pr JOIN dimension_tech.roles r ON r.id = pr.rol_id
+                        WHERE pr.puesto_id = p.id AND pr.activo
+                          AND upper(btrim(r.codigo)) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
+                                                       'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
+                     ) FOR SHARE OF p
+                    """, (rs, row) -> rs.getObject(1, UUID.class), puestoId);
+            if (validos.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Seleccioná puestos adicionales operativos y activos");
+        }
+        jdbc.update("DELETE FROM dimension_tech.asignacion_puestos_adicionales WHERE asignacion_id = ?", principal.id());
+        for (UUID puestoId : puestos) {
+            jdbc.update("""
+                    INSERT INTO dimension_tech.asignacion_puestos_adicionales (asignacion_id, puesto_id, asignado_por)
+                    VALUES (?, ?, ?)
+                    """, principal.id(), puestoId, actor.userId());
+        }
+        auditar(actor, "PUESTOS_ADICIONALES_ACTUALIZADOS", "empleados", empleadoId);
+    }
+
+    private record AsignacionPrincipal(UUID id, UUID puestoId) {}
 
     private List<UUID> cuentasActivas(UUID empleadoId) {
         return jdbc.query("""
@@ -219,6 +277,9 @@ public class RrhhService {
                        'telefono', nullif(?::text, ''), 'email', nullif(?::text, '')), actualizado_en = now()
                  WHERE empleado_id = ?
                 """, nombres + " " + apellidos, dni == null ? dniActual : dni, telefono, email, empleadoId);
+        if (datos.puestosAdicionales() != null) {
+            guardarPuestosAdicionales(actor, empleadoId, empleado.sucursalId(), datos.puestosAdicionales());
+        }
         auditar(actor, "DATOS_EMPLEADO_EDITADOS", "empleados", empleadoId);
         return ficha(actor, empleadoId, credencial);
     }

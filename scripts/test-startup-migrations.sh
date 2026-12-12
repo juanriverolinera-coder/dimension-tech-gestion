@@ -52,13 +52,14 @@ start_backend
 expected=$(find "$root/db/migrations" -maxdepth 1 -name '*.sql' | wc -l)
 [[ $(psql_test -Atc 'SELECT count(*) FROM dimension_deploy.schema_migrations') -eq $expected ]]
 grep -q 'Aplicando 0081_' "$work/backend.log"
+grep -q 'Aplicando 0098_' "$work/backend.log"
 grep -q 'Aplicando 0094_' "$work/backend.log"
 stop_backend
 
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098');
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -144,9 +145,19 @@ request -H "$auth" "$api/configuration/commerce" > /dev/null
 rubro=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"nombre\":\"Accesorios de prueba\"}" "$api/inventario/categorias/comerciales")
 rubro_id=$(json_field id <<<"$rubro")
 request -H "$auth" "$api/inventario/categorias?sucursalId=$branch&tipoItem=PRODUCTO" | grep -q 'Accesorios de prueba'
-producto=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":1}" "$api/inventario/productos")
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUioAAAAASUVORK5CYII=' |
+    base64 --decode > "$work/producto.png"
+datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":1}"
+producto=$(curl --fail-with-body --silent --show-error -H "$auth" \
+    -F "datos=$datos;type=application/json" -F "foto=@$work/producto.png;type=image/png" "$api/inventario/productos")
 producto_id=$(json_field itemId <<<"$producto")
-[[ -n "$producto_id" ]]
+curl --fail --silent --show-error -H "$auth" \
+    "$api/inventario/$producto_id/foto?sucursalId=$branch" > "$work/foto-descargada.png"
+cmp "$work/producto.png" "$work/foto-descargada.png"
+proveedor=$(request -H "$auth" --data '{"name":"Proveedor de prueba comercial","email":"ventas@example.invalid","address":"Caseros 123"}' "$api/suppliers")
+[[ $(json_field code <<<"$proveedor") == PROV-* ]]
+proveedor_id=$(json_field id <<<"$proveedor")
+[[ $(psql_test -Atc "SELECT email FROM dimension_tech.proveedor_contactos WHERE proveedor_id = '$proveedor_id' AND es_principal") == ventas@example.invalid ]]
 admin_id=$(json_field administratorId <<<"$setup")
 psql_test --set=admin_id="$admin_id" <<'SQL'
 WITH nuevo AS (
@@ -179,6 +190,8 @@ SELECT p.id, r.id, true, :'admin_id'::uuid
 DELETE FROM dimension_tech.rol_permisos WHERE alcance = 'PUESTO_SUPERVISION';
 SQL
 start_backend
+curl --fail --silent --show-error -H "$auth" "$api/inventario/$producto_id/foto?sucursalId=$branch" > "$work/foto-reinicio.png"
+cmp "$work/producto.png" "$work/foto-reinicio.png"
 [[ $(psql_test -Atc "SELECT cantidad = 1 FROM dimension_tech.inventario_salon_saldos WHERE producto_id = '$producto_id'") == t ]]
 [[ $(psql_test -Atc "SELECT numero_legajo FROM dimension_tech.rrhh_legajos WHERE empleado_id = '$empleado_id'") == CASEROS-0097 ]]
 [[ $(psql_test -Atc "SELECT to_regclass('dimension_tech.puesto_permisos') IS NULL") == t ]]

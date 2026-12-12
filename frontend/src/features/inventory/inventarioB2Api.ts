@@ -1,4 +1,4 @@
-import { apiRequest } from "../../api/client";
+import { ApiError, apiBlob, apiRequest } from "../../api/client";
 
 export type TipoItem = "REPUESTO" | "PRODUCTO";
 export type Sucursal = { sucursalId: string; depositoId?: string };
@@ -7,6 +7,7 @@ export type Item = Sucursal & {
   tipoItem: TipoItem; marcaDispositivo: string | null; modeloCompatible: string | null;
   calidadRepuesto: string | null; ubicacionGaveta: string | null; categoriaComercial: string | null;
   codigoBarrasFabricante: string | null; stockMinimo: number; stockDisponible: number; stockCuarentena: number; stockSalon?: number; stockDeposito?: number;
+  fotoVersion?: string | null;
   marca?: string | null; modelo?: string | null; color?: string | null;
   precioVentaArs: number | null; precioVentaUsd: number | null;
 };
@@ -52,7 +53,24 @@ export const crearRubro = (sucursalId: string, nombre: string) => apiRequest<Cat
   method: "POST", body: JSON.stringify({ sucursalId, nombre }),
 });
 export const crearRepuesto = (payload: AltaRepuesto) => post("/repuestos", payload);
-export const crearProducto = (payload: AltaProducto) => post("/productos", payload);
+export function crearProducto(payload: AltaProducto, foto?: File) {
+  if (!foto?.size) return post("/productos", payload);
+  const body = archivoFoto(foto);
+  body.set("datos", new Blob([JSON.stringify(payload)], { type: "application/json" }));
+  return apiRequest<Saldo>(base + "/productos", { method: "POST", body });
+}
+
+function archivoFoto(foto: File) {
+  if (foto.size > 5 * 1024 * 1024) throw new ApiError(400, "La foto debe pesar hasta 5 MB.");
+  const body = new FormData();
+  body.set("foto", foto);
+  return body;
+}
+
+const rutaFoto = (item: Item) => `${base}/${encodeURIComponent(item.itemId)}/foto?sucursalId=${encodeURIComponent(item.sucursalId)}`;
+export const obtenerFoto = (item: Item, signal: AbortSignal) => apiBlob(rutaFoto(item), { signal });
+export const actualizarFoto = (item: Item, foto: File) =>
+  apiRequest<void>(rutaFoto(item), { method: "PUT", body: archivoFoto(foto) });
 export const listarInventario = (filters: Paginacion & { tipoItem?: TipoItem; q?: string; soloEnCuarentena?: boolean }) =>
   get<Pagina<Item>>("", filters);
 export type CambioStock = Sucursal & { cantidad: number; motivo: string };

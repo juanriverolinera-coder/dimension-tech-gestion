@@ -81,7 +81,7 @@ describe("inicio de sesión web", () => {
         expiresAt: "2026-11-20T12:00:00Z",
         mustChangeCredential: false
       }), { status: 200, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify(["clientes.ver"]), {
+      .mockResolvedValueOnce(new Response(JSON.stringify(["clientes.ver", "ventas.ver", "caja.ver"]), {
         status: 200, headers: { "Content-Type": "application/json" }
       }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
@@ -105,6 +105,9 @@ describe("inicio de sesión web", () => {
     expect(screen.getByRole("button", { name: "Mi Legajo" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Panel gerencial/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "RRHH / Personal" })).not.toBeInTheDocument();
+    const menu = screen.getByRole("navigation", { name: "Módulos del puesto activo" });
+    expect(menu).toHaveTextContent("Ventas");
+    expect(menu).toHaveTextContent("Caja y cobros");
     const customerEntry = screen.getAllByRole("button", { name: /Clientes/ })[0];
     expect(customerEntry).toBeInTheDocument();
     expect(screen.queryByText("Inventario")).not.toBeInTheDocument();

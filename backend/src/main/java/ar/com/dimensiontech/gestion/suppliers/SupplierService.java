@@ -56,6 +56,33 @@ public class SupplierService {
         return getInternal(id);
     }
 
+    @Transactional
+    public Supplier createCommercial(SessionUser actor, CommercialSupplier data) {
+        auth.requirePermission(actor, "compras.crear", null);
+        if (blank(data.name())) throw bad("Ingresá el nombre o la razón social del proveedor");
+        String cuit = blankNull(data.cuit());
+        if (cuit != null) {
+            cuit = cuit.replaceAll("[ -]", "");
+            if (!cuit.matches("[0-9]{11}")) throw bad("El CUIT debe tener 11 dígitos");
+        }
+        UUID organizationId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.organizaciones
+                    (id, razon_social, tipo_organizacion, cuit, telefono_general, email_general,
+                     direccion_linea, pais, estado, creado_en, actualizado_en)
+                VALUES (?, ?, 'PROVEEDOR', ?, ?, ?, ?, 'AR', 'ACTIVA', now(), now())
+                """, organizationId, data.name().strip(), cuit, blankNull(data.phone()), blankNull(data.email()),
+                blankNull(data.address()));
+        String code = blank(data.code()) ? "PROV-" + organizationId.toString().replace("-", "").substring(0, 16) : data.code();
+        Supplier supplier = create(actor, new CreateSupplier(null, organizationId, code, "CONTADO", 0, "ARS", null));
+        jdbc.update("""
+                INSERT INTO dimension_tech.proveedor_contactos
+                    (proveedor_id, nombre_contacto, email, telefono, es_principal, estado, creado_en)
+                VALUES (?, left(?, 160), ?, ?, true, 'ACTIVO', now())
+                """, supplier.id(), data.name().strip(), blankNull(data.email()), blankNull(data.phone()));
+        return supplier;
+    }
+
     @Transactional(readOnly = true)
     public List<Supplier> list(SessionUser actor) {
         auth.requirePermission(actor, "compras.ver", null);
@@ -1307,6 +1334,7 @@ public class SupplierService {
     private ResponseStatusException conflict(String m) { return new ResponseStatusException(HttpStatus.CONFLICT, m); }
     private ResponseStatusException notFound(String m) { return new ResponseStatusException(HttpStatus.NOT_FOUND, m); }
 
+    public record CommercialSupplier(String name, String cuit, String phone, String email, String address, String code) {}
     public record CreateSupplier(UUID personId, UUID organizationId, String code, String paymentTerms,
                                  Integer paymentDays, String preferredCurrency, String notes) {}
     public record Supplier(UUID id, String code, String state, UUID personId, UUID organizationId,
