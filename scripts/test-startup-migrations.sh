@@ -54,13 +54,14 @@ expected=$(find "$root/db/migrations" -maxdepth 1 -name '*.sql' | wc -l)
 grep -q 'Aplicando 0081_' "$work/backend.log"
 grep -q 'Aplicando 0099_' "$work/backend.log"
 grep -q 'Aplicando 0100_' "$work/backend.log"
+grep -q 'Aplicando 0101_' "$work/backend.log"
 grep -q 'Aplicando 0094_' "$work/backend.log"
 stop_backend
 
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100', '0101');
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -222,7 +223,7 @@ rubro_id=$(json_field id <<<"$rubro")
 request -H "$auth" "$api/inventario/categorias?sucursalId=$branch&tipoItem=PRODUCTO" | grep -q 'Accesorios de prueba'
 printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUioAAAAASUVORK5CYII=' |
     base64 --decode > "$work/producto.png"
-datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":2,\"precioVentaArs\":100,\"costoUnitario\":50,\"monedaCosto\":\"ARS\"}"
+datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":3,\"precioVentaArs\":100,\"costoUnitario\":50,\"monedaCosto\":\"ARS\"}"
 producto=$(curl --fail-with-body --silent --show-error -H "$auth" \
     -F "datos=$datos;type=application/json" -F "foto=@$work/producto.png;type=image/png" "$api/inventario/productos")
 producto_id=$(json_field itemId <<<"$producto")
@@ -241,8 +242,17 @@ WITH vendedor AS (
 )
 UPDATE dimension_tech.usuarios SET empleado_id = vendedor.id FROM vendedor WHERE usuarios.id = :'admin_id'::uuid;
 SQL
-venta=$(request -H "$auth" --data "{\"cashSessionId\":\"$sesion_id\",\"warehouseId\":\"$deposito\",\"customerId\":\"$cliente_id\",\"paymentMethodId\":\"$efectivo\",\"idempotencyKey\":\"venta-arranque-0099\",\"lines\":[{\"productId\":\"$producto_id\",\"quantity\":1}],\"payments\":[{\"paymentMethodId\":\"$efectivo\",\"amount\":100}]}" "$api/sales")
-[[ -n $(json_field id <<<"$venta") ]]
+detalle_venta="{\"cashSessionId\":\"$sesion_id\",\"warehouseId\":\"$deposito\",\"paymentMethodId\":\"$efectivo\",\"idempotencyKey\":\"venta-arranque-0101\",\"lines\":[{\"productId\":\"$producto_id\",\"quantity\":1}],\"payments\":[{\"paymentMethodId\":\"$efectivo\",\"amount\":100}]}"
+venta=$(request -H "$auth" --data "$detalle_venta" "$api/sales")
+venta_id=$(json_field id <<<"$venta")
+repetida=$(request -H "$auth" --data "$detalle_venta" "$api/sales")
+[[ $(json_field id <<<"$repetida") == "$venta_id" ]]
+segunda=$(request -H "$auth" --data "${detalle_venta/venta-arranque-0101/segunda-venta-arranque-0101}" "$api/sales")
+segunda_id=$(json_field id <<<"$segunda")
+[[ "$venta_id" != "$segunda_id" ]]
+[[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.ventas v JOIN dimension_tech.clientes c ON c.id=v.cliente_id WHERE c.codigo_cliente='SISTEMA-CF' AND v.id IN ('$venta_id','$segunda_id')") == 2 ]]
+request -H "$auth" "$api/sales/$venta_id/ticket" | python3 -c 'import json,sys; t=json.load(sys.stdin); assert t["header"]["customer"]=="Consumidor Final" and t["header"]["confirmedAt"] and t["header"]["total"]==100; assert len(t["lines"])==1 and t["lines"][0]["quantity"]==1; assert t["payments"]==[{"name":"Efectivo","amount":100}] and t["fiscal"] is None'
+request -H "$auth" "$api/sales/today?branchId=$branch" | python3 -c 'import json,sys; assert {sys.argv[1],sys.argv[2]} <= {r["id"] for r in json.load(sys.stdin)["sales"]}' "$venta_id" "$segunda_id"
 curl --fail --silent --show-error -H "$auth" \
     "$api/inventario/$producto_id/foto?sucursalId=$branch" > "$work/foto-descargada.png"
 cmp "$work/producto.png" "$work/foto-descargada.png"

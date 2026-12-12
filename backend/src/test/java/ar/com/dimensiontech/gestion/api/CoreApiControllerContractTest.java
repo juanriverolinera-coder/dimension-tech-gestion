@@ -3,6 +3,7 @@ package ar.com.dimensiontech.gestion.api;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -821,7 +822,7 @@ class CoreApiControllerContractTest {
     }
 
     @Test
-    void saleRejectsMissingCustomerAtTheApiBoundary() throws Exception {
+    void saleAcceptsMissingCustomerAtTheApiBoundary() throws Exception {
         mvc.perform(post("/api/v1/sales")
                 .header("Authorization", "Bearer api-test-token")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -833,9 +834,9 @@ class CoreApiControllerContractTest {
                          "lines":[{"productId":"90000000-0000-4000-8000-000000000005",
                                    "quantity":1.0000}]}
                         """))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isCreated());
 
-        verifyNoInteractions(sales);
+        verify(sales).createCashSale(eq(actor), argThat(command -> command.customerId() == null));
     }
 
     @Test

@@ -36,6 +36,15 @@ public class SalesReturnsService {
 
     @Transactional
     public ReturnResult refund(SessionUser actor, UUID saleId, RefundCommand command) {
+        return refund(actor, saleId, command, false);
+    }
+
+    @Transactional
+    ReturnResult refundForExchange(SessionUser actor, UUID saleId, RefundCommand command) {
+        return refund(actor, saleId, command, true);
+    }
+
+    private ReturnResult refund(SessionUser actor, UUID saleId, RefundCommand command, boolean exchange) {
         validate(command);
         lockKey(command.idempotencyKey());
         Sale sale = loadSaleForUpdate(saleId);
@@ -90,7 +99,7 @@ public class SalesReturnsService {
         if (amount.signum() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El importe a devolver debe ser mayor a cero");
 
         UUID originalDocumentId = originalCustomerDocument(saleId);
-        if ("SALDO_FAVOR".equals(command.refundType()) && sale.customerId() == null) {
+        if ("SALDO_FAVOR".equals(command.refundType()) && (sale.customerId() == null || (!exchange && WalkInCustomer.ID.equals(sale.customerId())))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Para emitir saldo a favor la venta debe estar identificada con un cliente");
         }
         if (!"SALDO_FAVOR".equals(command.refundType()) && !"MISMO_MEDIO".equals(command.refundType())) {

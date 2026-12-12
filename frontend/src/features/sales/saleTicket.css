@@ -1,0 +1,19 @@
+.sale-ticket-dialog { width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto;
+  border: 1px solid #dbe6f1; border-radius: 12px; background: white; color: #16263c; padding: 18px; }
+.sale-ticket-dialog::backdrop { background: #10243f99; }
+.sale-ticket { box-sizing: border-box; max-width: 460px; margin: 0 auto 16px; padding: 12px; color: #111;
+  background: white; font-size: 10pt; line-height: 1.35; overflow-wrap: anywhere; }
+.sale-ticket header { text-align: center; }
+.sale-ticket h3, .sale-ticket h4, .sale-ticket p { margin: 5px 0; }
+.sale-ticket table { width: 100%; border-collapse: collapse; text-align: left; font-size: inherit; }
+.sale-ticket th, .sale-ticket td { padding: 4px 0; vertical-align: top; border-bottom: 1px solid #bfc4cc; }
+.sale-ticket th:last-child, .sale-ticket td:last-child { text-align: right; padding-left: 6px; }
+.sale-ticket small { display: block; }
+.sale-ticket ul { margin: 4px 0 8px; padding: 0; list-style: none; }
+.sale-ticket-total { text-align: right; }
+.sale-ticket footer { white-space: pre-wrap; }
+.sale-ticket-frame { position: fixed; width: 1px; height: 1px; left: -10000px; top: 0; border: 0; }
+@media print {
+  .sale-ticket { margin: 0; }
+  .sale-ticket tr, .sale-ticket section, .sale-ticket header { break-inside: avoid; }
+}

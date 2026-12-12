@@ -32,8 +32,17 @@ public class SalesService {
 
     @Transactional
     public Sale createCashSale(SessionUser actor, CreateSale command) {
+        return createCashSale(actor, command, false);
+    }
+
+    @Transactional
+    Sale createReplacementSale(SessionUser actor, CreateSale command) {
+        return createCashSale(actor, command, true);
+    }
+
+    private Sale createCashSale(SessionUser actor, CreateSale command, boolean replacement) {
         if (command == null || command.cashSessionId() == null || command.warehouseId() == null
-                || command.customerId() == null || command.lines() == null || command.lines().isEmpty()
+                || command.lines() == null || command.lines().isEmpty()
                 || ((command.payments() == null || command.payments().isEmpty()) && command.paymentMethodId() == null
                     && (command.creditDocumentId() == null || command.creditAmount() == null
                         || command.creditAmount().signum() <= 0))) {
@@ -79,11 +88,15 @@ public class SalesService {
         }
 
         UUID employeeId = loadActiveEmployee(actor.userId());
-        if (command.customerId() != null) {
-            Integer customer = jdbc.queryForObject("""
-                    SELECT count(*) FROM dimension_tech.clientes WHERE id = ? AND upper(estado) = 'ACTIVO'
-                    """, Integer.class, command.customerId());
-            if (customer == null || customer == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cliente inexistente o inactivo");
+        UUID customerId = WalkInCustomer.resolve(command.customerId());
+        if (!replacement && WalkInCustomer.ID.equals(customerId) && command.creditDocumentId() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Seleccioná un cliente para aplicar su saldo a favor");
+        }
+        Integer customer = jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.clientes WHERE id = ? AND upper(estado) = 'ACTIVO'
+                """, Integer.class, customerId);
+        if (customer == null || customer == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cliente inexistente o inactivo");
         }
 
         List<PricedSaleLine> lines = new ArrayList<>();
@@ -117,7 +130,7 @@ public class SalesService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Aplicación de saldo a favor inválida");
         }
         CreditDocument credit = creditApplied.signum() > 0
-                ? loadCreditDocumentForUpdate(command.creditDocumentId(), command.customerId(), cash.currency())
+                ? loadCreditDocumentForUpdate(command.creditDocumentId(), customerId, cash.currency())
                 : null;
         BigDecimal creditAvailable = credit == null ? BigDecimal.ZERO
                 : credit.amount().subtract(credit.applied());
@@ -136,7 +149,7 @@ public class SalesService {
                      confirmado_en, confirmado_por, creado_en, idempotencia, payload_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'CONFIRMADA', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, saleId, number, cash.branchId(), cash.boxId(), command.cashSessionId(),
-                command.customerId(), employeeId, cash.currency(), subtotal, discounts, taxes, total,
+                customerId, employeeId, cash.currency(), subtotal, discounts, taxes, total,
                 Timestamp.from(now), actor.userId(), Timestamp.from(now), key, payload);
 
         List<UUID> detailIds = new ArrayList<>();
@@ -163,7 +176,7 @@ public class SalesService {
                     (id, tipo, cliente_id, venta_id, numero_documento, creado_por,
                      fecha_emision, importe_original, moneda, estado, creado_en)
                 VALUES (?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pagado', ?)
-                """, documentId, command.customerId(), saleId, number, actor.userId(),
+                """, documentId, customerId, saleId, number, actor.userId(),
                 LocalDate.now(), total, cash.currency(), Timestamp.from(now));
         if (creditApplied.signum() > 0) {
             String compensationKey = "sale-credit-" + keyDigest(key);
@@ -262,6 +275,7 @@ public class SalesService {
         }
         CashScope cash = loadCashSessionScope(cashSessionId);
         auth.requirePermission(actor, "ventas.crear", cash.branchId());
+        if (WalkInCustomer.ID.equals(customerId)) return List.of();
         if (!"ABIERTA".equalsIgnoreCase(cash.state())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La consulta de saldo a favor requiere una sesión de caja abierta");

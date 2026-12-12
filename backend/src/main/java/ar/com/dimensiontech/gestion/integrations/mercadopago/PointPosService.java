@@ -352,10 +352,11 @@ public class PointPosService {
                 """, (rs, n) -> rs.getObject(1, UUID.class), actor.userId())
                 .stream().findFirst().orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.FORBIDDEN, "El vendedor debe ser un empleado vigente"));
+        UUID customerId = ar.com.dimensiontech.gestion.sales.WalkInCustomer.resolve(command.customerId());
         Integer customer = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.clientes
                  WHERE id = ? AND upper(estado) = 'ACTIVO'
-                """, Integer.class, command.customerId());
+                """, Integer.class, customerId);
         if (customer == null || customer == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cliente inexistente o inactivo");
         }
@@ -437,7 +438,7 @@ public class PointPosService {
                      creado_en, idempotencia, payload_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDIENTE_PAGO', ?, ?, 0, 0, ?, ?, ?, ?)
                 """, saleId, saleNumber, cash.branchId(), cash.boxId(), command.cashSessionId(),
-                command.customerId(), employeeId, cash.currency(), total, total,
+                customerId, employeeId, cash.currency(), total, total,
                 Timestamp.from(now), key, payloadHash);
 
         UUID documentId = UUID.randomUUID();
@@ -446,7 +447,7 @@ public class PointPosService {
                     (id, tipo, cliente_id, venta_id, numero_documento, creado_por,
                      fecha_emision, importe_original, moneda, estado, creado_en)
                 VALUES (?, 'deuda_cliente', ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?)
-                """, documentId, command.customerId(), saleId, saleNumber, actor.userId(),
+                """, documentId, customerId, saleId, saleNumber, actor.userId(),
                 LocalDate.now(), total, cash.currency(), Timestamp.from(now));
 
         int lineNumber = 0;
@@ -576,7 +577,7 @@ public class PointPosService {
 
     private void validate(StartCommand command) {
         if (command == null || command.cashSessionId() == null || command.warehouseId() == null
-                || command.customerId() == null || command.paymentMethodId() == null
+                || command.paymentMethodId() == null
                 || command.expectedAmount() == null || command.expectedAmount().signum() <= 0
                 || command.expectedAmount().scale() > 2
                 || command.lines() == null || command.lines().isEmpty()
