@@ -25,7 +25,7 @@ describe("módulo de ventas y caja", () => {
       });
       if (url.endsWith("/cash/sessions") && init?.method === "POST") {
         expect(JSON.parse(String(init.body))).toMatchObject({ boxId: "main", posId: "main-pos", initialFund: 0 });
-        return Response.json({ id: "session", boxId: "main", posId: "main-pos", state: "ABIERTA",
+        return Response.json({ id: "session", number: "CAJ-000001", boxId: "main", posId: "main-pos", state: "ABIERTA",
           initialFund: 0, currency: "ARS", theoreticalCash: 0 });
       }
       if (url.includes("/inventory/catalog")) return Response.json({ warehouses: [], products: [] });
@@ -40,6 +40,7 @@ describe("módulo de ventas y caja", () => {
     expect(screen.getByLabelText("Puesto POS")).toHaveValue("main-pos");
     fireEvent.click(screen.getByRole("button", { name: "Abrir caja" }));
     expect(await screen.findByText("Sesión de caja abierta.")).toBeInTheDocument();
+    expect(screen.getByText("Comprobante de caja CAJ-000001")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Ventas y devoluciones|Ventas de mostrador|Ventas/ }));
     const primary = screen.getByLabelText("Medio de pago principal");
     expect(primary).toHaveValue("cash");
@@ -52,7 +53,9 @@ describe("módulo de ventas y caja", () => {
   it("cobra a Consumidor Final, renueva la clave e imprime desde el historial", async () => {
     const keys: string[] = [];
     const customers: unknown[] = [];
-    const posted = { id: "v1", number: "V-CA01", state: "CONFIRMADA", currency: "ARS", total: 100, lines: [] };
+    const detailId = "4c73cdd1-538d-481f-a51e-0ec9e59f2aa3";
+    const posted = { id: "v1", number: "V-CA01", state: "CONFIRMADA", currency: "ARS", total: 100,
+      lines: [{ id: detailId, description: "Funda", sku: "PROD-01", quantity: 1, subtotal: 100 }] };
     const ticket = {
       header: { ...posted, confirmedAt: "2026-12-12T12:00:00Z", timeZone: "America/Argentina/Buenos_Aires",
         branch: "Caseros", address: "San Martín 42", legalName: "Dimensión Tech SA", commercialName: "Dimensión Tech",
@@ -73,10 +76,13 @@ describe("módulo de ventas y caja", () => {
         const payload = JSON.parse(String(init.body));
         keys.push(payload.idempotencyKey);
         customers.push(payload.customerId);
-        if (keys.length === 1) return Response.json({ message: "Volvé a intentar el cobro." }, { status: 503 });
+        if (keys.length === 1) return Response.json({ message: "Stock disponible insuficiente para completar la venta" }, { status: 409 });
         return Response.json(posted, { status: 201 });
       }
       if (url.endsWith("/sales/v1/ticket")) return Response.json(ticket);
+      if (url.includes("/sales/by-number?branchId=cas&number=V-CA01")) return Response.json({ id: posted.id });
+      if (url.endsWith("/sales/v1")) return Response.json(posted);
+
       return Response.json([]);
     });
     vi.stubGlobal("fetch", request);
@@ -94,7 +100,7 @@ describe("módulo de ventas y caja", () => {
     fillCart();
     const confirm = screen.getByRole("button", { name: "Confirmar venta y cobro" });
     fireEvent.click(confirm);
-    const error = await screen.findByText("Volvé a intentar el cobro.");
+    const error = await screen.findByText("Stock disponible insuficiente para completar la venta");
     expect(error.nextElementSibling).toBe(confirm);
     fireEvent.click(confirm);
     const modal = within(await screen.findByRole("dialog", { name: "Ticket de venta" }));
@@ -113,6 +119,12 @@ describe("módulo de ventas y caja", () => {
     expect(frame.contentDocument?.head).toHaveTextContent("size: A4");
     fireEvent.click(modal.getByRole("button", { name: "Cerrar ticket" }));
     expect(screen.getByText("El carrito está vacío.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Número de venta")).toHaveValue("V-CA01");
+    expect(screen.queryByText(detailId, { exact: false })).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/UUID/)).not.toBeInTheDocument();
+    const search = screen.getByLabelText("Número de venta").closest("form")!;
+    fireEvent.click(within(search).getByRole("button", { name: "Consultar" }));
+    await waitFor(() => expect(request.mock.calls.some(([url]) => url.includes("/sales/by-number?branchId=cas&number=V-CA01"))).toBe(true));
     fireEvent.click(await screen.findByRole("button", { name: "Reimprimir V-CA01" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Ticket de venta" }))
       .getByRole("button", { name: "Cerrar ticket" }));

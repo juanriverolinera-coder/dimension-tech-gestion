@@ -97,11 +97,27 @@ public class PointPosService {
         }
     }
 
+    public PaymentStatus statusBySaleNumber(SessionUser actor, UUID branchId, String number) {
+        List<String> permissions = auth.effectivePermissions(actor, branchId);
+        if (!permissions.contains("ventas.ver") && !permissions.contains("ventas.crear")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tenés permiso para consultar cobros de esta sucursal");
+        }
+        UUID id = jdbc.query("""
+                SELECT op.id FROM dimension_tech.operaciones_pago op
+                  JOIN dimension_tech.ventas v ON v.id = op.venta_id
+                 WHERE v.sucursal_id = ? AND v.numero_venta = upper(?)
+                   AND upper(op.proveedor) = 'MERCADO_PAGO' AND lower(op.ambiente) = 'prueba'
+                 ORDER BY op.creado_en DESC LIMIT 1
+                """, (rs, row) -> rs.getObject(1, UUID.class), branchId, number.strip()).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No hay un cobro Point para ese número de venta"));
+        return status(actor, id);
+    }
+
     public PaymentStatus status(SessionUser actor, UUID operationId) {
         PaymentStatus status = jdbc.query("""
                 SELECT op.id, op.venta_id, sale.estado AS sale_state, op.estado,
                        op.id_externo, op.importe, op.moneda, op.actualizado_en,
-                       sale.sucursal_id
+                       sale.sucursal_id, sale.numero_venta
                   FROM dimension_tech.operaciones_pago op
                   JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
                  WHERE op.id = ? AND upper(op.proveedor) = 'MERCADO_PAGO'
@@ -111,7 +127,7 @@ public class PointPosService {
                 rs.getString("sale_state"), rs.getString("estado"), rs.getString("id_externo"),
                 rs.getBigDecimal("importe"), rs.getString("moneda"),
                 rs.getTimestamp("actualizado_en").toInstant(),
-                rs.getObject("sucursal_id", UUID.class)), operationId)
+                rs.getObject("sucursal_id", UUID.class), rs.getString("numero_venta")), operationId)
                 .stream().findFirst().orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.NOT_FOUND, "Operación Point no encontrada"));
         List<String> permissions = auth.effectivePermissions(actor, status.branchId());
@@ -658,7 +674,7 @@ public class PointPosService {
         }
     }
     public record PaymentStatus(UUID operationId, UUID saleId, String saleState, String state,
-            String providerOrderId, BigDecimal amount, String currency, Instant updatedAt, UUID branchId) {}
+            String providerOrderId, BigDecimal amount, String currency, Instant updatedAt, UUID branchId, String saleNumber) {}
     public record CancelCommand(String idempotencyKey, String reason) {}
     public record CancelResult(UUID operationId, String providerOrderId, String state) {}
     public record LineInput(UUID productId, BigDecimal quantity) {}

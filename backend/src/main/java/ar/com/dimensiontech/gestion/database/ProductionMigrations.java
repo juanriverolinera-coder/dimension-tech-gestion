@@ -92,7 +92,10 @@ public class ProductionMigrations implements InitializingBean {
             }
             statement.execute("SELECT dimension_tech.asegurar_configuracion_supervision()");
             for (var repair : migrations) {
-                if (applied.containsKey(repair.name()) && (repair.name().startsWith("0097_") || repair.name().startsWith("0099_"))) {
+                boolean repairExisting = applied.containsKey(repair.name())
+                        && (repair.name().startsWith("0097_") || repair.name().startsWith("0099_"));
+                // Ejecutar después de 0099, incluso en la primera instalación de 0102.
+                if (repairExisting || repair.name().equals("0102_tesoreria_operativa_sucursal.sql")) {
                     log.info("Verificando y reparando esquema mediante {}", repair.name());
                     statement.execute(repair.sql());
                 }

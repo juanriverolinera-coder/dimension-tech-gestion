@@ -2,6 +2,7 @@ package ar.com.dimensiontech.gestion.configuration;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -14,8 +15,12 @@ public class ConfigurationAccess {
     }
 
     public SessionUser administrator(String authorization) {
+        return administrator(authorization, null);
+    }
+
+    public SessionUser administrator(String authorization, UUID branchId) {
         var actor = auth.authenticate(bearer(authorization));
-        auth.requirePermission(actor, MANAGE, null);
+        auth.requirePermission(actor, MANAGE, branchId);
         return actor;
     }
 

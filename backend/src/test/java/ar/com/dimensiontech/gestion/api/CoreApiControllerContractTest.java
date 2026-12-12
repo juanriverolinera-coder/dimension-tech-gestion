@@ -606,7 +606,7 @@ class CoreApiControllerContractTest {
                          "lines":[{"productId":"90000000-0000-4000-8000-000000000005",
                                    "quantity":1.0000}]}
                         """))
-                .andExpect(status().isCreated());
+                .andExpect(status().isOk());
 
         verify(sales).createCashSale(eq(actor), any(SalesService.CreateSale.class));
     }
@@ -834,7 +834,7 @@ class CoreApiControllerContractTest {
                          "lines":[{"productId":"90000000-0000-4000-8000-000000000005",
                                    "quantity":1.0000}]}
                         """))
-                .andExpect(status().isCreated());
+                .andExpect(status().isOk());
 
         verify(sales).createCashSale(eq(actor), argThat(command -> command.customerId() == null));
     }

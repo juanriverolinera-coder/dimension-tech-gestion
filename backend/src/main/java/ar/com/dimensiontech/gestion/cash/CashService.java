@@ -59,7 +59,7 @@ public class CashService {
                 rs.getBoolean("requiere_confirmacion"), rs.getBoolean("afecta_caja_fisica")));
         List<OpenCashSessionOption> openSessions = jdbc.query("""
                 SELECT s.id, s.caja_id, s.puesto_pos_id, c.codigo AS caja_codigo,
-                       p.codigo AS pos_codigo, s.moneda
+                       p.codigo AS pos_codigo, s.moneda, s.numero_operativo
                   FROM dimension_tech.caja_sesiones s
                   JOIN dimension_tech.cajas c ON c.id = s.caja_id
                   JOIN dimension_tech.puestos_pos p ON p.id = s.puesto_pos_id
@@ -67,7 +67,7 @@ public class CashService {
                  ORDER BY c.codigo, p.codigo
                 """, (rs, row) -> new OpenCashSessionOption(rs.getObject("id", UUID.class),
                 rs.getObject("caja_id", UUID.class), rs.getObject("puesto_pos_id", UUID.class),
-                rs.getString("caja_codigo"), rs.getString("pos_codigo"), rs.getString("moneda").trim()), branchId);
+                rs.getString("caja_codigo"), rs.getString("pos_codigo"), rs.getString("moneda").trim(), cashNumber(rs.getLong("numero_operativo"))), branchId);
         return new CashCatalog(branchId, boxes, positions, paymentMethods, openSessions);
     }
 
@@ -219,9 +219,12 @@ public class CashService {
         }
 
         for (UUID methodId : expected.keySet()) {
-            if (!counted.containsKey(methodId))
+            if (!counted.containsKey(methodId)) {
+                String name = jdbc.queryForObject("SELECT nombre FROM dimension_tech.medios_pago WHERE id = ?",
+                        String.class, methodId);
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "Falta declarar el recuento del medio de pago " + methodId);
+                        "Falta declarar el recuento del medio de pago " + name);
+            }
         }
         java.util.Set<UUID> methods = new java.util.LinkedHashSet<>(expected.keySet());
         methods.addAll(counted.keySet());
@@ -296,18 +299,22 @@ public class CashService {
     private CashSession getInternal(UUID sessionId) {
         List<SessionData> rows = jdbc.query("""
                 SELECT s.id, s.caja_id, s.puesto_pos_id, s.estado, s.fondo_inicial,
-                       s.moneda, s.abierta_en, s.cerrada_en
+                       s.moneda, s.abierta_en, s.cerrada_en, s.numero_operativo
                   FROM dimension_tech.caja_sesiones s
                  WHERE s.id = ?
                 """, (rs, row) -> new SessionData(rs.getObject("id", UUID.class),
                 rs.getObject("caja_id", UUID.class), rs.getObject("puesto_pos_id", UUID.class),
                 rs.getString("estado"), rs.getBigDecimal("fondo_inicial"),
                 rs.getString("moneda").trim(), rs.getTimestamp("abierta_en").toInstant(),
-                rs.getTimestamp("cerrada_en") == null ? null : rs.getTimestamp("cerrada_en").toInstant()), sessionId);
+                rs.getTimestamp("cerrada_en") == null ? null : rs.getTimestamp("cerrada_en").toInstant(), cashNumber(rs.getLong("numero_operativo"))), sessionId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sesión de caja no encontrada");
         SessionData s = rows.get(0);
         return new CashSession(s.id(), s.boxId(), s.posId(), s.state(), s.initialFund(),
-                s.currency(), theoreticalCash(sessionId, s.initialFund()), s.openedAt(), s.closedAt());
+                s.currency(), theoreticalCash(sessionId, s.initialFund()), s.openedAt(), s.closedAt(), s.number());
+    }
+
+    private static String cashNumber(long sequence) {
+        return String.format(java.util.Locale.ROOT, "CAJ-%06d", sequence);
     }
 
     private Box loadBoxForUpdate(UUID boxId) {
@@ -387,7 +394,7 @@ public class CashService {
     private record Box(UUID id, UUID branchId, String code, String currency, String state) {}
     private record ExistingCashMovement(UUID id, BigDecimal amount, String direction, String currency, String description, UUID sessionId) {}
     private record SessionScope(UUID boxId, String state, BigDecimal initialFund, String currency, UUID branchId) {}
-    private record SessionData(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund, String currency, Instant openedAt, Instant closedAt) {}
+    private record SessionData(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund, String currency, Instant openedAt, Instant closedAt, String number) {}
 
     public record CashCatalog(UUID branchId, List<CashBoxOption> boxes, List<PosOption> positions,
                               List<PaymentMethodOption> paymentMethods, List<OpenCashSessionOption> openSessions) {}
@@ -396,7 +403,7 @@ public class CashService {
     public record PaymentMethodOption(UUID id, String code, String name, String provider,
                                       boolean requiresConfirmation, boolean affectsPhysicalCash) {}
     public record OpenCashSessionOption(UUID id, UUID boxId, UUID posId, String boxCode,
-                                        String posCode, String currency) {}
+                                        String posCode, String currency, String number) {}
 
     public record OpenSession(UUID boxId, UUID posId, BigDecimal initialFund) {}
     public record ManualMovement(BigDecimal amount, String direction, String reason, String idempotencyKey) {}
@@ -409,5 +416,5 @@ public class CashService {
     private record ClosureDetail(UUID paymentMethodId, BigDecimal theoretical, BigDecimal counted, BigDecimal difference) {}
     public record CashMovement(UUID id, BigDecimal amount, String direction, String currency, String description) {}
     public record CashSession(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund,
-                              String currency, BigDecimal theoreticalCash, Instant openedAt, Instant closedAt) {}
+                              String currency, BigDecimal theoreticalCash, Instant openedAt, Instant closedAt, String number) {}
 }

@@ -29,7 +29,6 @@ public class SalesController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
     public SalesService.Sale create(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody CreateSaleRequest request) {

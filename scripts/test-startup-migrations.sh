@@ -55,13 +55,14 @@ grep -q 'Aplicando 0081_' "$work/backend.log"
 grep -q 'Aplicando 0099_' "$work/backend.log"
 grep -q 'Aplicando 0100_' "$work/backend.log"
 grep -q 'Aplicando 0101_' "$work/backend.log"
+grep -q 'Aplicando 0102_' "$work/backend.log"
 grep -q 'Aplicando 0094_' "$work/backend.log"
 stop_backend
 
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100', '0101');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100', '0101', '0102');
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -223,7 +224,7 @@ rubro_id=$(json_field id <<<"$rubro")
 request -H "$auth" "$api/inventario/categorias?sucursalId=$branch&tipoItem=PRODUCTO" | grep -q 'Accesorios de prueba'
 printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUioAAAAASUVORK5CYII=' |
     base64 --decode > "$work/producto.png"
-datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":3,\"precioVentaArs\":100,\"costoUnitario\":50,\"monedaCosto\":\"ARS\"}"
+datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":5,\"precioVentaArs\":100,\"costoUnitario\":50,\"monedaCosto\":\"ARS\"}"
 producto=$(curl --fail-with-body --silent --show-error -H "$auth" \
     -F "datos=$datos;type=application/json" -F "foto=@$work/producto.png;type=image/png" "$api/inventario/productos")
 producto_id=$(json_field itemId <<<"$producto")
@@ -243,7 +244,9 @@ WITH vendedor AS (
 UPDATE dimension_tech.usuarios SET empleado_id = vendedor.id FROM vendedor WHERE usuarios.id = :'admin_id'::uuid;
 SQL
 detalle_venta="{\"cashSessionId\":\"$sesion_id\",\"warehouseId\":\"$deposito\",\"paymentMethodId\":\"$efectivo\",\"idempotencyKey\":\"venta-arranque-0101\",\"lines\":[{\"productId\":\"$producto_id\",\"quantity\":1}],\"payments\":[{\"paymentMethodId\":\"$efectivo\",\"amount\":100}]}"
-venta=$(request -H "$auth" --data "$detalle_venta" "$api/sales")
+[[ $(curl --silent --show-error -o "$work/venta-efectivo.json" -w '%{http_code}' -H "$auth" \
+    -H 'Content-Type: application/json' --data "$detalle_venta" "$api/sales") == 200 ]] || { cat "$work/venta-efectivo.json" >&2; exit 1; }
+venta=$(cat "$work/venta-efectivo.json")
 venta_id=$(json_field id <<<"$venta")
 repetida=$(request -H "$auth" --data "$detalle_venta" "$api/sales")
 [[ $(json_field id <<<"$repetida") == "$venta_id" ]]
@@ -253,6 +256,34 @@ segunda_id=$(json_field id <<<"$segunda")
 [[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.ventas v JOIN dimension_tech.clientes c ON c.id=v.cliente_id WHERE c.codigo_cliente='SISTEMA-CF' AND v.id IN ('$venta_id','$segunda_id')") == 2 ]]
 request -H "$auth" "$api/sales/$venta_id/ticket" | python3 -c 'import json,sys; t=json.load(sys.stdin); assert t["header"]["customer"]=="Consumidor Final" and t["header"]["confirmedAt"] and t["header"]["total"]==100; assert len(t["lines"])==1 and t["lines"][0]["quantity"]==1; assert t["payments"]==[{"name":"Efectivo","amount":100}] and t["fiscal"] is None'
 request -H "$auth" "$api/sales/today?branchId=$branch" | python3 -c 'import json,sys; assert {sys.argv[1],sys.argv[2]} <= {r["id"] for r in json.load(sys.stdin)["sales"]}' "$venta_id" "$segunda_id"
+venta_numero=$(json_field number <<<"$venta")
+[[ "$venta_numero" =~ ^V-[A-Z0-9]{8}$ ]]
+[[ $(json_field id <<<"$(request -H "$auth" "$api/sales/by-number?branchId=$branch&number=$venta_numero")") == "$venta_id" ]]
+[[ $(json_field number <<<"$sesion_caja") =~ ^CAJ-[0-9]+$ ]]
+debito=$(python3 -c 'import json,sys; print(next(row["id"] for row in json.load(sys.stdin)["paymentMethods"] if row["code"]=="DEBITO"))' <<<"$caja")
+cobrar() {
+    local clave=$1 pagos=$2
+    local datos
+    datos="{\"cashSessionId\":\"$sesion_id\",\"warehouseId\":\"$deposito\",\"idempotencyKey\":\"$clave\",\"lines\":[{\"productId\":\"$producto_id\",\"quantity\":1}],\"payments\":$pagos}"
+    [[ $(curl --silent --show-error -o "$work/venta.json" -w '%{http_code}' -H "$auth" \
+        -H 'Content-Type: application/json' --data "$datos" "$api/sales") == 200 ]] || { cat "$work/venta.json" >&2; return 1; }
+    cat "$work/venta.json"
+}
+debito_venta=$(cobrar 'venta-debito-0102' "[{\"paymentMethodId\":\"$debito\",\"amount\":100}]")
+mixta_venta=$(cobrar 'venta-mixta-0102' "[{\"paymentMethodId\":\"$efectivo\",\"amount\":40},{\"paymentMethodId\":\"$debito\",\"amount\":60}]")
+for resultado in "$debito_venta" "$mixta_venta"; do
+    [[ $(json_field number <<<"$resultado") =~ ^V-[A-Z0-9]{8}$ ]]
+done
+mixta_id=$(json_field id <<<"$mixta_venta")
+request -H "$auth" "$api/sales/$mixta_id/ticket" | python3 -c 'import json,sys; t=json.load(sys.stdin); assert {p["amount"] for p in t["payments"]}=={40,60}; assert sum(p["amount"] for p in t["payments"])==100'
+sin_stock=${detalle_venta/venta-arranque-0101/venta-sin-stock-0102}
+sin_stock=${sin_stock/quantity\":1/quantity\":9}
+[[ $(curl --silent --show-error -o "$work/sin-stock.json" -w '%{http_code}' -H "$auth" -H 'Content-Type: application/json' \
+    --data "$sin_stock" "$api/sales") == 409 ]]
+grep -q 'Stock disponible insuficiente' "$work/sin-stock.json"
+[[ $(curl --silent --show-error -o "$work/arqueo-incompleto.json" -w '%{http_code}' -H "$auth" \
+    -H 'Content-Type: application/json' --data '{"countedCash":240}' "$api/cash/sessions/$sesion_id/close") == 400 ]]
+grep -q 'Falta declarar el recuento del medio de pago Tarjeta de débito' "$work/arqueo-incompleto.json"
 curl --fail --silent --show-error -H "$auth" \
     "$api/inventario/$producto_id/foto?sucursalId=$branch" > "$work/foto-descargada.png"
 cmp "$work/producto.png" "$work/foto-descargada.png"
@@ -278,11 +309,21 @@ ficha=$(request -X PUT -H "$auth" --data '{"nombres":"Luz","apellidos":"Prueba",
 [[ $(json_field requiereAcceso <<<"$ficha") == True ]]
 request -X PUT -H "$auth" --data '{"numeroLegajo":"CASEROS-0097","fechaIngreso":"2026-01-01","estadoLaboral":"ACTIVO"}' \
     "$api/rrhh/empleados/$empleado_id/legajo" >/dev/null
+cuenta_alternativa=$(psql_test -qAtc "
+    INSERT INTO dimension_tech.tesoreria_cuentas (sucursal_id, codigo, nombre, tipo, moneda, activa)
+    VALUES ('$branch', 'BANCO-ALTERNATIVO-CI', 'Banco alternativo', 'banco', 'ARS', true)
+    RETURNING id")
+request -X PUT -H "$auth" --data "{\"accountId\":\"$cuenta_alternativa\"}" \
+    "$api/configuration/commerce/branches/$branch/payment-routing/$debito" >/dev/null
 stop_backend
-psql_test --set=admin_id="$admin_id" --set=producto_id="$producto_id" <<'SQL'
+psql_test --set=admin_id="$admin_id" --set=producto_id="$producto_id" --set=branch="$branch" <<'SQL'
 INSERT INTO dimension_tech.inventario_salon_saldos (producto_id, deposito_id, cantidad)
 SELECT producto_id, deposito_id, 1 FROM dimension_tech.inventario_existencias WHERE producto_id = :'producto_id'::uuid
 ON CONFLICT (producto_id, deposito_id) DO UPDATE SET cantidad = EXCLUDED.cantidad;
+DELETE FROM dimension_tech.medios_pago_cuentas WHERE sucursal_id = :'branch'::uuid
+    AND medio_pago_id IN (SELECT id FROM dimension_tech.medios_pago WHERE codigo = 'CREDITO');
+UPDATE dimension_tech.tesoreria_cuentas SET activa = false
+ WHERE sucursal_id = :'branch'::uuid AND (codigo LIKE 'BANCO-PRINCIPAL-%' OR codigo LIKE 'CAJA-PRINCIPAL-%');
 UPDATE dimension_tech.puestos_pos SET activo = false WHERE codigo = 'PRINCIPAL';
 UPDATE dimension_tech.cajas SET estado = 'INACTIVA' WHERE codigo LIKE 'PRINCIPAL-%';
 DROP TABLE IF EXISTS dimension_tech.puesto_permisos;
@@ -293,6 +334,9 @@ SELECT p.id, r.id, true, :'admin_id'::uuid
 DELETE FROM dimension_tech.rol_permisos WHERE alcance = 'PUESTO_SUPERVISION';
 SQL
 start_backend
+[[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.medios_pago_cuentas WHERE sucursal_id = '$branch' AND activo") == 4 ]]
+[[ $(psql_test -Atc "SELECT cuenta_tesoreria_id FROM dimension_tech.medios_pago_cuentas WHERE sucursal_id = '$branch' AND medio_pago_id = '$debito' AND activo") == "$cuenta_alternativa" ]]
+[[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.tesoreria_cuentas WHERE sucursal_id = '$branch' AND activa AND (codigo LIKE 'BANCO-PRINCIPAL-%' OR codigo LIKE 'CAJA-PRINCIPAL-%')") == 2 ]]
 [[ $(psql_test -Atc "SELECT upper(estado) FROM dimension_tech.cajas WHERE id = '$caja_id'") == ACTIVA ]]
 [[ $(psql_test -Atc "SELECT activo FROM dimension_tech.puestos_pos WHERE id = '$pos_id'") == t ]]
 curl --fail --silent --show-error -H "$auth" "$api/inventario/$producto_id/foto?sucursalId=$branch" > "$work/foto-reinicio.png"
