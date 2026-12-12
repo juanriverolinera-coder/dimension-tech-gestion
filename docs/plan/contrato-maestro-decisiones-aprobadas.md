@@ -187,6 +187,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - La migración `0093` completa depósitos faltantes y concede los permisos `configuracion.*` al administrador principal. El login y `/api/v1/auth/me` devuelven permisos efectivos de la sesión. El backend mantiene el token opaco y verifica la autorización con la base.
 - Validación local en PostgreSQL 16 con 93 migraciones, 272 pruebas de backend, 64 pruebas web, lint y compilación web. Queda pendiente validar en Caseros.
 
+### Migración automática y reparación del esquema de Caseros
+
+- El JAR incluye el SQL oficial y lo aplica al arrancar con el perfil `prod`. Comparte historial, huellas y bloqueo asesor con `scripts/init-db-prod.sh`. El arranque exige historial coherente y aplica el lote pendiente antes de JPA.
+- La migración `0094` repara las tablas de legajo y salón, el alcance de sucursal de inventario y la clasificación de categorías. Concede todos los permisos `configuracion.*` a los roles administrativos activos.
+- En PostgreSQL 16 se verificó el arranque del JAR desde 0080, la reparación de una base registrada hasta 0093, la reejecución de 0094 y el reinicio sin reaplicar migraciones. Pasaron 272 pruebas de backend y 64 web, lint y compilación. Queda pendiente la comprobación en Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

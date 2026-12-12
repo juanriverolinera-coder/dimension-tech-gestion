@@ -191,6 +191,15 @@ jobs:
           PGPASSWORD: dimension_test_password
         run: |
           psql -h localhost -U dimension_test -d dimension_tech_schema -v ON_ERROR_STOP=1 -f db/tests/0031_arca_durable_recovery_coordination.sql
+      - name: Verify production JAR upgrades an older PostgreSQL schema
+        env:
+          PGHOST: localhost
+          PGUSER: dimension_test
+          PGPASSWORD: dimension_test_password
+        run: |
+          mvn -B -f backend/pom.xml -DskipTests package
+          bash scripts/test-startup-migrations.sh backend/target/dimension-tech-backend-0.1.0-SNAPSHOT.jar
+
       - name: Run backend unit and PostgreSQL integration tests
         id: backend-tests
         run: mvn -B -f backend/pom.xml test
