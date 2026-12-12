@@ -9,7 +9,7 @@ La configuración del repositorio apunta a Ubuntu 24.04 con 4 GB, PostgreSQL 16 
 3. Instalá `/etc/dimension-tech/backend.env` con permisos `0640` y propietario `root:dimension-tech`. Tomá las variables de [backend/.env.example](../backend/.env.example), completá las credenciales en el anfitrión y usá `DB_URL=jdbc:postgresql://127.0.0.1:5432/<base>`. Mantené ARCA y Point desactivados hasta homologación.
 4. Configurá para la shell que ejecuta las herramientas `PGHOST=127.0.0.1`, `PGPORT=5432`, `PGDATABASE` y `PGUSER` de la misma base, y `PGPASSFILE` protegido con modo `0600`. El archivo de systemd y el passfile tienen formatos distintos. Las herramientas no cargan archivos de entorno con `source`.
 
-Web usa el mismo origen que la API en `https://dimensiontech.lan`. Nginx enruta `/api/` al backend sin CORS abierto y no publica Actuator. Android usa `-PdimensionTechApiBaseUrl=https://dimensiontech.lan/`. Nginx admite 11 MB para solicitudes generales y 152 MB en `/api/v1/app/releases`. Spring usa `MULTIPART_MAX_FILE_SIZE=150MB` y `MULTIPART_MAX_REQUEST_SIZE=152MB`. Los límites de negocio son 150 MB por APK, 10 MB por adjunto RRHH y 2 MB por logo.
+Web usa el mismo origen que la API en `https://dimensiontech.lan`. Nginx enruta `/api/` al backend sin CORS abierto y no publica Actuator. Android usa `-PdimensionTechApiBaseUrl=https://dimensiontech.lan/`. Nginx admite 11 MB para solicitudes generales, 61 MB en `/api/v1/orders/reception` y 152 MB en `/api/v1/app/releases`. Spring usa `MULTIPART_MAX_FILE_SIZE=150MB` y `MULTIPART_MAX_REQUEST_SIZE=152MB`. Los límites de negocio son 150 MB por APK, 10 MB por adjunto RRHH y 2 MB por logo.
 
 ## Instalación y actualización
 

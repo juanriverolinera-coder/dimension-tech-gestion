@@ -12,8 +12,8 @@ export type CreateOrderInput = {
   diagnosticConsent: boolean; dataConsent: boolean; conditionsVersion: string; generalNotes: string;
 };
 export type ReceptionItem = { id: string; type: string; description: string; quantity: number; condition: string; notes: string | null };
-export type PhysicalCondition = { id: string; zone: string; condition: string; detail: string | null; recordedAt: string };
-export type ReceptionAttachment = { id: string; name: string; mimeType: string; sizeBytes: number; checksum: string; category: string; description: string | null; uploadedAt: string };
+export type PhysicalCondition = { id: string; zone: string; condition: string; detail: string | null; recordedAt: string; x?: number | null; y?: number | null };
+export type ReceptionAttachment = { id: string; name: string; mimeType: string; sizeBytes: number; checksum: string; category: string; description: string | null; uploadedAt: string; initial?: boolean };
 export type ReceptionHistory = { statusCode: string; statusName: string; reason: string | null; occurredAt: string };
 export type ReceptionHeader = {
   id: string; number: string; receivedAt: string; promisedAt: string | null; priority: string; channel: string; notes: string | null;
@@ -21,7 +21,7 @@ export type ReceptionHeader = {
   customerPhone: string | null; customerEmail: string | null; brandName: string; modelName: string | null;
   color: string | null; capacity: string | null; serialNumber: string | null; declaredFault: string;
   declaredHistory: string | null; accessories: string | null; lockPatternDeclared: boolean;
-  diagnosticConsent: boolean; dataConsent: boolean; conditionsVersion: string;
+  diagnosticConsent: boolean; dataConsent: boolean; conditionsVersion: string; diagram?: EquipmentDiagram | null;
 };
 export type ReceptionDetail = { order: ReceptionHeader; receivedItems: ReceptionItem[]; physicalConditions: PhysicalCondition[]; attachments: ReceptionAttachment[]; statusHistory: ReceptionHistory[] };
 export function deliverOrder(orderId: string, reason: string) {
@@ -40,6 +40,27 @@ export function createOrder(input: CreateOrderInput, idempotencyKey: string) {
 }
 export function listCustomersForOrder() { return apiRequest<Customer[]>("/customers?limit=100"); }
 export function listEquipmentForOrder() { return apiRequest<Equipment[]>("/equipment?limit=100"); }
+export type EquipmentDiagram = "MOVIL" | "NOTEBOOK";
+export type DeviceView = "FRENTE" | "DORSO" | "IZQUIERDO" | "DERECHO" | "SUPERIOR" | "INFERIOR";
+export type Damage = "ROTO" | "RAYADO" | "GOLPEADO" | "FALTANTE" | "HUMEDAD";
+export type DamageMark = { view: DeviceView; damage: Damage; x: number; y: number; note: string };
+export type IntakeItem = Omit<ReceptionItem, "id">;
+export type IntakeEvidence = { diagram: EquipmentDiagram; items: IntakeItem[]; marks: DamageMark[]; photos: File[] };
+
+export function createCompleteReception(order: CreateOrderInput, evidence: IntakeEvidence, key: string) {
+  const { photos, ...details } = evidence;
+  const body = new FormData();
+  body.append("data", new Blob([JSON.stringify({ order, ...details })], { type: "application/json" }));
+  for (const photo of photos) body.append("photos", photo);
+  return apiRequest<Order>("/orders/reception", { method: "POST", headers: { "Idempotency-Key": key }, body });
+}
+
+export function addReceptionNote(orderId: string, text: string) {
+  return apiRequest<void>(`/orders/${encodeURIComponent(orderId)}/reception/notes`, {
+    method: "POST", body: JSON.stringify({ text }),
+  });
+}
+
 export function getReceptionDetail(orderId: string) { return apiRequest<ReceptionDetail>(`/orders/${orderId}/reception`); }
 export function addReceivedItem(orderId: string, input: { type: string; description: string; quantity: number; condition: string; notes?: string }) {
   return apiRequest<ReceptionItem>(`/orders/${orderId}/received-items`, { method: "POST", body: JSON.stringify(input) });
@@ -55,6 +76,6 @@ export function uploadReceptionAttachment(orderId: string, file: File, category 
   return apiRequest<ReceptionAttachment>(`/orders/${orderId}/attachments`, { method: "POST", body });
 }
 
-export function downloadReceptionAttachment(orderId: string, fileId: string) {
-  return apiBlob(`/orders/${orderId}/attachments/${fileId}`);
+export function downloadReceptionAttachment(orderId: string, fileId: string, signal?: AbortSignal) {
+  return apiBlob(`/orders/${orderId}/attachments/${fileId}`, { signal });
 }

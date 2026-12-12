@@ -92,7 +92,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       // Non-JSON request bodies keep their original behavior.
     }
   }
-  if (method === "POST" && !idempotencyContext && headers.has("Idempotency-Key")) {
+  if (method === "POST" && !isMultipart && !idempotencyContext && headers.has("Idempotency-Key")) {
     let payload: unknown = {};
     if (typeof requestBody === "string") {
       try { payload = JSON.parse(requestBody); } catch { payload = requestBody; }

@@ -1,0 +1,49 @@
+.reception-evidence { display: grid; gap: 12px; margin-block: 18px; }
+.reception-evidence fieldset { min-width: 0; border: 1px solid #dce5ef; border-radius: 10px; padding: 12px; }
+.reception-evidence legend { font-weight: 700; padding-inline: 6px; }
+.reception-diagram { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.reception-view { min-width: 0; text-align: center; font-size: .82rem; }
+.reception-drawing { display: block; width: 100%; padding: 0; border: 1px solid #ced9e6; border-radius: 7px; background: #f4f7fb; }
+button.reception-drawing { cursor: crosshair; touch-action: manipulation; }
+.reception-drawing svg { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; overflow: visible; }
+.reception-silhouette { stroke: #293d56; stroke-width: 1.5; fill: #fff; }
+.reception-marker circle { fill: #fff; stroke: #a82332; stroke-width: 1.4; }
+.reception-marker text { fill: #7f1520; font: 700 7px sans-serif; }
+.reception-mark-list { padding-inline-start: 24px; }
+.reception-mark-list > li { margin-block: 8px; }
+.reception-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.reception-photos figure { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.reception-photos img { width: 100%; height: 105px; object-fit: contain; }
+.reception-print .reception-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .reception-diagram, .reception-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media print {
+  .reception-diagram { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .reception-drawing { background: #fff; }
+  .reception-drawing svg { height: 24mm; }
+  .reception-view, .reception-photos figure, .reception-mark-list li { break-inside: avoid; }
+  .reception-photos img { height: 28mm; }
+}
+
+/* El comprobante se pagina en el flujo normal, incluso con varias fotos. */
+@media print {
+  body:has(.reception-print):not(:has([hidden] .reception-print)) :not(.reception-print, .reception-print *):not(:has(.reception-print)) {
+    display: none !important;
+  }
+  body:has(.reception-print):not(:has([hidden] .reception-print)) :has(.reception-print),
+  body:has(.reception-print):not(:has([hidden] .reception-print)) .reception-print {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
+
+.reception-main-fields { min-width: 0; border: 0; padding: 0; margin: 0; }

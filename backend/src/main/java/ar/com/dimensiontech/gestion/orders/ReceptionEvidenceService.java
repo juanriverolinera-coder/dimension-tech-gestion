@@ -27,7 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ReceptionEvidenceService {
-    private static final long MAX_FILE_BYTES = 10L * 1024L * 1024L;
+    static final long MAX_FILE_BYTES = 10L * 1024L * 1024L;
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final Path storageRoot;
@@ -55,7 +55,7 @@ public class ReceptionEvidenceService {
                        e.color, e.capacidad, e.numero_serie,
                        r.falla_declarada, r.antecedentes_declarados, r.accesorios_declarados,
                        r.patron_bloqueo_declarado, r.consentimiento_diagnostico,
-                       r.consentimiento_datos, r.condiciones_aceptadas_version
+                       r.consentimiento_datos, r.condiciones_aceptadas_version, r.esquema_equipo
                   FROM dimension_tech.ordenes o
                   JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
                   JOIN dimension_tech.sucursales s ON s.id = o.sucursal_id
@@ -80,7 +80,7 @@ public class ReceptionEvidenceService {
                 rs.getString("capacidad"), rs.getString("numero_serie"), rs.getString("falla_declarada"),
                 rs.getString("antecedentes_declarados"), rs.getString("accesorios_declarados"),
                 rs.getBoolean("patron_bloqueo_declarado"), rs.getBoolean("consentimiento_diagnostico"),
-                rs.getBoolean("consentimiento_datos"), rs.getString("condiciones_aceptadas_version")), orderId)
+                rs.getBoolean("consentimiento_datos"), rs.getString("condiciones_aceptadas_version"), rs.getString("esquema_equipo")), orderId)
                 .stream().findFirst().orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.NOT_FOUND, "Ficha de recepción no encontrada"));
 
@@ -93,12 +93,13 @@ public class ReceptionEvidenceService {
                 rs.getBigDecimal("cantidad"), rs.getString("estado_recibido"),
                 rs.getString("observaciones")), orderId);
         List<PhysicalCondition> conditions = jdbc.query("""
-                SELECT id, zona, condicion, detalle, registrado_en
+                SELECT id, zona, condicion, detalle, registrado_en, punto_x, punto_y
                   FROM dimension_tech.orden_condiciones_fisicas
                  WHERE orden_id = ? ORDER BY registrado_en, id
                 """, (rs, row) -> new PhysicalCondition(rs.getObject("id", UUID.class),
                 rs.getString("zona"), rs.getString("condicion"), rs.getString("detalle"),
-                rs.getTimestamp("registrado_en").toInstant()), orderId);
+                rs.getTimestamp("registrado_en").toInstant(), rs.getObject("punto_x", Integer.class),
+                rs.getObject("punto_y", Integer.class)), orderId);
         List<Attachment> attachments = attachments(orderId);
         List<StatusHistory> history = jdbc.query("""
                 SELECT eo.codigo, eo.nombre, h.motivo, h.ocurrido_en
@@ -149,19 +150,28 @@ public class ReceptionEvidenceService {
         Instant now = Instant.now();
         jdbc.update("""
                 INSERT INTO dimension_tech.orden_condiciones_fisicas
-                    (id, orden_id, zona, condicion, detalle, registrado_por, registrado_en)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (id, orden_id, zona, condicion, detalle, registrado_por, registrado_en, punto_x, punto_y)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, orderId, command.zone().trim().toUpperCase(Locale.ROOT),
                 command.condition().trim().toUpperCase(Locale.ROOT), blankToNull(command.detail()),
-                actor.userId(), Timestamp.from(now));
+                actor.userId(), Timestamp.from(now), command.x(), command.y());
         audit(actor, orderId, "CONDICION_FISICA_REGISTRADA");
         return new PhysicalCondition(id, command.zone().trim().toUpperCase(Locale.ROOT),
-                command.condition().trim().toUpperCase(Locale.ROOT), blankToNull(command.detail()), now);
+                command.condition().trim().toUpperCase(Locale.ROOT), blankToNull(command.detail()), now, command.x(), command.y());
     }
 
     @Transactional
     public Attachment upload(SessionUser actor, UUID orderId, MultipartFile file,
             String category, String description) {
+        return upload(actor, orderId, file, category, description, false);
+    }
+
+    Attachment initialPhoto(SessionUser actor, UUID orderId, MultipartFile file) {
+        return upload(actor, orderId, file, "FOTO", null, true);
+    }
+
+    private Attachment upload(SessionUser actor, UUID orderId, MultipartFile file, String category, String description,
+                              boolean initial) {
         OrderScope scope = orderScope(orderId);
         auth.requirePermission(actor, "ordenes.crear", scope.branchId());
         if (file == null || file.isEmpty() || file.getSize() > MAX_FILE_BYTES) {
@@ -217,10 +227,10 @@ public class ReceptionEvidenceService {
                     "reception/" + storageKey, safeCategory, actor.userId(), Timestamp.from(now));
             jdbc.update("""
                     INSERT INTO dimension_tech.orden_archivos
-                        (id, orden_id, archivo_id, categoria, descripcion, asociado_por, asociado_en)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                        (id, orden_id, archivo_id, categoria, descripcion, asociado_por, asociado_en, es_inicial)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """, UUID.randomUUID(), orderId, fileId, safeCategory,
-                    blankToNull(description), actor.userId(), Timestamp.from(now));
+                    blankToNull(description), actor.userId(), Timestamp.from(now), initial);
             audit(actor, orderId, "ARCHIVO_RECEPCION_AGREGADO");
         } catch (IOException ex) {
             try { Files.deleteIfExists(destination); } catch (IOException ignored) { }
@@ -230,7 +240,7 @@ public class ReceptionEvidenceService {
             throw ex;
         }
         return new Attachment(fileId, original, mime, bytes.length, checksum, safeCategory,
-                blankToNull(description), Instant.now());
+                blankToNull(description), Instant.now(), initial);
     }
 
     @Transactional(readOnly = true)
@@ -257,10 +267,26 @@ public class ReceptionEvidenceService {
         }
     }
 
+    void setDiagram(UUID orderId, String diagram) {
+        jdbc.update("UPDATE dimension_tech.orden_recepciones SET esquema_equipo = ? WHERE orden_id = ?", diagram, orderId);
+    }
+
+    @Transactional
+    public void addNote(SessionUser actor, UUID orderId, String note) {
+        auth.requirePermission(actor, "ordenes.crear", orderScope(orderId).branchId());
+        jdbc.update("""
+                UPDATE dimension_tech.ordenes SET
+                  observaciones_generales = concat_ws(chr(10), nullif(observaciones_generales, ''), ?),
+                  actualizado_en = now()
+                 WHERE id = ?
+                """, note.strip(), orderId);
+        audit(actor, orderId, "NOTA_RECEPCION_AGREGADA");
+    }
+
     private List<Attachment> attachments(UUID orderId) {
         return jdbc.query("""
                 SELECT a.id, a.nombre_original, a.mime_type, a.tamano_bytes, a.checksum_sha256,
-                       oa.categoria, oa.descripcion, oa.asociado_en
+                       oa.categoria, oa.descripcion, oa.asociado_en, oa.es_inicial
                   FROM dimension_tech.orden_archivos oa
                   JOIN dimension_tech.archivos a ON a.id = oa.archivo_id
                  WHERE oa.orden_id = ? AND a.eliminado_logico_en IS NULL
@@ -268,7 +294,7 @@ public class ReceptionEvidenceService {
                 """, (rs, row) -> new Attachment(rs.getObject("id", UUID.class),
                 rs.getString("nombre_original"), rs.getString("mime_type"), rs.getLong("tamano_bytes"),
                 rs.getString("checksum_sha256"), rs.getString("categoria"), rs.getString("descripcion"),
-                rs.getTimestamp("asociado_en").toInstant()), orderId);
+                rs.getTimestamp("asociado_en").toInstant(), rs.getBoolean("es_inicial")), orderId);
     }
 
     private OrderScope orderScope(UUID orderId) {
@@ -312,12 +338,16 @@ public class ReceptionEvidenceService {
 
     public record ReceivedItemCommand(String type, String description, java.math.BigDecimal quantity,
                                       String condition, String notes) {}
-    public record PhysicalConditionCommand(String zone, String condition, String detail) {}
+    public record PhysicalConditionCommand(String zone, String condition, String detail, Integer x, Integer y) {
+        public PhysicalConditionCommand(String zone, String condition, String detail) {
+            this(zone, condition, detail, null, null);
+        }
+    }
     public record ReceivedItem(UUID id, String type, String description, java.math.BigDecimal quantity,
                                String condition, String notes) {}
-    public record PhysicalCondition(UUID id, String zone, String condition, String detail, Instant recordedAt) {}
+    public record PhysicalCondition(UUID id, String zone, String condition, String detail, Instant recordedAt, Integer x, Integer y) {}
     public record Attachment(UUID id, String name, String mimeType, long sizeBytes, String checksum,
-                             String category, String description, Instant uploadedAt) {}
+                             String category, String description, Instant uploadedAt, boolean initial) {}
     public record StatusHistory(String statusCode, String statusName, String reason, Instant occurredAt) {}
     public record ReceptionHeader(UUID id, String number, Instant receivedAt, Instant promisedAt,
                                   String priority, String channel, String notes, String statusCode,
@@ -326,7 +356,7 @@ public class ReceptionEvidenceService {
                                   String brandName, String modelName, String color, String capacity,
                                   String serialNumber, String declaredFault, String declaredHistory,
                                   String accessories, boolean lockPatternDeclared, boolean diagnosticConsent,
-                                  boolean dataConsent, String conditionsVersion) {}
+                                  boolean dataConsent, String conditionsVersion, String diagram) {}
     public record ReceptionDetail(ReceptionHeader order, List<ReceivedItem> receivedItems,
                                   List<PhysicalCondition> physicalConditions, List<Attachment> attachments,
                                   List<StatusHistory> statusHistory) {}
