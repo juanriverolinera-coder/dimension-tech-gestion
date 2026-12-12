@@ -166,13 +166,10 @@ class RrhhB3IntegrationTest {
 
     @Test
     void altaCompletaAbreFichaSinCuentaNiHistorial() throws Exception {
-        jdbc.update("""
-                INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
-                SELECT ?, id, true, ? FROM dimension_tech.roles WHERE codigo = 'RECEPCION'
-                """, puesto, admin.usuario());
         String payload = """
                 {"nombres":"Nombre de prueba","apellidos":"Empleado","dni":"88123456",
                  "sucursalId":"%s","puestoId":"%s",
+                 "requiereAcceso":false,"numeroLegajo":"RRHH-88123456",
                  "fichaBase":{"cuil":"20881234560","fechaNacimiento":"1990-01-02","banco":"Banco de prueba"}}
                 """.formatted(caseros, puesto);
         http.perform(post("/api/v1/employees").header(AUTH, tecnico.token()).contentType("application/json")
@@ -185,6 +182,8 @@ class RrhhB3IntegrationTest {
         try {
             http.perform(get("/api/v1/employees/" + employeeId).header(AUTH, admin.token()))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.sucursalId").value(caseros.toString()))
+                    .andExpect(jsonPath("$.requiereAcceso").value(false))
+                    .andExpect(jsonPath("$.empleado.legajo").value("RRHH-88123456"))
                     .andExpect(jsonPath("$.empleado.puesto").value("Prueba RRHH"))
                     .andExpect(jsonPath("$.fichaBase.nombreCompleto").value("Nombre de prueba Empleado"))
                     .andExpect(jsonPath("$.fichaBase.fechaNacimiento").value("1990-01-02"))
@@ -218,8 +217,35 @@ class RrhhB3IntegrationTest {
                     .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("Ya existe una persona con ese DNI"));
             http.perform(post("/api/v1/employees").header(AUTH, admin.token())
                     .contentType("application/json").content(payload)).andExpect(status().isConflict());
+            String sinCuenta = cambios.replace(",\"email\":\"nuevo@example.com\"", "");
+            http.perform(put("/api/v1/rrhh/empleados/" + employeeId).header(AUTH, admin.token())
+                    .contentType("application/json").content(sinCuenta))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.requiereAcceso").value(false));
+            org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject(
+                    "SELECT count(*) FROM dimension_tech.usuarios WHERE empleado_id = ?", Integer.class, employeeId));
+            jdbc.update("""
+                    INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
+                    SELECT ?, id, true, ? FROM dimension_tech.roles WHERE codigo = 'RECEPCION'
+                    """, puesto, admin.usuario());
+            String habilitar = cambios.replaceFirst("\\{", "{\"requiereAcceso\":true,");
+            http.perform(put("/api/v1/rrhh/empleados/" + employeeId).header(AUTH, admin.token())
+                    .contentType("application/json").content(habilitar))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.requiereAcceso").value(true))
+                    .andExpect(jsonPath("$.credencial.temporaryCredential").isNotEmpty());
+            http.perform(get("/api/v1/rrhh/empleados/" + employeeId).header(AUTH, admin.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.credencial").doesNotExist());
+            String deshabilitar = sinCuenta.replaceFirst("\\{", "{\"requiereAcceso\":false,");
+            http.perform(put("/api/v1/rrhh/empleados/" + employeeId).header(AUTH, admin.token())
+                    .contentType("application/json").content(deshabilitar))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.requiereAcceso").value(false));
+            http.perform(put("/api/v1/rrhh/empleados/" + employeeId).header(AUTH, admin.token())
+                    .contentType("application/json").content(habilitar))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.credencial.temporaryCredential").isNotEmpty());
         } finally {
             jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ?", admin.usuario());
+            jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id IN (SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ?)", employeeId);
+            jdbc.update("DELETE FROM dimension_tech.usuario_sucursal_asignaciones WHERE usuario_id IN (SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ?)", employeeId);
+            jdbc.update("DELETE FROM dimension_tech.usuarios WHERE empleado_id = ?", employeeId);
             jdbc.update("DELETE FROM dimension_tech.rrhh_fichas_base WHERE empleado_id = ?", employeeId);
             jdbc.update("DELETE FROM dimension_tech.asignaciones_laborales WHERE empleado_id = ?", employeeId);
             jdbc.update("DELETE FROM dimension_tech.empleados WHERE id = ?", employeeId);

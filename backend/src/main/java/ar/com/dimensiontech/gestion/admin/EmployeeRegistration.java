@@ -27,6 +27,11 @@ public class EmployeeRegistration {
 
     @Transactional
     public EmployeeCreated create(SessionUser actor, CreateEmployeeRequest request) {
+        return create(actor, request, true);
+    }
+
+    @Transactional
+    public EmployeeCreated create(SessionUser actor, CreateEmployeeRequest request, boolean requierePerfil) {
         auth.requireAdministrator(actor);
         String firstName = request.firstName().trim();
         String lastName = request.lastName().trim();
@@ -68,7 +73,7 @@ public class EmployeeRegistration {
                     (id, persona_id, legajo, fecha_ingreso, estado_laboral, tipo_contratacion, creado_en)
                 VALUES (?, ?, ?, ?, 'ACTIVO', 'EMPLEADO', ?)
                 """, employeeId, personId, employeeCode, java.sql.Date.valueOf(hireDate), java.sql.Timestamp.from(now));
-        auth.assignEmployeeAtHire(actor, employeeId, request.branchId(), request.positionId(), hireDate);
+        auth.assignEmployeeAtHire(actor, employeeId, request.branchId(), request.positionId(), hireDate, requierePerfil);
         jdbc.update("""
                 INSERT INTO dimension_tech.auditoria_eventos
                     (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, motivo, ocurrido_en)

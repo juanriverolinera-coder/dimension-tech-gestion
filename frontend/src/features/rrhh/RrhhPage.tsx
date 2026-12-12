@@ -3,7 +3,7 @@ import { ApiError } from "../../api/client";
 import { useEffect, useState } from "react";
 import {
   estadoLaboral, listarEmpleadosRrhh, listarSucursalesRrhh, mensajeRrhh, obtenerFichaEmpleado, obtenerMiFicha,
-  type Empleado, type Ficha, type Sucursal,
+  type Credencial, type Empleado, type Ficha, type Sucursal,
 } from "./rrhhApi";
 import { EditarEmpleado } from "./EditarEmpleado";
 import { AdminPage } from "../admin/AdminPage";
@@ -13,6 +13,14 @@ import "./rrhh.css";
 type Carga<T> = { datos: T; error?: never } | { datos?: never; error: string };
 
 const normalizar = (valor: string) => valor.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+function CredencialTemporal({ credencial, onClose }: { credencial: Credencial; onClose(): void }) {
+  return <section className="data-panel" aria-label="Credencial temporal">
+    <p>Cuenta habilitada para <strong>{credencial.email}</strong>.</p>
+    <p>Contraseña temporal <code>{credencial.temporaryCredential}</code></p>
+    <button type="button" className="button-secondary" onClick={onClose}>Ocultar credencial</button>
+  </section>;
+}
 
 function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = false, editarAlAbrir = false, onLegajo, onEmpleado }: {
   empleadoId?: string; soloLectura: boolean; administraEmpleados?: boolean; editarAlAbrir?: boolean; onEmpleado?: (empleado: Empleado) => void; onLegajo?: (id: string, numero: string, estado: string, puesto: string | null) => void;
@@ -61,6 +69,7 @@ function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = fals
         setGuardado(false);
         setEditando(true);
       }}>Editar datos del empleado</button>)}
+    {ficha.credencial && <CredencialTemporal credencial={ficha.credencial} onClose={() => setCarga({ datos: { ...ficha, credencial: null } })} />}
     {guardado && <p role="status">Datos del empleado actualizados.</p>}
     <FichaLaboral key={revision} inicial={ficha} soloLectura={soloLectura} onLegajo={onLegajo} />
     {administraEmpleados && empleadoId && <details className="customer-create" onToggle={event => setCuenta(event.currentTarget.open)}>
@@ -126,6 +135,7 @@ export function RrhhPage({ sucursalAsignada, onBack, permiteAlta = false }: { su
   const [sucursales, setSucursales] = useState<Carga<Sucursal[]>>();
   const [sucursalId, setSucursalId] = useState("");
   const [alta, setAlta] = useState(false);
+  const [credencialAlta, setCredencialAlta] = useState<Credencial>();
   const [nuevo, setNuevo] = useState<{ id: string; sucursal: string }>();
   useEffect(() => {
     if (sucursalAsignada) return;
@@ -157,8 +167,9 @@ export function RrhhPage({ sucursalAsignada, onBack, permiteAlta = false }: { su
         </select>
       </div>}
     </>}
+    {credencialAlta && <CredencialTemporal credencial={credencialAlta} onClose={() => setCredencialAlta(undefined)} />}
     {alta ? <AltaEmpleado sucursales={opcionesAlta} inicial={activa} onCancel={() => setAlta(false)}
-      onCreated={(id, sucursal) => { setSucursalId(sucursal); setNuevo({ id, sucursal }); setAlta(false); }} />
+      onCreated={(id, sucursal, credencial) => { setCredencialAlta(credencial ?? undefined); setSucursalId(sucursal); setNuevo({ id, sucursal }); setAlta(false); }} />
       : activa && <PersonalSucursal key={`${activa}-${nuevo?.id ?? ""}`} sucursalId={activa} administraEmpleados={permiteAlta}
           seleccionInicial={nuevo?.sucursal === activa ? nuevo.id : ""} />}
   </section>;

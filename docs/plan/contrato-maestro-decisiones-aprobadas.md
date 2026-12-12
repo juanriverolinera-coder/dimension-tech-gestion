@@ -202,6 +202,8 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 ### Compatibilidad de login con el esquema productivo
 
 - La resolución de permisos de Configuración usa `rol_permisos` y los vínculos laborales de A2. Con `0096`, el alcance `PUESTO_SUPERVISION` exige ejercer el puesto activo de Administración y supervisión. El JAR asegura las concesiones al arrancar.
+- La migración `0097_reparacion_integral_esquema_caseros.sql` se ejecuta en cada arranque con migración habilitada, incluso si el historial está al día. Restaura los objetos de Inventario y Legajos, asegura un depósito operativo por sucursal e inicializa en cero los saldos de salón faltantes. Conserva los saldos existentes.
+- En RRHH, el legajo y la asignación laboral pueden existir sin cuenta de acceso. Administración puede habilitar la cuenta desde la ficha con una contraseña temporal, o deshabilitar el acceso y cerrar sus sesiones desde la misma ficha.
 - El ensayo en PostgreSQL 16 reinicia el JAR con `puesto_permisos` ausente y verifica el login y `/api/v1/auth/me`. La prueba del puesto conserva su alcance cuando el rol es operativo y no habilita Configuración fuera del puesto. Falta comprobar el despliegue en Caseros.
 
 ### Auditoría de cierre C1

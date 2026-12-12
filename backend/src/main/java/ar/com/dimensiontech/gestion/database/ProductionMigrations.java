@@ -91,29 +91,13 @@ public class ProductionMigrations implements InitializingBean {
                 applyMigration(connection, statement, migration);
             }
             statement.execute("SELECT dimension_tech.asegurar_configuracion_supervision()");
-            if (!catalogoCompleto(statement)) {
-                var repair = migrations.stream()
-                        .filter(migration -> migration.name().equals("0095_rubros_y_configuracion_por_puesto.sql"))
-                        .findFirst().orElseThrow();
-                log.warn("Reparando deriva en categorías mediante {}", repair.name());
+            var repair = migrations.stream()
+                    .filter(migration -> migration.name().equals("0097_reparacion_integral_esquema_caseros.sql"))
+                    .findFirst().orElseThrow();
+            if (applied.containsKey(repair.name())) {
+                log.info("Verificando y reparando esquema mediante {}", repair.name());
                 statement.execute(repair.sql());
-                if (!catalogoCompleto(statement)) {
-                    throw new IllegalStateException("El esquema de categorías sigue incompleto");
-                }
             }
-        }
-    }
-
-    private boolean catalogoCompleto(Statement statement) throws SQLException {
-        try (var result = statement.executeQuery("""
-                SELECT count(*) = 3
-                       AND EXISTS (SELECT 1 FROM dimension_tech.permisos WHERE codigo = 'configuracion.administrar')
-                  FROM information_schema.columns
-                 WHERE table_schema = 'dimension_tech' AND table_name = 'categorias_productos'
-                   AND column_name IN ('tipo_item', 'orden_visual', 'activa')
-                """)) {
-            result.next();
-            return result.getBoolean(1);
         }
     }
 

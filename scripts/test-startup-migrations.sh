@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verifica el JAR en dos estados de una base de prueba con historial de producción.
+# Verifica el JAR en una base desechable con historial de producción y deriva física.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 jar=$(realpath -- "${1:?Indicá el JAR de backend}")
@@ -58,7 +58,7 @@ stop_backend
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097');
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -111,13 +111,24 @@ if grep -q 'Aplicando [0-9]' "$work/backend.log"; then
     exit 1
 fi
 stop_backend
-# Simula un historial completo con las tres columnas físicamente ausentes.
+# Simula un historial completo con la deriva física observada en Caseros.
 psql_test <<'SQL'
 ALTER TABLE dimension_tech.categorias_productos DROP COLUMN tipo_item, DROP COLUMN orden_visual, DROP COLUMN activa;
+ALTER TABLE dimension_tech.productos DROP COLUMN sucursal_id;
+DROP TABLE dimension_tech.inventario_salon_saldos;
+DROP TABLE dimension_tech.rrhh_legajos;
 SQL
 start_backend
-grep -q 'Reparando deriva.*0095_' "$work/backend.log"
+grep -q 'Verificando y reparando esquema.*0097_' "$work/backend.log"
 [[ $(psql_test -Atc 'SELECT count(*) FROM dimension_deploy.schema_migrations') -eq $expected ]]
+
+[[ $(psql_test -Atc "
+    SELECT to_regclass('dimension_tech.rrhh_legajos') IS NOT NULL
+       AND to_regclass('dimension_tech.inventario_salon_saldos') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'dimension_tech'
+             AND table_name = 'productos' AND column_name = 'sucursal_id')
+       AND (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'dimension_tech'
+             AND table_name = 'categorias_productos' AND column_name IN ('tipo_item', 'orden_visual', 'activa')) = 3") == t ]]
 
 api="http://127.0.0.1:$port/api/v1"
 json_field() { python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
@@ -129,14 +140,37 @@ branch=$(json_field branchId <<<"$setup")
 login=$(request --data '{"email":"arranque@example.invalid","password":"ClaveSintetica2026"}' "$api/auth/login")
 token=$(json_field accessToken <<<"$login")
 auth="Authorization: Bearer $token"
+request -H "$auth" "$api/configuration/commerce" > /dev/null
 rubro=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"nombre\":\"Accesorios de prueba\"}" "$api/inventario/categorias/comerciales")
 rubro_id=$(json_field id <<<"$rubro")
 request -H "$auth" "$api/inventario/categorias?sucursalId=$branch&tipoItem=PRODUCTO" | grep -q 'Accesorios de prueba'
 producto=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":1}" "$api/inventario/productos")
-[[ -n $(json_field itemId <<<"$producto") ]]
-stop_backend
+producto_id=$(json_field itemId <<<"$producto")
+[[ -n "$producto_id" ]]
 admin_id=$(json_field administratorId <<<"$setup")
 psql_test --set=admin_id="$admin_id" <<'SQL'
+WITH nuevo AS (
+    INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
+    SELECT id, 'Recepción de prueba 0097', true FROM dimension_tech.areas WHERE nombre = 'Administración'
+    RETURNING id
+)
+INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
+SELECT n.id, r.id, true, :'admin_id'::uuid FROM nuevo n CROSS JOIN dimension_tech.roles r WHERE r.codigo = 'RECEPCION';
+SQL
+puesto=$(psql_test -Atc "SELECT id FROM dimension_tech.puestos WHERE nombre = 'Recepción de prueba 0097'")
+empleado=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"puestoId\":\"$puesto\",\"nombres\":\"Luz\",\"apellidos\":\"Prueba\",\"dni\":\"86429751\",\"requiereAcceso\":false,\"fichaBase\":{}}" "$api/employees")
+empleado_id=$(json_field employeeId <<<"$empleado")
+ficha=$(request -H "$auth" "$api/rrhh/empleados/$empleado_id")
+[[ $(json_field requiereAcceso <<<"$ficha") == False ]]
+ficha=$(request -X PUT -H "$auth" --data '{"nombres":"Luz","apellidos":"Prueba","dni":"86429751","email":"luz@example.invalid","fechaIngreso":"2026-01-01","requiereAcceso":true}' "$api/rrhh/empleados/$empleado_id")
+[[ $(json_field requiereAcceso <<<"$ficha") == True ]]
+request -X PUT -H "$auth" --data '{"numeroLegajo":"CASEROS-0097","fechaIngreso":"2026-01-01","estadoLaboral":"ACTIVO"}' \
+    "$api/rrhh/empleados/$empleado_id/legajo" >/dev/null
+stop_backend
+psql_test --set=admin_id="$admin_id" --set=producto_id="$producto_id" <<'SQL'
+INSERT INTO dimension_tech.inventario_salon_saldos (producto_id, deposito_id, cantidad)
+SELECT producto_id, deposito_id, 1 FROM dimension_tech.inventario_existencias WHERE producto_id = :'producto_id'::uuid
+ON CONFLICT (producto_id, deposito_id) DO UPDATE SET cantidad = EXCLUDED.cantidad;
 DROP TABLE IF EXISTS dimension_tech.puesto_permisos;
 INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
 SELECT p.id, r.id, true, :'admin_id'::uuid
@@ -145,6 +179,8 @@ SELECT p.id, r.id, true, :'admin_id'::uuid
 DELETE FROM dimension_tech.rol_permisos WHERE alcance = 'PUESTO_SUPERVISION';
 SQL
 start_backend
+[[ $(psql_test -Atc "SELECT cantidad = 1 FROM dimension_tech.inventario_salon_saldos WHERE producto_id = '$producto_id'") == t ]]
+[[ $(psql_test -Atc "SELECT numero_legajo FROM dimension_tech.rrhh_legajos WHERE empleado_id = '$empleado_id'") == CASEROS-0097 ]]
 [[ $(psql_test -Atc "SELECT to_regclass('dimension_tech.puesto_permisos') IS NULL") == t ]]
 [[ $(psql_test -Atc "
     SELECT count(*) FROM dimension_tech.rol_permisos rp
@@ -158,4 +194,4 @@ me=$(request -H "Authorization: Bearer $token" "$api/auth/me")
 for respuesta in "$login" "$me"; do
     python3 -c 'import json, sys; assert {"configuracion.administrar", "configuracion.prueba_caseros"} <= set(json.load(sys.stdin)["permissions"])' <<<"$respuesta"
 done
-printf 'Arranque, login y /auth/me verificados sobre PostgreSQL sin puesto_permisos.\n'
+printf 'Arranque y reparación de esquema, Inventario, RRHH, login y /auth/me verificados sobre PostgreSQL.\n'

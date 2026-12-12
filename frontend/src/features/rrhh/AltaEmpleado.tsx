@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "../../api/client";
-import type { Sucursal } from "./rrhhApi";
+import type { Credencial, Sucursal } from "./rrhhApi";
 import { mensajeRrhh } from "./rrhhApi";
 
 const personales = [
@@ -11,19 +11,20 @@ const personales = [
   ["cbu", "CBU", 22], ["banco", "Banco", 100],
 ] as const;
 type Puesto = { id: string; name: string; roleCode: string | null };
-type Alta = { employeeId: string };
+type Alta = { employeeId: string; credencial?: Credencial | null };
 type SucursalAlta = Pick<Sucursal, "id" | "name">;
 
 export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
-  sucursales: SucursalAlta[]; inicial: string; onCancel(): void; onCreated(id: string, sucursal: string): void;
+  sucursales: SucursalAlta[]; inicial: string; onCancel(): void; onCreated(id: string, sucursal: string, credencial?: Credencial | null): void;
 }) {
   const [puestos, setPuestos] = useState<Puesto[]>();
+  const [requiereAcceso, setRequiereAcceso] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    apiRequest<Puesto[]>("/admin/positions", { signal: controller.signal }).then(
-      rows => { if (!controller.signal.aborted) setPuestos(rows.filter(row => row.roleCode && !/^ADMIN/i.test(row.roleCode))); },
+    apiRequest<Puesto[]>("/admin/positions?incluirSinPerfil=true", { signal: controller.signal }).then(
+      rows => { if (!controller.signal.aborted) setPuestos(rows.filter(row => !/^ADMIN/i.test(row.roleCode ?? ""))); },
       err => { if (!controller.signal.aborted) setError(mensajeRrhh(err)); },
     );
     return () => controller.abort();
@@ -40,9 +41,9 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
       const sucursalId = value("sucursalId");
       const created = await apiRequest<Alta>("/employees", { method: "POST", body: JSON.stringify({
         nombres: value("nombres"), apellidos: value("apellidos"), dni: value("dni"), sucursalId,
-        puestoId: value("puestoId"), fichaBase: Object.fromEntries(personales.map(([key]) => [key, value(key) || null])),
+        puestoId: value("puestoId"), numeroLegajo: value("numeroLegajo") || null, requiereAcceso, fichaBase: Object.fromEntries(personales.map(([key]) => [key, value(key) || null])),
       }) });
-      onCreated(created.employeeId, sucursalId);
+      onCreated(created.employeeId, sucursalId, created.credencial);
     } catch (err) {
       setError(mensajeRrhh(err));
     } finally { setSaving(false); }
@@ -54,8 +55,12 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
         <label>Nombres<input name="nombres" required maxLength={120} /></label>
         <label>Apellidos<input name="apellidos" required maxLength={120} /></label>
         <label>DNI<input name="dni" required inputMode="numeric" pattern="[0-9]{7,9}" maxLength={9} /></label>
+        <label>Número de legajo<input name="numeroLegajo" maxLength={24} placeholder="Automático si se deja vacío" /></label>
+        <label className="check-label"><input type="checkbox" checked={requiereAcceso}
+          onChange={event => setRequiereAcceso(event.target.checked)} />Requiere acceso al sistema (usuario y contraseña)</label>
+        {requiereAcceso && <p className="field-hint">Se generará una contraseña temporal al guardar.</p>}
         {personales.map(([name, label, max, type]) => <label key={name}>{label}
-          <input name={name} maxLength={max} type={type ?? "text"}
+          <input name={name} maxLength={max} type={type ?? "text"} required={name === "email" && requiereAcceso}
             inputMode={name === "cuil" || name === "cbu" ? "numeric" : undefined}
             pattern={name === "cuil" ? "[0-9]{11}" : name === "cbu" ? "[0-9]{22}" : undefined} />
         </label>)}
@@ -63,9 +68,12 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
           <option value="">Seleccionar</option>
           {sucursales.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select></label>
-        <label>Puesto asignado<select name="puestoId" defaultValue="" required>
+        <label>Puesto asignado<select name="puestoId" defaultValue="" required onChange={event => {
+          const puesto = puestos?.find(row => row.id === event.target.value);
+          if (puesto) setRequiereAcceso(Boolean(puesto.roleCode) && !/limpieza|mantenimiento|cadeter/i.test(puesto.name));
+        }}>
           <option value="">Seleccionar</option>
-          {puestos?.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+          {puestos?.map(row => <option key={row.id} value={row.id}>{row.name}{row.roleCode ? "" : " · sin perfil de acceso"}</option>)}
         </select></label>
         <button type="submit" disabled={!puestos?.length || !sucursales.length}>{saving ? "Guardando…" : "Dar de alta empleado"}</button>
         <button type="button" className="button-secondary" onClick={onCancel}>Cancelar</button>
