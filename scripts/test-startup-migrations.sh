@@ -36,6 +36,7 @@ start_backend() {
     DB_URL="jdbc:postgresql://${PGHOST:-127.0.0.1}:${PGPORT:-5432}/$db" \
         DB_USER="${PGUSER:?}" DB_PASSWORD="${PGPASSWORD:?}" \
         SERVER_ADDRESS=127.0.0.1 SERVER_PORT="$port" DIMENSION_TECH_STORAGE_ROOT="$work/files" \
+        DIMENSION_TECH_BOOTSTRAP_TOKEN="token-sintetico-migraciones-2026" \
         java -Xmx512m -jar "$jar" --spring.profiles.active=prod >"$work/backend.log" 2>&1 &
     pid=$!
     for ((attempt=0; attempt<90; attempt++)); do
@@ -57,7 +58,9 @@ stop_backend
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE filename LIKE '0094_%';
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095');
+INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
+SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
 DROP TABLE dimension_tech.inventario_salon_saldos;
 ALTER TABLE dimension_tech.categorias_productos DROP COLUMN tipo_item;
@@ -83,6 +86,12 @@ BEGIN
           AND p.codigo = 'configuracion.prueba_caseros') <> 2 THEN
         RAISE EXCEPTION 'Faltan permisos de Configuración para Administración';
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM dimension_tech.puesto_permisos pp
+                   JOIN dimension_tech.puestos p ON p.id = pp.puesto_id
+                   JOIN dimension_tech.permisos permiso ON permiso.id = pp.permiso_id
+                   WHERE p.nombre = 'Administración y supervisión' AND permiso.codigo = 'configuracion.prueba_caseros') THEN
+        RAISE EXCEPTION 'Falta el permiso para el puesto administrativo existente';
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM dimension_tech.categorias_productos WHERE codigo = 'REP_BATERIA' AND tipo_item = 'REPUESTO')
        OR NOT EXISTS (SELECT 1 FROM dimension_tech.categorias_productos WHERE codigo = 'COM_FUNDAS' AND tipo_item = 'PRODUCTO') THEN
         RAISE EXCEPTION 'No se reparó la clasificación comercial y de repuestos';
@@ -101,4 +110,28 @@ if grep -q 'Aplicando [0-9]' "$work/backend.log"; then
     cat "$work/backend.log" >&2
     exit 1
 fi
-printf 'Arranque verificado desde 0080, reparación de deriva en 0093 y reinicio sin reaplicar SQL.\n'
+stop_backend
+# Simula un historial completo con las tres columnas físicamente ausentes.
+psql_test <<'SQL'
+ALTER TABLE dimension_tech.categorias_productos DROP COLUMN tipo_item, DROP COLUMN orden_visual, DROP COLUMN activa;
+SQL
+start_backend
+grep -q 'Reparando deriva.*0095_' "$work/backend.log"
+[[ $(psql_test -Atc 'SELECT count(*) FROM dimension_deploy.schema_migrations') -eq $expected ]]
+
+api="http://127.0.0.1:$port/api/v1"
+json_field() { python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+request() { curl --fail-with-body --silent --show-error -H 'Content-Type: application/json' "$@"; }
+setup=$(request -H 'X-Installation-Bootstrap-Token: token-sintetico-migraciones-2026' \
+    --data '{"firstName":"Admin","lastName":"Prueba","email":"arranque@example.invalid","password":"ClaveSintetica2026","organizationLegalName":"Caseros de prueba","branchCode":"CASEROS-CI","branchName":"Caseros de prueba"}' \
+    "$api/bootstrap/first-administrator")
+branch=$(json_field branchId <<<"$setup")
+login=$(request --data '{"email":"arranque@example.invalid","password":"ClaveSintetica2026"}' "$api/auth/login")
+token=$(json_field accessToken <<<"$login")
+auth="Authorization: Bearer $token"
+rubro=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"nombre\":\"Accesorios de prueba\"}" "$api/inventario/categorias/comerciales")
+rubro_id=$(json_field id <<<"$rubro")
+request -H "$auth" "$api/inventario/categorias?sucursalId=$branch&tipoItem=PRODUCTO" | grep -q 'Accesorios de prueba'
+producto=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":1}" "$api/inventario/productos")
+[[ -n $(json_field itemId <<<"$producto") ]]
+printf 'Arranque verificado desde 0080, reparación en 0093 y 0095, permisos del puesto y alta de rubro y producto.\n'

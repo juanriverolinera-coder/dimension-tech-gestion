@@ -323,6 +323,58 @@ class RrhhB3IntegrationTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void configuracionDelPuestoSeDevuelveAlIngresarYEnMe() throws Exception {
+        String huella = "terminal-de-prueba-" + tecnico.usuario();
+        UUID terminal = UUID.randomUUID();
+        String email = jdbc.queryForObject("SELECT email_login FROM dimension_tech.usuarios WHERE id = ?", String.class, tecnico.usuario());
+        var clave = "ClavePruebaPuesto2026";
+        jdbc.update("UPDATE dimension_tech.usuarios SET hash_credencial = ? WHERE id = ?",
+                new ar.com.dimensiontech.gestion.security.CredentialEncoder().encode(clave), tecnico.usuario());
+        jdbc.update("UPDATE dimension_tech.puestos SET nombre = 'Administración y supervisión' WHERE id = ?", puesto);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
+                SELECT ?, id, true, ? FROM dimension_tech.roles WHERE codigo = 'RECEPCION'
+                """, puesto, admin.usuario());
+        jdbc.update("""
+                INSERT INTO dimension_tech.usuario_roles (usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
+                SELECT ?, id, ?, ?, now(), true, ? FROM dimension_tech.roles WHERE codigo = 'RECEPCION'
+                """, tecnico.usuario(), caseros, admin.usuario(), puesto);
+        jdbc.update("""
+                INSERT INTO dimension_tech.puesto_permisos (puesto_id, permiso_id)
+                SELECT ?, id FROM dimension_tech.permisos WHERE codigo = 'configuracion.administrar'
+                """, puesto);
+        jdbc.update("""
+                INSERT INTO dimension_tech.dispositivos_terminales
+                    (id, identificador_hash, nombre, plataforma, confianza, sucursal_id,
+                     puesto_codigo, asignado_por, asignado_en, registrado_en)
+                VALUES (?, ?, 'Terminal de prueba', 'WEB', 'CONFIABLE', ?, 'RECEPCION', ?, now(), now())
+                """, terminal, tokens.digest(huella), caseros, admin.usuario());
+        try {
+            var ingreso = http.perform(post("/api/v1/auth/login").contentType("application/json").content("""
+                    {"email":"%s","password":"%s","deviceFingerprint":"%s","deviceName":"Terminal de prueba","devicePlatform":"WEB"}
+                    """.formatted(email, clave, huella)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.workContext.isAdministrator").value(false))
+                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItem("configuracion.administrar")))
+                    .andReturn().getResponse().getContentAsByteArray();
+            String bearer = "Bearer " + json.readTree(ingreso).path("accessToken").asText();
+            http.perform(get("/api/v1/auth/me").header(AUTH, bearer))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItem("configuracion.administrar")));
+            http.perform(get("/api/v1/configuration/commerce").header(AUTH, bearer))
+                    .andExpect(status().isOk());
+            jdbc.update("UPDATE dimension_tech.usuario_roles SET revocado_en = now() WHERE usuario_id = ?", tecnico.usuario());
+            http.perform(get("/api/v1/configuration/commerce").header(AUTH, bearer))
+                    .andExpect(status().isForbidden());
+        } finally {
+            jdbc.update("DELETE FROM dimension_tech.puesto_permisos WHERE puesto_id = ?", puesto);
+            jdbc.update("DELETE FROM dimension_tech.sesiones WHERE dispositivo_id = ?", terminal);
+            jdbc.update("DELETE FROM dimension_tech.dispositivos_acceso WHERE terminal_id = ?", terminal);
+            jdbc.update("DELETE FROM dimension_tech.dispositivos_terminales WHERE id = ?", terminal);
+        }
+    }
+
+    @Test
     void guardaFichaBaseYDocumentosCronologicosConControlDeAcceso() throws Exception {
         String ficha = tecnico.path() + "/ficha-base";
         String body = """

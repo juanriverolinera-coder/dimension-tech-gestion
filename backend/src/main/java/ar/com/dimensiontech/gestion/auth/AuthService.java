@@ -230,7 +230,8 @@ public class AuthService {
     @Transactional(readOnly = true)
     public List<String> effectivePermissions(SessionUser actor, UUID branchId) {
         ensureCredentialChanged(actor);
-        if (!hasAdministratorRole(actor.userId())) {
+        boolean administrator = hasAdministratorRole(actor.userId());
+        if (!administrator) {
             UUID assignedBranch = findActiveEmployeeBranch(actor.userId());
             if (assignedBranch == null) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN,
@@ -253,7 +254,7 @@ public class AuthService {
                 return List.copyOf(union);
             }
         }
-        boolean puestoExclusivo = !hasAdministratorRole(actor.userId()) && isEmployeeAccount(actor.userId());
+        boolean puestoExclusivo = !administrator && isEmployeeAccount(actor.userId());
         return jdbc.query("""
                 SELECT p.codigo
                   FROM dimension_tech.permisos p
@@ -292,18 +293,25 @@ public class AuthService {
                        AND ? = false
                  )
                  )
-                 OR (p.codigo LIKE 'configuracion.%' AND EXISTS (
-                     SELECT 1 FROM dimension_tech.usuario_roles ur
-                       JOIN dimension_tech.roles r ON r.id = ur.rol_id AND r.activo
-                      WHERE ur.usuario_id = ? AND ur.revocado_en IS NULL
-                        AND upper(btrim(r.codigo)) IN ('ADMIN', 'ADMIN_PRINCIPAL', 'ADMIN_SECUNDARIO',
-                                                     'ADMINISTRADOR_PRINCIPAL', 'ADMINISTRADOR_SECUNDARIO')
-                 ))
+                 OR (p.codigo LIKE 'configuracion.%' AND (? OR EXISTS (
+                     SELECT 1 FROM dimension_tech.usuarios u
+                       JOIN dimension_tech.asignaciones_laborales al ON al.empleado_id = u.empleado_id
+                       JOIN dimension_tech.puestos puesto ON puesto.id = al.puesto_id AND puesto.activo
+                       JOIN dimension_tech.areas area ON area.id = puesto.area_id AND area.activa
+                       JOIN dimension_tech.puesto_permisos pp ON pp.puesto_id = puesto.id AND pp.permiso_id = p.id
+                       JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = puesto.id AND pr.activo
+                       JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo
+                       JOIN dimension_tech.usuario_roles ur ON ur.usuario_id = u.id AND ur.puesto_id = puesto.id
+                           AND ur.rol_id = r.id AND ur.sucursal_id = al.sucursal_id AND ur.es_puesto AND ur.revocado_en IS NULL
+                      WHERE u.id = ? AND al.sucursal_id = ?
+                        AND al.vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+                        AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+                 )))
                  ORDER BY p.codigo
                 """, (rs, n) -> rs.getString(1),
                 actor.userId(), branchId, puestoExclusivo,
                 actor.userId(), puestoExclusivo, branchId,
-                actor.userId(), branchId, puestoExclusivo, actor.userId());
+                actor.userId(), branchId, puestoExclusivo, administrator, actor.userId(), branchId);
     }
 
     @Transactional(readOnly = true)
