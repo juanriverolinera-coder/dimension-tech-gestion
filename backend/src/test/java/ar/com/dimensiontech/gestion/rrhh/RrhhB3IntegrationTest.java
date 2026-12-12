@@ -324,7 +324,7 @@ class RrhhB3IntegrationTest {
 
     @Test
     @org.springframework.transaction.annotation.Transactional
-    void configuracionDelPuestoSeDevuelveAlIngresarYEnMe() throws Exception {
+    void configuracionDelRolSeDevuelveAlIngresarYEnMeSinTablaAuxiliar() throws Exception {
         String huella = "terminal-de-prueba-" + tecnico.usuario();
         UUID terminal = UUID.randomUUID();
         String email = jdbc.queryForObject("SELECT email_login FROM dimension_tech.usuarios WHERE id = ?", String.class, tecnico.usuario());
@@ -340,10 +340,12 @@ class RrhhB3IntegrationTest {
                 INSERT INTO dimension_tech.usuario_roles (usuario_id, rol_id, sucursal_id, asignado_por, asignado_en, es_puesto, puesto_id)
                 SELECT ?, id, ?, ?, now(), true, ? FROM dimension_tech.roles WHERE codigo = 'RECEPCION'
                 """, tecnico.usuario(), caseros, admin.usuario(), puesto);
+        jdbc.execute("DROP TABLE IF EXISTS dimension_tech.puesto_permisos");
         jdbc.update("""
-                INSERT INTO dimension_tech.puesto_permisos (puesto_id, permiso_id)
-                SELECT ?, id FROM dimension_tech.permisos WHERE codigo = 'configuracion.administrar'
-                """, puesto);
+                INSERT INTO dimension_tech.permisos (codigo, modulo, accion, recurso, descripcion)
+                VALUES ('configuracion.prueba_supervision', 'configuracion', 'editar', 'prueba', 'Permiso sintético')
+                """);
+        jdbc.execute("SELECT dimension_tech.asegurar_configuracion_supervision()");
         jdbc.update("""
                 INSERT INTO dimension_tech.dispositivos_terminales
                     (id, identificador_hash, nombre, plataforma, confianza, sucursal_id,
@@ -355,19 +357,18 @@ class RrhhB3IntegrationTest {
                     {"email":"%s","password":"%s","deviceFingerprint":"%s","deviceName":"Terminal de prueba","devicePlatform":"WEB"}
                     """.formatted(email, clave, huella)))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.workContext.isAdministrator").value(false))
-                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItem("configuracion.administrar")))
+                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItems("configuracion.administrar", "configuracion.prueba_supervision")))
                     .andReturn().getResponse().getContentAsByteArray();
             String bearer = "Bearer " + json.readTree(ingreso).path("accessToken").asText();
             http.perform(get("/api/v1/auth/me").header(AUTH, bearer))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItem("configuracion.administrar")));
+                    .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItems("configuracion.administrar", "configuracion.prueba_supervision")));
             http.perform(get("/api/v1/configuration/commerce").header(AUTH, bearer))
                     .andExpect(status().isOk());
-            jdbc.update("DELETE FROM dimension_tech.puesto_permisos WHERE puesto_id = ?", puesto);
+            jdbc.update("UPDATE dimension_tech.puestos SET nombre = ? WHERE id = ?", "Recepción sin supervisión", puesto);
             http.perform(get("/api/v1/configuration/commerce").header(AUTH, bearer))
                     .andExpect(status().isForbidden());
         } finally {
-            jdbc.update("DELETE FROM dimension_tech.puesto_permisos WHERE puesto_id = ?", puesto);
             jdbc.update("DELETE FROM dimension_tech.intentos_acceso WHERE usuario_id = ?", tecnico.usuario());
             jdbc.update("DELETE FROM dimension_tech.sesiones WHERE dispositivo_id = ?", terminal);
             jdbc.update("DELETE FROM dimension_tech.dispositivos_acceso WHERE terminal_id = ?", terminal);

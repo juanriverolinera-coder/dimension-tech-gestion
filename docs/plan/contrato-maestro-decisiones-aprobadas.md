@@ -199,6 +199,11 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - El JAR comprueba el catálogo físico durante el arranque de producción. Si faltan columnas aun con `0095` registrada, ejecuta su reparación bajo el bloqueo migratorio sin modificar el historial.
 - El ensayo en PostgreSQL 16 elimina las tres columnas de una base con historial completo, arranca el JAR y comprueba la creación de rubros, la consulta y el alta de productos mediante HTTP. Queda pendiente verificar los flujos en Caseros.
 
+### Compatibilidad de login con el esquema productivo
+
+- La resolución de permisos de Configuración usa `rol_permisos` y los vínculos laborales de A2. Con `0096`, el alcance `PUESTO_SUPERVISION` exige ejercer el puesto activo de Administración y supervisión. El JAR asegura las concesiones al arrancar.
+- El ensayo en PostgreSQL 16 reinicia el JAR con `puesto_permisos` ausente y verifica el login y `/api/v1/auth/me`. La prueba del puesto conserva su alcance cuando el rol es operativo y no habilita Configuración fuera del puesto. Falta comprobar el despliegue en Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

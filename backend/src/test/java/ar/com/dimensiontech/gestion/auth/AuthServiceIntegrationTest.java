@@ -726,13 +726,6 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
-                CREATE TABLE dimension_tech.puesto_permisos (
-                    puesto_id UUID NOT NULL,
-                    permiso_id UUID NOT NULL,
-                    PRIMARY KEY (puesto_id, permiso_id)
-                )
-                """);
-        jdbc.execute("""
                 CREATE TABLE dimension_tech.rol_permisos (
                     id UUID PRIMARY KEY,
                     rol_id UUID NOT NULL,
