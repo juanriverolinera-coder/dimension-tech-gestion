@@ -1,3 +1,4 @@
+import type { InvoiceType } from "./SaleInvoiceForm";
 import { SaleTicketDialog, TodaySales } from "./SaleTicket";
 import { PrintableDocument } from "../branding/Branding";
 import { useEffect, useState, type FormEvent } from "react";
@@ -32,6 +33,8 @@ const money = (value: number, currency = "ARS") => new Intl.NumberFormat("es-AR"
 export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = false }: { cashOnly?: boolean; permissions: string[]; onBack(): void; initialSection?: "sales" | "cash" }) {
   const queryClient = useQueryClient();
   const [ticketId, setTicketId] = useState("");
+  const [invoiceType, setInvoiceType] = useState<InvoiceType | "TICKET">("TICKET");
+  const [invoiceSelections, setInvoiceSelections] = useState<Record<string, InvoiceType>>({});
   const [saleError, setSaleError] = useState("");
   const canViewSales = !cashOnly && (permissions.includes("ventas.ver") || permissions.includes("ventas.crear"));
   const canViewCash = permissions.includes("caja.ver");
@@ -40,6 +43,12 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   const branchQuery = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const branchId = selectedBranchId || branchQuery.data?.[0]?.id || "";
+  const invoiceAvailability = useQuery({
+    queryKey: ["sale-invoice-availability", branchId],
+    queryFn: () => apiRequest<{ enabled: boolean }>(`/sales/invoice-availability?branchId=${encodeURIComponent(branchId)}`),
+    enabled: Boolean(branchId) && canViewSales && invoiceType !== "TICKET" && permissions.includes("ventas.crear"),
+    retry: false
+  });
   const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) && canViewSales });
   const customerQuery = useQuery({ queryKey: ["customers-for-sales"], queryFn: () => listCustomers(""), enabled: canViewSales });
   const cashCatalog = useQuery({ queryKey: ["cash-catalog", branchId], queryFn: () => apiRequest<CashCatalog>(`/cash/catalog?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) && (permissions.includes("caja.ver") || canViewSales) });
@@ -138,6 +147,11 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
     || appliedCreditAmount > selectedCredit.availableAmount || appliedCreditAmount > estimatedSaleTotal);
   const totalPayments = Math.round((Number(paymentAmount) + additionalPayments.reduce((sum, payment) => sum + payment.amount, 0)) * 100) / 100;
   const invalidPayments = expectedPaymentDue > 0 && (!activeMethod || Number(paymentAmount) <= 0 || totalPayments !== expectedPaymentDue);
+  const invoiceWarning = invoiceType === "TICKET" ? ""
+    : invoiceAvailability.isFetching ? "Consultando disponibilidad de ARCA…"
+    : invoiceAvailability.isError ? "No se pudo consultar ARCA. Reintentá o elegí Ticket / Comprobante interno."
+    : !invoiceAvailability.data?.enabled ? "ARCA aún no está habilitado en Configuración. Elegí Ticket / Comprobante interno."
+    : activeSessionCurrency && activeSessionCurrency !== "ARS" ? "La facturación de mostrador requiere una sesión en pesos." : "";
   const saleValidation = pointBlocking ? "Hay un cobro Point en curso."
     : !cashSessionId || !activeWarehouse ? "Seleccioná una sesión de caja abierta y un depósito."
     : invalidCredit ? "El importe del saldo a favor debe ser positivo y no superar el disponible ni el total de la venta."
@@ -163,6 +177,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
     setCreditDocumentId("");
     setCreditAmount("");
     setSaleError("");
+    setInvoiceType("TICKET");
   }
 
   async function run<T>(action: () => Promise<T>, success: string, onError = setError): Promise<T | undefined> {
@@ -175,6 +190,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   async function createSale(event: FormEvent) {
     event.preventDefault();
     setSaleError("");
+    if (invoiceWarning) { setSaleError(invoiceWarning); return; }
     if (cartLines.length === 0) { setSaleError("Agregá al menos un artículo al carrito."); return; }
     if (pointBlocking) { setSaleError("Hay un cobro Point pendiente o sin resultado confirmado. Consultá esa misma operación antes de iniciar otra venta."); return; }
     const creditValue = creditDocumentId ? Number(creditAmount) : 0;
@@ -210,6 +226,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
         })
       }), "Solicitud enviada a Mercado Pago Point. La venta y el stock quedan pendientes de confirmación.", setSaleError);
       if (pointResult) {
+        if (invoiceType !== "TICKET") setInvoiceSelections(current => ({ ...current, [pointResult.saleId]: invoiceType }));
         setPointOperationId(pointResult.operationId);
         setPointLookupId("");
         setSale(null);
@@ -229,6 +246,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
       method: "POST", body: JSON.stringify({ ...salePayload, idempotencyKey: saleKey })
     }), "Venta registrada. El servidor confirmó stock, saldo a favor y cobro.", setSaleError);
     if (result) {
+      if (invoiceType !== "TICKET") setInvoiceSelections(current => ({ ...current, [result.id]: invoiceType }));
       clearIdempotencyKey("sales.create", salePayload);
       setPointOperationId("");
       resetSaleDraft();
@@ -343,7 +361,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
     {canViewSales && catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos para ventas.</p>}
     {canViewSales && customerQuery.isError && <p className="form-error" role="alert">No se pudieron consultar los clientes para ventas.</p>}
     {(permissions.includes("caja.ver") || canViewSales) && cashCatalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de cajas y medios de pago.</p>}
-      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setPointOperationId(""); setWarehouseId(""); setProductId(""); setCartLines([]); setQuantity("1"); setCashSessionId(""); setCreditDocumentId(""); setCreditAmount(""); setPaymentMethodId(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setTicketId(""); setSaleError(""); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCounts({}); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
+      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setInvoiceType("TICKET"); setPointOperationId(""); setWarehouseId(""); setProductId(""); setCartLines([]); setQuantity("1"); setCashSessionId(""); setCreditDocumentId(""); setCreditAmount(""); setPaymentMethodId(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setTicketId(""); setSaleError(""); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCounts({}); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
     </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     {!cashOnly && <div className="module-tabs">{canViewSales && <button className={section === "sales" ? "tab active" : "tab"} onClick={() => setSection("sales")}>Ventas, cobros y cambios</button>}{canViewCash && <button className={section === "cash" ? "tab active" : "tab"} onClick={() => setSection("cash")}>Caja y cierres</button>}</div>}
     {section === "sales" && <>
@@ -385,9 +403,18 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
             </div>
           </div>
           <p className="field-hint">Total estimado: {money(estimatedSaleTotal, activeSessionCurrency || "ARS")} · Saldo a favor: {money(appliedCreditAmount, activeSessionCurrency || "ARS")} · A cobrar: {money(expectedPaymentDue, activeSessionCurrency || "ARS")}</p>
+          <label>Tipo de comprobante a emitir<select value={invoiceType} disabled={busy || pointBlocking}
+            onChange={event => { setInvoiceType(event.target.value as InvoiceType | "TICKET"); setSaleError(""); }}>
+            <option value="TICKET">Ticket / Comprobante interno</option>
+            <option value="A">Factura electrónica A</option><option value="B">Factura electrónica B</option>
+            <option value="C">Factura electrónica C</option>
+          </select></label>
+          {invoiceWarning && <p className="field-hint" role="status">{invoiceWarning}</p>}
+          {invoiceAvailability.isError && invoiceType !== "TICKET" && <button type="button" className="button-secondary"
+            onClick={() => void invoiceAvailability.refetch()}>Reintentar consulta de ARCA</button>}
           {saleError && <p className="form-error" role="alert">{saleError}</p>}
           {!saleError && cartLines.length > 0 && saleValidation && <p className="field-hint">{saleValidation}</p>}
-          <button disabled={busy || cartLines.length === 0 || Boolean(saleValidation)}>Confirmar venta y cobro</button>
+          <button disabled={busy || cartLines.length === 0 || Boolean(saleValidation || invoiceWarning)}>Confirmar venta y cobro</button>
         </form>
       </div>}
       <div className="data-panel">
@@ -416,7 +443,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
         </>}
       </div>
       {permissions.includes("ventas.ver") && branchId && <TodaySales key={branchId} branchId={branchId} onTicket={setTicketId} />}
-      {ticketId && <SaleTicketDialog key={ticketId} saleId={ticketId} onClose={() => setTicketId("")} />}
+      {ticketId && <SaleTicketDialog key={ticketId} saleId={ticketId} invoiceType={invoiceSelections[ticketId]} onClose={() => setTicketId("")} />}
       {permissions.includes("ventas.ver") && <div className="data-panel"><h2>Consultar venta</h2><form className="search-controls" onSubmit={loadSale}><input required value={saleLookupId} onChange={e => setSaleLookupId(e.target.value)} aria-label="Número de venta" placeholder="Número de venta"/><button disabled={busy}>Consultar</button></form>
         {sale && <><button type="button" className="button-secondary" onClick={() => setTicketId(sale.id)}>Abrir ticket de venta</button><div className="sale-summary"><div><small>Comprobante interno</small><strong>{sale.number}</strong></div><div><small>Estado</small><strong>{sale.state}</strong></div><div><small>Total</small><strong>{money(sale.total, sale.currency)}</strong></div></div>
           <div className="table-scroll"><table className="data-table"><thead><tr><th>Artículo</th><th>SKU</th><th>Cantidad</th><th>Subtotal</th></tr></thead><tbody>{sale.lines.map(line => <tr key={line.id}><td>{line.description}</td><td>{line.sku}</td><td>{line.quantity}</td><td>{money(line.subtotal, sale.currency)}</td></tr>)}</tbody></table></div>

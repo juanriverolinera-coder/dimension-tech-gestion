@@ -17,3 +17,5 @@
   .sale-ticket { margin: 0; }
   .sale-ticket tr, .sale-ticket section, .sale-ticket header { break-inside: avoid; }
 }
+.sale-ticket .sale-ticket-item { overflow-wrap: anywhere; }
+.sale-ticket td.sale-ticket-item-total { vertical-align: bottom; white-space: nowrap; }

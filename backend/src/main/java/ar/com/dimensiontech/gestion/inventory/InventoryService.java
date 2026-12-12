@@ -29,18 +29,18 @@ public class InventoryService {
         if (command == null) throw badInventoryRequest("Los datos del repuesto son obligatorios");
         return altaItem(actor, command.datos(), TipoItemInventario.REPUESTO,
                 optionalText(command.marcaDispositivo(), 100), optionalText(command.modeloCompatible(), 150),
-                optionalText(command.calidadRepuesto(), 80), optionalText(command.ubicacionGaveta(), 80), null);
+                optionalText(command.calidadRepuesto(), 80), optionalText(command.ubicacionGaveta(), 80), null, command.codigoBarrasFabricante());
     }
 
     @Transactional
     public InventarioB2.Saldo altaProducto(SessionUser actor, InventarioB2.AltaProducto command) {
         if (command == null) throw badInventoryRequest("Los datos del producto son obligatorios");
-        return altaItem(actor, command.datos(), TipoItemInventario.PRODUCTO, null, null, null, null, command);
+        return altaItem(actor, command.datos(), TipoItemInventario.PRODUCTO, null, null, null, null, command, command.codigoBarrasFabricante());
     }
 
     private InventarioB2.Saldo altaItem(SessionUser actor, InventarioB2.Alta datos, TipoItemInventario tipo,
                                       String marca, String modelo, String calidad, String gaveta,
-                                      InventarioB2.AltaProducto producto) {
+                                      InventarioB2.AltaProducto producto, String fabricante) {
         if (datos == null || blank(datos.nombre())) {
             throw badInventoryRequest("El nombre del ítem es obligatorio");
         }
@@ -83,16 +83,20 @@ public class InventoryService {
                 """, UUID.class, nombreMarca);
         String modeloProducto = producto == null ? null : optionalText(producto.modelo(), 150);
         String colorProducto = producto == null ? null : optionalText(producto.color(), 80);
-        String codigoBarras = producto == null ? null : optionalText(producto.codigoBarrasFabricante(), 100);
+        String codigoBarras = optionalText(fabricante, 100);
 
         UUID itemId = UUID.randomUUID();
-        String sku = optionalText(datos.sku(), 48);
+        String sku = codigoComercial(datos.sku());
         if (sku == null) {
-            sku = (tipo == TipoItemInventario.REPUESTO ? "REP-" : "PROD-")
-                    + itemId.toString().replace("-", "").toUpperCase(java.util.Locale.ROOT);
-        } else {
-            sku = sku.toUpperCase(java.util.Locale.ROOT);
-            if (sku.length() > 48) throw badInventoryRequest("El SKU supera el largo permitido");
+            String etiqueta = categoriaComercial;
+            if (etiqueta == null) {
+                String categoria = jdbc.queryForObject("SELECT nombre FROM dimension_tech.categorias_productos WHERE id = ?",
+                        String.class, categoriaId);
+                etiqueta = tipo == TipoItemInventario.REPUESTO || !"Productos".equalsIgnoreCase(categoria)
+                        ? categoria : nombre;
+            }
+            sku = jdbc.queryForObject("SELECT dimension_tech.siguiente_sku(?, ?)", String.class, etiqueta,
+                    tipo == TipoItemInventario.REPUESTO ? "REP" : "PRD");
         }
         int inserted = jdbc.update("""
                 INSERT INTO dimension_tech.productos
@@ -115,6 +119,37 @@ public class InventoryService {
 
         return moverStockB2(actor, datos.sucursalId(), deposito, itemId, datos.cantidadInicial(),
                 TipoMovimientoInventario.INGRESO, "Alta inicial de inventario", referencia);
+    }
+
+    private String codigoComercial(String valor) {
+        if (blank(valor)) return null;
+        String codigo = valor.strip().toUpperCase(java.util.Locale.ROOT);
+        if (codigo.length() > 48) throw badInventoryRequest("El código comercial supera los 48 caracteres");
+        if (codigo.matches("(PROD|REP)-[0-9A-F]{32}")) {
+            throw badInventoryRequest("Ingresá un código comercial sin identificadores UUID");
+        }
+        return codigo;
+    }
+
+    @Transactional
+    public void editarCodigos(SessionUser actor, UUID sucursalId, UUID itemId, String codigo, String fabricante) {
+        auth.requireAdministrator(actor);
+        auth.requirePermission(actor, "inventario.ajustar", sucursalId);
+        String sku = codigoComercial(codigo);
+        if (sku == null) throw badInventoryRequest("Ingresá un código comercial");
+        try {
+            int updated = jdbc.update("""
+                    UPDATE dimension_tech.productos p
+                       SET sku = ?, codigo_barras_fabricante = ?, actualizado_en = now()
+                     WHERE p.id = ? AND (p.sucursal_id = ? OR (p.sucursal_id IS NULL AND EXISTS (
+                        SELECT 1 FROM dimension_tech.inventario_existencias e
+                        JOIN dimension_tech.depositos d ON d.id = e.deposito_id
+                        WHERE e.producto_id = p.id AND d.sucursal_id = ?)))
+                    """, sku, optionalText(fabricante, 100), itemId, sucursalId, sucursalId);
+            if (updated == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ítem no encontrado en la sucursal");
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un ítem con ese código comercial");
+        }
     }
 
     private void validarComercialB2(InventarioB2.DatosComerciales comercial) {

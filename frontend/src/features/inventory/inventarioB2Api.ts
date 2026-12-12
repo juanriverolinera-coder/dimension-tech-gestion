@@ -13,7 +13,7 @@ export type Item = Sucursal & {
 };
 export type Alta = Required<Sucursal> & {
   categoriaId?: string; nombre: string; descripcion?: string; sku?: string; stockInicial: number; stockMinimo?: number;
-  costoUnitario?: number; monedaCosto?: string; precioVentaArs?: number; precioVentaUsd?: number;
+  codigoBarrasFabricante?: string; costoUnitario?: number; monedaCosto?: string; precioVentaArs?: number; precioVentaUsd?: number;
 };
 export type AltaRepuesto = Alta & {
   marcaDispositivo?: string; modeloCompatible?: string; calidadRepuesto?: string; ubicacionGaveta?: string;
@@ -86,3 +86,9 @@ export const escanearCodigo = (codigo: string, scope: Sucursal) => get<Item>("/e
 
 export const transferirStockInterno = (itemId: string, payload: Required<Sucursal> & { haciaSalon: boolean; cantidad: number }) =>
   post(`/${encodeURIComponent(itemId)}/transferencias-internas`, payload);
+
+export function guardarCodigos(item: Item, sku: string, codigoBarrasFabricante: string) {
+  return apiRequest<void>(`/inventario/${encodeURIComponent(item.itemId)}/codigos?sucursalId=${encodeURIComponent(item.sucursalId)}`, {
+    method: "PUT", body: JSON.stringify({ sku, codigoBarrasFabricante })
+  });
+}

@@ -55,12 +55,12 @@ public class InventarioB2Controller {
     public InventarioB2.Saldo altaRepuesto(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @Valid @RequestBody AltaRequest request) {
         var actor = actor(authorization);
-        if (request.categoriaComercial() != null || request.codigoBarrasFabricante() != null
+        if (request.categoriaComercial() != null
                 || request.rubroId() != null || request.marca() != null || request.modelo() != null || request.color() != null) {
-            throw incorrecto("La categoría comercial y el código de barras fabricante corresponden a productos");
+            throw incorrecto("El rubro, la marca, el modelo y el color comerciales corresponden a productos");
         }
         return inventory.altaRepuesto(actor, new InventarioB2.AltaRepuesto(request.datos(),
-                request.marcaDispositivo(), request.modeloCompatible(), request.calidadRepuesto(), request.ubicacionGaveta()));
+                request.marcaDispositivo(), request.modeloCompatible(), request.calidadRepuesto(), request.ubicacionGaveta(), request.codigoBarrasFabricante()));
     }
 
     @PostMapping(path = "/productos", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -88,6 +88,15 @@ public class InventarioB2Controller {
         fotos.guardar(actor(authorization), datos.sucursalId(), saldo.itemId(), foto);
         return saldo;
     }
+
+    @PutMapping("/{itemId}/codigos")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void editarCodigos(@RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID itemId, @RequestParam UUID sucursalId, @RequestBody @Valid Codigos request) {
+        inventory.editarCodigos(actor(authorization), sucursalId, itemId, request.sku(), request.codigoBarrasFabricante());
+    }
+
+    public record Codigos(@NotBlank @Size(max = 48) String sku, @Size(max = 100) String codigoBarrasFabricante) {}
 
     @PutMapping(path = "/{itemId}/foto", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)

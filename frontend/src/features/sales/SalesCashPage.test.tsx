@@ -53,6 +53,8 @@ describe("módulo de ventas y caja", () => {
   it("cobra a Consumidor Final, renueva la clave e imprime desde el historial", async () => {
     const keys: string[] = [];
     const customers: unknown[] = [];
+    const invoices: unknown[] = [];
+    let arcaEnabled = false;
     const detailId = "4c73cdd1-538d-481f-a51e-0ec9e59f2aa3";
     const posted = { id: "v1", number: "V-CA01", state: "CONFIRMADA", currency: "ARS", total: 100,
       lines: [{ id: detailId, description: "Funda", sku: "PROD-01", quantity: 1, subtotal: 100 }] };
@@ -60,7 +62,7 @@ describe("módulo de ventas y caja", () => {
       header: { ...posted, confirmedAt: "2026-12-12T12:00:00Z", timeZone: "America/Argentina/Buenos_Aires",
         branch: "Caseros", address: "San Martín 42", legalName: "Dimensión Tech SA", commercialName: "Dimensión Tech",
         cuit: "30111222333", customer: "Consumidor Final" },
-      lines: [{ description: "Funda", sku: "PROD-01", quantity: 1, unitPrice: 100, subtotal: 100 }],
+      lines: [{ description: "Auricular Inalámbrico Puxida C73 Blanco", sku: "PROD-00112233445566778899AABBCCDDEEFF", quantity: 1, unitPrice: 100, subtotal: 100 }],
       payments: [{ name: "Efectivo", amount: 100 }],
       fiscal: null,
     };
@@ -79,7 +81,15 @@ describe("módulo de ventas y caja", () => {
         if (keys.length === 1) return Response.json({ message: "Stock disponible insuficiente para completar la venta" }, { status: 409 });
         return Response.json(posted, { status: 201 });
       }
-      if (url.endsWith("/sales/v1/ticket")) return Response.json(ticket);
+      if (url.includes("/sales/invoice-availability")) return Response.json({ enabled: arcaEnabled });
+      if (url.endsWith("/sales/v1/invoice")) {
+        invoices.push(JSON.parse(String(init?.body)));
+        return Response.json({ status: "AUTORIZADO" });
+      }
+      if (url.endsWith("/sales/v1/ticket")) return Response.json(invoices.length ? {
+        ...ticket, fiscal: { type: "11", number: 1, cae: "12345678901234", expiresOn: "2026-12-22",
+          issuedOn: "2026-12-12", pointOfSale: 3, issuerCuit: "30111222333", environment: "homologacion" }
+      } : ticket);
       if (url.includes("/sales/by-number?branchId=cas&number=V-CA01")) return Response.json({ id: posted.id });
       if (url.endsWith("/sales/v1")) return Response.json(posted);
 
@@ -98,6 +108,12 @@ describe("módulo de ventas y caja", () => {
       fireEvent.change(screen.getByLabelText("Importe del medio principal"), { target: { value: "100" } });
     };
     fillCart();
+    const receiptType = screen.getByLabelText("Tipo de comprobante a emitir");
+    expect(receiptType).toHaveDisplayValue("Ticket / Comprobante interno");
+    fireEvent.change(receiptType, { target: { value: "C" } });
+    expect(await screen.findByText(/ARCA aún no está habilitado/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirmar venta y cobro" })).toBeDisabled();
+    fireEvent.change(receiptType, { target: { value: "TICKET" } });
     const confirm = screen.getByRole("button", { name: "Confirmar venta y cobro" });
     fireEvent.click(confirm);
     const error = await screen.findByText("Stock disponible insuficiente para completar la venta");
@@ -113,6 +129,9 @@ describe("módulo de ventas y caja", () => {
     expect(frame.contentDocument?.head).toHaveTextContent(/size: 80mm \d+mm/);
     expect(frame.contentDocument?.body).toHaveTextContent("Consumidor Final");
     expect(frame.contentDocument?.body).toHaveTextContent("Efectivo");
+    expect(frame.contentDocument?.body).toHaveTextContent("1 x Auricular Inalámbrico Puxida C73 Blanco");
+    expect(frame.contentDocument?.body).not.toHaveTextContent("PROD-00112233445566778899AABBCCDDEEFF");
+    expect(frame.contentDocument?.body.querySelector(".sale-ticket-item-total")).toHaveTextContent("$ 100,00");
     expect(frame.contentDocument?.body).toHaveTextContent("Dimensión Tech SA");
     fireEvent.change(modal.getByLabelText("Formato de impresión"), { target: { value: "A4" } });
     fireEvent.click(print);
@@ -129,8 +148,15 @@ describe("módulo de ventas y caja", () => {
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Ticket de venta" }))
       .getByRole("button", { name: "Cerrar ticket" }));
     fillCart();
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar venta y cobro" }));
-    await waitFor(() => expect(keys).toHaveLength(3));
+    arcaEnabled = true;
+    fireEvent.change(receiptType, { target: { value: "C" } });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    const fiscalModal = within(await screen.findByRole("dialog", { name: "Ticket de venta" }));
+    fireEvent.click(await fiscalModal.findByRole("button", { name: "Emitir factura electrónica" }));
+    expect(await fiscalModal.findByText(/Comprobante fiscal de prueba/)).toBeInTheDocument();
+    expect(invoices).toEqual([{ type: "C", documentType: "99", documentNumber: "0", receiverVatCondition: 5, vatId: null }]);
+    expect(keys).toHaveLength(3);
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[1]);
     expect(customers).toEqual([null, null, null]);

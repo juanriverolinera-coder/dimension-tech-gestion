@@ -56,6 +56,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
       const common: Alta = {
         sucursalId, depositoId, categoriaId: text("categoriaId"),
         nombre: text("nombre") ?? "", descripcion: text("descripcion"), sku: text("sku"),
+        codigoBarrasFabricante: text("codigoBarrasFabricante"),
         stockInicial: Number(text("stockInicial")), stockMinimo: number("stockMinimo"),
         costoUnitario, monedaCosto: costoUnitario === undefined ? undefined : text("monedaCosto"),
         precioVentaArs: number("precioVentaArs"), precioVentaUsd: number("precioVentaUsd")
@@ -64,8 +65,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
       return repuesto
         ? crearRepuesto({ ...common, marcaDispositivo: text("marcaDispositivo"), modeloCompatible: text("modeloCompatible"),
           calidadRepuesto: text("calidadRepuesto"), ubicacionGaveta: text("ubicacionGaveta") })
-        : crearProducto({ ...common, rubroId, marca: text("marca"), modelo: text("modelo"), color: text("color"),
-          codigoBarrasFabricante: text("codigoBarrasFabricante") }, foto instanceof File ? foto : undefined);
+        : crearProducto({ ...common, rubroId, marca: text("marca"), modelo: text("modelo"), color: text("color") }, foto instanceof File ? foto : undefined);
     },
     onSuccess: onCreated
   });
@@ -125,10 +125,10 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
               <label>Marca<input name="marca" maxLength={100} /></label>
               <label>Modelo<input name="modelo" maxLength={150} /></label>
               <label>Color<input name="color" maxLength={80} /></label>
-              <label>Código de barras fabricante<input name="codigoBarrasFabricante" maxLength={100}
-                onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /></label>
             </>}
-            <label>SKU (opcional)<input name="sku" maxLength={48} placeholder={repuesto ? "Automático: REP-…" : "Automático: PROD-…"} /></label>
+            <label>Código de barras fabricante<input name="codigoBarrasFabricante" maxLength={100}
+                onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /></label>
+            <label>Código comercial (opcional)<input name="sku" maxLength={48} placeholder={repuesto ? "Ej. REP-001" : "Ej. AUR-001"} /></label>
             <label>Stock inicial<input name="stockInicial" type="number" min={1} max={2147483647} step={1} defaultValue={1} required /></label>
             <label>Stock mínimo<input name="stockMinimo" type="number" min={0} step="0.0001" defaultValue={0} /></label>
             <label>Costo unitario<input name="costoUnitario" type="number" min={0} step="0.01" /></label>

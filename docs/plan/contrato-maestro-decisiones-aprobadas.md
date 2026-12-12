@@ -237,6 +237,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Ventas y Point se consultan por número de venta. Las sesiones de caja llevan un número correlativo `CAJ-…` y el arqueo pide importes por nombre del medio. Los identificadores internos siguen disponibles para los clientes de API.
 - Ventas y Caja devuelven el motivo de validación o conflicto y Web lo muestra en el formulario. El cobro Point conserva la confirmación del proveedor antes de asentar la venta.
 
+### Códigos comerciales y comprobantes de mostrador
+
+- La migración `0103_codigos_comerciales.sql`, descubierta por `ProductionMigrations`, cambia los SKU generados con UUID a un prefijo comercial de tres letras y un correlativo con un mínimo de tres dígitos. Conserva el ID, los movimientos, los renglones históricos y la resolución de etiquetas QR emitidas con el código anterior. El alta y la edición admiten códigos propios y códigos de barras del fabricante.
+- El comprobante interno es la opción inicial de Ventas y caja. La selección A, B o C consulta la habilitación de ARCA. Tras confirmar el cobro se validan los datos del receptor y la alícuota aplicable antes de solicitar el CAE. La emisión queda asociada a la venta y usa una clave estable para recuperar o reintentar sin cobrar de nuevo. La integración vigente opera en homologación.
+- El ticket térmico de 80 mm y la hoja A4 muestran cantidad, nombre con marca, modelo y color e importe en pesos alineado a la derecha. Los renglones nuevos conservan la descripción comercial registrada al vender. La homologación en vivo y la impresión física quedan para Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

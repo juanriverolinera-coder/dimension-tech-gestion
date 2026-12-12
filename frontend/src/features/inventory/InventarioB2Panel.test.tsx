@@ -77,14 +77,14 @@ describe("Inventario B2 web", () => {
     fill("Modelo compatible", "Modelo 5");
     fill("Descripción", "Incluye marco");
     fill("Costo unitario", "1250");
-    expect(screen.queryByLabelText("Código de barras fabricante")).not.toBeInTheDocument();
+    fill("Código de barras fabricante", "77912345");
     fireEvent.click(screen.getByRole("button", { name: "Guardar repuesto" }));
     expect(await screen.findByText("REP-NUEVO")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Imprimir etiqueta QR" })).toBeInTheDocument();
     const part = request.mock.calls.find(([url]) => String(url).endsWith("/repuestos"));
     expect(JSON.parse(String(part?.[1]?.body))).toMatchObject({
       sucursalId, depositoId: "dep-1", categoriaId: "cat-1", modeloCompatible: "Modelo 5",
-      costoUnitario: 1250, monedaCosto: "ARS", descripcion: "Incluye marco"
+      costoUnitario: 1250, monedaCosto: "ARS", descripcion: "Incluye marco", codigoBarrasFabricante: "77912345"
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Ingresar producto / accesorio (Mostrador)" }));

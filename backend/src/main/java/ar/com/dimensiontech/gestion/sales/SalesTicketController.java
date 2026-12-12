@@ -89,8 +89,13 @@ public class SalesTicketController {
                 .stream().findFirst().orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.CONFLICT, "El comprobante estará disponible cuando se confirme el cobro"));
         var lines = jdbc.query("""
-                SELECT descripcion_snapshot, sku_snapshot, cantidad, precio_unitario, subtotal
-                  FROM dimension_tech.ventas_detalles WHERE venta_id = ? ORDER BY id
+                SELECT coalesce(d.descripcion_ticket, concat_ws(' ', d.descripcion_snapshot,
+                                nullif(m.nombre, ''), nullif(p.modelo_producto, ''), nullif(p.color_producto, ''))),
+                       d.sku_snapshot, d.cantidad, d.precio_unitario, d.subtotal
+                  FROM dimension_tech.ventas_detalles d
+                  LEFT JOIN dimension_tech.productos p ON p.id = d.producto_id
+                  LEFT JOIN dimension_tech.marcas_productos m ON m.id = p.marca_producto_id
+                 WHERE d.venta_id = ? ORDER BY d.id
                 """, (rs, n) -> new Line(rs.getString(1), rs.getString(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
                 rs.getBigDecimal(5)), saleId);
         var payments = jdbc.query("""

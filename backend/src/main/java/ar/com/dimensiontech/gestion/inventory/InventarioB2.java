@@ -22,7 +22,12 @@ public final class InventarioB2 {
     public record DatosComerciales(BigDecimal stockMinimo, BigDecimal costoUnitario, String monedaCosto,
                                   BigDecimal precioVentaArs, BigDecimal precioVentaUsd) {}
     public record AltaRepuesto(Alta datos, String marcaDispositivo, String modeloCompatible,
-                               String calidadRepuesto, String ubicacionGaveta) {}
+                               String calidadRepuesto, String ubicacionGaveta, String codigoBarrasFabricante) {
+        public AltaRepuesto(Alta datos, String marcaDispositivo, String modeloCompatible,
+                            String calidadRepuesto, String ubicacionGaveta) {
+            this(datos, marcaDispositivo, modeloCompatible, calidadRepuesto, ubicacionGaveta, null);
+        }
+    }
     public record AltaProducto(Alta datos, String categoriaComercial, String codigoBarrasFabricante,
                                UUID rubroId, String marca, String modelo, String color) {
         public AltaProducto(Alta datos, String categoriaComercial, String codigoBarrasFabricante) {

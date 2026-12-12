@@ -10,7 +10,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-@RestControllerAdvice(assignableTypes = {SalesController.class, CashController.class, PointPosController.class})
+@RestControllerAdvice(assignableTypes = {SalesController.class, CashController.class, PointPosController.class, SaleInvoiceController.class})
 public class CounterOperationErrors {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, String>> status(ResponseStatusException error) {

@@ -113,12 +113,12 @@ class InventarioB2ControllerIntegrationTest {
                     "nombre":"Funda de mostrador", "categoriaComercial":"Fundas",
                     "codigoBarrasFabricante":"BAR-FUNDA-CI", "precioVentaArs":600.50, "precioVentaUsd":2.25
                     """);
-            assertTrue(part.get("sku").asText().startsWith("REP-"));
+            assertTrue(part.get("sku").asText().matches("[A-Z]{3}-[0-9]{3,}"));
             http.perform(get(BASE + "/categorias").header("Authorization", token)
                             .param("sucursalId", fixture.branchId().toString()))
                     .andExpect(status().isOk()).andExpect(jsonPath("$[*].id",
                             org.hamcrest.Matchers.hasItem(categoria(jdbc, fixture).toString())));
-            assertTrue(product.get("sku").asText().startsWith("PROD-"));
+            assertTrue(product.get("sku").asText().matches("FUN-[0-9]{3,}"));
             assertEquals(new java.math.BigDecimal("800.50"), jdbc.queryForObject("""
                     SELECT costo_unitario_snapshot FROM dimension_tech.inventario_movimientos
                      WHERE id = ?
