@@ -327,20 +327,21 @@ public class AdministrationController {
 
     @GetMapping("/positions")
     public List<PositionItem> positions(
-            @RequestHeader(value = "Authorization", required = false) String authorization) {
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(defaultValue = "false") boolean incluirSinPerfil) {
         administrator(authorization);
         return jdbc.query("""
                 SELECT p.id, p.id::text AS codigo, p.nombre, a.nombre AS area_nombre,
                        r.codigo AS role_code, r.nombre AS role_name
                   FROM dimension_tech.puestos p
                   JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa = true
-                  JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
-                  JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo = true
-                 WHERE p.activo = true
+                  LEFT JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = p.id AND pr.activo = true
+                  LEFT JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo = true
+                 WHERE p.activo = true AND (? OR r.id IS NOT NULL)
                  ORDER BY a.nombre, p.nombre
                 """, (rs, row) -> new PositionItem(
                     rs.getObject("id", UUID.class), rs.getString("codigo"), rs.getString("nombre"),
-                    rs.getString("area_nombre"), rs.getString("role_code"), rs.getString("role_name")));
+                    rs.getString("area_nombre"), rs.getString("role_code"), rs.getString("role_name")), incluirSinPerfil);
     }
 
     @GetMapping("/areas")

@@ -43,7 +43,8 @@ type Adjunto = {
   tamanoBytes: number; observacion: string | null; createdAt: string;
   carpeta?: Carpeta | null; claseDocumental?: string | null; fechaDocumento?: string | null;
 };
-export type Ficha = { puestoId?: string | null; fichaBase?: FichaBase | null; empleado: Empleado; legajo: Legajo | null; historial: Evento[]; licencias: Licencia[]; adjuntos: Adjunto[]; acceso?: { puesto: string | null; permisos: string[] } };
+export type Credencial = { email: string; temporaryCredential: string };
+export type Ficha = { requiereAcceso?: boolean; credencial?: Credencial | null; puestoId?: string | null; fichaBase?: FichaBase | null; empleado: Empleado; legajo: Legajo | null; historial: Evento[]; licencias: Licencia[]; adjuntos: Adjunto[]; acceso?: { puesto: string | null; permisos: string[] } };
 
 const base = "/rrhh";
 const empleado = (id: string) => `${base}/empleados/${encodeURIComponent(id)}`;

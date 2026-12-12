@@ -49,6 +49,7 @@ class AuthAdministratorRoleAliasTest {
                     @SuppressWarnings("rawtypes")
                     RowMapper mapper = invocation.getArgument(1);
                     ResultSet rs = mock(ResultSet.class);
+                    if (sql.contains("SELECT id, estado FROM dimension_tech.usuarios")) return List.of();
                     if (sql.contains("FROM dimension_tech.empleados")) {
                         when(rs.getObject("id", UUID.class)).thenReturn(employeeId);
                     } else if (sql.contains("FROM dimension_tech.sucursales")) {

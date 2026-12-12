@@ -35,10 +35,10 @@ public class RrhhController {
     }
 
     @PostMapping("/employees")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ar.com.dimensiontech.gestion.admin.AdministrationController.EmployeeCreated alta(
+    public ResponseEntity<AltaResultado> alta(
             @RequestHeader(value = AUTH, required = false) String authorization, @Valid @RequestBody AltaEmpleado datos) {
-        return service.alta(actor(authorization), datos);
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(service.alta(actor(authorization), datos));
     }
 
     @GetMapping("/rrhh/empleados")

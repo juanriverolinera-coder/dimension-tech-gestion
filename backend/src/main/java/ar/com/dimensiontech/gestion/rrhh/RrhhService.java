@@ -3,7 +3,6 @@ package ar.com.dimensiontech.gestion.rrhh;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import ar.com.dimensiontech.gestion.admin.EmployeeRegistration;
 import ar.com.dimensiontech.gestion.admin.AdministrationController.CreateEmployeeRequest;
-import ar.com.dimensiontech.gestion.admin.AdministrationController.EmployeeCreated;
 import ar.com.dimensiontech.gestion.rrhh.RrhhDatos.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,19 +49,22 @@ public class RrhhService {
     }
 
     @Transactional
-    public EmployeeCreated alta(SessionUser actor, AltaEmpleado datos) {
+    public AltaResultado alta(SessionUser actor, AltaEmpleado datos) {
         String dni = datos.dni().replaceAll("[^0-9]", "");
         var base = datos.fichaBase();
         if (base.telefono() != null && base.telefono().length() > 32) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El teléfono no puede superar 32 caracteres");
         }
+        String legajo = datos.numeroLegajo() == null || datos.numeroLegajo().isBlank() ? "DNI-" + dni : datos.numeroLegajo();
         var alta = registro.create(actor, new CreateEmployeeRequest(datos.nombres(), datos.apellidos(), dni,
-                "DNI-" + dni, base.email(), base.telefono(), null, datos.sucursalId(), datos.puestoId()));
+                legajo, base.email(), base.telefono(), null, datos.sucursalId(), datos.puestoId()), datos.requiereAcceso() == null);
+        var credencial = Boolean.TRUE.equals(datos.requiereAcceso()) ? auth.createEmployeeUser(actor,
+                new AuthService.CreateUserCommand(alta.personId(), alta.employeeId(), base.email(), datos.puestoId(), datos.sucursalId())) : null;
         guardarFichaBase(actor, alta.employeeId(), new FichaBase(alta.name(), dni, base.cuil(), base.fechaNacimiento(),
                 base.nacionalidad(), base.estadoCivil(), base.domicilioReal(), base.telefono(), base.email(),
                 base.contactoEmergencia(), base.grupoFamiliar(), base.beneficiarios(), base.cbu(),
                 base.banco(), base.estudios(), base.titulos(), base.matricula(), base.pluriempleo()));
-        return alta;
+        return new AltaResultado(alta.employeeId(), alta.personId(), alta.employeeCode(), alta.name(), alta.status(), credencial);
     }
 
     @Transactional(readOnly = true)
@@ -79,6 +81,10 @@ public class RrhhService {
 
     @Transactional(readOnly = true)
     public Ficha ficha(SessionUser actor, UUID empleadoId) {
+        return ficha(actor, empleadoId, null);
+    }
+
+    private Ficha ficha(SessionUser actor, UUID empleadoId, AuthService.CreatedUser credencial) {
         var empleado = acceso.empleado(actor, empleadoId, false);
         return new Ficha(empleado, legajos.findById(empleadoId).map(LegajoLaboral::datos).orElse(null),
                 historial.findByEmpleadoIdOrderByFechaEventoDescCreatedAtDescId(empleadoId).stream()
@@ -86,7 +92,13 @@ public class RrhhService {
                 licencias.findByEmpleadoIdOrderByFechaInicioDescCreatedAtDescId(empleadoId).stream()
                         .map(LicenciaLaboral::datos).toList(),
                 adjuntos.findByEmpleadoIdOrderByCreatedAtDescId(empleadoId).stream()
-                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoPuesto(empleado), leerFichaBase(empleadoId), acceso.puestoVigente(empleadoId));
+                        .map(AdjuntoLaboral::datos).toList(), acceso.accesoPuesto(empleado), leerFichaBase(empleadoId), acceso.puestoVigente(empleadoId), !cuentasActivas(empleadoId).isEmpty(), credencial);
+    }
+
+    private List<UUID> cuentasActivas(UUID empleadoId) {
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ? AND upper(estado) = 'ACTIVO'
+                """, (rs, row) -> rs.getObject(1, UUID.class), empleadoId);
     }
 
     private FichaBase leerFichaBase(UUID empleadoId) {
@@ -158,17 +170,27 @@ public class RrhhService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una persona con ese DNI");
             }
         }
+        var cuentas = cuentasActivas(empleadoId);
+        if (cuentas.size() > 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El empleado tiene más de una cuenta activa");
+        }
+        UUID cuenta = cuentas.isEmpty() ? null : cuentas.getFirst();
+        if (Boolean.FALSE.equals(datos.requiereAcceso()) && cuenta != null) {
+            auth.deshabilitarAccesoLaboral(actor, cuenta);
+            cuenta = null;
+        }
         if (datos.puestoId() != null && !datos.puestoId().equals(acceso.puestoVigente(empleadoId))) {
-            var cuentas = jdbc.query("SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ?",
-                    (rs, row) -> rs.getObject(1, UUID.class), empleadoId);
-            if (cuentas.size() > 1) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "El empleado tiene más de una cuenta asociada");
-            }
-            if (cuentas.isEmpty()) {
+            if (cuenta == null) {
                 auth.changePositionWithoutAccount(actor, empleadoId, empleado.sucursalId(), datos.puestoId());
             } else {
-                auth.changeEmployeePosition(actor, cuentas.getFirst(), datos.puestoId(), "CAMBIO DESDE LEGAJO");
+                auth.changeEmployeePosition(actor, cuenta, datos.puestoId(), "CAMBIO DESDE LEGAJO");
             }
+        }
+        AuthService.CreatedUser credencial = null;
+        if (Boolean.TRUE.equals(datos.requiereAcceso()) && cuenta == null) {
+            UUID persona = jdbc.queryForObject("SELECT persona_id FROM dimension_tech.empleados WHERE id = ?", UUID.class, empleadoId);
+            credencial = auth.createEmployeeUser(actor, new AuthService.CreateUserCommand(persona, empleadoId,
+                    datos.email(), acceso.puestoVigente(empleadoId), empleado.sucursalId()), true);
         }
         String nombres = datos.nombres().strip();
         String apellidos = datos.apellidos().strip();
@@ -198,7 +220,7 @@ public class RrhhService {
                  WHERE empleado_id = ?
                 """, nombres + " " + apellidos, dni == null ? dniActual : dni, telefono, email, empleadoId);
         auditar(actor, "DATOS_EMPLEADO_EDITADOS", "empleados", empleadoId);
-        return ficha(actor, empleadoId);
+        return ficha(actor, empleadoId, credencial);
     }
 
     @Transactional

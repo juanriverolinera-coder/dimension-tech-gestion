@@ -10,11 +10,12 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
 }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [requiereAcceso, setRequiereAcceso] = useState(ficha.requiereAcceso ?? false);
   const [position, setPosition] = useState(ficha.puestoId ?? "");
   const puestos = useQuery({
     queryKey: ["rrhh-puestos-edicion"],
-    queryFn: async ({ signal }) => (await apiRequest<Puesto[]>("/admin/positions", { signal }))
-      .filter(puesto => puesto.roleCode && !/^ADMIN/i.test(puesto.roleCode)),
+    queryFn: async ({ signal }) => (await apiRequest<Puesto[]>("/admin/positions?incluirSinPerfil=true", { signal }))
+      .filter(puesto => !/^ADMIN/i.test(puesto.roleCode ?? "")),
   });
   const { empleado, fichaBase, puestoId } = ficha;
   const perfil = puestos.data?.find(puesto => puesto.id === position);
@@ -33,7 +34,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
         body: JSON.stringify({
           nombres: value("nombres"), apellidos: value("apellidos"), dni: value("dni"),
           telefono: value("telefono") || null, email: value("email") || null,
-          fechaIngreso: value("fechaIngreso"), puestoId: value("puestoId") || null,
+          fechaIngreso: value("fechaIngreso"), puestoId: value("puestoId") || null, requiereAcceso,
         }),
       }));
     } catch (reason) {
@@ -50,7 +51,10 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
       <label>Apellidos<input name="apellidos" defaultValue={empleado.apellidos} required maxLength={120} /></label>
       <label>DNI<input name="dni" defaultValue={fichaBase?.dni ?? ""} inputMode="numeric" maxLength={16} /></label>
       <label>Teléfono<input name="telefono" type="tel" defaultValue={fichaBase?.telefono ?? ""} maxLength={32} /></label>
-      <label>Correo electrónico<input name="email" type="email" defaultValue={fichaBase?.email ?? ""} maxLength={254} /></label>
+      <label className="check-label"><input type="checkbox" checked={requiereAcceso}
+        onChange={event => setRequiereAcceso(event.target.checked)} />Requiere acceso al sistema (usuario y contraseña)</label>
+      {ficha.requiereAcceso && !requiereAcceso && <p className="field-hint">Al guardar se deshabilitará la cuenta y se cerrarán sus sesiones.</p>}
+      <label>Correo electrónico<input name="email" type="email" required={requiereAcceso && !ficha.requiereAcceso} defaultValue={fichaBase?.email ?? ""} maxLength={254} /></label>
       <label>Fecha de ingreso<input name="fechaIngreso" type="date" defaultValue={empleado.fechaIngreso} required /></label>
       <label>Puesto<select name="puestoId" value={position} onChange={event => setPosition(event.target.value)} disabled={!puestos.data}>
         <option value="">Conservar puesto actual</option>
@@ -58,7 +62,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
         {puestos.data?.map(puesto => <option key={puesto.id} value={puesto.id}>{puesto.name}</option>)}
       </select></label>
       <p className="field-hint">Los permisos se asignan mediante el puesto. Elegí otro puesto para aplicar su perfil de permisos.</p>
-      {perfil && <p role="status">Perfil de permisos: {perfil.roleName ?? perfil.roleCode}</p>}
+      {perfil?.roleCode && <p role="status">Perfil de permisos: {perfil.roleName ?? perfil.roleCode}</p>}
     </fieldset>
     {puestos.isPending && <p role="status">Cargando perfiles de puesto…</p>}
     {puestos.isError && <div role="alert">

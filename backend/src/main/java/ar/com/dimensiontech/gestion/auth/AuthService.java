@@ -386,6 +386,12 @@ public class AuthService {
     @Transactional
     public void assignEmployeeAtHire(SessionUser actor, UUID employeeId, UUID branchId,
                                      UUID positionId, java.time.LocalDate hireDate) {
+        assignEmployeeAtHire(actor, employeeId, branchId, positionId, hireDate, true);
+    }
+
+    @Transactional
+    public void assignEmployeeAtHire(SessionUser actor, UUID employeeId, UUID branchId, UUID positionId,
+                                     java.time.LocalDate hireDate, boolean requierePerfil) {
         requireAdmin(actor);
         if (employeeId == null || branchId == null || positionId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -409,10 +415,16 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La sucursal no existe o no está habilitada");
         }
-        PositionMapping mapping = findActivePositionMapping(positionId);
-        if (mapping == null || isAdministratorRole(mapping.roleId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
+        UUID areaId;
+        if (requierePerfil) {
+            PositionMapping mapping = findActivePositionMapping(positionId);
+            if (mapping == null || isAdministratorRole(mapping.roleId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "El puesto no está activo o no tiene un perfil operativo de permisos asignado");
+            }
+            areaId = mapping.areaId();
+        } else {
+            areaId = areaDePuestoActivo(positionId);
         }
         Integer existing = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.asignaciones_laborales
@@ -429,7 +441,7 @@ public class AuthService {
                 INSERT INTO dimension_tech.asignaciones_laborales
                     (id, empleado_id, sucursal_id, area_id, puesto_id, jornada, vigente_desde, motivo_cambio)
                 VALUES (?, ?, ?, ?, ?, 'COMPLETA', ?, 'ALTA DE EMPLEADO')
-                """, UUID.randomUUID(), employeeId, branchId, mapping.areaId(), positionId,
+                """, UUID.randomUUID(), employeeId, branchId, areaId, positionId,
                 java.sql.Date.valueOf(effectiveDate));
         audit(actor.userId(), "ASIGNACION_LABORAL_CREADA", "ADMINISTRACION",
                 "empleados", employeeId, "EXITO",
@@ -438,6 +450,11 @@ public class AuthService {
 
     @Transactional
     public CreatedUser createEmployeeUser(SessionUser actor, CreateUserCommand command) {
+        return createEmployeeUser(actor, command, false);
+    }
+
+    @Transactional
+    public CreatedUser createEmployeeUser(SessionUser actor, CreateUserCommand command, boolean permiteReactivar) {
         requireAdmin(actor);
         String email = normalizeEmail(command.email());
         if (command.employeeId() == null || command.personId() == null || command.positionId() == null
@@ -496,11 +513,33 @@ public class AuthService {
                     "El empleado debe tener exactamente una asignación laboral vigente en la sucursal y puesto indicados");
         }
         String temporary = generateTemporaryCredential();
-        UUID userId = UUID.randomUUID();
+        var previas = jdbc.query("""
+                SELECT id, estado FROM dimension_tech.usuarios WHERE empleado_id = ? FOR UPDATE
+                """, (rs, row) -> new CuentaExistente(rs.getObject(1, UUID.class), rs.getString(2)), command.employeeId());
+        boolean reactivar = permiteReactivar && previas.size() == 1 && "INACTIVO".equalsIgnoreCase(previas.getFirst().estado())
+                && !hasAdministratorRole(previas.getFirst().id());
+        if (!previas.isEmpty() && !reactivar) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El empleado ya tiene una cuenta o requiere revisión administrativa");
+        }
+        UUID userId = reactivar ? previas.getFirst().id() : UUID.randomUUID();
         Instant now = Instant.now();
         Instant temporaryUntil = now.plus(Duration.ofHours(temporaryCredentialHours));
         try {
-            jdbc.update("""
+            if (reactivar) {
+                jdbc.update("""
+                        UPDATE dimension_tech.usuarios SET email_login = ?, hash_credencial = ?, estado = 'ACTIVO',
+                          debe_cambiar_credencial = true, credencial_temporal_hasta = ?, credencial_actualizada_en = ?,
+                          intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_intento_fallido_en = NULL
+                         WHERE id = ?
+                        """, email, credentials.encode(temporary), timestamp(temporaryUntil), timestamp(now), userId);
+                jdbc.update("UPDATE dimension_tech.usuario_roles SET revocado_en = now() WHERE usuario_id = ? AND revocado_en IS NULL", userId);
+                jdbc.update("""
+                        UPDATE dimension_tech.usuario_sucursal_asignaciones
+                           SET revocado_en = ?, revocado_por = ?, motivo = 'REACTIVACION_DESDE_LEGAJO'
+                         WHERE usuario_id = ? AND revocado_en IS NULL
+                        """, timestamp(now), actor.userId(), userId);
+            } else {
+                jdbc.update("""
                     INSERT INTO dimension_tech.usuarios
                         (id, persona_id, empleado_id, email_login, hash_credencial, estado,
                          mfa_obligatorio, credencial_actualizada_en, creado_en,
@@ -508,6 +547,7 @@ public class AuthService {
                     VALUES (?, ?, ?, ?, ?, 'ACTIVO', false, ?, ?, true, ?)
                     """, userId, command.personId(), command.employeeId(), email,
                     credentials.encode(temporary), timestamp(now), timestamp(now), timestamp(temporaryUntil));
+            }
         } catch (org.springframework.dao.DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El empleado o email ya tiene una cuenta");
         }
@@ -522,7 +562,7 @@ public class AuthService {
                     (id, usuario_id, sucursal_id, asignado_por, asignado_en)
                 VALUES (?, ?, ?, ?, ?)
                 """, UUID.randomUUID(), userId, command.branchId(), actor.userId(), timestamp(now));
-        audit(actor.userId(), "USUARIO_CREADO", "SEGURIDAD", "usuarios", userId, "EXITO", null);
+        audit(actor.userId(), reactivar ? "USUARIO_REACTIVADO" : "USUARIO_CREADO", "SEGURIDAD", "usuarios", userId, "EXITO", null);
         return new CreatedUser(userId, email, temporary, temporaryUntil);
     }
 
@@ -760,7 +800,7 @@ public class AuthService {
                     previousRoleId, mapping.roleId(), branchId, false);
         }
         Instant now = Instant.now();
-        saveEmploymentPosition(employeeId, branchId, newPositionId, reason, mapping, current);
+        saveEmploymentPosition(employeeId, branchId, newPositionId, reason, mapping.areaId(), current);
         jdbc.update("""
                 UPDATE dimension_tech.usuario_roles SET revocado_en = ?
                  WHERE usuario_id = ? AND es_puesto = true AND revocado_en IS NULL
@@ -787,16 +827,24 @@ public class AuthService {
     @Transactional
     public void changePositionWithoutAccount(SessionUser actor, UUID employeeId, UUID branchId, UUID newPositionId) {
         requireAdmin(actor);
-        PositionMapping mapping = findActivePositionMapping(newPositionId);
-        if (mapping == null || isAdministratorRole(mapping.roleId())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El puesto debe estar activo y tener un perfil operativo");
-        }
+        UUID areaId = areaDePuestoActivo(newPositionId);
         EmploymentAssignment current = currentEmploymentAssignment(employeeId, branchId);
         if (current == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El empleado necesita una asignación laboral vigente");
         }
-        saveEmploymentPosition(employeeId, branchId, newPositionId, "CAMBIO DESDE LEGAJO", mapping, current);
+        saveEmploymentPosition(employeeId, branchId, newPositionId, "CAMBIO DESDE LEGAJO", areaId, current);
     }
+
+    private UUID areaDePuestoActivo(UUID puestoId) {
+        return jdbc.query("""
+                SELECT p.area_id FROM dimension_tech.puestos p
+                  JOIN dimension_tech.areas a ON a.id = p.area_id AND a.activa
+                 WHERE p.id = ? AND p.activo FOR UPDATE OF p, a
+                """, (rs, row) -> rs.getObject(1, UUID.class), puestoId).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "El puesto no está activo"));
+    }
+
+    private record CuentaExistente(UUID id, String estado) {}
 
     private EmploymentAssignment currentEmploymentAssignment(UUID employeeId, UUID branchId) {
         List<EmploymentAssignment> assignments = jdbc.query("""
@@ -821,7 +869,7 @@ public class AuthService {
     }
 
     private void saveEmploymentPosition(UUID employeeId, UUID branchId, UUID newPositionId, String reason,
-                                        PositionMapping mapping, EmploymentAssignment current) {
+                                        UUID areaId, EmploymentAssignment current) {
         java.sql.Date today = java.sql.Date.valueOf(
                 java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires")));
         if (current != null && current.effectiveFrom().isBefore(today.toLocalDate())) {
@@ -835,7 +883,7 @@ public class AuthService {
             jdbc.update("""
                     UPDATE dimension_tech.asignaciones_laborales
                        SET area_id = ?, puesto_id = ?, motivo_cambio = ? WHERE id = ?
-                    """, mapping.areaId(), newPositionId,
+                    """, areaId, newPositionId,
                     reason == null ? "CAMBIO DE PUESTO" : reason, current.id());
         }
         if (current == null || current.effectiveFrom().isBefore(today.toLocalDate())) {
@@ -844,7 +892,7 @@ public class AuthService {
                         (id, empleado_id, sucursal_id, area_id, puesto_id, supervisor_empleado_id,
                          jornada, vigente_desde, motivo_cambio)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, UUID.randomUUID(), employeeId, branchId, mapping.areaId(), newPositionId,
+                    """, UUID.randomUUID(), employeeId, branchId, areaId, newPositionId,
                     current == null ? null : current.supervisorEmployeeId(),
                     current == null ? "COMPLETA" : current.workday(), today,
                     reason == null ? "CAMBIO DE PUESTO" : reason);
@@ -1104,6 +1152,15 @@ public class AuthService {
                 """, timestamp(now), targetUserId);
         audit(actor.userId(), "CREDENCIAL_BLANQUEADA", "SEGURIDAD", "usuarios", targetUserId, "EXITO", null);
         return new ResetCredential(targetUserId, temporary, expires);
+    }
+
+    @Transactional
+    public void deshabilitarAccesoLaboral(SessionUser actor, UUID userId) {
+        requireAdmin(actor);
+        if (actor.userId().equals(userId) || hasAdministratorRole(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Una cuenta administrativa no se puede deshabilitar desde el legajo");
+        }
+        deactivateEmployeeUser(actor, userId);
     }
 
     @Transactional(noRollbackFor = ResponseStatusException.class)

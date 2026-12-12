@@ -189,13 +189,13 @@ it("explica que falta el legajo sin intentar cargar otros empleados", async () =
 
 it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
-    if (url.endsWith("/admin/positions")) return Response.json([
-      { id: "p1", name: "Recepción", roleCode: "RECEPCION" },
+    if (url.endsWith("/admin/positions?incluirSinPerfil=true")) return Response.json([
+      { id: "p1", name: "Limpieza", roleCode: null },
       { id: "p2", name: "Taller", roleCode: "TALLER_TECNICO" },
     ]);
     if (url.endsWith("/employees") && init.method === "POST") {
       expect(JSON.parse(String(init.body))).toMatchObject({ nombres: "Lucía", apellidos: "Torres",
-        dni: "30123456", sucursalId: "caseros", puestoId: "p1", fichaBase: { cuil: "27301234561" } });
+        dni: "30123456", sucursalId: "caseros", puestoId: "p1", requiereAcceso: false, fichaBase: { cuil: "27301234561", email: null } });
       return Response.json({ employeeId: "e1" });
     }
     if (url.endsWith("/rrhh/empleados/e1")) return Response.json({ ...ficha, historial: [], adjuntos: [], legajo: null });
@@ -205,12 +205,13 @@ it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
   vi.stubGlobal("fetch", fetchMock);
   render(<RrhhPage permiteAlta sucursalAsignada="caseros" onBack={vi.fn()} />);
   click("+ Nuevo empleado");
-  await screen.findByRole("option", { name: "Recepción" });
+  await screen.findByRole("option", { name: /Limpieza/ });
   field("Nombres", "Lucía");
   field("Apellidos", "Torres");
   field("DNI", "30123456");
   field("CUIL", "27301234561");
   field("Puesto asignado", "p1");
+  expect(screen.getByRole("checkbox", { name: /Requiere acceso al sistema/ })).not.toBeChecked();
   click("Dar de alta empleado");
   expect(await screen.findByRole("heading", { name: "Ficha Laboral" })).toBeInTheDocument();
   expect(screen.getByText("Lucía Torres · L-01")).toBeInTheDocument();
@@ -223,7 +224,7 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
   let rechazar = true;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     if (url.includes("/rrhh/empleados?")) return Response.json([empleado]);
-    if (url.endsWith("/admin/positions")) return Response.json([
+    if (url.endsWith("/admin/positions?incluirSinPerfil=true")) return Response.json([
       { id: "p1", name: "Recepción", roleCode: "RECEPCION" },
       { id: "p2", name: "Taller", roleCode: "TALLER_TECNICO" },
     ]);
@@ -235,7 +236,8 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
         return Response.json({ message: "El puesto ya no está activo" }, { status: 409 });
       }
       return Response.json({ ...ficha, empleado: { ...empleado, nombres: datos.nombres }, puestoId: "p1",
-        fichaBase: { dni: datos.dni } });
+        fichaBase: { dni: datos.dni }, requiereAcceso: datos.requiereAcceso,
+        credencial: { email: datos.email, temporaryCredential: "clave-temporal-prueba" } });
     }
     return Response.json({ ...ficha, puestoId: "p1", fichaBase: { dni: "30123456" } });
   }));
@@ -248,12 +250,15 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
   expect(editor.getByLabelText("Puesto")).toHaveValue("p1");
   fireEvent.change(editor.getByLabelText("Puesto"), { target: { value: "p2" } });
   fireEvent.change(editor.getByLabelText("Nombres"), { target: { value: "Luciana" } });
+  fireEvent.click(editor.getByRole("checkbox", { name: /Requiere acceso al sistema/ }));
+  fireEvent.change(editor.getByLabelText("Correo electrónico"), { target: { value: "luciana@example.invalid" } });
   fireEvent.click(editor.getByRole("button", { name: "Guardar datos del empleado" }));
   expect(await editor.findByRole("alert")).toHaveTextContent("El puesto ya no está activo");
   expect(editor.getByLabelText("Nombres")).toHaveValue("Luciana");
   expect(editor.getByText("Perfil de permisos: TALLER_TECNICO")).toBeInTheDocument();
   fireEvent.click(editor.getByRole("button", { name: "Guardar datos del empleado" }));
   expect(await screen.findByText("Datos del empleado actualizados.")).toBeInTheDocument();
-  expect(enviados).toMatchObject({ nombres: "Luciana", apellidos: "Torres", dni: "30123456", puestoId: "p2" });
+  expect(enviados).toMatchObject({ nombres: "Luciana", apellidos: "Torres", dni: "30123456", puestoId: "p2", requiereAcceso: true });
+  expect(screen.getByText("clave-temporal-prueba")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Luciana Torres/ })).toBeInTheDocument();
 });
