@@ -43,6 +43,14 @@ public class PointPosController {
                                 new PointPosService.LineInput(line.productId(), line.quantity())).toList()));
     }
 
+    @GetMapping("/by-sale-number")
+    public PointPosService.PaymentStatus statusBySaleNumber(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @org.springframework.web.bind.annotation.RequestParam UUID branchId,
+            @org.springframework.web.bind.annotation.RequestParam String number) {
+        return pointPos.statusBySaleNumber(auth.authenticate(bearer(authorization)), branchId, number);
+    }
+
     @GetMapping("/{operationId}")
     public PointPosService.PaymentStatus status(
             @RequestHeader(value = "Authorization", required = false) String authorization,

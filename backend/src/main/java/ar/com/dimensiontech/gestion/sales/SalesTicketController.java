@@ -25,6 +25,17 @@ public class SalesTicketController {
         this.auth = auth;
     }
 
+    @GetMapping("/by-number")
+    public Map<String, UUID> saleByNumber(@RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId, @RequestParam String number) {
+        auth.requirePermission(actor(authorization), "ventas.ver", branchId);
+        return jdbc.query("""
+                SELECT id FROM dimension_tech.ventas WHERE sucursal_id = ? AND numero_venta = upper(?)
+                """, (rs, n) -> Map.of("id", rs.getObject(1, UUID.class)), branchId, number.strip())
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "No existe una venta con ese número en la sucursal"));
+    }
+
     @GetMapping("/today")
     public DaySales today(@RequestHeader(value = "Authorization", required = false) String authorization,
                           @RequestParam UUID branchId, @RequestParam(defaultValue = "0") int page) {

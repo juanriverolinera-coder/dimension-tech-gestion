@@ -231,6 +231,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Al confirmar el cobro se limpia el carrito, se libera la clave del intento y se abre el ticket de inmediato. El ticket puede recuperarse desde las ventas del día de la sucursal, en horario local, e imprimirse en rollo de 80 mm u hoja A4. Si la venta ya tiene un comprobante fiscal autorizado vinculado se muestran sus datos, incluida la identificación separada de registros de homologación.
 - El ensayo de arranque comprueba también la recepción completa con el diagrama de seis vistas. La comprobación con impresoras físicas y la autorización fiscal en producción quedan para Caseros.
 
+### Tesorería inicial y referencias de mostrador
+
+- La migración `0102_tesoreria_operativa_sucursal.sql` prepara la cuenta física de la caja principal y la cuenta bancaria operativa en ARS. Vincula transferencia, débito, crédito y Mercado Pago / QR, conserva las asignaciones válidas y repara los vínculos faltantes o inválidos. Se ejecuta al arrancar el JAR y al crear una sucursal. Se puede cambiar la cuenta vinculada desde Configuración → Comercio y Sucursales.
+- Ventas y Point se consultan por número de venta. Las sesiones de caja llevan un número correlativo `CAJ-…` y el arqueo pide importes por nombre del medio. Los identificadores internos siguen disponibles para los clientes de API.
+- Ventas y Caja devuelven el motivo de validación o conflicto y Web lo muestra en el formulario. El cobro Point conserva la confirmación del proveedor antes de asentar la venta.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

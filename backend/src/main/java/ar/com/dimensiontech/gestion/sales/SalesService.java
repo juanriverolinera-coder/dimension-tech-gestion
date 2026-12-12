@@ -230,6 +230,7 @@ public class SalesService {
             UUID paymentId = UUID.randomUUID();
             UUID treasuryMovementId = UUID.randomUUID();
             String paymentKey = "sale-payment-" + keyDigest(key) + "-" + paymentIndex++;
+            String paymentReference = number + "-P" + paymentIndex;
             jdbc.update("""
                     INSERT INTO dimension_tech.operaciones_pago
                         (id, tipo_operacion, estado, medio_pago_id, cuenta_tesoreria_id,
@@ -237,7 +238,7 @@ public class SalesService {
                          importe, moneda, iniciado_en, confirmado_en, creado_por, creado_en, actualizado_en)
                     VALUES (?, 'COBRO_VENTA', 'CONFIRMADA', ?, ?, 'INTERNO', 'produccion',
                             ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, paymentId, allocation.method().id(), allocation.accountId(), number, paymentKey,
+                    """, paymentId, allocation.method().id(), allocation.accountId(), paymentReference, paymentKey,
                     allocation.amount(), cash.currency(), Timestamp.from(now), Timestamp.from(now),
                     actor.userId(), Timestamp.from(now), Timestamp.from(now));
             jdbc.update("""
@@ -553,12 +554,12 @@ public class SalesService {
     }
 
     private UUID loadCashAccount(UUID boxId, String currency) {
-        String code = jdbc.queryForObject("SELECT 'CAJA-' || codigo FROM dimension_tech.cajas WHERE id = ?",
-                String.class, boxId);
         List<UUID> rows = jdbc.query("""
-                SELECT id FROM dimension_tech.tesoreria_cuentas
-                 WHERE codigo = ? AND moneda = ? AND activa = true
-                """, (rs, row) -> rs.getObject(1, UUID.class), code, currency);
+                SELECT t.id FROM dimension_tech.cajas c
+                  JOIN dimension_tech.tesoreria_cuentas t ON t.codigo = 'CAJA-' || c.codigo
+                 WHERE c.id = ? AND t.moneda = ? AND t.activa
+                   AND (t.sucursal_id IS NULL OR t.sucursal_id = c.sucursal_id)
+                """, (rs, row) -> rs.getObject(1, UUID.class), boxId, currency);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No existe la cuenta de tesorería de caja");
         return rows.get(0);
     }

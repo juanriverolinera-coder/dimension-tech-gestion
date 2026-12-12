@@ -1,3 +1,4 @@
+import { BranchPaymentRouting } from "./BranchPaymentRouting";
 import { BranchCashSettings } from "./BranchCashSettings";
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -62,7 +63,10 @@ function CommerceSettings({ branches = false, manageBranches = false }: { branch
         {!query.data.branches.length && <p>Todavía no hay sucursales.</p>}
         {query.data.branches.map(branch => <div key={branch.id}>
           <CommerceForm branch={branch} manageStatus={manageBranches} />
-          {manageBranches && /^ACTIV[AO]$/i.test(branch.status) && <BranchCashSettings branchId={branch.id} branchName={branch.name} />}
+          {manageBranches && /^ACTIV[AO]$/i.test(branch.status) && <>
+            <BranchCashSettings branchId={branch.id} branchName={branch.name} />
+            <BranchPaymentRouting branchId={branch.id} />
+          </>}
         </div>)}
       </>
       : <CommerceForm company={query.data.company} />)}
