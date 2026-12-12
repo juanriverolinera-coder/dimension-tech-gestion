@@ -363,11 +363,12 @@ class RrhhB3IntegrationTest {
                     .andExpect(jsonPath("$.permissions", org.hamcrest.Matchers.hasItem("configuracion.administrar")));
             http.perform(get("/api/v1/configuration/commerce").header(AUTH, bearer))
                     .andExpect(status().isOk());
-            jdbc.update("UPDATE dimension_tech.usuario_roles SET revocado_en = now() WHERE usuario_id = ?", tecnico.usuario());
+            jdbc.update("DELETE FROM dimension_tech.puesto_permisos WHERE puesto_id = ?", puesto);
             http.perform(get("/api/v1/configuration/commerce").header(AUTH, bearer))
                     .andExpect(status().isForbidden());
         } finally {
             jdbc.update("DELETE FROM dimension_tech.puesto_permisos WHERE puesto_id = ?", puesto);
+            jdbc.update("DELETE FROM dimension_tech.intentos_acceso WHERE usuario_id = ?", tecnico.usuario());
             jdbc.update("DELETE FROM dimension_tech.sesiones WHERE dispositivo_id = ?", terminal);
             jdbc.update("DELETE FROM dimension_tech.dispositivos_acceso WHERE terminal_id = ?", terminal);
             jdbc.update("DELETE FROM dimension_tech.dispositivos_terminales WHERE id = ?", terminal);
