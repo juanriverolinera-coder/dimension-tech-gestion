@@ -125,7 +125,7 @@ public class CustomerService {
                        p.numero_documento, p.email_principal, p.telefono_principal, c.estado
                   FROM dimension_tech.clientes c
                   JOIN dimension_tech.personas p ON p.id = c.persona_id
-                 WHERE upper(c.estado) <> 'ELIMINADO'
+                 WHERE c.codigo_cliente <> 'SISTEMA-CF' AND upper(c.estado) <> 'ELIMINADO'
                    AND (? = '' OR p.nombres ILIKE '%' || ? || '%'
                         OR p.apellidos ILIKE '%' || ? || '%'
                         OR p.numero_documento ILIKE '%' || ? || '%'

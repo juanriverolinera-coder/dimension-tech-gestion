@@ -67,7 +67,7 @@ public class PointPosController {
     public record StartPointPaymentRequest(
             @NotNull UUID cashSessionId,
             @NotNull UUID warehouseId,
-            @NotNull UUID customerId,
+            UUID customerId,
             @NotNull UUID paymentMethodId,
             @NotNull @DecimalMin("0.01") BigDecimal expectedAmount,
             @NotBlank @Size(max = 128) String idempotencyKey,

@@ -111,7 +111,7 @@ public class SalesController {
     }
 
     public record CreateSaleRequest(@NotNull UUID cashSessionId, @NotNull UUID warehouseId,
-                                    @NotNull UUID customerId, UUID paymentMethodId,
+                                    UUID customerId, UUID paymentMethodId,
                                     @NotBlank @Size(max = 128) String idempotencyKey,
                                     @NotEmpty List<@Valid SaleLineRequest> lines,
                                     List<@Valid PaymentAllocationRequest> payments,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SalesCashPage } from "./SalesCashPage";
 
@@ -47,6 +47,81 @@ describe("módulo de ventas y caja", () => {
     const additional = screen.getByLabelText("Medio adicional");
     expect(within(additional).getByRole("option", { name: /Tarjeta de débito/ })).toBeInTheDocument();
     expect(within(additional).queryByRole("option", { name: /Mercado Pago/ })).not.toBeInTheDocument();
+  });
+
+  it("cobra a Consumidor Final, renueva la clave e imprime desde el historial", async () => {
+    const keys: string[] = [];
+    const customers: unknown[] = [];
+    const posted = { id: "v1", number: "V-CA01", state: "CONFIRMADA", currency: "ARS", total: 100, lines: [] };
+    const ticket = {
+      header: { ...posted, confirmedAt: "2026-12-12T12:00:00Z", timeZone: "America/Argentina/Buenos_Aires",
+        branch: "Caseros", address: "San Martín 42", legalName: "Dimensión Tech SA", commercialName: "Dimensión Tech",
+        cuit: "30111222333", customer: "Consumidor Final" },
+      lines: [{ description: "Funda", sku: "PROD-01", quantity: 1, unitPrice: 100, subtotal: 100 }],
+      payments: [{ name: "Efectivo", amount: 100 }],
+      fiscal: null,
+    };
+    const request = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/inventory/branches")) return Response.json([{ id: "cas", name: "Caseros", code: "CAS" }]);
+      if (url.includes("/inventory/catalog")) return Response.json({ warehouses: [{ id: "dep", name: "Principal", code: "DP" }],
+        products: [{ id: "prod", sku: "PROD-01", name: "Funda", salePrice: 100, currency: "ARS" }] });
+      if (url.includes("/cash/catalog")) return Response.json({ boxes: [], positions: [],
+        openSessions: [{ id: "cash-session", boxCode: "CJ", posCode: "POS", currency: "ARS" }],
+        paymentMethods: [{ id: "efectivo", code: "EFECTIVO", name: "Efectivo", requiresConfirmation: false }] });
+      if (url.includes("/sales/today")) return Response.json({ sales: keys.length >= 2 ? [ticket.header] : [], hasNext: false });
+      if (url.endsWith("/sales") && init?.method === "POST") {
+        const payload = JSON.parse(String(init.body));
+        keys.push(payload.idempotencyKey);
+        customers.push(payload.customerId);
+        if (keys.length === 1) return Response.json({ message: "Volvé a intentar el cobro." }, { status: 503 });
+        return Response.json(posted, { status: 201 });
+      }
+      if (url.endsWith("/sales/v1/ticket")) return Response.json(ticket);
+      return Response.json([]);
+    });
+    vi.stubGlobal("fetch", request);
+    render(<QueryClientProvider client={new QueryClient()}>
+      <SalesCashPage permissions={["ventas.ver", "ventas.crear"]} onBack={() => undefined} initialSection="sales" />
+    </QueryClientProvider>);
+    await screen.findByRole("option", { name: /CJ · POS/ });
+    fireEvent.change(screen.getByLabelText("Sesión de caja abierta"), { target: { value: "cash-session" } });
+    expect(screen.getByLabelText("Cliente (opcional)")).toHaveDisplayValue("Consumidor Final");
+    const fillCart = () => {
+      fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "prod" } });
+      fireEvent.click(screen.getByRole("button", { name: "Agregar artículo al carrito" }));
+      fireEvent.change(screen.getByLabelText("Importe del medio principal"), { target: { value: "100" } });
+    };
+    fillCart();
+    const confirm = screen.getByRole("button", { name: "Confirmar venta y cobro" });
+    fireEvent.click(confirm);
+    const error = await screen.findByText("Volvé a intentar el cobro.");
+    expect(error.nextElementSibling).toBe(confirm);
+    fireEvent.click(confirm);
+    const modal = within(await screen.findByRole("dialog", { name: "Ticket de venta" }));
+    const print = await modal.findByRole("button", { name: "Imprimir ticket / factura" });
+    const frame = modal.getByTitle("Documento del ticket de venta") as HTMLIFrameElement;
+    const browserPrint = vi.fn();
+    frame.contentWindow!.print = browserPrint;
+    fireEvent.click(print);
+    expect(browserPrint).toHaveBeenCalledOnce();
+    expect(frame.contentDocument?.head).toHaveTextContent(/size: 80mm \d+mm/);
+    expect(frame.contentDocument?.body).toHaveTextContent("Consumidor Final");
+    expect(frame.contentDocument?.body).toHaveTextContent("Efectivo");
+    expect(frame.contentDocument?.body).toHaveTextContent("Dimensión Tech SA");
+    fireEvent.change(modal.getByLabelText("Formato de impresión"), { target: { value: "A4" } });
+    fireEvent.click(print);
+    expect(frame.contentDocument?.head).toHaveTextContent("size: A4");
+    fireEvent.click(modal.getByRole("button", { name: "Cerrar ticket" }));
+    expect(screen.getByText("El carrito está vacío.")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Reimprimir V-CA01" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Ticket de venta" }))
+      .getByRole("button", { name: "Cerrar ticket" }));
+    fillCart();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar venta y cobro" }));
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[1]);
+    expect(customers).toEqual([null, null, null]);
   });
 
   it("presenta el error de sucursales en lugar de dejar el módulo sin contexto", async () => {

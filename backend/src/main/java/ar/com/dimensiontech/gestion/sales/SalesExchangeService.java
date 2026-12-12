@@ -75,7 +75,7 @@ public class SalesExchangeService {
         if (replacementTotal.signum() <= 0) throw bad("El valor de los productos de reemplazo debe ser mayor a cero");
 
         String returnKey = command.idempotencyKey().trim() + "-DEV";
-        SalesReturnsService.ReturnResult returned = returns.refund(actor, originalSaleId,
+        SalesReturnsService.ReturnResult returned = returns.refundForExchange(actor, originalSaleId,
                 new SalesReturnsService.RefundCommand("SALDO_FAVOR", command.reason(),
                         returnKey, null, command.returnLines()));
         Settlement settlement = calculateSettlement(returned.amount(), replacementTotal);
@@ -83,6 +83,9 @@ public class SalesExchangeService {
         BigDecimal creditApplied = settlement.creditApplied();
         BigDecimal differenceDue = settlement.differenceDue();
         BigDecimal remainingCredit = settlement.remainingCredit();
+        if (WalkInCustomer.ID.equals(original.customerId()) && remainingCredit.signum() > 0) {
+            throw conflict("El cambio dejaría un saldo a favor. Para Consumidor Final, realizá el reintegro por el medio de pago original");
+        }
 
         UUID creditDocumentId = jdbc.query("""
                 SELECT id FROM dimension_tech.documentos_cuenta_corriente
@@ -106,7 +109,7 @@ public class SalesExchangeService {
         }
 
         String replacementKey = command.idempotencyKey().trim() + "-REP";
-        SalesService.Sale replacement = sales.createCashSale(actor,
+        SalesService.Sale replacement = sales.createReplacementSale(actor,
                 new SalesService.CreateSale(command.cashSessionId(), command.warehouseId(), original.customerId(),
                         null, replacementKey, command.replacementLines(), paymentInputs,
                         creditDocumentId, creditApplied));
