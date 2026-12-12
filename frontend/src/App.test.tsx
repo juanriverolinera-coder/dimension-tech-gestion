@@ -181,6 +181,34 @@ describe("inicio de sesión web", () => {
     expect(screen.queryByRole("button", { name: "Panel gerencial y administración" })).not.toBeInTheDocument();
   });
 
+  it("habilita los cuatro accesos con los permisos efectivos del puesto al ingresar", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/auth/login")) return Response.json({
+        accessToken: "token-supervision", mustChangeCredential: false,
+        permissions: ["configuracion.administrar"],
+        workContext: { isAdministrator: false, branchId: "caseros", branchName: "Caseros",
+          positionName: "Administración y supervisión", roleCode: "RECEPCION", workstationTitle: "Recepción" },
+      });
+      if (url.endsWith("/configuration/commerce")) return Response.json({
+        company: { commercialName: "Comercio de prueba" }, branches: [],
+      });
+      return Response.json({});
+    }));
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "supervision@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    fireEvent.change(await screen.findByLabelText(/Código de vinculación del equipo/), { target: { value: "PAIRING12345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ingresar al sistema" }));
+    const comercio = await screen.findByRole("button", { name: "Comercio y Sucursales" });
+    for (const name of ["Comercio y Sucursales", "Logos e Identidad", "Impresoras y Comprobantes", "App Android (APK)"]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+    expect(screen.queryByRole("button", { name: "Dashboard" })).not.toBeInTheDocument();
+    fireEvent.click(comercio);
+    expect(await screen.findByLabelText("Nombre comercial")).toHaveValue("Comercio de prueba");
+  });
+
   it("presenta el cambio obligatorio de contraseña sin consultar permisos", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
       accessToken: "token-temporal",

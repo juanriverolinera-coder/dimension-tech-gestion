@@ -193,6 +193,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - La migración `0094` repara las tablas de legajo y salón, el alcance de sucursal de inventario y la clasificación de categorías. Concede todos los permisos `configuracion.*` a los roles administrativos activos.
 - En PostgreSQL 16 se verificó el arranque del JAR desde 0080, la reparación de una base registrada hasta 0093, la reejecución de 0094 y el reinicio sin reaplicar migraciones. Pasaron 272 pruebas de backend y 64 web, lint y compilación. Queda pendiente la comprobación en Caseros.
 
+### Reparación de rubros y permisos de Configuración por puesto
+
+- `0095` repone y rellena las columnas del catálogo de categorías y concede `configuracion.*` al puesto activo Administración y supervisión. La autorización exige la asignación laboral y el perfil vigentes. Los cuatro accesos usan los permisos efectivos devueltos durante el ingreso.
+- El JAR comprueba el catálogo físico durante el arranque de producción. Si faltan columnas aun con `0095` registrada, ejecuta su reparación bajo el bloqueo migratorio sin modificar el historial.
+- El ensayo en PostgreSQL 16 elimina las tres columnas de una base con historial completo, arranca el JAR y comprueba la creación de rubros, la consulta y el alta de productos mediante HTTP. Queda pendiente verificar los flujos en Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

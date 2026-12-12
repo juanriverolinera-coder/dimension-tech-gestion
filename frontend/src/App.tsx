@@ -376,15 +376,8 @@ function Dashboard() {
                 <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
                   aria-current={activeModule === id ? "page" : undefined} onClick={() => openModule(id)}>{label}</button>)}
             </details>
-            <details className="erp-nav" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
-              <summary><span aria-hidden="true">⚙️ </span>Configuración</summary>
-              {configNav.map(([id, label]) => <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
-                aria-current={activeModule === id ? "page" : undefined} disabled={!canConfigure} onClick={() => openModule(id)}>{label}</button>)}
-              {!canConfigure && <p className="nav-caption">Se requiere el permiso de configuración.</p>}
-            </details>
           </> : <>
           <button className={activeModule === null ? "nav-link active" : "nav-link"} onClick={() => setActiveModule(null)}>Resumen</button>
-          {canConfigure && <button className="nav-link" onClick={() => openModule("configuracion")}>Configuración</button>}
           {esGerencia && !workContext?.isAdministrator && <button className={activeModule === "informes" ? "nav-link active" : "nav-link"}
             onClick={() => setActiveModule("informes")}>Panel gerencial</button>}
           {workContext && <button className={activeModule === moduloRrhh ? "nav-link active" : "nav-link"}
@@ -399,6 +392,12 @@ function Dashboard() {
             </button>
           ))}
           </>}
+          {(isAdmin || canConfigure) && <details className="erp-nav" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
+              <summary><span aria-hidden="true">⚙️ </span>Configuración</summary>
+              {configNav.map(([id, label]) => <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
+                aria-current={activeModule === id ? "page" : undefined} disabled={!canConfigure} onClick={() => openModule(id)}>{label}</button>)}
+              {!canConfigure && <p className="nav-caption">Se requiere el permiso de configuración.</p>}
+            </details>}
         </nav>
         <div className="sidebar-bottom">
           <span className="status-dot" /> API central · sesión activa
