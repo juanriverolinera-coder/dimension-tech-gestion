@@ -1,14 +1,17 @@
+import { EquipmentDrawing, damages, views } from "./EquipmentDrawing";
+import { IntakeEvidenceForm, ReceiptPhotos, emptyEvidence } from "./IntakeEvidenceForm";
 import { QuickCustomer } from "../customers/QuickCustomer";
 import { QuickEquipment } from "../equipment/QuickEquipment";
 import type { Customer } from "../customers/customerApi";
 import type { Equipment } from "../equipment/equipmentApi";
 import { DocumentBrand, DocumentFooter } from "../branding/Branding";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
 import { OrderPaymentPanel } from "./OrderPaymentPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
-import { getOrderCatalog, listOrders, createOrder, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, deliverOrder, type CreateOrderInput } from "./orderApi";
+import { createCompleteReception, addReceptionNote, getOrderCatalog, listOrders, listCustomersForOrder, listEquipmentForOrder, getReceptionDetail, addReceivedItem, addPhysicalCondition, uploadReceptionAttachment, downloadReceptionAttachment, deliverOrder, type CreateOrderInput, type Damage, type DamageMark, type DeviceView,
+  type IntakeEvidence, type PhysicalCondition } from "./orderApi";
 
 function newIdempotencyKey() { return globalThis.crypto?.randomUUID?.() ?? `reception-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
 
@@ -20,6 +23,10 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const [quick, setQuick] = useState<"customer" | "equipment" | null>(null);
   const [newCustomers, setNewCustomers] = useState<Customer[]>([]);
   const [newEquipment, setNewEquipment] = useState<Equipment[]>([]);
+  const [evidence, setEvidence] = useState<IntakeEvidence>(emptyEvidence);
+  const [newNote, setNewNote] = useState("");
+  const receiptRef = useRef<HTMLDivElement>(null);
+  const [printing, setPrinting] = useState(false);
   const [form, setForm] = useState(initial);
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const [error, setError] = useState("");
@@ -46,7 +53,29 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const detail = useQuery({ queryKey: ["reception-detail", selectedOrderId], queryFn: () => getReceptionDetail(selectedOrderId), enabled: Boolean(selectedOrderId) && canView });
   useEffect(() => { if (!branch && catalog.data?.branches.length) { setBranch(catalog.data.branches[0].id); setForm((v) => ({ ...v, branchId: catalog.data!.branches[0].id })); } }, [branch, catalog.data]);
   useEffect(() => { const received = catalog.data?.statuses.find((x) => x.code === "RECIBIDA"); if (received && !form.initialStatusId) setForm((v) => ({ ...v, initialStatusId: received.id })); }, [catalog.data, form.initialStatusId]);
-  const create = useMutation({ mutationFn: ({ input, key }: { input: CreateOrderInput; key: string }) => createOrder(input, key), onSuccess: async (order) => { setIdempotencyKey(newIdempotencyKey()); setNotice(`Orden ${order.number} recibida correctamente.`); setError(""); setForm((v) => ({ ...initial, branchId: v.branchId, initialStatusId: v.initialStatusId })); setSelectedOrderId(order.id); await client.invalidateQueries({ queryKey: ["orders"] }); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo registrar la recepción.") });
+  const create = useMutation({
+    mutationFn: ({ input, proof, key }: { input: CreateOrderInput; proof: IntakeEvidence; key: string }) =>
+      createCompleteReception(input, proof, key),
+    onSuccess: async order => {
+      setIdempotencyKey(newIdempotencyKey());
+      setEvidence(emptyEvidence);
+      setNotice(`Orden ${order.number} recibida correctamente.`);
+      setError("");
+      setForm(current => ({ ...initial, branchId: current.branchId, initialStatusId: current.initialStatusId }));
+      setSelectedOrderId(order.id);
+      setNewNote("");
+      await client.invalidateQueries({ queryKey: ["orders"] });
+    },
+  });
+  const addNote = useMutation({
+    mutationFn: ({ orderId, text }: { orderId: string; text: string }) => addReceptionNote(orderId, text),
+    onSuccess: async (_, { orderId }) => {
+      setNewNote("");
+      await client.invalidateQueries({ queryKey: ["reception-detail", orderId] });
+      setNotice("Nota agregada a la ficha.");
+    },
+    onError: e => setError(e instanceof ApiError ? e.message : "No se pudo guardar la nota."),
+  });
   const addItem = useMutation({ mutationFn: () => addReceivedItem(selectedOrderId, { ...item, quantity: Number(item.quantity) }), onSuccess: async () => { setItem({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" }); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Elemento recibido agregado a la ficha."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el elemento.") });
   const addCondition = useMutation({ mutationFn: () => addPhysicalCondition(selectedOrderId, physical), onSuccess: async () => { setPhysical((v) => ({ ...v, detail: "" })); await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Condición física registrada."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar la condición física.") });
   const upload = useMutation({ mutationFn: (file: File) => uploadReceptionAttachment(selectedOrderId, file, attachmentCategory), onSuccess: async () => { await client.invalidateQueries({ queryKey: ["reception-detail", selectedOrderId] }); setNotice("Archivo guardado en la ficha de recepción."); }, onError: (e) => setError(e instanceof ApiError ? e.message : "No se pudo guardar el archivo.") });
@@ -77,6 +106,22 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       setError(e instanceof ApiError ? e.message : "No se pudo descargar el archivo.");
     }
   }
+  async function printReceipt() {
+    const receiptElement = receiptRef.current;
+    if (!receiptElement || receiptElement.querySelector('[data-reception-photo="loading"]')) {
+      setNotice("Esperá a que se carguen las fotografías para imprimir.");
+      return;
+    }
+    setPrinting(true);
+    try {
+      await Promise.allSettled(Array.from(receiptElement.querySelectorAll("img"),
+        image => image.decode?.()));
+      window.print();
+    } finally {
+      setPrinting(false);
+    }
+  }
+
   function printDeviceLabel() {
     if (!receipt) return;
     const page = window.open("", "_blank");
@@ -93,7 +138,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
     page.print();
   }
   function update<K extends keyof CreateOrderInput>(key: K, value: CreateOrderInput[K]) { setForm((v) => ({ ...v, [key]: value })); }
-  function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate({ input: form, key: idempotencyKey }); }
+  function submit(event: FormEvent) { event.preventDefault(); setError(""); setNotice(""); create.mutate({ input: form, proof: evidence, key: idempotencyKey }); }
   const branchName = catalog.data?.branches.find((x) => x.id === branch)?.name ?? "";
   const detailData = detail.data;
   const receipt = detailData?.order;
@@ -108,12 +153,12 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
           <label className="field-inline">Estado <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos</option>{catalog.data.statuses.map((x) => <option key={x.id} value={x.code}>{x.name}</option>)}</select></label></div>
         {orders.isPending && <p className="empty-state">Cargando órdenes…</p>}
         {orders.isError && <p className="form-error">{orders.error instanceof ApiError ? orders.error.message : "No se pudieron consultar las órdenes."}</p>}
-        {orders.data && <div className="table-scroll"><table className="data-table"><thead><tr><th>Número</th><th>Estado</th><th>Prioridad</th><th>Recepción</th><th>Entrega prometida</th>{canView && <th>Ficha</th>}</tr></thead><tbody>{orders.data.map((x) => <tr key={x.id}><td><strong>{x.number}</strong></td><td><span className="status-pill">{x.statusCode}</span></td><td>{x.priority}</td><td>{new Date(x.receivedAt).toLocaleString("es-AR")}</td><td>{x.promisedAt ? new Date(x.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</td>{canView && <td><button type="button" className="button-secondary" onClick={() => { setSelectedOrderId(x.id); setError(""); setNotice(""); }}>Abrir ficha</button></td>}</tr>)}</tbody></table></div>}
+        {orders.data && <div className="table-scroll"><table className="data-table"><thead><tr><th>Número</th><th>Estado</th><th>Prioridad</th><th>Recepción</th><th>Entrega prometida</th>{canView && <th>Ficha</th>}</tr></thead><tbody>{orders.data.map((x) => <tr key={x.id}><td><strong>{x.number}</strong></td><td><span className="status-pill">{x.statusCode}</span></td><td>{x.priority}</td><td>{new Date(x.receivedAt).toLocaleString("es-AR")}</td><td>{x.promisedAt ? new Date(x.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</td>{canView && <td><button type="button" className="button-secondary" onClick={() => { setSelectedOrderId(x.id); setNewNote(""); setError(""); setNotice(""); }}>Abrir ficha</button></td>}</tr>)}</tbody></table></div>}
       </div>
       {canCreate && <details className="customer-create" open><summary>Registrar recepción de equipo</summary>
         <div className="action-row">
-          {effectivePermissions.includes("clientes.crear") && <button type="button" onClick={() => setQuick("customer")}>+ Nuevo cliente</button>}
-          {effectivePermissions.includes("equipos.crear") && <button type="button" disabled={!form.customerId}
+          {effectivePermissions.includes("clientes.crear") && <button type="button" disabled={create.isPending} onClick={() => setQuick("customer")}>+ Nuevo cliente</button>}
+          {effectivePermissions.includes("equipos.crear") && <button type="button" disabled={!form.customerId || create.isPending}
             onClick={() => setQuick("equipment")}>+ Nuevo equipo</button>}
         </div>
         {quick === "customer" && <QuickCustomer onCancel={() => setQuick(null)} onCreated={customer => {
@@ -130,7 +175,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
             void client.invalidateQueries({ queryKey: ["equipment"] });
           }} />}
         {(customers.isPending || equipment.isPending) ? <p className="empty-state">Cargando clientes y equipos…</p> : customers.isError || equipment.isError ? <p className="form-error">No se pudieron cargar los clientes o equipos.</p> : <>
-          <form className="customer-form" onSubmit={submit}><div className="form-grid">
+          <form className="customer-form" onSubmit={submit}><fieldset disabled={create.isPending} className="form-grid reception-main-fields">
             <div><label htmlFor="intake-customer">Cliente *</label><select id="intake-customer" required value={form.customerId} onChange={e => { setQuick(null); setForm(current => ({ ...current, customerId: e.target.value, equipmentId: "" })); }}><option value="">Seleccionar cliente</option>{[...newCustomers.filter(row => !customers.data?.some(item => item.id === row.id)), ...customers.data ?? []].map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {x.code}</option>)}</select></div>
             <div><label htmlFor="intake-equipment">Equipo *</label><select id="intake-equipment" required value={form.equipmentId} onChange={(e) => update("equipmentId", e.target.value)}><option value="">Seleccionar equipo</option>{[...newEquipment.filter(row => !equipment.data?.some(item => item.id === row.id)), ...equipment.data ?? []].map((x) => <option key={x.id} value={x.id}>{x.brandName} {x.modelName ?? x.manufacturerModel ?? ""} · {x.serialNumber ?? "Sin serie"}</option>)}</select></div>
             <div><label htmlFor="intake-priority">Prioridad</label><select id="intake-priority" value={form.priority} onChange={(e) => update("priority", e.target.value)}><option>NORMAL</option><option>ALTA</option><option>URGENTE</option></select></div>
@@ -142,15 +187,16 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
             <div><label className="check-label"><input type="checkbox" required checked={form.diagnosticConsent} onChange={(e) => update("diagnosticConsent", e.target.checked)}/> Autoriza diagnóstico *</label></div>
             <div><label className="check-label"><input type="checkbox" required checked={form.dataConsent} onChange={(e) => update("dataConsent", e.target.checked)}/> Acepta condiciones de tratamiento de datos *</label></div>
             <div className="form-span"><label htmlFor="intake-notes">Observaciones generales</label><textarea id="intake-notes" value={form.generalNotes} onChange={(e) => update("generalNotes", e.target.value)}/></div>
-          </div>{error && <p className="form-error" role="alert">{error}</p>}<button disabled={create.isPending || quick !== null || !branch || !form.initialStatusId}>{create.isPending ? "Registrando…" : "Confirmar recepción"}</button></form>
+          </fieldset><IntakeEvidenceForm evidence={evidence} onChange={setEvidence} disabled={create.isPending} />{create.isError && <p className="form-error" role="alert">{create.error instanceof ApiError
+            ? create.error.message : "No se pudo registrar la recepción."}</p>}<button disabled={create.isPending || quick !== null || !branch || !form.initialStatusId}>{create.isPending ? "Registrando…" : "Generar orden de recepción"}</button></form>
         </>}
       </details>}
     </>}
     {selectedOrderId && canView && <section className="data-panel reception-detail" aria-label="Ficha de recepción">
-      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><button type="button" className="button-secondary" onClick={() => window.print()} disabled={!receipt}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
+      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><button type="button" className="button-secondary" onClick={() => void printReceipt()} disabled={!receipt || printing}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
       {detail.isPending && <p className="empty-state">Cargando ficha…</p>}
       {detail.isError && <p className="form-error">{detail.error instanceof ApiError ? detail.error.message : "No se pudo consultar la ficha."}</p>}
-      {receipt && <div className="reception-print">
+      {receipt && <div className="reception-print" ref={receiptRef}>
         <DocumentBrand /><div className="receipt-heading"><h2>Comprobante de recepción</h2><strong>{receipt.number}</strong></div>
         <p><strong>Sucursal:</strong> {receipt.branchName} · <strong>Canal:</strong> {receipt.channel} · <strong>Estado:</strong> {receipt.statusName}</p>
         <p><strong>Recepción:</strong> {new Date(receipt.receivedAt).toLocaleString("es-AR")} · <strong>Entrega prometida:</strong> {receipt.promisedAt ? new Date(receipt.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</p>
@@ -160,8 +206,11 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <p><strong>Falla declarada:</strong> {receipt.declaredFault}</p>
         <p><strong>Antecedentes:</strong> {receipt.declaredHistory ?? "No informados"} · <strong>Accesorios declarados:</strong> {receipt.accessories ?? "Ninguno informado"}</p>
         <p><strong>Consentimiento diagnóstico:</strong> {receipt.diagnosticConsent ? "Sí" : "No"} · <strong>Tratamiento de datos:</strong> {receipt.dataConsent ? "Sí" : "No"} · <strong>Versión:</strong> {receipt.conditionsVersion}</p>
-        <h3>Elementos recibidos</h3><ul>{detailData!.receivedItems.map(x => <li key={x.id}>{x.description} · {x.quantity} · {x.condition}</li>)}</ul>
-        <h3>Inspección física</h3><ul>{detailData!.physicalConditions.map(x => <li key={x.id}>{x.zone}: {x.condition}{x.detail ? ` · ${x.detail}` : ""}</li>)}</ul>
+        <h3>Elementos recibidos</h3><ul>{detailData!.receivedItems.map(x => <li key={x.id}>{x.description} · {x.quantity} · {x.condition}{x.notes ? ` · ${x.notes}` : ""}</li>)}</ul>
+        <h3>Inspección física</h3>
+        <ReceiptInspection conditions={detailData!.physicalConditions} diagram={receipt.diagram} />
+        <ReceiptPhotos orderId={selectedOrderId} photos={detailData!.attachments.filter(photo => photo.initial)} />
+        {receipt.notes && <><h3>Observaciones generales</h3><p className="reception-note">{receipt.notes}</p></>}
         <h3>Documentación y evidencia adjunta</h3><ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {x.mimeType}</li>)}</ul>
         <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
         <DocumentFooter />
@@ -180,6 +229,14 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
           </>}
       </div>}
       {receipt && <div className="no-print"><SparePartsPanel orderId={selectedOrderId} origin="RECEPCION" canCreate={canCreate} canApprove={effectivePermissions.includes("compras.aprobar")} canReserve={effectivePermissions.includes("inventario.reservar")} /></div>}
+      {receipt && canCreate && <form className="customer-form no-print" onSubmit={event => {
+        event.preventDefault();
+        if (newNote.trim() && !addNote.isPending) addNote.mutate({ orderId: selectedOrderId, text: newNote.trim() });
+      }}>
+        <label>Nota posterior <textarea value={newNote} onChange={event => setNewNote(event.target.value)} maxLength={2000} required /></label>
+        <button disabled={addNote.isPending || !newNote.trim()}>Agregar nota a la ficha</button>
+        {addNote.isError && <p role="alert">{addNote.error instanceof ApiError ? addNote.error.message : "No se pudo agregar la nota."}</p>}
+      </form>}
       {receipt && canCreate && <div className="reception-actions no-print">
         <div><h3>Elementos y accesorios recibidos</h3><form className="customer-form" onSubmit={(e) => { e.preventDefault(); addItem.mutate(); }}><div className="form-grid">
           <div><label htmlFor="received-type">Tipo</label><select id="received-type" value={item.type} onChange={e => setItem(v => ({...v,type:e.target.value}))}><option>ACCESORIO</option><option>SIM</option><option>MEMORIA</option><option>OTRO</option></select></div>
@@ -202,4 +259,24 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
     {error && !selectedOrderId && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="success-note" role="status">{notice}</p>}
   </section>;
+}
+
+
+function ReceiptInspection({ conditions, diagram }: {
+  conditions: PhysicalCondition[]; diagram?: IntakeEvidence["diagram"] | null;
+}) {
+  const marks: DamageMark[] = conditions.flatMap(row =>
+    row.x != null && row.y != null && Object.hasOwn(views, row.zone) && Object.hasOwn(damages, row.condition)
+      ? [{ view: row.zone as DeviceView, damage: row.condition as Damage, x: row.x, y: row.y, note: row.detail ?? "" }]
+      : []);
+  const general = conditions.filter(row => row.x == null || row.y == null);
+  return <>
+    {(diagram || marks.length > 0) && <EquipmentDrawing diagram={diagram ?? "MOVIL"} marks={marks} />}
+    {marks.length > 0 && <ol className="reception-mark-list">{marks.map((mark, i) => <li key={i}>
+      {views[mark.view]} · {damages[mark.damage]}{mark.note ? ` · ${mark.note}` : ""}
+    </li>)}</ol>}
+    {general.length > 0 && <ul>{general.map(row =>
+      <li key={row.id}>{row.zone}: {row.condition}{row.detail ? ` · ${row.detail}` : ""}</li>)}</ul>}
+    {conditions.length === 0 && <p>Sin marcas registradas.</p>}
+  </>;
 }

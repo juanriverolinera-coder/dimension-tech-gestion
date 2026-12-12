@@ -53,13 +53,14 @@ expected=$(find "$root/db/migrations" -maxdepth 1 -name '*.sql' | wc -l)
 [[ $(psql_test -Atc 'SELECT count(*) FROM dimension_deploy.schema_migrations') -eq $expected ]]
 grep -q 'Aplicando 0081_' "$work/backend.log"
 grep -q 'Aplicando 0099_' "$work/backend.log"
+grep -q 'Aplicando 0100_' "$work/backend.log"
 grep -q 'Aplicando 0094_' "$work/backend.log"
 stop_backend
 
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100');
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -166,6 +167,47 @@ python3 -c 'import json,sys; assert sys.argv[1] in [r["id"] for r in json.load(s
 estado=$(request -H "$auth" "$api/orders/catalog" | python3 -c 'import json,sys; print(next(r["id"] for r in json.load(sys.stdin)["statuses"] if r["code"]=="RECIBIDA"))')
 orden=$(request -H "$auth" -H 'Idempotency-Key: recepcion-arranque-0099' --data "{\"branchId\":\"$branch\",\"customerId\":\"$cliente_id\",\"equipmentId\":\"$equipo_id\",\"initialStatusId\":\"$estado\",\"intakeChannel\":\"MOSTRADOR\",\"priority\":\"NORMAL\",\"declaredFault\":\"No enciende\",\"lockPatternDeclared\":false,\"diagnosticConsent\":true,\"dataConsent\":true,\"conditionsVersion\":\"RECEPCION-1\"}" "$api/orders")
 [[ $(json_field statusCode <<<"$orden") == RECIBIDA ]]
+python3 - "$branch" "$cliente_id" "$equipo_id" "$estado" > "$work/recepcion.json" <<'PYTHON'
+import json
+import sys
+branch, customer, equipment, state = sys.argv[1:]
+json.dump({
+    "order": {"branchId": branch, "customerId": customer, "equipmentId": equipment,
+              "initialStatusId": state, "priority": "NORMAL", "intakeChannel": "MOSTRADOR",
+              "declaredFault": "No enciende", "lockPatternDeclared": False,
+              "diagnosticConsent": True, "dataConsent": True, "conditionsVersion": "RECEPCION-1"},
+    "diagram": "NOTEBOOK",
+    "items": [{"type": "ACCESORIO", "description": "Cargador", "quantity": 1, "condition": "BUENO"}],
+    "marks": [{"view": view, "damage": "ROTO", "x": 250 + i * 20, "y": 750, "note": "Borde rajado"}
+              for i, view in enumerate(("FRENTE", "DORSO", "IZQUIERDO", "DERECHO", "SUPERIOR", "INFERIOR"))],
+}, sys.stdout)
+PYTHON
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUioAAAAASUVORK5CYII=' |
+    base64 --decode > "$work/equipo.png"
+printf 'archivo inválido' > "$work/invalida.png"
+subir_recepcion() {
+    local key=$1
+    shift
+    curl --silent --show-error -H "$auth" -H "Idempotency-Key: $key" \
+        -F "data=@$work/recepcion.json;type=application/json" -F "photos=@$work/equipo.png;type=image/png" \
+        "$@" "$api/orders/reception"
+}
+total_ordenes=$(psql_test -Atc "SELECT count(*) FROM dimension_tech.ordenes")
+[[ $(subir_recepcion 'recepcion-foto-invalida' -F "photos=@$work/invalida.png;type=image/png" -o "$work/error.json" -w '%{http_code}') == 415 ]]
+[[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.ordenes") == "$total_ordenes" ]]
+[[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.orden_recepcion_idempotencia WHERE idempotency_key = 'recepcion-foto-invalida'") == 0 ]]
+[[ $(find "$work/files/reception" -type f | wc -l) == 0 ]]
+completa=$(subir_recepcion 'recepcion-completa-0100' --fail-with-body)
+completa_id=$(json_field id <<<"$completa")
+reintento=$(subir_recepcion 'recepcion-completa-0100' --fail-with-body)
+[[ $(json_field id <<<"$reintento") == "$completa_id" ]]
+[[ $(subir_recepcion 'recepcion-completa-0100' -F "photos=@$work/equipo.png;type=image/png" -o "$work/error.json" -w '%{http_code}') == 409 ]]
+ficha_recepcion=$(request -H "$auth" "$api/orders/$completa_id/reception")
+foto_inicial=$(python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["order"]["diagram"]=="NOTEBOOK"; assert len(r["receivedItems"])==1 and r["receivedItems"][0]["description"]=="Cargador"; assert {m["zone"] for m in r["physicalConditions"]}=={"FRENTE","DORSO","IZQUIERDO","DERECHO","SUPERIOR","INFERIOR"}; assert len(r["physicalConditions"])==6 and all(m["y"]==750 for m in r["physicalConditions"]); assert len(r["attachments"])==1 and r["attachments"][0]["initial"]; print(r["attachments"][0]["id"])' <<<"$ficha_recepcion")
+curl --fail --silent --show-error -H "$auth" "$api/orders/$completa_id/attachments/$foto_inicial" > "$work/equipo-descargado.png"
+cmp "$work/equipo.png" "$work/equipo-descargado.png"
+request -H "$auth" --data '{"text":"Nota posterior de prueba."}' "$api/orders/$completa_id/reception/notes" >/dev/null
+request -H "$auth" "$api/orders/$completa_id/reception" | python3 -c 'import json,sys; assert json.load(sys.stdin)["order"]["notes"]=="Nota posterior de prueba."'
 caja=$(request -H "$auth" "$api/cash/catalog?branchId=$branch")
 python3 -c 'import json,sys; assert {"EFECTIVO","TRANSFERENCIA","DEBITO","CREDITO","MERCADO_PAGO_QR"} <= {r["code"] for r in json.load(sys.stdin)["paymentMethods"]}' <<<"$caja"
 caja_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["boxes"][0]["id"])' <<<"$caja")

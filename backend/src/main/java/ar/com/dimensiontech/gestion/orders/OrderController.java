@@ -27,12 +27,7 @@ public class OrderController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreateOrderRequest request) {
-        return orders.create(auth.authenticate(bearer(authorization)),
-                new OrderService.CreateOrder(request.branchId(), request.customerId(), request.equipmentId(),
-                        request.initialStatusId(), request.priority(), request.intakeChannel(),
-                        request.promisedAt(), request.declaredFault(), request.declaredHistory(),
-                        request.accessories(), request.lockPatternDeclared(), request.diagnosticConsent(),
-                        request.dataConsent(), request.conditionsVersion(), request.generalNotes()), idempotencyKey);
+        return orders.create(auth.authenticate(bearer(authorization)), request.command(), idempotencyKey);
     }
 
     @PatchMapping("/{orderId}/status")
@@ -80,5 +75,11 @@ public class OrderController {
                                      @NotNull Boolean lockPatternDeclared,
                                      @NotNull Boolean diagnosticConsent, @NotNull Boolean dataConsent,
                                      @NotBlank @Size(max = 32) String conditionsVersion,
-                                     String generalNotes) {}
+                                     String generalNotes) {
+        OrderService.CreateOrder command() {
+            return new OrderService.CreateOrder(branchId, customerId, equipmentId, initialStatusId, priority, intakeChannel,
+                    promisedAt, declaredFault, declaredHistory, accessories, lockPatternDeclared, diagnosticConsent,
+                    dataConsent, conditionsVersion, generalNotes);
+        }
+    }
 }

@@ -219,6 +219,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - Clientes muestra tanto los equipos vinculados directamente como los equipos de sus órdenes visibles. En recepción se pueden crear y seleccionar cliente y equipo sin perder el borrador de la orden. El catálogo permite dar de alta un tipo desde el mismo formulario.
 - Ventas selecciona Efectivo inicialmente y ofrece los otros medios disponibles. Los cobros electrónicos conservan sus requisitos de confirmación y tesorería. Caja preselecciona la caja y el POS principales. Configuración permite agregar cajas y puestos POS por sucursal.
 
+### Recepción completa antes de emitir la orden
+
+- Recepción guarda cliente y equipo seleccionados, falla, antecedentes, consentimientos y la evidencia inicial en una sola emisión. El comprobante incluye los elementos recibidos, el diagrama de seis vistas con marcas y notas, y las fotos iniciales. Desde la ficha pueden agregarse notas y adjuntos posteriores.
+- `POST /api/v1/orders/reception` admite hasta seis imágenes JPEG, PNG o WebP, de 10 MB por foto. La clave de idempotencia cubre la orden y la evidencia completa. La migración `0100_recepcion_evidencia_inicial.sql` conserva las condiciones físicas históricas y agrega coordenadas, silueta e identificación de las fotos iniciales.
+- El JAR se verificó con PostgreSQL 16. Se probó la emisión con accesorio y marcas en las seis vistas, la descarga de la foto, la nota posterior y el reintento sin duplicados. Una foto inválida revirtió la creación y limpió los archivos parciales. Queda pendiente la verificación en la impresora de Caseros.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

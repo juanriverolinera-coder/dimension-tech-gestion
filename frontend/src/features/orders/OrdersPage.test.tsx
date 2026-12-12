@@ -44,6 +44,9 @@ const reception = {
 describe("recepción de órdenes", () => {
   it("crea cliente y equipo asociados y los selecciona sin perder la recepción", async () => {
     const permissions = ["ordenes.ver", "ordenes.crear", "clientes.crear", "equipos.crear"];
+    let completeRequest: FormData | undefined;
+    let rejected = false;
+    const keys: (string | null)[] = [];
     const request = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/orders/catalog")) return Response.json(catalog);
       if (url.includes("/auth/me/permissions")) return Response.json(permissions);
@@ -56,17 +59,26 @@ describe("recepción de órdenes", () => {
       if (url.endsWith("/equipment/customers/customer-1") && init?.method === "POST") return Response.json({
         id: "equipment-1", brandName: "Samsung", manufacturerModel: "Galaxy Tab",
       });
-      if (url.endsWith("/orders") && init?.method === "POST") {
-        expect(JSON.parse(String(init.body))).toMatchObject({ customerId: "customer-1", equipmentId: "equipment-1",
-          declaredFault: "No enciende", diagnosticConsent: true, dataConsent: true });
+      if (url.endsWith("/orders/reception") && init?.method === "POST") {
+        completeRequest = init.body as FormData;
+        keys.push(new Headers(init.headers).get("Idempotency-Key"));
+        if (!rejected) {
+          rejected = true;
+          return Response.json({ message: "La foto no tiene un formato válido." }, { status: 415 });
+        }
         return Response.json(order);
       }
-      if (url.endsWith("/reception")) return Response.json(reception);
+      if (url.endsWith("/spare-parts/catalog")) return Response.json({ products: [], warehouses: [] });
+      if (url.endsWith("/payments")) return Response.json({ state: "SIN_PRESUPUESTO" });
+      if (url.endsWith("/order-1/reception")) return Response.json({
+        ...reception, order: { ...reception.order, diagram: "NOTEBOOK" },
+        physicalConditions: [{ id: "marca", zone: "FRENTE", condition: "HUMEDAD", detail: "Humedad en la esquina", x: 500, y: 500 }],
+      });
       return Response.json([]);
     });
     vi.stubGlobal("fetch", request);
     renderPage(permissions);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar recepción" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generar orden de recepción" })).toBeEnabled());
     fireEvent.change(screen.getByLabelText("Falla declarada por el cliente *"), { target: { value: "No enciende" } });
     expect(screen.getByRole("button", { name: "+ Nuevo equipo" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "+ Nuevo cliente" }));
@@ -89,8 +101,46 @@ describe("recepción de órdenes", () => {
     expect(screen.getByLabelText("Falla declarada por el cliente *")).toHaveValue("No enciende");
     fireEvent.click(screen.getByLabelText("Autoriza diagnóstico *"));
     fireEvent.click(screen.getByLabelText("Acepta condiciones de tratamiento de datos *"));
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar recepción" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Agregar elemento recibido" }));
+    fireEvent.change(screen.getByLabelText("Descripción del elemento 1"), { target: { value: "Cargador" } });
+    fireEvent.change(screen.getByLabelText("Silueta"), { target: { value: "NOTEBOOK" } });
+    fireEvent.change(screen.getByLabelText("Tipo de daño"), { target: { value: "HUMEDAD" } });
+    const front = screen.getByRole("button", { name: "Marcar daño en Frente" });
+    vi.spyOn(front, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 10, 200, 100));
+    fireEvent.click(front, { clientX: 70, clientY: 85, detail: 1 });
+    for (const name of ["Dorso (Atrás)", "Lateral izquierdo", "Lateral derecho", "Superior (Arriba)", "Inferior (Abajo)"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Marcar daño en ${name}` }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Marcar daño en Frente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quitar marca 7" }));
+    fireEvent.change(screen.getByLabelText("Nota de marca 1"), { target: { value: "Humedad en la esquina" } });
+    fireEvent.change(screen.getByLabelText(/Agregar fotos/), { target: { files: [new File(["foto"], "equipo.png", { type: "image/png" })] } });
+    fireEvent.click(screen.getByRole("button", { name: "Generar orden de recepción" }));
+    expect(await screen.findByText("La foto no tiene un formato válido.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Descripción del elemento 1")).toHaveValue("Cargador");
+    expect(screen.getByText("equipo.png")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Generar orden de recepción" }));
     expect(await screen.findByText(/recibida correctamente/)).toBeInTheDocument();
+    const payload = JSON.parse(await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(completeRequest!.get("data") as Blob);
+    }));
+    expect(payload.order).toMatchObject({ customerId: "customer-1", equipmentId: "equipment-1",
+      declaredFault: "No enciende", diagnosticConsent: true, dataConsent: true });
+    expect(payload.diagram).toBe("NOTEBOOK");
+    expect(payload.items).toEqual([expect.objectContaining({ description: "Cargador", quantity: 1 })]);
+    expect(payload.marks.map((mark: { view: string }) => mark.view))
+      .toEqual(["FRENTE", "DORSO", "IZQUIERDO", "DERECHO", "SUPERIOR", "INFERIOR"]);
+    expect(payload.marks[0]).toMatchObject({ damage: "HUMEDAD", x: 250, y: 750, note: "Humedad en la esquina" });
+    expect(completeRequest!.getAll("photos")).toHaveLength(1);
+    expect(keys[0]).toBeTruthy();
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(await screen.findByText(/Frente · Humedad · Humedad en la esquina/)).toBeInTheDocument();
+    const receipt = document.querySelector(".reception-print");
+    expect(receipt?.querySelectorAll(".reception-view")).toHaveLength(6);
+    expect(receipt?.querySelectorAll(".reception-marker")).toHaveLength(1);
   });
 
   it("no consulta catálogos ni expone acciones sin permisos de órdenes", () => {

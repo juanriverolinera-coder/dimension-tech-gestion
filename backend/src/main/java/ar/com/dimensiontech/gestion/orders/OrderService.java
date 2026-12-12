@@ -59,6 +59,17 @@ public class OrderService {
 
     @Transactional
     public Order create(SessionUser actor, CreateOrder command, String idempotencyKey) {
+        return create(actor, command, idempotencyKey, "", orderId -> {});
+    }
+
+    @Transactional
+    Order createWithEvidence(SessionUser actor, CreateOrder command, String idempotencyKey, String evidenceHash,
+                             java.util.function.Consumer<UUID> saveEvidence) {
+        return create(actor, command, idempotencyKey, evidenceHash, saveEvidence);
+    }
+
+    private Order create(SessionUser actor, CreateOrder command, String idempotencyKey, String evidenceHash,
+                         java.util.function.Consumer<UUID> saveEvidence) {
         if (command == null || command.branchId() == null || command.customerId() == null
                 || command.equipmentId() == null || command.initialStatusId() == null
                 || blank(command.declaredFault()) || blank(command.conditionsVersion())
@@ -74,7 +85,7 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La clave Idempotency-Key es obligatoria y no puede superar 100 caracteres");
         }
-        String requestHash = hashCommand(command);
+        String requestHash = hashCommand(command, evidenceHash);
         int claimed = jdbc.update("""
                 INSERT INTO dimension_tech.orden_recepcion_idempotencia
                     (sucursal_id, idempotency_key, request_hash, creado_por, creado_en)
@@ -177,6 +188,7 @@ public class OrderService {
                     (id, actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
                 VALUES (?, ?, 'ORDEN_RECIBIDA', 'ORDENES', 'ordenes', ?, 'EXITO', ?)
                 """, UUID.randomUUID(), actor.userId(), orderId, Timestamp.from(receivedAt));
+        saveEvidence.accept(orderId);
         return getInternal(orderId);
     }
 
@@ -366,10 +378,10 @@ public class OrderService {
         return rows.get(0);
     }
 
-    private String hashCommand(CreateOrder command) {
+    private String hashCommand(CreateOrder command, String evidenceHash) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(command.toString().getBytes(StandardCharsets.UTF_8));
+                    .digest((command + evidenceHash).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 no está disponible", ex);
