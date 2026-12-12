@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
+import { SaleInvoiceForm, type InvoiceType } from "./SaleInvoiceForm";
 import ticketCss from "./saleTicket.css?raw";
 import "./saleTicket.css";
 
@@ -16,7 +17,7 @@ type Ticket = { header: Header; lines: { description: string; sku: string; quant
 type DaySale = Pick<Header, "number" | "state" | "total" | "currency" | "confirmedAt" | "customer"> & { id: string };
 
 const amount = (value: number, currency: string) =>
-  new Intl.NumberFormat("es-AR", { style: "currency", currency, currencyDisplay: "code" }).format(value);
+  new Intl.NumberFormat("es-AR", { style: "currency", currency, currencyDisplay: currency === "ARS" ? "symbol" : "code" }).format(value).replace(/^\$(?=\d)/, "$ ");
 
 function copyTemplate(ticket: Ticket) {
   const { header, fiscal, lines, payments } = ticket;
@@ -41,8 +42,8 @@ function copyTemplate(ticket: Ticket) {
     </section>}
     <table><thead><tr><th>Artículo</th><th>Importe</th></tr></thead>
       <tbody>{lines.map((line, index) => <tr key={index}>
-        <td>{line.description}<small>{line.sku} · {line.quantity} × {amount(line.unitPrice, header.currency)}</small></td>
-        <td>{amount(line.subtotal, header.currency)}</td>
+        <td><div className="sale-ticket-item">{line.quantity} x {line.description}</div></td>
+        <td className="sale-ticket-item-total">{amount(line.subtotal, header.currency)}</td>
       </tr>)}</tbody>
     </table>
     <p className="sale-ticket-total"><strong>Total {amount(header.total, header.currency)}</strong></p>
@@ -53,7 +54,7 @@ function copyTemplate(ticket: Ticket) {
   </article>;
 }
 
-export function SaleTicketDialog({ saleId, onClose }: { saleId: string; onClose(): void }) {
+export function SaleTicketDialog({ saleId, invoiceType, onClose }: { saleId: string; invoiceType?: InvoiceType; onClose(): void }) {
   const query = useQuery({ queryKey: ["sale-ticket", saleId],
     queryFn: ({ signal }) => apiRequest<Ticket>(`/sales/${encodeURIComponent(saleId)}/ticket`, { signal }), retry: false });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -97,6 +98,8 @@ export function SaleTicketDialog({ saleId, onClose }: { saleId: string; onClose(
     {query.isError && <><p role="alert">{query.error instanceof ApiError ? query.error.message : "No se pudo cargar el comprobante."}</p>
       <button type="button" onClick={() => void query.refetch()}>Reintentar comprobante</button></>}
     {query.data && <>
+      {invoiceType && !query.data.fiscal && <SaleInvoiceForm saleId={saleId} type={invoiceType}
+        onAuthorized={() => void query.refetch()} />}
       <div ref={preview}>{copyTemplate(query.data)}</div>
       <div className="action-row">
         <label>Formato de impresión <select value={format} onChange={event => setFormat(event.target.value)}>

@@ -48,8 +48,8 @@ class InventarioB2IntegrationTest {
         var producto = inventory.altaProducto(actor, new InventarioB2.AltaProducto(
                 new InventarioB2.Alta(fixture.branchId(), fixture.warehouseId(), category, null, "Funda", 3, null),
                 "Protección", "BARRA-CI"));
-        assertTrue(repuesto.sku().startsWith("REP-"));
-        assertTrue(producto.sku().startsWith("PROD-"));
+        assertTrue(repuesto.sku().matches("[A-Z]{3}-[0-9]{3,}"));
+        assertTrue(producto.sku().matches("PRO-[0-9]{3,}"));
         var manual = new InventarioB2.AltaProducto(
                 new InventarioB2.Alta(fixture.branchId(), fixture.warehouseId(), category,
                         "ci-" + fixture.tag(), "Con SKU manual", 1, null), null, null);

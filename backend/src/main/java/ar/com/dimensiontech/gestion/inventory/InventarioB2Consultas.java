@@ -136,9 +136,9 @@ public class InventarioB2Consultas {
 
     Item porCodigo(SessionUser actor, UUID sucursalId, UUID depositoId, String codigo, boolean soloSku) {
         var scope = scope(actor, sucursalId, depositoId);
-        String filtro = soloSku ? " AND p.sku = :codigo"
+        String filtro = soloSku ? " AND (p.sku = :codigo OR p.sku_anterior = :codigo)"
                 : """
-                  AND (upper(p.sku) = upper(:codigo) OR p.codigo_barras_fabricante = :codigo OR p.codigo_barras_principal = :codigo)
+                  AND (upper(p.sku) = upper(:codigo) OR upper(p.sku_anterior) = upper(:codigo) OR p.codigo_barras_fabricante = :codigo OR p.codigo_barras_principal = :codigo)
                   """;
         return unico(CATALOGO + filtro, parametros(scope).addValue("codigo", codigo), scope);
     }

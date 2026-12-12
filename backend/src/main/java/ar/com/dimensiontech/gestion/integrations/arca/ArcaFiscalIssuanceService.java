@@ -162,6 +162,13 @@ public class ArcaFiscalIssuanceService {
     }
 
     private void validateInstallationIssuanceGate(EmissionCommand c) {
+        if (!installationReady(c.arcaPointOfSale())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Emisión bloqueada: la configuración de ARCA no está verificada y habilitada en homologación");
+        }
+    }
+
+    public boolean installationReady(int pointOfSale) {
         Integer ready = jdbc.queryForObject("""
                 SELECT count(*)
                   FROM dimension_tech.arca_instalacion_configuracion
@@ -179,11 +186,8 @@ public class ArcaFiscalIssuanceService {
                    AND certificado_secret_ref LIKE 'jceks://sha256/%'
                    AND clave_privada_secret_ref LIKE 'jceks://sha256/%'
                    AND punto_venta = ?
-                """, Integer.class, c.arcaPointOfSale());
-        if (ready == null || ready != 1) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Emisión bloqueada: la configuración de ARCA no está verificada y habilitada en homologación");
-        }
+                """, Integer.class, pointOfSale);
+        return ready != null && ready == 1;
     }
 
     private void validateFiscalContext(EmissionCommand c) {
@@ -329,18 +333,18 @@ public class ArcaFiscalIssuanceService {
         UUID fiscalId = UUID.randomUUID();
         List<Reservation> inserted = jdbc.query("""
                 INSERT INTO dimension_tech.comprobantes_fiscales
-                    (id, configuracion_fiscal_id, punto_venta_fiscal_id, tipo_comprobante,
+                    (id, configuracion_fiscal_id, punto_venta_fiscal_id, tipo_comprobante, venta_id,
                      numero_comprobante, fecha_emision, moneda, tipo_cambio, neto, exento,
                      no_gravado, impuestos, total, estado, creado_en,
                      clave_idempotencia, hash_solicitud, ultimo_estado_arca)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ENVIANDO', now(), ?, ?, 'ENVIANDO')
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ENVIANDO', now(), ?, ?, 'ENVIANDO')
                 ON CONFLICT (configuracion_fiscal_id, clave_idempotencia)
                     WHERE clave_idempotencia IS NOT NULL DO NOTHING
                 RETURNING id, numero_comprobante, estado, hash_solicitud
                 """, (rs, n) -> new Reservation(rs.getObject("id", UUID.class),
                 rs.getLong("numero_comprobante"), rs.getString("estado"),
                 rs.getString("hash_solicitud"), true),
-                fiscalId, c.configurationId(), c.fiscalPointId(), voucherType, next,
+                fiscalId, c.configurationId(), c.fiscalPointId(), voucherType, c.saleId(), next,
                 c.voucher().issueDate(), c.voucher().currency(), c.voucher().exchangeRate(),
                 c.voucher().netAmount(), c.voucher().exemptAmount(), c.voucher().nonTaxedAmount(),
                 c.voucher().taxAmount(), c.voucher().totalAmount(),
@@ -768,7 +772,12 @@ public class ArcaFiscalIssuanceService {
     }
 
     public record EmissionCommand(UUID configurationId, UUID fiscalPointId, int arcaPointOfSale,
-            String idempotencyKey, AuthorizeVoucher voucher) {}
+            String idempotencyKey, AuthorizeVoucher voucher, UUID saleId) {
+        public EmissionCommand(UUID configurationId, UUID fiscalPointId, int arcaPointOfSale,
+                String idempotencyKey, AuthorizeVoucher voucher) {
+            this(configurationId, fiscalPointId, arcaPointOfSale, idempotencyKey, voucher, null);
+        }
+    }
     public record IssuanceResult(UUID fiscalDocumentId, long voucherNumber, String status,
             String payloadHash, String cae, LocalDate caeDueDate) {}
     public record FiscalDocumentDetail(UUID fiscalDocumentId, String environment, int pointOfSale,

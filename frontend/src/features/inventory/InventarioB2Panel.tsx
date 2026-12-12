@@ -5,11 +5,29 @@ import { EtiquetaQrPrintModal, preciosEtiqueta } from "./EtiquetaQrPrintModal";
 import { IngresoInventario, mensajeInventario } from "./IngresoInventario";
 import { InventarioDialog } from "./InventarioDialog";
 import {
-  enviarACuarentena, escanearCodigo, listarInventario, listarMovimientosCuarentena,
+  guardarCodigos, enviarACuarentena, escanearCodigo, listarInventario, listarMovimientosCuarentena,
   registrarDevolucion, resolverCuarentena, transferirStockInterno, type Item, type Sucursal
 } from "./inventarioB2Api";
 import type { Warehouse } from "./inventoryApi";
 import "./inventarioB2.css";
+
+function EdicionCodigos({ item, onClose, onSaved }: { item: Item; onClose(): void; onSaved(): void }) {
+  const save = useMutation({
+    mutationFn: (data: FormData) => guardarCodigos(item, String(data.get("sku")), String(data.get("fabricante"))),
+    onSuccess: onSaved
+  });
+  return <InventarioDialog title={`Editar códigos · ${item.nombre}`} onClose={onClose}>
+    <form className="customer-form" onSubmit={event => {
+      event.preventDefault();
+      save.mutate(new FormData(event.currentTarget));
+    }}>
+      <label>Código comercial<input name="sku" defaultValue={item.sku} maxLength={48} required /></label>
+      <label>Código de barras fabricante<input name="fabricante" defaultValue={item.codigoBarrasFabricante ?? ""} maxLength={100} /></label>
+      {save.isError && <p role="alert">{mensajeInventario(save.error, "No se pudieron guardar los códigos.")}</p>}
+      <button disabled={save.isPending}>Guardar códigos</button>
+    </form>
+  </InventarioDialog>;
+}
 
 const PAGE_SIZE = 25;
 const filtros = [
@@ -181,9 +199,13 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
 
   const depositoTransferencia = depositoId || (depositos.length === 1 ? depositos[0].id : "");
 
+  const [edicionCodigos, setEdicionCodigos] = useState<Item | null>(null);
+
   function botones(item: Item) {
     return <div className="b2-actions">
       <button type="button" className="button-secondary compact" onClick={() => imprimir(item.itemId)}>Imprimir QR</button>
+      {esAdministrador && puedeAjustar && <button type="button" className="button-secondary compact"
+        onClick={() => setEdicionCodigos(item)}>Editar códigos</button>}
       {item.tipoItem === "PRODUCTO" && puedeAjustar && depositoTransferencia && <button type="button"
         className="button-secondary compact" onClick={() => setTransferencia(item)}>Transferencia interna</button>}
       {puedeAjustar && (Object.entries(acciones) as [Accion, string][]).map(([accion, label]) =>
@@ -194,6 +216,12 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
   }
 
   return <div className="b2-inventario">
+    {edicionCodigos && <EdicionCodigos item={edicionCodigos} onClose={() => setEdicionCodigos(null)}
+      onSaved={() => {
+        setEdicionCodigos(null);
+        void listado.refetch();
+        if (lectura) void scan.refetch();
+      }} />}
     <nav className="module-tabs" aria-label="Operaciones de inventario">
       <button type="button" className={vista === "catalogo" ? "tab active" : "tab"} aria-pressed={vista === "catalogo"} onClick={() => setVista("catalogo")}>Catálogo</button>
       {esAdministrador && <button type="button" className={vista === "ingreso" ? "tab active" : "tab"} aria-pressed={vista === "ingreso"}

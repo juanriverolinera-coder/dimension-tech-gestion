@@ -87,6 +87,10 @@ public class ArcaFiscalController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody ArcaFiscalIssuanceService.EmissionCommand command) {
         auth.requireAdministrator(auth.authenticate(bearer(authorization)));
+        if (command.saleId() != null || (command.idempotencyKey() != null && command.idempotencyKey().startsWith("mostrador-"))) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Emití las facturas asociadas desde la venta");
+        }
         return issuance.issue(command);
     }
 

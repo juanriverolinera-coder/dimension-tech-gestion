@@ -55,6 +55,7 @@ grep -q 'Aplicando 0081_' "$work/backend.log"
 grep -q 'Aplicando 0099_' "$work/backend.log"
 grep -q 'Aplicando 0100_' "$work/backend.log"
 grep -q 'Aplicando 0101_' "$work/backend.log"
+grep -q 'Aplicando 0103_' "$work/backend.log"
 grep -q 'Aplicando 0102_' "$work/backend.log"
 grep -q 'Aplicando 0094_' "$work/backend.log"
 stop_backend
@@ -62,7 +63,7 @@ stop_backend
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100', '0101', '0102');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100', '0101', '0102', '0103');
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -224,10 +225,16 @@ rubro_id=$(json_field id <<<"$rubro")
 request -H "$auth" "$api/inventario/categorias?sucursalId=$branch&tipoItem=PRODUCTO" | grep -q 'Accesorios de prueba'
 printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUioAAAAASUVORK5CYII=' |
     base64 --decode > "$work/producto.png"
-datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":5,\"precioVentaArs\":100,\"costoUnitario\":50,\"monedaCosto\":\"ARS\"}"
+datos="{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"marca\":\"Puxida\",\"modelo\":\"C73\",\"color\":\"Blanco\",\"stockInicial\":5,\"precioVentaArs\":100,\"costoUnitario\":50,\"monedaCosto\":\"ARS\"}"
 producto=$(curl --fail-with-body --silent --show-error -H "$auth" \
     -F "datos=$datos;type=application/json" -F "foto=@$work/producto.png;type=image/png" "$api/inventario/productos")
 producto_id=$(json_field itemId <<<"$producto")
+[[ $(json_field sku <<<"$producto") =~ ^ACC-[0-9]{3,}$ ]]
+request -X PUT -H "$auth" --data '{"sku":"MOSTRADOR-1","codigoBarrasFabricante":"7791111222333"}' \
+    "$api/inventario/$producto_id/codigos?sucursalId=$branch" >/dev/null
+[[ $(json_field itemId <<<"$(request -H "$auth" "$api/inventario/escanear?sucursalId=$branch&codigo=7791111222333")") == "$producto_id" ]]
+request -H "$auth" "$api/sales/invoice-availability?branchId=$branch" | grep -q '"enabled":false'
+
 efectivo=$(python3 -c 'import json,sys; print(next(r["id"] for r in json.load(sys.stdin)["paymentMethods"] if r["code"]=="EFECTIVO"))' <<<"$caja")
 deposito=$(json_field depositoId <<<"$producto")
 sesion_id=$(json_field id <<<"$sesion_caja")
@@ -248,13 +255,17 @@ detalle_venta="{\"cashSessionId\":\"$sesion_id\",\"warehouseId\":\"$deposito\",\
     -H 'Content-Type: application/json' --data "$detalle_venta" "$api/sales") == 200 ]] || { cat "$work/venta-efectivo.json" >&2; exit 1; }
 venta=$(cat "$work/venta-efectivo.json")
 venta_id=$(json_field id <<<"$venta")
+[[ $(curl --silent --show-error -o "$work/arca-apagado.json" -w '%{http_code}' -H "$auth" -H 'Content-Type: application/json' \
+    --data '{"type":"C","documentType":"99","documentNumber":"0","receiverVatCondition":5}' "$api/sales/$venta_id/invoice") == 409 ]]
+grep -q 'ARCA aún no está habilitado' "$work/arca-apagado.json"
+
 repetida=$(request -H "$auth" --data "$detalle_venta" "$api/sales")
 [[ $(json_field id <<<"$repetida") == "$venta_id" ]]
 segunda=$(request -H "$auth" --data "${detalle_venta/venta-arranque-0101/segunda-venta-arranque-0101}" "$api/sales")
 segunda_id=$(json_field id <<<"$segunda")
 [[ "$venta_id" != "$segunda_id" ]]
 [[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.ventas v JOIN dimension_tech.clientes c ON c.id=v.cliente_id WHERE c.codigo_cliente='SISTEMA-CF' AND v.id IN ('$venta_id','$segunda_id')") == 2 ]]
-request -H "$auth" "$api/sales/$venta_id/ticket" | python3 -c 'import json,sys; t=json.load(sys.stdin); assert t["header"]["customer"]=="Consumidor Final" and t["header"]["confirmedAt"] and t["header"]["total"]==100; assert len(t["lines"])==1 and t["lines"][0]["quantity"]==1; assert t["payments"]==[{"name":"Efectivo","amount":100}] and t["fiscal"] is None'
+request -H "$auth" "$api/sales/$venta_id/ticket" | python3 -c 'import json,sys; t=json.load(sys.stdin); assert t["header"]["customer"]=="Consumidor Final" and t["header"]["confirmedAt"] and t["header"]["total"]==100; assert len(t["lines"])==1 and t["lines"][0]["quantity"]==1 and t["lines"][0]["description"]=="Producto de prueba Puxida C73 Blanco"; assert t["payments"]==[{"name":"Efectivo","amount":100}] and t["fiscal"] is None'
 request -H "$auth" "$api/sales/today?branchId=$branch" | python3 -c 'import json,sys; assert {sys.argv[1],sys.argv[2]} <= {r["id"] for r in json.load(sys.stdin)["sales"]}' "$venta_id" "$segunda_id"
 venta_numero=$(json_field number <<<"$venta")
 [[ "$venta_numero" =~ ^V-[A-Z0-9]{8}$ ]]
@@ -317,6 +328,8 @@ request -X PUT -H "$auth" --data "{\"accountId\":\"$cuenta_alternativa\"}" \
     "$api/configuration/commerce/branches/$branch/payment-routing/$debito" >/dev/null
 stop_backend
 psql_test --set=admin_id="$admin_id" --set=producto_id="$producto_id" --set=branch="$branch" <<'SQL'
+DELETE FROM dimension_deploy.schema_migrations WHERE filename LIKE '0103_%';
+UPDATE dimension_tech.productos SET sku = 'PROD-00112233445566778899AABBCCDDEEFF' WHERE id = :'producto_id'::uuid;
 INSERT INTO dimension_tech.inventario_salon_saldos (producto_id, deposito_id, cantidad)
 SELECT producto_id, deposito_id, 1 FROM dimension_tech.inventario_existencias WHERE producto_id = :'producto_id'::uuid
 ON CONFLICT (producto_id, deposito_id) DO UPDATE SET cantidad = EXCLUDED.cantidad;
@@ -334,6 +347,8 @@ SELECT p.id, r.id, true, :'admin_id'::uuid
 DELETE FROM dimension_tech.rol_permisos WHERE alcance = 'PUESTO_SUPERVISION';
 SQL
 start_backend
+[[ $(psql_test -Atc "SELECT sku FROM dimension_tech.productos WHERE id = '$producto_id'") =~ ^ACC-[0-9]{3,}$ ]]
+[[ $(json_field itemId <<<"$(request -H "$auth" "$api/inventario/escanear?sucursalId=$branch&codigo=PROD-00112233445566778899AABBCCDDEEFF")") == "$producto_id" ]]
 [[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.medios_pago_cuentas WHERE sucursal_id = '$branch' AND activo") == 4 ]]
 [[ $(psql_test -Atc "SELECT cuenta_tesoreria_id FROM dimension_tech.medios_pago_cuentas WHERE sucursal_id = '$branch' AND medio_pago_id = '$debito' AND activo") == "$cuenta_alternativa" ]]
 [[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.tesoreria_cuentas WHERE sucursal_id = '$branch' AND activa AND (codigo LIKE 'BANCO-PRINCIPAL-%' OR codigo LIKE 'CAJA-PRINCIPAL-%')") == 2 ]]
@@ -356,4 +371,17 @@ me=$(request -H "Authorization: Bearer $token" "$api/auth/me")
 for respuesta in "$login" "$me"; do
     python3 -c 'import json, sys; assert {"configuracion.administrar", "configuracion.prueba_caseros"} <= set(json.load(sys.stdin)["permissions"])' <<<"$respuesta"
 done
+# Comprueba la disponibilidad de homologación sin credenciales reales ni llamadas a ARCA.
+psql_test --set=branch="$branch" <<'SQL'
+UPDATE dimension_tech.organizaciones SET cuit = '20111111112'
+ WHERE id = (SELECT organizacion_id FROM dimension_tech.sucursales WHERE id = :'branch'::uuid);
+INSERT INTO dimension_tech.arca_instalacion_configuracion
+    (id, cuit_emisor, punto_venta, certificado_secret_ref, clave_privada_secret_ref,
+     certificado_valido_hasta, certificado_cuit, certificado_verificado, clave_verificada,
+     wsaa_verificado, wsfev1_verificado, estado, emision_habilitada)
+VALUES (1, '20111111112', 3, 'jceks://sha256/certificado-sintetico', 'jceks://sha256/clave-sintetica',
+        now() + interval '1 day', '20111111112', true, true, true, true, 'VERIFICADA', true);
+SQL
+request -H "$auth" "$api/sales/invoice-availability?branchId=$branch" | grep -q '"enabled":true'
+
 printf 'Arranque y reparación de esquema, Recepción, Caja, Ventas, Inventario, RRHH y login verificados sobre PostgreSQL.\n'
