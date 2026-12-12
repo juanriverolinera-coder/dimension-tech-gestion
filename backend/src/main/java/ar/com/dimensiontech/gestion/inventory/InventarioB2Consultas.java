@@ -31,7 +31,7 @@ public class InventarioB2Consultas {
                    AND (CAST(:depositoId AS uuid) IS NULL OR d.id = :depositoId)
                  GROUP BY e.producto_id
             )
-            SELECT p.id, p.sku, p.nombre, p.descripcion, p.tipo_item, p.categoria_id, p.unidad_medida,
+            SELECT p.id, p.foto_version, p.sku, p.nombre, p.descripcion, p.tipo_item, p.categoria_id, p.unidad_medida,
                    p.marca_dispositivo, p.modelo_compatible, p.calidad_repuesto, p.ubicacion_gaveta,
                    p.categoria_comercial, m.nombre AS marca_producto, p.modelo_producto, p.color_producto, COALESCE(p.codigo_barras_fabricante, p.codigo_barras_principal) AS codigo_barras,
                    p.stock_minimo,
@@ -199,7 +199,8 @@ public class InventarioB2Consultas {
                 rs.getBigDecimal("costo_unitario"), rs.getString("moneda_costo"),
                 rs.getBigDecimal("precio_ars"), rs.getBigDecimal("precio_usd"),
                 rs.getBigDecimal("salon"), rs.getBigDecimal("disponible").subtract(rs.getBigDecimal("salon")),
-                rs.getString("marca_producto"), rs.getString("modelo_producto"), rs.getString("color_producto"));
+                rs.getString("marca_producto"), rs.getString("modelo_producto"), rs.getString("color_producto"),
+                rs.getObject("foto_version", UUID.class));
     }
 
     private record Scope(UUID sucursalId, String sucursalNombre, UUID depositoId, boolean administrador,
@@ -211,7 +212,7 @@ public class InventarioB2Consultas {
                        String categoriaComercial, String codigoBarrasFabricante, BigDecimal stockMinimo,
                        BigDecimal stockDisponible, long stockCuarentena, BigDecimal costoUnitario, String monedaCosto,
                        BigDecimal precioVentaArs, BigDecimal precioVentaUsd, BigDecimal stockSalon, BigDecimal stockDeposito,
-                       String marca, String modelo, String color) {}
+                       String marca, String modelo, String color, UUID fotoVersion) {}
     public record Movimiento(UUID id, UUID itemId, String sku, UUID sucursalId, UUID depositoId, UUID usuarioId,
                              Instant creadoEn, TipoMovimientoInventario tipoMovimiento, int cantidad, String motivo,
                              String referenciaExterna) {}

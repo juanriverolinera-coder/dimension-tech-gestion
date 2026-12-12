@@ -195,7 +195,7 @@ it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
     ]);
     if (url.endsWith("/employees") && init.method === "POST") {
       expect(JSON.parse(String(init.body))).toMatchObject({ nombres: "Lucía", apellidos: "Torres",
-        dni: "30123456", sucursalId: "caseros", puestoId: "p1", requiereAcceso: false, fichaBase: { cuil: "27301234561", email: null } });
+        dni: "30123456", sucursalId: "caseros", puestoId: "p1", requiereAcceso: false, puestosAdicionales: ["p2"], fichaBase: { cuil: "27301234561", email: null } });
       return Response.json({ employeeId: "e1" });
     }
     if (url.endsWith("/rrhh/empleados/e1")) return Response.json({ ...ficha, historial: [], adjuntos: [], legajo: null });
@@ -210,7 +210,8 @@ it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
   field("Apellidos", "Torres");
   field("DNI", "30123456");
   field("CUIL", "27301234561");
-  field("Puesto asignado", "p1");
+  field("Puesto principal", "p1");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Taller" }));
   expect(screen.getByRole("checkbox", { name: /Requiere acceso al sistema/ })).not.toBeChecked();
   click("Dar de alta empleado");
   expect(await screen.findByRole("heading", { name: "Ficha Laboral" })).toBeInTheDocument();
@@ -246,9 +247,9 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
   </QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Ver / Editar ficha" }));
   const editor = within(await screen.findByRole("form", { name: "Editar datos del empleado" }));
-  await waitFor(() => expect(editor.getByLabelText("Puesto")).toBeEnabled());
-  expect(editor.getByLabelText("Puesto")).toHaveValue("p1");
-  fireEvent.change(editor.getByLabelText("Puesto"), { target: { value: "p2" } });
+  await waitFor(() => expect(editor.getByLabelText("Puesto principal")).toBeEnabled());
+  expect(editor.getByLabelText("Puesto principal")).toHaveValue("p1");
+  fireEvent.change(editor.getByLabelText("Puesto principal"), { target: { value: "p2" } });
   fireEvent.change(editor.getByLabelText("Nombres"), { target: { value: "Luciana" } });
   fireEvent.click(editor.getByRole("checkbox", { name: /Requiere acceso al sistema/ }));
   fireEvent.change(editor.getByLabelText("Correo electrónico"), { target: { value: "luciana@example.invalid" } });

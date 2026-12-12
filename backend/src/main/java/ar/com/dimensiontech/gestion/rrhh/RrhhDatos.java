@@ -33,17 +33,17 @@ public final class RrhhDatos {
             LocalDate fechaIngreso, String puesto, String estadoLaboral) {}
     public record Ficha(Empleado empleado, Legajo legajo, List<Evento> historial, List<Licencia> licencias,
             List<Adjunto> adjuntos, AccesoLaboral acceso, FichaBase fichaBase, UUID puestoId,
-            boolean requiereAcceso, ar.com.dimensiontech.gestion.auth.AuthService.CreatedUser credencial) {}
+            boolean requiereAcceso, List<UUID> puestosAdicionales, ar.com.dimensiontech.gestion.auth.AuthService.CreatedUser credencial) {}
     public record AltaResultado(UUID employeeId, UUID personId, String employeeCode, String name, String status,
             ar.com.dimensiontech.gestion.auth.AuthService.CreatedUser credencial) {}
     public record EditarEmpleado(@NotBlank @Size(max = 120) String nombres, @NotBlank @Size(max = 120) String apellidos,
             @Size(max = 16) String dni, @Size(max = 32) String telefono,
             @jakarta.validation.constraints.Email @Size(max = 254) String email, @NotNull LocalDate fechaIngreso,
-            UUID puestoId, Boolean requiereAcceso) {}
+            UUID puestoId, Boolean requiereAcceso, @Size(max = 30) List<@NotNull UUID> puestosAdicionales) {}
     public record AltaEmpleado(@NotBlank @Size(max = 120) String nombres, @NotBlank @Size(max = 120) String apellidos,
             @NotBlank @Size(max = 16) String dni, @NotNull UUID sucursalId, @NotNull UUID puestoId,
             @jakarta.validation.Valid @NotNull FichaBase fichaBase, Boolean requiereAcceso,
-            @Size(max = 24) String numeroLegajo) {}
+            @Size(max = 24) String numeroLegajo, @Size(max = 30) List<@NotNull UUID> puestosAdicionales) {}
     public enum Carpeta { INGRESO, DESARROLLO, EGRESO }
     public record FichaBase(@Size(max = 180) String nombreCompleto, @Size(max = 16) String dni,
             @jakarta.validation.constraints.Pattern(regexp = "[0-9]{11}") String cuil,

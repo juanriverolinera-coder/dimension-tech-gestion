@@ -70,6 +70,18 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
             SupplierService.Supplier supplier = suppliers.create(actor,
                     new SupplierService.CreateSupplier(null, f.supplierOrganizationId(),
                             "CI-SUP-" + f.tag(), "CONTADO", 0, "ARS", "Proveedor sintético de integración"));
+            var comercial = suppliers.createCommercial(actor, new SupplierService.CommercialSupplier(
+                    "Distribuidora comercial", "30-12345678-9", "1143211234", "ventas@example.invalid",
+                    "Av. San Martín 42", null));
+            assertTrue(comercial.code().startsWith("PROV-"));
+            assertEquals("Distribuidora comercial", comercial.name());
+            assertEquals("30123456789", jdbc.queryForObject(
+                    "SELECT cuit FROM dimension_tech.organizaciones WHERE id = ?", String.class, comercial.organizationId()));
+            assertEquals("ventas@example.invalid", jdbc.queryForObject(
+                    "SELECT email FROM dimension_tech.proveedor_contactos WHERE proveedor_id = ? AND es_principal",
+                    String.class, comercial.id()));
+            assertThrows(ResponseStatusException.class, () -> suppliers.createCommercial(actor,
+                    new SupplierService.CommercialSupplier("Proveedor inválido", "123", null, null, null, null)));
             LocalDate issueDate = LocalDate.now().minusDays(2);
             LocalDate dueDate = issueDate.plusDays(30);
             SupplierService.CreateInvoice invoiceCommand = new SupplierService.CreateInvoice(

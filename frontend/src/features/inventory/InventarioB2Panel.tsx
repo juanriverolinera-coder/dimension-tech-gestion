@@ -1,3 +1,4 @@
+import { FotoProducto } from "./FotoProducto";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EtiquetaQrPrintModal, preciosEtiqueta } from "./EtiquetaQrPrintModal";
@@ -264,8 +265,10 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
           }}>+ Alta de producto o repuesto</button>}
         </div>}
         {listado.data && <div className="table-scroll"><table className="data-table">
-          <thead><tr><th>Ítem</th><th>Tipo</th><th>Detalle</th><th>Stock disponible</th><th>Stock en cuarentena</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Foto</th><th>Ítem</th><th>Tipo</th><th>Detalle</th><th>Stock disponible</th><th>Stock en cuarentena</th><th>Acciones</th></tr></thead>
           <tbody>{listado.data.items.map((item) => <tr key={item.itemId}>
+            <td>{item.tipoItem === "PRODUCTO" && <FotoProducto item={item} esAdministrador={esAdministrador}
+              onUpdated={() => void listado.refetch()} />}</td>
             <td><strong>{item.nombre}</strong><small>{item.sku}</small></td><td><span className="status-pill">{item.tipoItem}</span></td>
             <td>{(item.tipoItem === "REPUESTO" ? [item.modeloCompatible, item.ubicacionGaveta] :
               [item.categoriaComercial, item.marca && `Marca: ${item.marca}`,

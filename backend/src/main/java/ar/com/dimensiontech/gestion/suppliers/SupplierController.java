@@ -30,6 +30,10 @@ public class SupplierController {
     @ResponseStatus(HttpStatus.CREATED)
     public SupplierService.Supplier create(@RequestHeader(value="Authorization", required=false) String authorization,
                                            @Valid @RequestBody CreateSupplierRequest r) {
+        if (r.name() != null) {
+            return suppliers.createCommercial(auth.authenticate(bearer(authorization)),
+                    new SupplierService.CommercialSupplier(r.name(), r.cuit(), r.phone(), r.email(), r.address(), r.code()));
+        }
         return suppliers.create(auth.authenticate(bearer(authorization)),
             new SupplierService.CreateSupplier(r.personId(), r.organizationId(), r.code(), r.paymentTerms(),
                 r.paymentDays(), r.preferredCurrency(), r.notes()));
@@ -207,9 +211,11 @@ public class SupplierController {
     }
 
     public record CreateSupplierRequest(UUID personId, UUID organizationId,
-        @NotBlank @Size(max=24) String code, @Size(max=24) String paymentTerms,
+        @Size(max=24) String code, @Size(max=24) String paymentTerms,
         @Min(0) @Max(3650) Integer paymentDays, @Pattern(regexp="[A-Za-z]{3}") String preferredCurrency,
-        @Size(max=2000) String notes) {}
+        @Size(max=2000) String notes, @Size(max=180) String name, @Size(max=16) String cuit,
+        @Size(max=32) String phone, @jakarta.validation.constraints.Email @Size(max=254) String email,
+        @Size(max=180) String address) {}
     public record CreateInvoiceRequest(UUID purchaseOrderId, UUID receiptId,
         @NotBlank @Size(max=16) String type, @Min(0) @Max(99999) Integer pointOfSale,
         @Size(max=32) String number, @NotNull LocalDate issueDate, LocalDate dueDate,

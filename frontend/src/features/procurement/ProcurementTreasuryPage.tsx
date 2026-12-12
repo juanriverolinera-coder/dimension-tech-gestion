@@ -55,9 +55,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
   const [acceptedQuantity, setAcceptedQuantity] = useState("1");
   const [rejectedQuantity, setRejectedQuantity] = useState("0");
   const [deliveryNote, setDeliveryNote] = useState("");
-  const [supplierPersonId, setSupplierPersonId] = useState("");
-  const [supplierOrgId, setSupplierOrgId] = useState("");
-  const [supplierCode, setSupplierCode] = useState("");
+
   const [returnLineId, setReturnLineId] = useState("");
   const [returnQuantity, setReturnQuantity] = useState("1");
   const [returnReason, setReturnReason] = useState("");
@@ -148,13 +146,19 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
     }) }), "Recepción registrada. Solo las unidades aceptadas ingresan al inventario.");
     if (result) { const updated = await apiRequest<Purchase>(`/purchases/${purchase.id}`).catch(() => null); if (updated) setPurchase(updated); }
   }
-  async function createSupplier(e: FormEvent) {
+  async function createSupplier(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const result = await run(() => apiRequest<Supplier>("/suppliers", { method: "POST", body: JSON.stringify({
-      personId: supplierPersonId || null, organizationId: supplierOrgId || null, code: supplierCode, paymentTerms: "CONTADO", paymentDays: 0, preferredCurrency: "ARS", notes: null
-    }) }), "Proveedor registrado.");
-    if (result) await suppliers.refetch();
+    const form = e.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    const created = await run(() => apiRequest<Supplier>("/suppliers", { method: "POST", body: JSON.stringify(data) }),
+      "Proveedor registrado.");
+    if (created) {
+      form.reset();
+      await suppliers.refetch();
+      setSupplierId(created.id);
+    }
   }
+
   async function createSupplierReturn(e: FormEvent) {
     e.preventDefault();
     const selected = returnableLines.data?.find(line => line.receiptDetailId === returnLineId);
@@ -381,7 +385,19 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
     </>}
     {section === "suppliers" && <>
       <div className="data-panel"><h2>Proveedores</h2>{suppliers.data?.map(s=><div className="supplier-row" key={s.id}><div><strong>{s.name}</strong><small>{s.code} · {s.state} · {s.id}</small></div><button className="button-secondary" onClick={()=>{setSupplierId(s.id);void loadAccount(s.id);}}>Ver cuenta</button></div>)}</div>
-      {permissions.includes("compras.crear") && <div className="data-panel"><h2>Alta de proveedor</h2><p className="muted">Vinculá un contacto o una organización previamente registrada.</p><form className="customer-form" onSubmit={createSupplier}><div className="form-grid"><div><label>ID de persona (opcional)</label><input value={supplierPersonId} onChange={e=>setSupplierPersonId(e.target.value)}/></div><div><label>ID de organización (opcional)</label><input value={supplierOrgId} onChange={e=>setSupplierOrgId(e.target.value)}/></div><div><label>Código</label><input required value={supplierCode} onChange={e=>setSupplierCode(e.target.value)}/></div></div><button disabled={busy || (!supplierPersonId && !supplierOrgId) || !supplierCode}>Registrar proveedor</button></form></div>}
+      {permissions.includes("compras.crear") && <div className="data-panel"><h2>Alta de proveedor</h2>
+        <form className="customer-form" onSubmit={createSupplier}>
+          <div className="form-grid">
+            <label>Nombre / Razón social<input name="name" required maxLength={180} /></label>
+            <label>CUIT<input name="cuit" maxLength={16} /></label>
+            <label>Teléfono<input name="phone" type="tel" maxLength={32} /></label>
+            <label>Correo electrónico<input name="email" type="email" maxLength={254} /></label>
+            <label>Dirección<input name="address" maxLength={180} /></label>
+            <label>Código interno<input name="code" maxLength={24} placeholder="Automático si se deja vacío" /></label>
+          </div>
+          <button disabled={busy}>Registrar proveedor</button>
+        </form>
+      </div>}
       {permissions.includes("compras.ver") && <div className="data-panel"><h2>Devoluciones a proveedores</h2>
         <p className="muted">Solo se ofrecen unidades rechazadas en una recepción confirmada y todavía no devueltas. Estas unidades nunca ingresaron al stock vendible.</p>
         {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={createSupplierReturnFromQuarantine}>

@@ -206,6 +206,13 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - En RRHH, el legajo y la asignación laboral pueden existir sin cuenta de acceso. Administración puede habilitar la cuenta desde la ficha con una contraseña temporal, o deshabilitar el acceso y cerrar sus sesiones desde la misma ficha.
 - El ensayo en PostgreSQL 16 reinicia el JAR con `puesto_permisos` ausente y verifica el login y `/api/v1/auth/me`. La prueba del puesto conserva su alcance cuando el rol es operativo y no habilita Configuración fuera del puesto. Falta comprobar el despliegue en Caseros.
 
+### Operación comercial y multipuesto
+
+- Inventario admite fotos JPG, PNG y WebP de hasta 5 MB en el alta y la edición de la foto. Los archivos se guardan en `DIMENSION_TECH_STORAGE_ROOT/products` y se descargan con sesión y permiso de inventario en la sucursal. La etiqueta QR se imprime desde un documento aislado con nombre comercial, SKU y nombre del ítem, en 50 × 25 mm o plancha A4.
+- RRHH conserva una asignación laboral principal y permite seleccionar puestos adicionales asociados a esa asignación. El login, `/api/v1/auth/me` y el menú web usan la unión de permisos vigentes en la sucursal de la terminal. La transferencia a otra sucursal requiere asignar allí sus puestos adicionales.
+- Proveedores registra los datos comerciales y crea la organización y el contacto principal en una sola transacción. El código interno se genera cuando se deja vacío.
+- La migración `0098_operacion_comercial.sql` se registra en el historial de arranque del JAR. Se verificaron PostgreSQL 16, persistencia de fotos al reiniciar, alta comercial por API y pruebas web de ambas hojas de impresión. Queda pendiente la comprobación con la impresora física.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

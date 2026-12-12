@@ -30,7 +30,45 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnabledIfEnvironmentVariable(named = "SCHEMA_TEST_DB_URL", matches = ".+")
 class InventarioB2ControllerIntegrationTest {
     private static final String BASE = "/api/v1/inventario";
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path fotos;
     private final ObjectMapper json = new ObjectMapper();
+
+    @Test
+    void fotosAutenticadasPermitenReemplazoYRechazanOtrosArchivos() {
+        withDatabase((jdbc, http, fixture, token) -> {
+            var product = alta(jdbc, http, fixture, token, "productos", """
+                    "nombre":"Producto fotografiado", "categoriaComercial":"Mostrador"
+                    """);
+            String id = product.path("itemId").asText();
+            String path = BASE + "/" + id + "/foto";
+            String branch = fixture.branchId().toString();
+            byte[] png = Base64.getDecoder().decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUioAAAAASUVORK5CYII=");
+            http.perform(get(path).header("Authorization", token).param("sucursalId", branch))
+                    .andExpect(status().isNotFound());
+            http.perform(multipart(org.springframework.http.HttpMethod.PUT, path)
+                            .file(new org.springframework.mock.web.MockMultipartFile("foto", "producto.png", "image/png", png))
+                            .header("Authorization", token).param("sucursalId", branch))
+                    .andExpect(status().isNoContent());
+            http.perform(get(path).param("sucursalId", branch)).andExpect(status().isUnauthorized());
+            http.perform(get(path).header("Authorization", token).param("sucursalId", branch))
+                    .andExpect(status().isOk()).andExpect(content().contentType("image/png"))
+                    .andExpect(content().bytes(png));
+            http.perform(multipart(org.springframework.http.HttpMethod.PUT, path)
+                            .file(new org.springframework.mock.web.MockMultipartFile("foto", "falsa.png", "image/png", new byte[12]))
+                            .header("Authorization", token).param("sucursalId", branch))
+                    .andExpect(status().isBadRequest());
+            var jpg = new java.io.ByteArrayOutputStream();
+            ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB), "JPEG", jpg);
+            http.perform(multipart(org.springframework.http.HttpMethod.PUT, path)
+                            .file(new org.springframework.mock.web.MockMultipartFile("foto", "producto.jpg", "image/jpeg", jpg.toByteArray()))
+                            .header("Authorization", token).param("sucursalId", branch))
+                    .andExpect(status().isNoContent());
+            http.perform(get(path).header("Authorization", token).param("sucursalId", branch))
+                    .andExpect(status().isOk()).andExpect(content().contentType("image/jpeg"))
+                    .andExpect(content().bytes(jpg.toByteArray()));
+        });
+    }
 
     @Test
     void transfiereStockEntreDepositoYSalonSinCambiarElTotal() {
@@ -339,7 +377,8 @@ class InventarioB2ControllerIntegrationTest {
         var queries = new InventarioB2Consultas(jdbc, auth);
         var service = new InventoryService(jdbc, auth);
         var http = MockMvcBuilders.standaloneSetup(new InventarioB2Controller(service,
-                queries, new InventarioQrService(queries), auth, new InventarioSalonService(jdbc, auth, queries)),
+                queries, new InventarioQrService(queries), auth, new InventarioSalonService(jdbc, auth, queries),
+                new ProductoFotos(fotos.toString(), jdbc, auth, queries)),
                 new InventoryController(service, org.mockito.Mockito.mock(InventoryLocationService.class), auth)).build();
         new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
             var fixture = InventoryServiceFullSchemaIntegrationTest.seed(jdbc);

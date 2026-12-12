@@ -30,14 +30,16 @@ public class InventarioB2Controller {
     private final InventarioQrService qr;
     private final AuthService auth;
     private final InventarioSalonService salon;
+    private final ProductoFotos fotos;
 
     public InventarioB2Controller(InventoryService inventory, InventarioB2Consultas consultas,
-                                  InventarioQrService qr, AuthService auth, InventarioSalonService salon) {
+                                  InventarioQrService qr, AuthService auth, InventarioSalonService salon, ProductoFotos fotos) {
         this.inventory = inventory;
         this.consultas = consultas;
         this.qr = qr;
         this.auth = auth;
         this.salon = salon;
+        this.fotos = fotos;
     }
 
     @PostMapping("/{itemId}/transferencias-internas")
@@ -61,7 +63,7 @@ public class InventarioB2Controller {
                 request.marcaDispositivo(), request.modeloCompatible(), request.calidadRepuesto(), request.ubicacionGaveta()));
     }
 
-    @PostMapping("/productos")
+    @PostMapping(path = "/productos", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public InventarioB2.Saldo altaProducto(@RequestHeader(value = "Authorization", required = false) String authorization,
                                           @Valid @RequestBody AltaRequest request) {
@@ -73,6 +75,34 @@ public class InventarioB2Controller {
         return inventory.altaProducto(actor,
                 new InventarioB2.AltaProducto(request.datos(), request.categoriaComercial(), request.codigoBarrasFabricante(),
                         request.rubroId(), request.marca(), request.modelo(), request.color()));
+    }
+
+    @PostMapping(path = "/productos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @org.springframework.transaction.annotation.Transactional
+    public InventarioB2.Saldo altaProductoConFoto(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestPart @Valid AltaRequest datos,
+            @RequestPart org.springframework.web.multipart.MultipartFile foto) {
+        var saldo = altaProducto(authorization, datos);
+        fotos.guardar(actor(authorization), datos.sucursalId(), saldo.itemId(), foto);
+        return saldo;
+    }
+
+    @PutMapping(path = "/{itemId}/foto", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void guardarFoto(@RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID itemId, @RequestParam UUID sucursalId,
+            @RequestPart org.springframework.web.multipart.MultipartFile foto) {
+        fotos.guardar(actor(authorization), sucursalId, itemId, foto);
+    }
+
+    @GetMapping("/{itemId}/foto")
+    public ResponseEntity<byte[]> foto(@RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID itemId, @RequestParam UUID sucursalId) {
+        var imagen = fotos.obtener(actor(authorization), sucursalId, itemId);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(imagen.tipo()))
+                .cacheControl(CacheControl.noStore()).header("X-Content-Type-Options", "nosniff").body(imagen.bytes());
     }
 
     @GetMapping("/categorias")
