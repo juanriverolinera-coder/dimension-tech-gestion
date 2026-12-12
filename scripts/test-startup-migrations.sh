@@ -371,4 +371,17 @@ me=$(request -H "Authorization: Bearer $token" "$api/auth/me")
 for respuesta in "$login" "$me"; do
     python3 -c 'import json, sys; assert {"configuracion.administrar", "configuracion.prueba_caseros"} <= set(json.load(sys.stdin)["permissions"])' <<<"$respuesta"
 done
+# Comprueba la disponibilidad de homologación sin credenciales reales ni llamadas a ARCA.
+psql_test --set=branch="$branch" <<'SQL'
+UPDATE dimension_tech.organizaciones SET cuit = '20111111112'
+ WHERE id = (SELECT organizacion_id FROM dimension_tech.sucursales WHERE id = :'branch'::uuid);
+INSERT INTO dimension_tech.arca_instalacion_configuracion
+    (id, cuit_emisor, punto_venta, certificado_secret_ref, clave_privada_secret_ref,
+     certificado_valido_hasta, certificado_cuit, certificado_verificado, clave_verificada,
+     wsaa_verificado, wsfev1_verificado, estado, emision_habilitada)
+VALUES (1, '20111111112', 3, 'jceks://sha256/certificado-sintetico', 'jceks://sha256/clave-sintetica',
+        now() + interval '1 day', '20111111112', true, true, true, true, 'VERIFICADA', true);
+SQL
+request -H "$auth" "$api/sales/invoice-availability?branchId=$branch" | grep -q '"enabled":true'
+
 printf 'Arranque y reparación de esquema, Recepción, Caja, Ventas, Inventario, RRHH y login verificados sobre PostgreSQL.\n'
