@@ -90,14 +90,15 @@ public class ProductionMigrations implements InitializingBean {
             for (var migration : migrations.subList(applied.size(), migrations.size())) {
                 applyMigration(connection, statement, migration);
             }
+            statement.execute("SELECT dimension_tech.asegurar_configuracion_supervision()");
             if (!catalogoCompleto(statement)) {
                 var repair = migrations.stream()
                         .filter(migration -> migration.name().equals("0095_rubros_y_configuracion_por_puesto.sql"))
                         .findFirst().orElseThrow();
-                log.warn("Reparando deriva en categorías o permisos por puesto mediante {}", repair.name());
+                log.warn("Reparando deriva en categorías mediante {}", repair.name());
                 statement.execute(repair.sql());
                 if (!catalogoCompleto(statement)) {
-                    throw new IllegalStateException("El esquema de categorías o de permisos por puesto sigue incompleto");
+                    throw new IllegalStateException("El esquema de categorías sigue incompleto");
                 }
             }
         }
@@ -105,7 +106,7 @@ public class ProductionMigrations implements InitializingBean {
 
     private boolean catalogoCompleto(Statement statement) throws SQLException {
         try (var result = statement.executeQuery("""
-                SELECT count(*) = 3 AND to_regclass('dimension_tech.puesto_permisos') IS NOT NULL
+                SELECT count(*) = 3
                        AND EXISTS (SELECT 1 FROM dimension_tech.permisos WHERE codigo = 'configuracion.administrar')
                   FROM information_schema.columns
                  WHERE table_schema = 'dimension_tech' AND table_name = 'categorias_productos'

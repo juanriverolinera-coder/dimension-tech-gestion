@@ -58,7 +58,7 @@ stop_backend
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096');
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -134,4 +134,28 @@ rubro_id=$(json_field id <<<"$rubro")
 request -H "$auth" "$api/inventario/categorias?sucursalId=$branch&tipoItem=PRODUCTO" | grep -q 'Accesorios de prueba'
 producto=$(request -H "$auth" --data "{\"sucursalId\":\"$branch\",\"rubroId\":\"$rubro_id\",\"nombre\":\"Producto de prueba\",\"stockInicial\":1}" "$api/inventario/productos")
 [[ -n $(json_field itemId <<<"$producto") ]]
-printf 'Arranque verificado desde 0080, reparación en 0093 y 0095, permisos del puesto y alta de rubro y producto.\n'
+stop_backend
+admin_id=$(json_field administratorId <<<"$setup")
+psql_test --set=admin_id="$admin_id" <<'SQL'
+DROP TABLE IF EXISTS dimension_tech.puesto_permisos;
+INSERT INTO dimension_tech.puesto_roles (puesto_id, rol_id, activo, asignado_por)
+SELECT p.id, r.id, true, :'admin_id'::uuid
+  FROM dimension_tech.puestos p CROSS JOIN dimension_tech.roles r
+ WHERE p.nombre = 'Administración y supervisión' AND r.codigo = 'RECEPCION';
+DELETE FROM dimension_tech.rol_permisos WHERE alcance = 'PUESTO_SUPERVISION';
+SQL
+start_backend
+[[ $(psql_test -Atc "SELECT to_regclass('dimension_tech.puesto_permisos') IS NULL") == t ]]
+[[ $(psql_test -Atc "
+    SELECT count(*) FROM dimension_tech.rol_permisos rp
+      JOIN dimension_tech.roles r ON r.id = rp.rol_id
+      JOIN dimension_tech.permisos p ON p.id = rp.permiso_id
+     WHERE r.codigo = 'RECEPCION' AND rp.alcance = 'PUESTO_SUPERVISION'
+       AND p.codigo IN ('configuracion.administrar', 'configuracion.prueba_caseros')") -eq 2 ]]
+login=$(request --data '{"email":"arranque@example.invalid","password":"ClaveSintetica2026"}' "$api/auth/login")
+token=$(json_field accessToken <<<"$login")
+me=$(request -H "Authorization: Bearer $token" "$api/auth/me")
+for respuesta in "$login" "$me"; do
+    python3 -c 'import json, sys; assert {"configuracion.administrar", "configuracion.prueba_caseros"} <= set(json.load(sys.stdin)["permissions"])' <<<"$respuesta"
+done
+printf 'Arranque, login y /auth/me verificados sobre PostgreSQL sin puesto_permisos.\n'

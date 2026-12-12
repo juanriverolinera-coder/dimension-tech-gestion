@@ -281,7 +281,15 @@ public class AuthService {
                          AND (? = false OR (ur.es_puesto = true AND ur.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id))
                          AND rp.permiso_id = p.id
                          AND (rp.alcance = 'GLOBAL' OR
-                              (rp.alcance = 'SUCURSAL' AND ur.sucursal_id = ?))
+                              (rp.alcance = 'SUCURSAL' AND ur.sucursal_id = ?)
+                              OR (rp.alcance = 'PUESTO_SUPERVISION' AND p.codigo LIKE 'configuracion.%'
+                                  AND ur.es_puesto AND ur.puesto_id = la.puesto_id AND pr.rol_id = ur.rol_id
+                                  AND EXISTS (
+                                      SELECT 1 FROM dimension_tech.puestos puesto
+                                      JOIN dimension_tech.areas area ON area.id = puesto.area_id AND area.activa
+                                      WHERE puesto.id = la.puesto_id AND puesto.activo
+                                        AND lower(btrim(puesto.nombre)) IN ('administración y supervisión', 'administracion y supervision')
+                                  )))
                     )
                  )
                  AND NOT EXISTS (
@@ -293,25 +301,12 @@ public class AuthService {
                        AND ? = false
                  )
                  )
-                 OR (p.codigo LIKE 'configuracion.%' AND (? OR EXISTS (
-                     SELECT 1 FROM dimension_tech.usuarios u
-                       JOIN dimension_tech.asignaciones_laborales al ON al.empleado_id = u.empleado_id
-                       JOIN dimension_tech.puestos puesto ON puesto.id = al.puesto_id AND puesto.activo
-                       JOIN dimension_tech.areas area ON area.id = puesto.area_id AND area.activa
-                       JOIN dimension_tech.puesto_permisos pp ON pp.puesto_id = puesto.id AND pp.permiso_id = p.id
-                       JOIN dimension_tech.puesto_roles pr ON pr.puesto_id = puesto.id AND pr.activo
-                       JOIN dimension_tech.roles r ON r.id = pr.rol_id AND r.activo
-                       JOIN dimension_tech.usuario_roles ur ON ur.usuario_id = u.id AND ur.puesto_id = puesto.id
-                           AND ur.rol_id = r.id AND ur.sucursal_id = al.sucursal_id AND ur.es_puesto AND ur.revocado_en IS NULL
-                      WHERE u.id = ? AND al.sucursal_id = ?
-                        AND al.vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
-                        AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
-                 )))
+                 OR (p.codigo LIKE 'configuracion.%' AND ?)
                  ORDER BY p.codigo
                 """, (rs, n) -> rs.getString(1),
                 actor.userId(), branchId, puestoExclusivo,
                 actor.userId(), puestoExclusivo, branchId,
-                actor.userId(), branchId, puestoExclusivo, administrator, actor.userId(), branchId);
+                actor.userId(), branchId, puestoExclusivo, administrator);
     }
 
     @Transactional(readOnly = true)
