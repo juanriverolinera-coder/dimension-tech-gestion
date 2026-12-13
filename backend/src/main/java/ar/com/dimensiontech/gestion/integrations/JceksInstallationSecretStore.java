@@ -31,19 +31,27 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
     private static final String TYPE = "JCEKS";
     private static final String PREFIX = "jceks://sha256/";
     private final Path file;
-    private final char[] password;
+    private char[] password;
+    private final boolean installationDefault;
     private final Object lock = new Object();
 
     @Autowired
     public JceksInstallationSecretStore(
             @Value("${integrations.secrets.keystore-path:}") String path,
-            @Value("${INTEGRATIONS_KEYSTORE_PASSWORD:}") String password) {
-        this(path, password == null ? new char[0] : password.toCharArray());
+            @Value("${INTEGRATIONS_KEYSTORE_PASSWORD:}") String password,
+            @Value("${dimension-tech.storage.root:./var/files}") String root) {
+        this(path == null || path.isBlank() ? Path.of(root, "secrets", "integraciones.jceks").toString() : path,
+                password == null ? new char[0] : password.toCharArray(), path == null || path.isBlank());
     }
 
     JceksInstallationSecretStore(String path, char[] password) {
+        this(path, password, false);
+    }
+
+    private JceksInstallationSecretStore(String path, char[] password, boolean installationDefault) {
         this.file = path == null || path.isBlank() ? null : Path.of(path).toAbsolutePath().normalize();
         this.password = password == null ? new char[0] : password.clone();
+        this.installationDefault = installationDefault;
     }
 
     @Override
@@ -52,10 +60,10 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
                 || value == null || value.isBlank()) {
             throw new IllegalArgumentException("El alcance, nombre y valor del secreto son obligatorios");
         }
-        ensureConfigured();
         String reference = reference(scope, name);
         synchronized (lock) {
             try {
+                ensureConfigured();
                 KeyStore store = load();
                 String alias = alias(reference);
                 SecretKey key = new SecretKeySpec(value.getBytes(StandardCharsets.UTF_8), "RAW");
@@ -74,9 +82,9 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
         if (reference == null || !reference.startsWith(PREFIX) || reference.length() != PREFIX.length() + 64) {
             throw new IllegalArgumentException("La referencia del secreto no es válida");
         }
-        ensureConfigured();
         synchronized (lock) {
             try {
+                ensureConfigured();
                 KeyStore store = load();
                 if (!store.containsAlias(alias(reference))) {
                     throw new IllegalStateException("El secreto solicitado no existe en el almacén seguro");
@@ -98,9 +106,9 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
         if (reference == null || !reference.startsWith(PREFIX) || reference.length() != PREFIX.length() + 64) {
             throw new IllegalArgumentException("La referencia del secreto no es válida");
         }
-        ensureConfigured();
         synchronized (lock) {
             try {
+                ensureConfigured();
                 KeyStore store = load();
                 String alias = alias(reference);
                 if (!store.containsAlias(alias)) return false;
@@ -113,7 +121,34 @@ public class JceksInstallationSecretStore implements InstallationSecretStore {
         }
     }
 
-    private void ensureConfigured() {
+    private void ensureConfigured() throws IOException {
+        if (installationDefault && password.length == 0) {
+            var parent = file.getParent();
+            if (Files.isSymbolicLink(parent)) throw new IOException("El directorio de secretos es un enlace simbólico");
+            Files.createDirectories(parent);
+            Files.setPosixFilePermissions(parent, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            var key = parent.resolve(".integraciones-password");
+            if (!Files.exists(key, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                if (Files.exists(file)) throw new IOException("Falta la contraseña del almacén existente");
+                byte[] random = new byte[32];
+                new java.security.SecureRandom().nextBytes(random);
+                var temporary = Files.createTempFile(parent, ".vault-password-", ".tmp");
+                try {
+                    restrict(temporary);
+                    Files.writeString(temporary, HexFormat.of().formatHex(random));
+                    try {
+                        Files.createLink(key, temporary);
+                    } catch (java.nio.file.FileAlreadyExistsException ignored) {
+                        // Another process initialized the installation first.
+                    }
+                } finally {
+                    Files.deleteIfExists(temporary);
+                }
+            }
+            if (Files.isSymbolicLink(key)) throw new IOException("La contraseña del almacén es un enlace simbólico");
+            restrict(key);
+            password = Files.readString(key).strip().toCharArray();
+        }
         if (file == null || password.length < 24) {
             throw new IllegalStateException("El almacén seguro requiere una ruta externa y una contraseña de al menos 24 caracteres");
         }

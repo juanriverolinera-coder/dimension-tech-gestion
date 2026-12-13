@@ -15,6 +15,12 @@ import org.springframework.stereotype.Component;
 public class PointWebhookSignatureVerifier {
     private static final long MAX_CLOCK_SKEW_SECONDS = 300;
     private final IntegrationProperties.MercadoPago properties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MercadoPagoInstallation installation;
+
+    private IntegrationProperties.MercadoPago settings() {
+        return installation == null ? properties : installation.resolve(properties);
+    }
     private final SecretProvider secrets;
 
     public PointWebhookSignatureVerifier(IntegrationProperties properties, SecretProvider secrets) {
@@ -23,7 +29,7 @@ public class PointWebhookSignatureVerifier {
     }
 
     public boolean isValid(String dataId, String requestId, String signatureHeader) {
-        if (properties == null || !properties.enabled() || dataId == null || requestId == null
+        if (settings() == null || !settings().enabled() || dataId == null || requestId == null
                 || signatureHeader == null) return false;
         Map<String, String> parts = new HashMap<>();
         for (String part : signatureHeader.split(",")) {
@@ -42,7 +48,7 @@ public class PointWebhookSignatureVerifier {
             String manifest = "id:" + dataId.toLowerCase() + ";request-id:" + requestId
                     + ";ts:" + timestamp + ";";
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secrets.requireSecret(properties.webhookSecretReference())
+            mac.init(new SecretKeySpec(secrets.requireSecret(settings().webhookSecretReference())
                     .getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             byte[] expected = mac.doFinal(manifest.getBytes(StandardCharsets.UTF_8));
             byte[] actual = java.util.HexFormat.of().parseHex(received);

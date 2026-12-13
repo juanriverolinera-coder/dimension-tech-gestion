@@ -25,7 +25,7 @@ export function SaleInvoiceForm({ saleId, type, onAuthorized }: {
     issue.mutate(new FormData(event.currentTarget));
   }}>
     <h3>Factura {type}</h3>
-    <p>El cobro ya está registrado. Confirmá los datos fiscales para solicitar el CAE en homologación.</p>
+    <p>El cobro ya está registrado. Confirmá los datos fiscales para solicitar el CAE en el entorno fiscal configurado.</p>
     <fieldset className="form-grid" disabled={issue.isPending}>
       <label>Documento del receptor<select value={documentType} onChange={event => setDocumentType(event.target.value)}>
         <option value="80">CUIT</option>

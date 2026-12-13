@@ -309,6 +309,7 @@ const businessNav = [
 const configNav = [
   ["comercio", "Comercio y Sucursales"], ["identidad", "Logos e Identidad"],
   ["impresion", "Impresoras y Comprobantes"], ["android-apk", "App Android (APK)"],
+  ["integraciones", "Integraciones"],
 ] as const;
 
 function Dashboard() {
@@ -394,7 +395,7 @@ function Dashboard() {
           </>}
           {(isAdmin || canConfigure) && <details className="erp-nav" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
               <summary><span aria-hidden="true">⚙️ </span>Configuración</summary>
-              {configNav.map(([id, label]) => <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
+              {configNav.filter(([id]) => id !== "integraciones" || isAdmin).map(([id, label]) => <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
                 aria-current={activeModule === id ? "page" : undefined} disabled={!canConfigure} onClick={() => openModule(id)}>{label}</button>)}
               {!canConfigure && <p className="nav-caption">Se requiere el permiso de configuración.</p>}
             </details>}
@@ -443,10 +444,10 @@ function Dashboard() {
             <AdminPage key="terminales" sections={["devices"]} selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />
           </section>}
         {canConfigure && (activeModule === "configuracion" || activeModule === "comercio" ||
-          activeModule === "identidad" || activeModule === "impresion" || activeModule === "android-apk") &&
+          activeModule === "identidad" || activeModule === "impresion" || activeModule === "android-apk" || activeModule === "integraciones") &&
           <section className="workspace-page" aria-label="Configuración">
             <ConfigurationPanel key={activeModule}
-              initial={activeModule === "android-apk" ? "android" : activeModule === "identidad" || activeModule === "impresion" ? "logos" : "fiscal"}
+              initial={activeModule === "integraciones" ? "integrations" : activeModule === "android-apk" ? "android" : activeModule === "identidad" || activeModule === "impresion" ? "logos" : "fiscal"}
               manageBranches={isAdmin} branchTools={isAdmin && <IntegrationsPage />} />
           </section>}
         {activeModule === "rrhh" && puedeGestionarRrhh && <>

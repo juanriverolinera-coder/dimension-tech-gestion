@@ -50,6 +50,44 @@ describe("módulo de ventas y caja", () => {
     expect(within(additional).queryByRole("option", { name: /Mercado Pago/ })).not.toBeInTheDocument();
   });
 
+  it("autoselecciona la caja y el depósito únicos y cobra el total con débito", async () => {
+    const request = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/inventory/branches")) return Response.json([{ id: "cas", name: "Caseros", code: "CAS" }]);
+      if (url.includes("/inventory/catalog")) return Response.json({ warehouses: [{ id: "dep", name: "Principal", code: "DP" }],
+        products: [{ id: "prod", name: "Auricular", sku: "AUR-001", currency: "ARS", salePrice: 90000 }] });
+      if (url.includes("/cash/catalog")) return Response.json({ boxes: [], positions: [],
+        openSessions: [{ id: "session", number: "CAJ-000001", boxCode: "CJ", posCode: "POS", currency: "ARS" }],
+        paymentMethods: [{ id: "cash", code: "EFECTIVO", name: "Efectivo" },
+          { id: "debit", code: "DEBITO", name: "Tarjeta de débito" }] });
+      if (url.endsWith("/sales") && init?.method === "POST") {
+        return Response.json({ message: "Venta capturada para la prueba" }, { status: 409 });
+      }
+      return Response.json([]);
+    });
+    vi.stubGlobal("fetch", request);
+    render(<QueryClientProvider client={new QueryClient()}>
+      <SalesCashPage permissions={["ventas.crear"]} onBack={() => undefined} />
+    </QueryClientProvider>);
+    await screen.findByRole("option", { name: /CAJ-000001/ });
+    expect(screen.getByLabelText("Sesión de caja abierta")).toHaveValue("session");
+    fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "prod" } });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar artículo al carrito" }));
+    fireEvent.change(screen.getByLabelText("Medio adicional"), { target: { value: "debit" } });
+    fireEvent.change(screen.getByLabelText("Importe adicional"), { target: { value: "40000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar pago adicional" }));
+    expect(screen.getByLabelText("Importe del medio principal")).toHaveValue(50000);
+    fireEvent.change(screen.getByLabelText("Medio de pago principal"), { target: { value: "debit" } });
+    expect(screen.getByLabelText("Importe del medio principal")).toHaveValue(90000);
+    const confirm = screen.getByRole("button", { name: "Confirmar venta y cobro" });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await screen.findByText("Venta capturada para la prueba");
+    const [, submitted] = request.mock.calls.find(([url, init]) => url.endsWith("/sales") && init?.method === "POST")!;
+    expect(JSON.parse(String(submitted?.body))).toMatchObject({
+      cashSessionId: "session", warehouseId: "dep", payments: [{ paymentMethodId: "debit", amount: 90000 }]
+    });
+  });
+
   it("cobra a Consumidor Final, renueva la clave e imprime desde el historial", async () => {
     const keys: string[] = [];
     const customers: unknown[] = [];

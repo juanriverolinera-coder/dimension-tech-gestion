@@ -164,7 +164,7 @@ public class ArcaFiscalIssuanceService {
     private void validateInstallationIssuanceGate(EmissionCommand c) {
         if (!installationReady(c.arcaPointOfSale())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Emisión bloqueada: la configuración de ARCA no está verificada y habilitada en homologación");
+                    "Emisión bloqueada: la configuración de ARCA no está verificada y habilitada en el entorno elegido");
         }
     }
 
@@ -173,7 +173,7 @@ public class ArcaFiscalIssuanceService {
                 SELECT count(*)
                   FROM dimension_tech.arca_instalacion_configuracion
                  WHERE id = 1
-                   AND ambiente = 'HOMOLOGACION'
+
                    AND emision_habilitada = TRUE
                    AND estado = 'VERIFICADA'
                    AND certificado_verificado = TRUE
@@ -196,9 +196,10 @@ public class ArcaFiscalIssuanceService {
                   FROM dimension_tech.configuracion_fiscal cf
                   JOIN dimension_tech.puntos_venta_fiscales pv
                     ON pv.configuracion_fiscal_id = cf.id
+                  JOIN dimension_tech.arca_instalacion_configuracion i ON i.id = 1 AND i.cuit_emisor = cf.cuit_emisor
                  WHERE cf.id = ? AND pv.id = ?
-                   AND lower(cf.ambiente) IN ('sandbox','homologacion','prueba','testing')
-                   AND lower(pv.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                   AND (CASE WHEN lower(cf.ambiente) IN ('produccion','production','prod') THEN 'PRODUCCION' ELSE 'HOMOLOGACION' END) = i.ambiente
+                   AND (CASE WHEN lower(pv.ambiente) IN ('produccion','production','prod') THEN 'PRODUCCION' ELSE 'HOMOLOGACION' END) = i.ambiente
                    AND upper(cf.estado) IN ('ACTIVA','ACTIVO','HABILITADA')
                    AND pv.activo = true
                    AND pv.numero_punto_venta = ?
@@ -209,7 +210,7 @@ public class ArcaFiscalIssuanceService {
                 """, Integer.class, c.configurationId(), c.fiscalPointId(), c.arcaPointOfSale());
         if (matches == null || matches != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "La configuración y el punto de venta fiscal no están activos en homologación o no coinciden");
+                    "La configuración y el punto de venta fiscal no están activos en el entorno elegido o no coinciden");
         }
     }
 
@@ -272,6 +273,7 @@ public class ArcaFiscalIssuanceService {
     }
 
     private Reservation reserveInTransaction(EmissionCommand c, long remoteLastNumber, String payloadHash) {
+        jdbc.query("SELECT id FROM dimension_tech.arca_instalacion_configuracion WHERE id = 1 FOR SHARE", rs -> null);
         validateInstallationIssuanceGate(c);
         validateFiscalContext(c);
         String voucherType = Integer.toString(c.voucher().voucherType());
@@ -674,14 +676,16 @@ public class ArcaFiscalIssuanceService {
     }
 
     private FiscalCoordinates coordinates(UUID id) {
-        return jdbc.queryForObject("""
+        return jdbc.query("""
                 SELECT pv.numero_punto_venta, cf.tipo_comprobante::integer,
                        cf.numero_comprobante
                   FROM dimension_tech.comprobantes_fiscales cf
                   JOIN dimension_tech.puntos_venta_fiscales pv ON pv.id = cf.punto_venta_fiscal_id
                   JOIN dimension_tech.configuracion_fiscal cfg ON cfg.id = cf.configuracion_fiscal_id
-                 WHERE cf.id = ? AND lower(cfg.ambiente) IN ('sandbox','homologacion','prueba','testing')
-                """, (rs, n) -> new FiscalCoordinates(rs.getInt(1), rs.getInt(2), rs.getLong(3)), id);
+                  JOIN dimension_tech.arca_instalacion_configuracion i ON i.id = 1 AND i.cuit_emisor = cfg.cuit_emisor
+                 WHERE cf.id = ? AND (CASE WHEN lower(cfg.ambiente) IN ('produccion','production','prod') THEN 'PRODUCCION' ELSE 'HOMOLOGACION' END) = i.ambiente
+                """, (rs, n) -> new FiscalCoordinates(rs.getInt(1), rs.getInt(2), rs.getLong(3)), id).stream().findFirst().orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.CONFLICT, "El comprobante pertenece a otro entorno o CUIT de ARCA"));
     }
 
     private void requireSamePayload(String existingHash, String incomingHash) {

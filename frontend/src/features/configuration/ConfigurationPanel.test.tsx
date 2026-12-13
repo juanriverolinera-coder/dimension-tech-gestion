@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
+import { MercadoPagoSettings } from "../admin/MercadoPagoSettings";
 import { AndroidReleaseSettings, ConfigurationPanel } from "./ConfigurationPanel";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -95,4 +96,30 @@ it("guarda el comercio y permite crear y editar una sucursal desde Configuració
   fireEvent.click(edit.getByRole("button", { name: "Guardar sucursal" }));
   expect(await edit.findByText("Datos guardados.")).toBeInTheDocument();
   expect(branches[0]).toMatchObject({ organizationId: "org", address: "Calle 123", hours: "Sábado por la mañana" });
+});
+
+it("abre la quinta pestaña y comprueba Mercado Pago sin volver a mostrar credenciales", async () => {
+  const request = vi.fn(async (url: string) => {
+    if (url.endsWith("/credentials")) return Response.json({ credentialsStored: true, verified: false, enabled: false });
+    if (url.endsWith("/verify")) return Response.json({ credentialsStored: true, verified: true, enabled: false });
+    if (url.endsWith("/enabled")) return Response.json({ credentialsStored: true, verified: true, enabled: true });
+    return Response.json({ credentialsStored: false, verified: false, enabled: false });
+  });
+  vi.stubGlobal("fetch", request);
+  render(<QueryClientProvider client={new QueryClient()}><ConfigurationPanel initial="integrations"
+    branchTools={<MercadoPagoSettings onEnabled={() => undefined} />} /></QueryClientProvider>);
+  expect(screen.getByRole("button", { name: /Integraciones/ })).toHaveAttribute("aria-pressed", "true");
+  const save = await screen.findByRole("button", { name: "Guardar credenciales de Mercado Pago" });
+  await waitFor(() => expect(save).toBeEnabled());
+  const token = screen.getByLabelText("Access Token");
+  expect(token).toHaveAttribute("type", "password");
+  fireEvent.change(token, { target: { value: "TEST-acceso-sintetico" } });
+  fireEvent.change(screen.getByLabelText("Public Key"), { target: { value: "TEST-publica-sintetica" } });
+  fireEvent.click(save);
+  expect(await screen.findByText("Credenciales guardadas")).toBeInTheDocument();
+  expect(token).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Probar conexión con Mercado Pago" }));
+  expect(await screen.findByText("Conexión verificada")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("switch", { name: "Activar Mercado Pago" }));
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Desactivar Mercado Pago" })).toBeChecked());
 });

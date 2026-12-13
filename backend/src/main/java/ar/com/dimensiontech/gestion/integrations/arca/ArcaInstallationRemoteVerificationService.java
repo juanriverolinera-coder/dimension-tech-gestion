@@ -32,14 +32,14 @@ public class ArcaInstallationRemoteVerificationService {
         this.wsfe = wsfe;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public VerificationResult verify() {
         List<Setup> rows = jdbc.query("""
                 SELECT cuit_emisor, punto_venta, certificado_secret_ref,
                        clave_privada_secret_ref, certificado_pendiente_secret_ref,
                        clave_privada_pendiente_secret_ref
                   FROM dimension_tech.arca_instalacion_configuracion
-                 WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                 WHERE id = 1
                  FOR UPDATE
                 """, (rs, n) -> new Setup(rs.getString("cuit_emisor"),
                 (Integer) rs.getObject("punto_venta"), rs.getString("certificado_secret_ref"),
@@ -89,7 +89,7 @@ public class ArcaInstallationRemoteVerificationService {
             }
             if (ex instanceof ResponseStatusException status) throw status;
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "No se pudo completar la verificación remota de ARCA en homologación");
+                    "No se pudo completar la verificación remota de ARCA");
         }
 
         if (rotation) {
@@ -122,7 +122,7 @@ public class ArcaInstallationRemoteVerificationService {
                 "VERIFICADA", lastAuthorized,
                 rotation
                     ? "El nuevo certificado fue verificado y activado. La emisión continúa bloqueada hasta habilitación administrativa."
-                    : "ARCA respondió correctamente en homologación. La emisión sigue deshabilitada.");
+                    : "ARCA respondió correctamente en el entorno seleccionado. La emisión sigue deshabilitada.");
     }
 
     /** Retry durable cleanup; failed deletes remain queued for the next attempt. */
@@ -192,7 +192,7 @@ public class ArcaInstallationRemoteVerificationService {
     public void enableSandboxIssuance() {
         Integer ready = jdbc.queryForObject("""
                 SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
-                 WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                 WHERE id = 1
                    AND estado = 'VERIFICADA'
                    AND certificado_verificado = TRUE AND clave_verificada = TRUE
                    AND wsaa_verificado = TRUE AND wsfev1_verificado = TRUE
@@ -211,10 +211,10 @@ public class ArcaInstallationRemoteVerificationService {
         jdbc.update("""
                 UPDATE dimension_tech.arca_instalacion_configuracion
                    SET emision_habilitada = TRUE, actualizado_en = now()
-                 WHERE id = 1 AND ambiente = 'HOMOLOGACION' AND estado = 'VERIFICADA'
+                 WHERE id = 1 AND estado = 'VERIFICADA'
                 """);
-        audit("EMISION_HOMOLOGACION_HABILITADA",
-                "Habilitación administrativa explícita; producción continúa bloqueada");
+        audit("EMISION_ARCA_HABILITADA",
+                "Habilitación administrativa explícita en el entorno verificado");
     }
 
     @Transactional
@@ -243,7 +243,7 @@ public class ArcaInstallationRemoteVerificationService {
                     (evento, resultado, codigo_correlacion, detalle_saneado)
                 VALUES (?, ?, gen_random_uuid(), ?)
                 """, event, event.endsWith("_OK") || event.equals("RENOVACION_CERTIFICADO_PROMOVIDA")
-                        || event.equals("EMISION_HOMOLOGACION_HABILITADA")
+                        || event.equals("EMISION_ARCA_HABILITADA")
                         || event.equals("EMISION_DESHABILITADA") || event.equals("RENOVACION_CERTIFICADO_DESCARTADA") ? "OK" : "ERROR", detail);
     }
 

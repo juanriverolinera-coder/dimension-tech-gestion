@@ -16,28 +16,38 @@ import org.springframework.web.client.RestClient;
 @Service
 public class PointTerminalDiscoveryService {
     private final RestClient http;
+    private final RestClient installationHttp;
     private final IntegrationProperties.MercadoPago properties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MercadoPagoInstallation installation;
+
+    private IntegrationProperties.MercadoPago settings() {
+        return installation == null ? properties : installation.resolve(properties);
+    }
     private final SecretProvider secrets;
 
     public PointTerminalDiscoveryService(RestClient.Builder builder, IntegrationProperties properties,
             SecretProvider secrets) {
         this.properties = properties.mercadoPago();
         this.secrets = secrets;
-        this.http = builder.baseUrl(this.properties == null || this.properties.apiBaseUrl() == null
+        this.installationHttp = builder.clone().baseUrl("https://api.mercadopago.com").build();
+        this.http = builder.baseUrl(this.settings() == null || this.properties.apiBaseUrl() == null
                 ? "https://api.mercadopago.com" : this.properties.apiBaseUrl()).build();
     }
 
     public TerminalPage list(int offset, int limit) {
-        requireSandbox();
+        var config = requireSandbox();
         if (offset < 0 || limit < 1 || limit > 50) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST,
                     "La paginación de terminales debe usar offset >= 0 y limit entre 1 y 50");
         }
-        JsonNode response = http.get().uri(uri -> uri.path("/terminals/v1/list")
+        var transport = config.accessTokenSecretReference() != null && config.accessTokenSecretReference().startsWith("jceks://")
+                ? installationHttp : http;
+        JsonNode response = transport.get().uri(uri -> uri.path("/terminals/v1/list")
                         .queryParam("offset", offset).queryParam("limit", limit).build())
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + secrets.requireSecret(
-                        properties.accessTokenSecretReference()))
+                        config.accessTokenSecretReference()))
                 .retrieve().body(JsonNode.class);
         return map(response, offset, limit);
     }
@@ -62,11 +72,12 @@ public class PointTerminalDiscoveryService {
                 paging.path("offset").asInt(offset), paging.path("limit").asInt(limit));
     }
 
-    private void requireSandbox() {
-        if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())) {
+    private IntegrationProperties.MercadoPago requireSandbox() {
+        var config = settings();
+        if (config == null || !config.enabled() || !"sandbox".equalsIgnoreCase(config.environment())) {
             throw new IllegalStateException("El descubrimiento de terminales Point solo está habilitado en sandbox");
         }
+        return config;
     }
 
     public record Terminal(String id, String model, String posId, String storeId,

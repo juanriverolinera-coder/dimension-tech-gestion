@@ -37,10 +37,12 @@ public class SaleInvoiceController {
     }
 
     @GetMapping("/invoice-availability")
-    public Map<String, Boolean> availability(@RequestHeader(value = "Authorization", required = false) String authorization,
+    public Map<String, Object> availability(@RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam UUID branchId) {
         auth.requirePermission(actor(authorization), "ventas.crear", branchId);
-        return Map.of("enabled", settings(branchId, false) != null);
+        var installation = settings(branchId, false);
+        return installation == null ? Map.of("enabled", false)
+                : Map.of("enabled", true, "environment", installation.environment());
     }
 
     @PostMapping("/{saleId}/invoice")
@@ -70,6 +72,14 @@ public class SaleInvoiceController {
         var point = transaction.execute(status -> preparePoint(sale.branch(), actor.userId()));
         if (point == null) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "ARCA aún no está habilitado en Configuración para emitir facturas");
+
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.comprobantes_fiscales
+                 WHERE venta_id = ? AND clave_idempotencia = ? AND configuracion_fiscal_id <> ?)
+                """, Boolean.class, saleId, "mostrador-" + saleId, point.configurationId()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La venta ya tiene una solicitud fiscal en otra configuración. Consultá ese comprobante en Configuración");
+        }
 
         Vat rate = "C".equals(input.type()) ? null : Vat.of(input.vatId());
         var voucher = voucher(sale, point, saleId, input, rate);
@@ -112,38 +122,38 @@ public class SaleInvoiceController {
         var configurations = jdbc.query("""
                 SELECT id FROM dimension_tech.configuracion_fiscal
                  WHERE organizacion_id = ? AND cuit_emisor = ?
-                   AND lower(ambiente) IN ('sandbox','homologacion','prueba','testing')
+                   AND (CASE WHEN lower(ambiente) IN ('produccion','production','prod') THEN 'PRODUCCION' ELSE 'HOMOLOGACION' END) = ?
                    AND upper(estado) IN ('ACTIVA','ACTIVO','HABILITADA')
                    AND current_date BETWEEN vigente_desde AND coalesce(vigente_hasta, 'infinity'::date)
-                """, (rs, row) -> rs.getObject(1, UUID.class), settings.organization(), settings.cuit());
+                """, (rs, row) -> rs.getObject(1, UUID.class), settings.organization(), settings.cuit(), settings.environment());
         if (configurations.size() > 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Hay más de una configuración fiscal vigente para el comercio");
         UUID configuration = configurations.isEmpty() ? jdbc.queryForObject("""
                 INSERT INTO dimension_tech.configuracion_fiscal
                     (organizacion_id, cuit_emisor, regimen, ambiente, moneda_base, vigente_desde,
                      estado, configurada_por, creada_en)
-                VALUES (?, ?, 'GENERAL', 'HOMOLOGACION', 'ARS', current_date, 'ACTIVA', ?, now())
+                VALUES (?, ?, 'GENERAL', ?, 'ARS', current_date, 'ACTIVA', ?, now())
                 RETURNING id
-                """, UUID.class, settings.organization(), settings.cuit(), actorId) : configurations.getFirst();
+                """, UUID.class, settings.organization(), settings.cuit(), settings.environment(), actorId) : configurations.getFirst();
         var points = jdbc.query("""
                 SELECT id FROM dimension_tech.puntos_venta_fiscales
                  WHERE configuracion_fiscal_id = ? AND numero_punto_venta = ?
-                   AND lower(ambiente) IN ('sandbox','homologacion','prueba','testing') AND activo
+                   AND (CASE WHEN lower(ambiente) IN ('produccion','production','prod') THEN 'PRODUCCION' ELSE 'HOMOLOGACION' END) = ? AND activo
                    AND current_date BETWEEN vigente_desde AND coalesce(vigente_hasta, 'infinity'::date)
-                """, (rs, row) -> rs.getObject(1, UUID.class), configuration, settings.point());
+                """, (rs, row) -> rs.getObject(1, UUID.class), configuration, settings.point(), settings.environment());
         if (points.size() > 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Hay más de un punto de venta fiscal vigente con el número configurado");
         UUID point = points.isEmpty() ? jdbc.queryForObject("""
                 INSERT INTO dimension_tech.puntos_venta_fiscales
                     (configuracion_fiscal_id, numero_punto_venta, modalidad, ambiente, vigente_desde, activo)
-                VALUES (?, ?, 'CAE', 'HOMOLOGACION', current_date, true) RETURNING id
-                """, UUID.class, configuration, settings.point()) : points.getFirst();
+                VALUES (?, ?, 'CAE', ?, current_date, true) RETURNING id
+                """, UUID.class, configuration, settings.point(), settings.environment()) : points.getFirst();
         return new FiscalPoint(configuration, point, settings.point());
     }
 
     private Installation settings(UUID branchId, boolean lock) {
         String query = """
-                SELECT s.organizacion_id, i.cuit_emisor, i.punto_venta
+                SELECT s.organizacion_id, i.cuit_emisor, i.punto_venta, i.ambiente
                   FROM dimension_tech.arca_instalacion_configuracion i
                   JOIN dimension_tech.sucursales s ON s.id = ?
                   JOIN dimension_tech.organizaciones o ON o.id = s.organizacion_id
@@ -155,7 +165,7 @@ public class SaleInvoiceController {
                    ))
                 """;
         var installation = jdbc.query(query + (lock ? " FOR UPDATE OF i" : ""),
-                (rs, row) -> new Installation(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3)), branchId)
+                (rs, row) -> new Installation(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4)), branchId)
                 .stream().findFirst().orElse(null);
         return installation != null && fiscal.installationReady(installation.point()) ? installation : null;
     }
@@ -170,7 +180,7 @@ public class SaleInvoiceController {
                           @NotNull @Pattern(regexp = "[0-9]{1,11}") String documentNumber,
                           @jakarta.validation.constraints.Min(1) int receiverVatCondition, Integer vatId) {}
     record ConfirmedSale(UUID branch, BigDecimal total, String currency, LocalDate date) {}
-    private record Installation(UUID organization, String cuit, int point) {}
+    private record Installation(UUID organization, String cuit, int point, String environment) {}
     record FiscalPoint(UUID configurationId, UUID id, int number) {}
     record Vat(int id, BigDecimal percentage) {
         static Vat of(Integer id) {

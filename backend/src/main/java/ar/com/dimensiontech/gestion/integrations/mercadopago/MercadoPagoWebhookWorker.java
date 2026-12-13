@@ -17,6 +17,12 @@ public class MercadoPagoWebhookWorker {
     private static final String SAFE_FAILURE = "No se pudo consultar o verificar la orden en Mercado Pago";
 
     private final IntegrationProperties.MercadoPago properties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MercadoPagoInstallation installation;
+
+    private IntegrationProperties.MercadoPago settings() {
+        return installation == null ? properties : installation.resolve(properties);
+    }
     private final MercadoPagoWebhookInbox inbox;
     private final PointOrderGateway pointOrders;
     private final PointPaymentSettlementService settlement;
@@ -34,8 +40,8 @@ public class MercadoPagoWebhookWorker {
     @Scheduled(fixedDelayString = "${integrations.mercado-pago.webhook-worker-delay-ms:5000}",
             initialDelayString = "${integrations.mercado-pago.webhook-worker-initial-delay-ms:5000}")
     public void processPendingEvents() {
-        if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())) {
+        if (settings() == null || !settings().enabled()
+                || !"sandbox".equalsIgnoreCase(settings().environment())) {
             return;
         }
 
@@ -43,8 +49,8 @@ public class MercadoPagoWebhookWorker {
                 inbox.claimBatch(workerId, BATCH_SIZE, CLAIM_LEASE)) {
             try {
                 if (event.resourceId() == null || event.resourceId().isBlank()
-                        || properties.accountReference() == null
-                        || properties.accountReference().isBlank()) {
+                        || settings().accountReference() == null
+                        || settings().accountReference().isBlank()) {
                     throw new IllegalStateException("La notificación no tiene orden o cuenta asociada");
                 }
                 PointOrderGateway.PointOrder current = pointOrders.get(event.resourceId());
@@ -54,15 +60,15 @@ public class MercadoPagoWebhookWorker {
                 }
 
                 UUID operationId = settlement.findOperationId(
-                        properties.accountReference(), event.resourceId());
+                        settings().accountReference(), event.resourceId());
                 if (!inbox.associatePaymentOperation(event.id(), workerId, operationId)) {
                     throw new IllegalStateException("El evento dejó de pertenecer a este trabajador");
                 }
                 if ("processed".equalsIgnoreCase(current.status())
                         && "accredited".equalsIgnoreCase(current.statusDetail())) {
-                    settlement.confirm(operationId, properties.accountReference(), current);
+                    settlement.confirm(operationId, settings().accountReference(), current);
                 } else if (!settlement.resolveFinalNonPayment(
-                        operationId, properties.accountReference(), current)) {
+                        operationId, settings().accountReference(), current)) {
                     throw new IllegalStateException("La orden Point todavía no tiene un resultado final");
                 }
                 inbox.markProcessed(event.id(), workerId);

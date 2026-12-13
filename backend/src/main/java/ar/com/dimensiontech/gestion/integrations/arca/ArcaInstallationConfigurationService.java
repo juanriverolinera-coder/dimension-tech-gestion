@@ -41,20 +41,39 @@ public class ArcaInstallationConfigurationService {
         return rows.isEmpty() ? Configuration.empty() : rows.get(0);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public Configuration save(UpdateCommand command) {
         validate(command);
+        jdbc.execute("SELECT pg_advisory_xact_lock(104, 2)");
+        var previous = jdbc.query("""
+                SELECT ambiente, emision_habilitada, cuit_emisor, punto_venta FROM dimension_tech.arca_instalacion_configuracion
+                WHERE id = 1 FOR UPDATE
+                """, (rs, row) -> new EnvironmentState(rs.getString(1), rs.getBoolean(2), rs.getString(3), (Integer) rs.getObject(4)));
+        String environment = command.ambiente() != null ? command.ambiente()
+                : previous.isEmpty() ? "HOMOLOGACION" : previous.getFirst().name();
+        if (!previous.isEmpty() && (!environment.equals(previous.getFirst().name())
+                || !java.util.Objects.equals(command.cuitEmisor().strip(), previous.getFirst().cuit())
+                || !java.util.Objects.equals(command.puntoVenta(), previous.getFirst().point()))) {
+            if (previous.getFirst().enabled() || Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM dimension_tech.comprobantes_fiscales
+                    WHERE estado IN ('PENDIENTE','ENVIANDO','INCIERTA'))
+                    """, Boolean.class))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Desactivá ARCA y resolvé las solicitudes fiscales pendientes antes de cambiar el entorno, CUIT o punto de venta");
+            }
+        }
         jdbc.update("""
                 INSERT INTO dimension_tech.arca_instalacion_configuracion
                     (id, cuit_emisor, razon_social, condicion_iva, punto_venta,
                      domicilio_fiscal, ambiente, estado, emision_habilitada, actualizado_en)
-                VALUES (1, ?, ?, ?, ?, ?, 'HOMOLOGACION', 'PENDIENTE_VERIFICACION', FALSE, now())
+                VALUES (1, ?, ?, ?, ?, ?, ?, 'PENDIENTE_VERIFICACION', FALSE, now())
                 ON CONFLICT (id) DO UPDATE SET
                     cuit_emisor = EXCLUDED.cuit_emisor,
                     razon_social = EXCLUDED.razon_social,
                     condicion_iva = EXCLUDED.condicion_iva,
                     punto_venta = EXCLUDED.punto_venta,
                     domicilio_fiscal = EXCLUDED.domicilio_fiscal,
-                    ambiente = 'HOMOLOGACION',
+                    ambiente = EXCLUDED.ambiente,
                     certificado_verificado = FALSE,
                     clave_verificada = FALSE,
                     wsaa_verificado = FALSE,
@@ -65,7 +84,7 @@ public class ArcaInstallationConfigurationService {
                     actualizado_en = now()
                 """, command.cuitEmisor().trim(), command.razonSocial().trim(),
                 command.condicionIva().trim(), command.puntoVenta(),
-                command.domicilioFiscal().trim());
+                command.domicilioFiscal().trim(), environment);
         jdbc.update("""
                 INSERT INTO dimension_tech.arca_configuracion_auditoria
                     (evento, resultado, codigo_correlacion, detalle_saneado)
@@ -81,14 +100,21 @@ public class ArcaInstallationConfigurationService {
                 || c.condicionIva() == null || c.condicionIva().isBlank() || c.condicionIva().length() > 40
                 || c.puntoVenta() == null || c.puntoVenta() < 1 || c.puntoVenta() > 99998
                 || c.domicilioFiscal() == null || c.domicilioFiscal().isBlank()
-                || c.domicilioFiscal().length() > 240) {
+                || c.domicilioFiscal().length() > 240
+                || (c.ambiente() != null && !java.util.Set.of("HOMOLOGACION", "PRODUCCION").contains(c.ambiente()))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Revisá CUIT, razón social, condición de IVA, punto de venta y domicilio fiscal");
         }
     }
 
+    private record EnvironmentState(String name, boolean enabled, String cuit, Integer point) {}
+
     public record UpdateCommand(String cuitEmisor, String razonSocial, String condicionIva,
-            Integer puntoVenta, String domicilioFiscal) {}
+            Integer puntoVenta, String domicilioFiscal, String ambiente) {
+        public UpdateCommand(String cuitEmisor, String razonSocial, String condicionIva, Integer puntoVenta, String domicilioFiscal) {
+            this(cuitEmisor, razonSocial, condicionIva, puntoVenta, domicilioFiscal, null);
+        }
+    }
 
     public record Configuration(String cuitEmisor, String razonSocial, String condicionIva,
             Integer puntoVenta, String domicilioFiscal, String ambiente,

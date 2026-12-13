@@ -7,7 +7,7 @@ type Routing = {
   accounts: { id: string; name: string; code: string }[];
 };
 
-export function BranchPaymentRouting({ branchId }: { branchId: string }) {
+export function BranchPaymentRouting({ branchId, mercadoPagoOnly = false }: { branchId: string; mercadoPagoOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const client = useQueryClient();
@@ -28,11 +28,11 @@ export function BranchPaymentRouting({ branchId }: { branchId: string }) {
     },
   });
   return <details onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>Cuentas de cobro en ARS</summary>
+    <summary>{mercadoPagoOnly ? "Cuenta de tesorería de Mercado Pago" : "Cuentas de cobro en ARS"}</summary>
     {open && <>
       {query.isPending && <p role="status">Cargando cuentas de cobro…</p>}
       {query.isError && <p role="alert">{query.error instanceof ApiError ? query.error.message : "No se pudieron cargar las cuentas."}</p>}
-      {query.data?.methods.map(method => <form className="action-row" key={method.id} onSubmit={e => {
+      {query.data?.methods.filter(method => !mercadoPagoOnly || /mercado pago|point|\bqr\b/i.test(method.name)).map(method => <form className="action-row" key={method.id} onSubmit={e => {
         e.preventDefault();
         if (edits[method.id] && !save.isPending) save.mutate(method.id);
       }}>

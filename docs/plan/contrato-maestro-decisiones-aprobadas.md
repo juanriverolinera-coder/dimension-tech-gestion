@@ -243,6 +243,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - El comprobante interno es la opción inicial de Ventas y caja. La selección A, B o C consulta la habilitación de ARCA. Tras confirmar el cobro se validan los datos del receptor y la alícuota aplicable antes de solicitar el CAE. La emisión queda asociada a la venta y usa una clave estable para recuperar o reintentar sin cobrar de nuevo. La integración vigente opera en homologación.
 - El ticket térmico de 80 mm y la hoja A4 muestran cantidad, nombre con marca, modelo y color e importe en pesos alineado a la derecha. Los renglones nuevos conservan la descripción comercial registrada al vender. La homologación en vivo y la impresión física quedan para Caseros.
 
+### Integraciones web y cobro de mostrador
+
+- Configuración incluye la pestaña administrativa de Integraciones. ARCA permite seleccionar homologación o producción, guardar datos fiscales y cargar el par de credenciales. La activación requiere verificación en el entorno elegido y el selector de factura consulta ese estado. El almacén local predeterminado vive en `DIMENSION_TECH_STORAGE_ROOT/secrets` con permisos 0600 y admite el almacén externo ya configurado.
+- La migración `0104_credenciales_mercado_pago.sql` conserva en PostgreSQL referencias opacas y estado de activación. Web permite guardar, verificar y activar las credenciales de prueba de Mercado Pago, vincular terminales Point a una caja de la sucursal y elegir la cuenta receptora. El circuito existente de Point opera en sandbox. QR independiente y enlaces de pago quedan pendientes de sus circuitos operativos.
+- Ventas toma la sesión y el depósito únicos y calcula el pago principal como el saldo restante en centavos. Al promover un medio adicional a principal vuelve a pago único, sin duplicar ese medio.
+
 ### Auditoría de cierre C1
 
 | Bloque y alcance | Resultado local | Pendiente |

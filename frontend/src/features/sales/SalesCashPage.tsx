@@ -45,7 +45,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   const branchId = selectedBranchId || branchQuery.data?.[0]?.id || "";
   const invoiceAvailability = useQuery({
     queryKey: ["sale-invoice-availability", branchId],
-    queryFn: () => apiRequest<{ enabled: boolean }>(`/sales/invoice-availability?branchId=${encodeURIComponent(branchId)}`),
+    queryFn: () => apiRequest<{ enabled: boolean; environment?: string }>(`/sales/invoice-availability?branchId=${encodeURIComponent(branchId)}`),
     enabled: Boolean(branchId) && canViewSales && invoiceType !== "TICKET" && permissions.includes("ventas.crear"),
     retry: false
   });
@@ -57,7 +57,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   const [productId, setProductId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [cartLines, setCartLines] = useState<{ productId: string; quantity: number }[]>([]);
-  const [cashSessionId, setCashSessionId] = useState("");
+  const [selectedCashSessionId, setCashSessionId] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [creditDocumentId, setCreditDocumentId] = useState("");
@@ -118,7 +118,12 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
       setPointCancelIdempotencyKey(crypto.randomUUID());
     }
   }, [pointPaymentQuery.data?.state]);
-  const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
+  const warehouses = catalog.data?.warehouses ?? [];
+  const activeWarehouse = warehouses.find(warehouse => warehouse.id === warehouseId)?.id
+    ?? (warehouses.length === 1 ? warehouses[0].id : "");
+  const openSessions = cashCatalog.data?.openSessions ?? [];
+  const cashSessionId = openSessions.find(openSession => openSession.id === selectedCashSessionId)?.id
+    ?? (openSessions.length === 1 ? openSessions[0].id : "");
   const activeCustomer = customerId;
   const methods = cashCatalog.data?.paymentMethods ?? [];
   const activeMethod = methods.find(method => method.id === paymentMethodId)?.id
@@ -145,8 +150,11 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   const invalidCredit = creditDocumentId !== "" && (!selectedCredit || appliedCreditAmount <= 0
     || Math.round(appliedCreditAmount * 100) / 100 !== appliedCreditAmount
     || appliedCreditAmount > selectedCredit.availableAmount || appliedCreditAmount > estimatedSaleTotal);
-  const totalPayments = Math.round((Number(paymentAmount) + additionalPayments.reduce((sum, payment) => sum + payment.amount, 0)) * 100) / 100;
-  const invalidPayments = expectedPaymentDue > 0 && (!activeMethod || Number(paymentAmount) <= 0 || totalPayments !== expectedPaymentDue);
+  const additionalCents = additionalPayments.reduce((sum, payment) => sum + Math.round(payment.amount * 100), 0);
+  const dueCents = Math.round(expectedPaymentDue * 100);
+  const primaryAmount = paymentAmount === "" ? Math.max(0, dueCents - additionalCents) / 100 : Number(paymentAmount);
+  const invalidPayments = dueCents > 0 && (!activeMethod || !Number.isFinite(primaryAmount) || primaryAmount <= 0
+    || Math.round(primaryAmount * 100) + additionalCents !== dueCents);
   const invoiceWarning = invoiceType === "TICKET" ? ""
     : invoiceAvailability.isFetching ? "Consultando disponibilidad de ARCA…"
     : invoiceAvailability.isError ? "No se pudo consultar ARCA. Reintentá o elegí Ticket / Comprobante interno."
@@ -200,7 +208,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
       setSaleError("El importe del saldo a favor debe ser positivo y no superar el disponible ni el total de la venta."); return;
     }
     const amountDue = Math.max(0, Math.round((estimatedSaleTotal - creditValue) * 100) / 100);
-    const payments = amountDue > 0 ? [{ paymentMethodId: activeMethod, amount: Number(paymentAmount) }, ...additionalPayments] : [];
+    const payments = amountDue > 0 ? [{ paymentMethodId: activeMethod, amount: primaryAmount }, ...additionalPayments] : [];
     if ((amountDue > 0 && (!activeMethod || payments.some(p => !p.paymentMethodId || !Number.isFinite(Number(p.amount)) || Number(p.amount) <= 0)
       || new Set(payments.map(p => p.paymentMethodId)).size !== payments.length
       || Math.round(payments.reduce((sum, payment) => sum + Number(payment.amount), 0) * 100) / 100 !== amountDue))
@@ -361,7 +369,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
     {canViewSales && catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos para ventas.</p>}
     {canViewSales && customerQuery.isError && <p className="form-error" role="alert">No se pudieron consultar los clientes para ventas.</p>}
     {(permissions.includes("caja.ver") || canViewSales) && cashCatalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de cajas y medios de pago.</p>}
-      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setInvoiceType("TICKET"); setPointOperationId(""); setWarehouseId(""); setProductId(""); setCartLines([]); setQuantity("1"); setCashSessionId(""); setCreditDocumentId(""); setCreditAmount(""); setPaymentMethodId(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setTicketId(""); setSaleError(""); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCounts({}); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
+      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setInvoiceType("TICKET"); setPointOperationId(""); setWarehouseId(""); setProductId(""); setCartLines([]); setQuantity("1"); setCashSessionId(""); setCreditDocumentId(""); setCreditAmount(""); setPaymentMethodId(""); setPaymentAmount(""); setAdditionalPayments([]); setAdditionalMethodId(""); setAdditionalAmount(""); setSale(null); setTicketId(""); setSaleError(""); setSaleLookupId(""); setRefundDetailId(""); setBoxId(""); setPosId(""); setSession(null); setPaymentCounts({}); setMessage(""); setError(""); }} disabled={!branchQuery.data?.length || busy}><option value="">Seleccionar sucursal</option>{branchQuery.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
     </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     {!cashOnly && <div className="module-tabs">{canViewSales && <button className={section === "sales" ? "tab active" : "tab"} onClick={() => setSection("sales")}>Ventas, cobros y cambios</button>}{canViewCash && <button className={section === "cash" ? "tab active" : "tab"} onClick={() => setSection("cash")}>Caja y cierres</button>}</div>}
     {section === "sales" && <>
@@ -370,7 +378,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
           <div className="form-grid">
             <div><label htmlFor="sale-cash-session">Sesión de caja abierta</label><select id="sale-cash-session" required value={cashSessionId} onChange={e => { setCashSessionId(e.target.value); setCartLines([]); setProductId(""); setQuantity("1"); setCreditDocumentId(""); setCreditAmount(""); }}><option value="">Seleccionar sesión</option>{cashCatalog.data?.openSessions.map(s => <option key={s.id} value={s.id}>{s.number ? `${s.number} · ` : ""}{s.boxCode} · {s.posCode} · {s.currency}</option>)}</select></div>
             <div><label htmlFor="sale-customer">Cliente (opcional)</label><select id="sale-customer" value={activeCustomer} onChange={e => { setCustomerId(e.target.value); setCreditDocumentId(""); setCreditAmount(""); }}><option value="">Consumidor Final</option>{customerQuery.data?.map(c => <option key={c.id} value={c.id}>{c.lastName}, {c.firstName} · {c.code}</option>)}</select></div>
-            <div><label>Depósito</label><select value={activeWarehouse} onChange={e => setWarehouseId(e.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map(w => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
+            <div><label htmlFor="sale-warehouse">Depósito</label><select id="sale-warehouse" value={activeWarehouse} onChange={e => setWarehouseId(e.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map(w => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>
             <div><label htmlFor="sale-product">Producto</label><select id="sale-product" value={activeProduct} onChange={e => setProductId(e.target.value)}><option value="">Seleccionar producto</option>{saleProducts.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name} · {money(Number(p.salePrice), p.currency || "ARS")}</option>)}</select></div>
             <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" required value={quantity} onChange={e => setQuantity(e.target.value)}/></div>
             <div className="form-span"><button type="button" className="button-secondary" disabled={busy || !activeProduct || !selectedProduct || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0} onClick={() => { const qty = Number(quantity); setCartLines(rows => { const existing = rows.find(line => line.productId === activeProduct); return existing ? rows.map(line => line.productId === activeProduct ? { ...line, quantity: line.quantity + qty } : line) : [...rows, { productId: activeProduct, quantity: qty }]; }); setQuantity("1"); }}>Agregar artículo al carrito</button>
@@ -394,10 +402,19 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
               <p className="field-hint">Disponible: {money(selectedCredit.availableAmount, selectedCredit.currency)}</p>
             </div>}
             {creditDocumentId && <div><label>Saldo restante a cobrar</label><strong>{money(expectedPaymentDue, activeSessionCurrency || "ARS")}</strong></div>}
-            <div><label htmlFor="primary-payment-method">Medio de pago principal</label><select id="primary-payment-method" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={activeMethod} onChange={e => setPaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
-            <div><label htmlFor="sale-payment-amount">Importe del medio principal</label><input id="sale-payment-amount" type="number" min="0.01" step="0.01" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)}/></div>
+            <div><label htmlFor="primary-payment-method">Medio de pago principal</label><select id="primary-payment-method" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={activeMethod} onChange={e => {
+              const method = e.target.value;
+              setPaymentMethodId(method);
+              setSaleError("");
+              if (Math.round(primaryAmount * 100) === dueCents || additionalPayments.some(p => p.paymentMethodId === method)) {
+                setAdditionalPayments([]);
+                setPaymentAmount("");
+              }
+              if (additionalMethodId === method) { setAdditionalMethodId(""); setAdditionalAmount(""); }
+            }}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
+            <div><label htmlFor="sale-payment-amount">Importe del medio principal</label><input id="sale-payment-amount" type="number" min="0.01" step="0.01" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={paymentAmount || (expectedPaymentDue > 0 ? primaryAmount.toFixed(2) : "")} onChange={e => setPaymentAmount(e.target.value)}/></div>
             <div><label htmlFor="secondary-payment-method">Medio adicional</label><select id="secondary-payment-method" value={additionalMethodId} onChange={e => setAdditionalMethodId(e.target.value)}><option value="">Agregar otro medio…</option>{cashCatalog.data?.paymentMethods.filter(m => !isExternalPaymentMethod(m) && m.id !== activeMethod && !additionalPayments.some(p => p.paymentMethodId === m.id)).map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
-            <div><label>Importe adicional</label><input type="number" min="0.01" step="0.01" value={additionalAmount} onChange={e => setAdditionalAmount(e.target.value)}/></div>
+            <div><label htmlFor="sale-extra-payment-amount">Importe adicional</label><input id="sale-extra-payment-amount" type="number" min="0.01" step="0.01" value={additionalAmount} onChange={e => setAdditionalAmount(e.target.value)}/></div>
             <div className="form-span"><button type="button" className="button-secondary" disabled={!additionalMethodId || Number(additionalAmount) <= 0 || busy} onClick={() => { setAdditionalPayments(rows => [...rows, { paymentMethodId: additionalMethodId, amount: Number(additionalAmount) }]); setAdditionalMethodId(""); setAdditionalAmount(""); }}>Agregar pago adicional</button>
               {additionalPayments.map((p, index) => <div className="supplier-row" key={p.paymentMethodId}><span>{cashCatalog.data?.paymentMethods.find(m => m.id === p.paymentMethodId)?.name ?? "Medio"} · {money(p.amount)}</span><button type="button" className="button-secondary" onClick={() => setAdditionalPayments(rows => rows.filter((_, i) => i !== index))}>Quitar</button></div>)}
             </div>
@@ -410,6 +427,8 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
             <option value="C">Factura electrónica C</option>
           </select></label>
           {invoiceWarning && <p className="field-hint" role="status">{invoiceWarning}</p>}
+          {invoiceType !== "TICKET" && !invoiceWarning && invoiceAvailability.data?.environment === "HOMOLOGACION" &&
+            <p className="field-hint">ARCA está activo en homologación. El comprobante será de prueba.</p>}
           {invoiceAvailability.isError && invoiceType !== "TICKET" && <button type="button" className="button-secondary"
             onClick={() => void invoiceAvailability.refetch()}>Reintentar consulta de ARCA</button>}
           {saleError && <p className="form-error" role="alert">{saleError}</p>}

@@ -15,6 +15,12 @@ import org.springframework.web.bind.annotation.*;
 public class MercadoPagoWebhookController {
     private static final int MAX_WEBHOOK_BODY_LENGTH = 65_536;
     private final IntegrationProperties.MercadoPago properties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MercadoPagoInstallation installation;
+
+    private IntegrationProperties.MercadoPago settings() {
+        return installation == null ? properties : installation.resolve(properties);
+    }
     private final PointWebhookSignatureVerifier signatures;
     private final MercadoPagoWebhookInbox inbox;
     private final ObjectMapper mapper;
@@ -34,11 +40,11 @@ public class MercadoPagoWebhookController {
             @RequestHeader(name = "x-request-id", required = false) String requestId,
             @RequestHeader(name = "x-signature", required = false) String signature,
             @RequestBody(required = false) String rawBody) {
-        if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())) {
+        if (settings() == null || !settings().enabled()
+                || !"sandbox".equalsIgnoreCase(settings().environment())) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
-        if (properties.accountReference() == null || properties.accountReference().isBlank()) {
+        if (settings().accountReference() == null || settings().accountReference().isBlank()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
         if (queryDataId == null || queryDataId.isBlank() || queryDataId.length() > 160
@@ -74,7 +80,7 @@ public class MercadoPagoWebhookController {
                     .toString();
             String payloadHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(rawBody.getBytes(StandardCharsets.UTF_8)));
-            inbox.registerVerifiedEvent(properties.accountReference(), requestId, queryDataId,
+            inbox.registerVerifiedEvent(settings().accountReference(), requestId, queryDataId,
                     eventType, payloadHash, sanitized);
             // Duplicate delivery is acknowledged; the unique account/event key prevents reprocessing.
             return ResponseEntity.accepted().build();

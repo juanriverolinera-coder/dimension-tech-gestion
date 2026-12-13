@@ -18,6 +18,12 @@ public class PointTerminalAssignmentService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final IntegrationProperties.MercadoPago properties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MercadoPagoInstallation installation;
+
+    private IntegrationProperties.MercadoPago settings() {
+        return installation == null ? properties : installation.resolve(properties);
+    }
 
     public PointTerminalAssignmentService(JdbcTemplate jdbc, AuthService auth, IntegrationProperties properties) {
         this.jdbc = jdbc;
@@ -44,7 +50,7 @@ public class PointTerminalAssignmentService {
                    AND upper(estado) IN ('ACTIVO','ACTIVA')
                    AND cuenta_externa_ref = ?
                 """, (rs, n) -> new Integration(rs.getObject("id", UUID.class),
-                        rs.getString("cuenta_externa_ref")), properties.accountReference());
+                        rs.getString("cuenta_externa_ref")), settings().accountReference());
         if (integrations.size() != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Debe existir una única configuración Mercado Pago Point activa en sandbox para esta cuenta");
@@ -117,7 +123,7 @@ public class PointTerminalAssignmentService {
                 rs.getObject("sucursal_id", UUID.class), rs.getObject("caja_id", UUID.class),
                 rs.getString("terminal_id_externo"), rs.getString("modelo"),
                 rs.getString("operating_mode"), rs.getString("estado_vinculacion"),
-                rs.getBoolean("activo")), properties.accountReference());
+                rs.getBoolean("activo")), settings().accountReference());
     }
 
     @Transactional
@@ -140,7 +146,7 @@ public class PointTerminalAssignmentService {
                  FOR UPDATE OF it
                 """, (rs, n) -> new LinkedTerminal(rs.getObject("id", UUID.class),
                 rs.getObject("sucursal_id", UUID.class), rs.getObject("caja_id", UUID.class)),
-                externalTerminalId, properties.accountReference());
+                externalTerminalId, settings().accountReference());
         if (rows.size() != 1) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No existe una vinculación activa para esa terminal");
         }
@@ -155,9 +161,9 @@ public class PointTerminalAssignmentService {
     }
 
     private void requireSandbox() {
-        if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.accountReference() == null || properties.accountReference().isBlank()) {
+        if (settings() == null || !settings().enabled()
+                || !"sandbox".equalsIgnoreCase(settings().environment())
+                || settings().accountReference() == null || settings().accountReference().isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "La vinculación de terminales solo está habilitada con una cuenta Point configurada en sandbox");
         }

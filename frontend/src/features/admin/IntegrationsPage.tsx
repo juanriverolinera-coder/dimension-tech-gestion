@@ -1,3 +1,5 @@
+import { MercadoPagoSettings } from "./MercadoPagoSettings";
+import { BranchPaymentRouting } from "../configuration/BranchPaymentRouting";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 
@@ -35,7 +37,7 @@ export function IntegrationsPage() {
   const [emissionForm, setEmissionForm] = useState({ configurationId: "", fiscalPointId: "", pointOfSale: "", idempotencyKey: "", voucherJson: "" });
   const [issuance, setIssuance] = useState<IssuanceResult | null>(null);
   const [lookupFiscalId, setLookupFiscalId] = useState("");
-  const [form, setForm] = useState({ cuitEmisor: "", razonSocial: "", condicionIva: "", puntoVenta: "1", domicilioFiscal: "" });
+  const [form, setForm] = useState({ cuitEmisor: "", razonSocial: "", condicionIva: "", puntoVenta: "1", domicilioFiscal: "", ambiente: "HOMOLOGACION" });
   const [certificate, setCertificate] = useState<File | null>(null);
   const [privateKey, setPrivateKey] = useState<File | null>(null);
   const [terminals, setTerminals] = useState<Terminal[]>([]);
@@ -60,7 +62,7 @@ export function IntegrationsPage() {
       setArca(config);
       setForm({ cuitEmisor: config.cuitEmisor ?? "", razonSocial: config.razonSocial ?? "",
         condicionIva: config.condicionIva ?? "", puntoVenta: String(config.puntoVenta ?? 1),
-        domicilioFiscal: config.domicilioFiscal ?? "" });
+        domicilioFiscal: config.domicilioFiscal ?? "", ambiente: config.ambiente });
       try {
         const options = await apiRequest<FiscalPointOption[]>("/arca/fiscal-configurations");
         setFiscalPoints(options);
@@ -82,20 +84,21 @@ export function IntegrationsPage() {
     finally { setLoading(false); }
   }, []);
 
-  const refreshPoint = useCallback(async (): Promise<boolean> => {
+  const refreshPoint = useCallback(async (showError = true): Promise<boolean> => {
     try {
-      const [page, linked, branchRows] = await Promise.all([
-        apiRequest<TerminalPage>("/point-terminals?offset=0&limit=50"),
-        apiRequest<Assignment[]>("/point-terminals/assignments"),
-        apiRequest<BranchOption[]>("/admin/branches")
-      ]);
-      setTerminals(page.terminals); setAssignments(linked); setBranches(branchRows);
+      const branchRows = await apiRequest<BranchOption[]>("/admin/branches");
+      setBranches(branchRows);
       setSelectedBranchId(current => current || branchRows.find(branch => branch.status.toUpperCase().startsWith("ACTIV"))?.id || "");
+      const [page, linked] = await Promise.all([
+        apiRequest<TerminalPage>("/point-terminals?offset=0&limit=50"),
+        apiRequest<Assignment[]>("/point-terminals/assignments")
+      ]);
+      setTerminals(page.terminals); setAssignments(linked);
       return true;
-    } catch (reason) { setError(messageOf(reason)); return false; }
+    } catch (reason) { setTerminals([]); setAssignments([]); if (showError) setError(messageOf(reason)); return false; }
   }, []);
 
-  useEffect(() => { void refresh(); void refreshPoint(); }, [refresh, refreshPoint]);
+  useEffect(() => { void refresh(); void refreshPoint(false); }, [refresh, refreshPoint]);
   useEffect(() => {
     if (!selectedBranchId) { setBoxes([]); setSelectedBoxId(""); return; }
     let active = true;
@@ -112,7 +115,7 @@ export function IntegrationsPage() {
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true); setError(""); setNotice("");
-    try { await action(); setNotice(success); await refresh(); }
+    try { await action(); await refresh(); if (success) setNotice(success); }
     catch (reason) { setError(messageOf(reason)); }
     finally { setBusy(false); }
   }
@@ -123,7 +126,7 @@ export function IntegrationsPage() {
       await apiRequest("/admin/integrations/arca/configuration", { method: "PUT", body: JSON.stringify({
         cuitEmisor: form.cuitEmisor.trim(), razonSocial: form.razonSocial.trim(),
         condicionIva: form.condicionIva.trim(), puntoVenta: Number(form.puntoVenta),
-        domicilioFiscal: form.domicilioFiscal.trim()
+        domicilioFiscal: form.domicilioFiscal.trim(), ambiente: form.ambiente
       }) });
     }, "Datos fiscales guardados. La conexión y la emisión siguen bloqueadas hasta completar las verificaciones.");
   }
@@ -141,13 +144,13 @@ export function IntegrationsPage() {
     await run(async () => {
       const result = await apiRequest<{ message?: string; status?: string }>("/admin/integrations/arca/verify", { method: "POST" });
       setNotice(result.message ?? "Verificación remota completada.");
-    }, "Verificación de ARCA procesada.");
+    }, "");
   }
 
   async function toggleIssuance(enable: boolean) {
     await run(async () => {
       await apiRequest(`/admin/integrations/arca/issuance/${enable ? "enable" : "disable"}`, { method: "POST" });
-    }, enable ? "Emisión habilitada únicamente en homologación." : "Emisión fiscal deshabilitada.");
+    }, enable ? "Emisión habilitada en el entorno verificado." : "Emisión fiscal deshabilitada.");
   }
 
   async function issueFiscal(event: FormEvent<HTMLFormElement>) {
@@ -239,7 +242,7 @@ export function IntegrationsPage() {
     {loading ? <div className="empty-state">Consultando configuración…</div> : <>
       <div className="data-panel">
         <h2>ARCA · Datos del emisor</h2>
-        <p className="field-hint">La instalación opera en homologación. Guardar datos reinicia las verificaciones y mantiene deshabilitada la emisión.</p>
+        <p className="field-hint">Guardar datos reinicia las verificaciones. Probá la conexión del entorno elegido antes de activar la emisión.</p>
         <div className="form-grid">
           <div><strong>Estado:</strong> {arca?.estado ?? "INCOMPLETA"}</div>
           <div><strong>Ambiente:</strong> {arca?.ambiente ?? "HOMOLOGACION"}</div>
@@ -247,13 +250,19 @@ export function IntegrationsPage() {
           <div><strong>Clave:</strong> {arca?.claveVerificada ? "Verificada" : "Pendiente"}</div>
           <div><strong>WSAA:</strong> {arca?.wsaaVerificado ? "Conectado" : "Sin verificar"}</div>
           <div><strong>WSFEv1:</strong> {arca?.wsfev1Verificado ? "Conectado" : "Sin verificar"}</div>
-          <div><strong>Emisión:</strong> {arca?.emisionHabilitada ? "Habilitada en homologación" : "Bloqueada"}</div>
+          <div><strong>Emisión:</strong> {arca?.emisionHabilitada ? "Habilitada" : "Bloqueada"}</div>
           <div><strong>Renovación pendiente:</strong> {arca?.renovacionPendiente ? "Sí" : "No"}</div>
         </div>
         <form className="customer-form" onSubmit={saveArca}><div className="form-grid">
           <label>CUIT emisor<input required inputMode="numeric" minLength={11} maxLength={11} value={form.cuitEmisor} onChange={e => setForm({...form,cuitEmisor:e.target.value})}/></label>
           <label>Razón social<input required maxLength={160} value={form.razonSocial} onChange={e => setForm({...form,razonSocial:e.target.value})}/></label>
-          <label>Condición frente al IVA<input required maxLength={40} value={form.condicionIva} onChange={e => setForm({...form,condicionIva:e.target.value})}/></label>
+          <label>Condición frente al IVA<select required value={form.condicionIva} onChange={e => setForm({...form,condicionIva:e.target.value})}>
+            <option value="">Seleccionar condición</option><option>Responsable Inscripto</option><option>Monotributo</option>
+            {form.condicionIva && !["Responsable Inscripto", "Monotributo"].includes(form.condicionIva) && <option>{form.condicionIva}</option>}
+          </select></label>
+          <label>Entorno ARCA<select value={form.ambiente} onChange={e => setForm({...form,ambiente:e.target.value})}>
+            <option value="HOMOLOGACION">Homologación / Pruebas</option><option value="PRODUCCION">Producción</option>
+          </select></label>
           <label>Punto de venta<input required type="number" min="1" max="99998" value={form.puntoVenta} onChange={e => setForm({...form,puntoVenta:e.target.value})}/></label>
           <label>Domicilio fiscal<input required maxLength={240} value={form.domicilioFiscal} onChange={e => setForm({...form,domicilioFiscal:e.target.value})}/></label>
         </div><button type="submit" disabled={busy}>Guardar datos fiscales</button></form>
@@ -263,16 +272,22 @@ export function IntegrationsPage() {
         </div>
         <div className="button-row">
           <button type="button" disabled={busy || !certificate || !privateKey} onClick={() => void uploadCredentials()}>Cargar credenciales</button>
-          <button type="button" className="button-secondary" disabled={busy || !form.cuitEmisor} onClick={() => void verifyArca()}>Verificar con ARCA</button>
-          <button type="button" className="button-secondary" disabled={busy || !arca?.emisionHabilitada} onClick={() => void toggleIssuance(false)}>Bloquear emisión</button>
-          <button type="button" disabled={busy || !arca?.certificadoVerificado || !arca?.claveVerificada || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente} onClick={() => void toggleIssuance(true)}>Habilitar homologación</button>
+          <button type="button" className="button-secondary" disabled={busy || !form.cuitEmisor} onClick={() => void verifyArca()}>Probar conexión con ARCA</button>
+          <button type="button" role="switch" aria-checked={arca?.emisionHabilitada ?? false}
+            disabled={busy || (!arca?.emisionHabilitada && (!arca?.certificadoVerificado || !arca?.claveVerificada
+              || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente))}
+            onClick={() => {
+              if (!arca?.emisionHabilitada && arca?.ambiente === "PRODUCCION"
+                && !window.confirm("¿Activar la emisión fiscal real en producción?")) return;
+              void toggleIssuance(!arca?.emisionHabilitada);
+            }}>{arca?.emisionHabilitada ? "Desactivar ARCA" : "Activar ARCA"}</button>
         </div>
-        <p className="field-hint">Las credenciales nunca se vuelven a mostrar. La habilitación solo permite pruebas en homologación; no activa producción.</p>
+        <p className="field-hint">Las credenciales se guardan en el almacén seguro de la instalación.</p>
       </div>
 
       <div className="data-panel">
         <h2>ARCA · Emisión y consulta de comprobantes</h2>
-        <p className="field-hint">Solo homologación. La numeración la reserva el servidor; si una respuesta queda incierta, se recupera consultando el mismo comprobante, nunca reenviando a ciegas la emisión.</p>
+        <p className="field-hint">La numeración la reserva el servidor; si una respuesta queda incierta, se recupera consultando el mismo comprobante, nunca reenviando a ciegas la emisión.</p>
         <form className="customer-form" onSubmit={issueFiscal}>
           <div className="form-grid">
             <label>Configuración y punto de venta fiscal
@@ -318,7 +333,7 @@ export function IntegrationsPage() {
             <div><strong>Alícuotas IVA</strong><p className="field-hint">{fiscalCatalogs.ivaRates.map(item => `${item.id}: ${item.description}`).join(" · ") || "Catálogo no disponible"}</p></div>
             <div><strong>Tipos de tributo</strong><p className="field-hint">{fiscalCatalogs.taxTypes.map(item => `${item.id}: ${item.description}`).join(" · ") || "Catálogo no disponible"}</p></div>
           </div>
-          <button type="submit" disabled={busy || !emissionForm.configurationId || !emissionForm.fiscalPointId || !emissionForm.pointOfSale || !emissionForm.voucherJson.trim() || !arca?.emisionHabilitada || !arca?.certificadoVerificado || !arca?.claveVerificada || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente}>Emitir en homologación</button>
+          <button type="submit" disabled={busy || !emissionForm.configurationId || !emissionForm.fiscalPointId || !emissionForm.pointOfSale || !emissionForm.voucherJson.trim() || !arca?.emisionHabilitada || !arca?.certificadoVerificado || !arca?.claveVerificada || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente}>Emitir comprobante fiscal</button>
         </form>
         <div className="search-controls">
           <input value={lookupFiscalId} onChange={event => setLookupFiscalId(event.target.value)} placeholder="UUID del comprobante fiscal"/>
@@ -340,6 +355,7 @@ export function IntegrationsPage() {
         {issuance?.errorCode && <p className="form-error">Código ARCA: {issuance.errorCode} · {issuance.detailError ?? "Sin detalle adicional."}</p>}
       </div>
 
+      <MercadoPagoSettings onEnabled={() => void refreshPoint(false)} />
       <div className="data-panel">
         <h2>Mercado Pago Point · Terminales</h2>
         <p className="field-hint">La consulta obtiene las terminales desde la cuenta configurada. La vinculación a sucursal y caja requiere una cuenta Point activa en sandbox y se administra de forma controlada.</p>
@@ -358,9 +374,10 @@ export function IntegrationsPage() {
             </select>
           </label>
         </div>
+        {selectedBranchId && <BranchPaymentRouting key={selectedBranchId} branchId={selectedBranchId} mercadoPagoOnly />}
         {boxError && <p className="form-error">{boxError}</p>}
         <div className="table-scroll"><table className="data-table"><thead><tr><th>Terminal</th><th>Modelo</th><th>POS</th><th>Modo</th><th>Vinculación</th><th>Acción</th></tr></thead><tbody>
-          {terminals.map(t => { const linked = assignments.find(a => a.terminalId === t.id); return <tr key={t.id}><td>{t.id}</td><td>{t.model}</td><td>{t.posId ?? "—"}</td><td>{t.operatingMode}</td><td>{linked ? `Sucursal ${linked.branchId} · Caja ${linked.boxId}` : "Sin vincular"}</td><td>{linked ? <button type="button" className="button-secondary compact" disabled={busy} onClick={() => void unlink(t.id)}>Desvincular</button> : <button type="button" className="button-secondary compact" disabled={busy || !selectedBranchId || !selectedBoxId} onClick={() => void link(t.id)}>Vincular a caja</button>}</td></tr>; })}
+          {terminals.map(t => { const linked = assignments.find(a => a.terminalId === t.id); return <tr key={t.id}><td>{t.id}</td><td>{t.model}</td><td>{t.posId ?? "—"}</td><td>{t.operatingMode}</td><td>{linked ? (branches.find(branch => branch.id === linked.branchId)?.name ?? "Sucursal vinculada") : "Sin vincular"}</td><td>{linked ? <button type="button" className="button-secondary compact" disabled={busy} onClick={() => void unlink(t.id)}>Desvincular</button> : <button type="button" className="button-secondary compact" disabled={busy || !selectedBranchId || !selectedBoxId} onClick={() => void link(t.id)}>Vincular a caja</button>}</td></tr>; })}
           {terminals.length === 0 && <tr><td colSpan={6}>No hay terminales disponibles o la cuenta todavía no está configurada.</td></tr>}
         </tbody></table></div>
       </div>

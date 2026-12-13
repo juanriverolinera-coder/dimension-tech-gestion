@@ -34,6 +34,12 @@ public class PointSettlementReconciliationService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final IntegrationProperties.MercadoPago properties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MercadoPagoInstallation installation;
+
+    private IntegrationProperties.MercadoPago settings() {
+        return installation == null ? properties : installation.resolve(properties);
+    }
 
     public PointSettlementReconciliationService(JdbcTemplate jdbc, AuthService auth,
             IntegrationProperties integrationProperties) {
@@ -47,7 +53,7 @@ public class PointSettlementReconciliationService {
         auth.requireAdministrator(actor);
         requireSandboxImport();
         validate(command);
-        String account = properties.accountReference();
+        String account = settings().accountReference();
         String hash = sha256(command.csvContent());
         List<CsvRow> rows = parse(command.csvContent());
 
@@ -156,7 +162,7 @@ public class PointSettlementReconciliationService {
                 """, (rs, n) -> new ImportResult(rs.getObject("id", UUID.class),
                 rs.getInt("cantidad_lineas"), rs.getInt("cantidad_conciliadas"),
                 rs.getInt("cantidad_observadas"), rs.getString("estado"), false),
-                reportId, properties.accountReference()).stream().findFirst()
+                reportId, settings().accountReference()).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "No se encontró el reporte de liquidación"));
     }
@@ -183,7 +189,7 @@ public class PointSettlementReconciliationService {
                 rs.getBigDecimal("impuestos"), rs.getBigDecimal("impuesto_telecomunicaciones"),
                 rs.getBigDecimal("neto_acreditado"), rs.getBigDecimal("neto_debitado"),
                 rs.getString("estado_conciliacion"), rs.getString("observacion_saneada")),
-                reportId, properties.accountReference());
+                reportId, settings().accountReference());
     }
 
     private Reconciliation reconcileRow(CsvRow row, String reportCurrency, String account, UUID reportId) {
@@ -260,7 +266,7 @@ public class PointSettlementReconciliationService {
 
     private void validateExistingExpense(Payment payment, CsvRow row, BigDecimal amount, String kind) {
         if (amount.signum() == 0) return;
-        String key = "mp-settlement-" + sha256(properties.accountReference() + "|"
+        String key = "mp-settlement-" + sha256(settings().accountReference() + "|"
                 + payment.id() + "|" + kind);
         List<ExistingMovement> existing = jdbc.query("""
                 SELECT id, importe, moneda FROM dimension_tech.tesoreria_movimientos
@@ -276,7 +282,7 @@ public class PointSettlementReconciliationService {
 
     private UUID postExpense(Payment payment, CsvRow row, String movementType,
             BigDecimal amount, String kind) {
-        String key = "mp-settlement-" + sha256(properties.accountReference() + "|"
+        String key = "mp-settlement-" + sha256(settings().accountReference() + "|"
                 + payment.id() + "|" + kind);
         List<ExistingMovement> existing = jdbc.query("""
                 SELECT id, importe, moneda FROM dimension_tech.tesoreria_movimientos
@@ -315,9 +321,9 @@ public class PointSettlementReconciliationService {
     }
 
     private void requireSandboxImport() {
-        if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.accountReference() == null || properties.accountReference().isBlank()) {
+        if (settings() == null || !settings().enabled()
+                || !"sandbox".equalsIgnoreCase(settings().environment())
+                || settings().accountReference() == null || settings().accountReference().isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "La importación de liquidaciones solo está disponible con Mercado Pago habilitado en sandbox");
         }

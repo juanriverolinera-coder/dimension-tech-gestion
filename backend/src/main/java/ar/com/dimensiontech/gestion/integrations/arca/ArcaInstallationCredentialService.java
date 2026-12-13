@@ -65,7 +65,7 @@ public class ArcaInstallationCredentialService {
 
             String certificatePem = new String(certificateBytes, StandardCharsets.UTF_8);
             String privateKeyPem = new String(privateKeyBytes, StandardCharsets.UTF_8);
-            String scope = "installation:default:arca:homologacion";
+            String scope = "installation:default:arca";
             String suffix = UUID.randomUUID().toString();
             certificateRef = secrets.put(scope, "pending-certificate-" + suffix, certificatePem);
             privateKeyRef = secrets.put(scope, "pending-private-key-" + suffix, privateKeyPem);
