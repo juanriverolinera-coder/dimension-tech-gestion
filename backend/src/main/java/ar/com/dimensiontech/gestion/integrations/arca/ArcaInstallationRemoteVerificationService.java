@@ -8,6 +8,8 @@ import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -17,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Remote ARCA checks. A pending certificate is promoted only after all remote checks pass. */
 @Service
 public class ArcaInstallationRemoteVerificationService {
+    private static final Logger LOG = LoggerFactory.getLogger(ArcaInstallationRemoteVerificationService.class);
     private static final Pattern CUIT_IN_SUBJECT =
             Pattern.compile("(?i)CUIT\\s*([0-9][0-9\\s-]{9,})");
     private final JdbcTemplate jdbc;
@@ -58,6 +61,7 @@ public class ArcaInstallationRemoteVerificationService {
                     "Faltan datos fiscales o credenciales para verificar ARCA");
         }
 
+        String stage = "Certificado ARCA";
         final String certificateCuit;
         final X509Certificate certificate;
         final long lastAuthorized;
@@ -72,11 +76,26 @@ public class ArcaInstallationRemoteVerificationService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "El CUIT del certificado no coincide con el CUIT fiscal configurado");
             }
+            stage = "WSAA";
             ArcaWsaaClient.Ticket ticket = wsaa.accessTicketForVerification("wsfe", certificatePem, privateKeyPem);
+            stage = "WSFEv1";
             lastAuthorized = wsfe.verifyConnection(setup.pointOfSale(), setup.cuit(), ticket);
         } catch (Exception ex) {
-            audit(rotation ? "RENOVACION_CERTIFICADO_VERIFICACION_ERROR" : "VERIFICACION_REMOTA_ERROR",
-                    "La verificación no se completó; las credenciales activas se conservaron");
+            ArcaVerificationFailure failure = switch (ex) {
+                case ArcaVerificationFailure diagnostic -> diagnostic;
+                case ResponseStatusException status -> new ArcaVerificationFailure(status.getStatusCode(), stage,
+                        status.getReason() == null ? "Verificación rechazada" : status.getReason());
+                case java.security.cert.CertificateExpiredException expired ->
+                        new ArcaVerificationFailure(HttpStatus.CONFLICT, stage, "El certificado está vencido");
+                case java.security.cert.CertificateNotYetValidException early ->
+                        new ArcaVerificationFailure(HttpStatus.CONFLICT, stage, "El certificado aún no está vigente");
+                default -> stage.equals("Certificado ARCA")
+                        ? new ArcaVerificationFailure(HttpStatus.BAD_GATEWAY, stage, "No se pudieron leer las credenciales")
+                        : ArcaVerificationFailure.remote(stage, ex);
+            };
+            String event = rotation ? "RENOVACION_CERTIFICADO_VERIFICACION_ERROR" : "VERIFICACION_REMOTA_ERROR";
+            LOG.warn("{} · {}", event, failure.getReason());
+            audit(event, failure.getReason());
             if (!rotation) {
                 jdbc.update("""
                         UPDATE dimension_tech.arca_instalacion_configuracion
@@ -87,9 +106,7 @@ public class ArcaInstallationRemoteVerificationService {
                          WHERE id = 1
                         """);
             }
-            if (ex instanceof ResponseStatusException status) throw status;
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "No se pudo completar la verificación remota de ARCA");
+            throw failure;
         }
 
         if (rotation) {
