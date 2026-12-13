@@ -128,9 +128,9 @@ public class CommerceController {
 
     private CashSetup cashSetup(UUID branchId) {
         var boxes = jdbc.query("""
-                SELECT id, nombre FROM dimension_tech.cajas WHERE sucursal_id = ? AND upper(estado) = 'ACTIVA'
+                SELECT id, nombre, codigo FROM dimension_tech.cajas WHERE sucursal_id = ? AND upper(estado) = 'ACTIVA'
                  ORDER BY (codigo LIKE 'PRINCIPAL-%') DESC, nombre
-                """, (rs, row) -> new ConfigBox(rs.getObject(1, UUID.class), rs.getString(2)), branchId);
+                """, (rs, row) -> new ConfigBox(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)), branchId);
         var positions = jdbc.query("""
                 SELECT p.id, p.caja_id, p.nombre FROM dimension_tech.puestos_pos p
                   JOIN dimension_tech.cajas c ON c.id = p.caja_id AND c.sucursal_id = p.sucursal_id
@@ -159,7 +159,7 @@ public class CommerceController {
     }
 
     public record NamedResource(String name) {}
-    public record ConfigBox(UUID id, String name) {}
+    public record ConfigBox(UUID id, String name, String code) {}
     public record ConfigPos(UUID id, UUID boxId, String name) {}
     public record CashSetup(List<ConfigBox> boxes, List<ConfigPos> positions) {}
 

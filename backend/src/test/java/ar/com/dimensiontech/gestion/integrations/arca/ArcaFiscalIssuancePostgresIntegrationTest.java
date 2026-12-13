@@ -24,6 +24,29 @@ import org.springframework.web.server.ResponseStatusException;
 class ArcaFiscalIssuancePostgresIntegrationTest {
 
     @Test
+    void searchesCommercialReferencesAndRequiresAdministration() {
+        Fixture f = fixture();
+        try {
+            UUID document = UUID.randomUUID();
+            f.insertFiscalDocument(document, 1, 42, "AUTORIZADO");
+            String cae = "12345678901234";
+            f.jdbc.update("UPDATE dimension_tech.comprobantes_fiscales SET cae = ? WHERE id = ?", cae, document);
+            var auth = mock(ar.com.dimensiontech.gestion.auth.AuthService.class);
+            var actor = mock(ar.com.dimensiontech.gestion.auth.AuthService.SessionUser.class);
+            when(auth.authenticate("admin")).thenReturn(actor);
+            var controller = new ArcaFiscalController(auth, f.jdbc, null, null);
+            assertTrue(controller.search("Bearer admin", "00003-00000042").stream().anyMatch(row -> row.id().equals(document)));
+            assertTrue(controller.search("Bearer admin", cae).stream().anyMatch(row -> row.id().equals(document)));
+            assertTrue(controller.search("Bearer admin", document.toString()).isEmpty());
+            doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
+                    .when(auth).requireAdministrator(null);
+            assertThrows(ResponseStatusException.class, () -> controller.search(null, cae));
+        } finally {
+            f.close();
+        }
+    }
+
+    @Test
     void persistsCreditNoteRelationAndFullOtherTaxBreakdown() {
         Fixture f = fixture();
         try {

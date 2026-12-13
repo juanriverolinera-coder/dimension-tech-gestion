@@ -35,8 +35,10 @@ describe("módulo de ventas y caja", () => {
     render(<QueryClientProvider client={new QueryClient()}>
       <SalesCashPage permissions={["ventas.crear", "caja.ver", "caja.abrir"]} onBack={() => undefined} initialSection="cash" />
     </QueryClientProvider>);
-    await screen.findByRole("option", { name: /Caja principal/ });
+    await screen.findByRole("option", { name: /Caja 1 \(Principal\)/ });
     expect(screen.getByLabelText("Caja")).toHaveValue("main");
+    expect(within(screen.getByLabelText("Caja")).getByRole("option", { name: "Caja 2" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Caja")).queryByText(/PRINCIPAL-01/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Puesto POS")).toHaveValue("main-pos");
     fireEvent.click(screen.getByRole("button", { name: "Abrir caja" }));
     expect(await screen.findByText("Sesión de caja abierta.")).toBeInTheDocument();
@@ -137,7 +139,7 @@ describe("módulo de ventas y caja", () => {
     render(<QueryClientProvider client={new QueryClient()}>
       <SalesCashPage permissions={["ventas.ver", "ventas.crear"]} onBack={() => undefined} initialSection="sales" />
     </QueryClientProvider>);
-    await screen.findByRole("option", { name: /CJ · POS/ });
+    await screen.findByRole("option", { name: /Caja · POS POS/ });
     fireEvent.change(screen.getByLabelText("Sesión de caja abierta"), { target: { value: "cash-session" } });
     expect(screen.getByLabelText("Cliente (opcional)")).toHaveDisplayValue("Consumidor Final");
     const fillCart = () => {

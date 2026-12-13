@@ -1,9 +1,11 @@
+import { cashBoxLabels, cashSessionLabel } from "../cash/cashLabels";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 
 type CashCatalog = {
-  openSessions: { id: string; boxId: string; posId: string; boxCode: string; posCode: string; currency: string }[];
+  boxes?: { id: string; code: string }[];
+  openSessions: { id: string; number?: string; boxId: string; posId: string; boxCode: string; posCode: string; currency: string }[];
   paymentMethods: { id: string; code: string; name: string; provider: string | null; requiresConfirmation: boolean; affectsPhysicalCash: boolean }[];
 };
 type OrderPaymentLine = {
@@ -107,7 +109,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
             <select value={cashSessionId} onChange={event => setCashSessionId(event.target.value)} disabled={!cashCatalog.data?.openSessions.length}>
               <option value="">Seleccionar sesión</option>
               {(cashCatalog.data?.openSessions ?? []).map(session => <option key={session.id} value={session.id}>
-                Caja {session.boxCode} · POS {session.posCode} · {session.currency}
+                {cashSessionLabel(session, cashBoxLabels(cashCatalog.data?.boxes ?? []))}
               </option>)}
             </select>
           </label>
