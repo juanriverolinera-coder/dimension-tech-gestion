@@ -18,6 +18,12 @@ public class PointOrderReconciliationWorker {
 
     private final JdbcTemplate jdbc;
     private final IntegrationProperties.MercadoPago properties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MercadoPagoInstallation installation;
+
+    private IntegrationProperties.MercadoPago settings() {
+        return installation == null ? properties : installation.resolve(properties);
+    }
     private final PointOrderGateway gateway;
     private final PointPaymentSettlementService settlement;
 
@@ -32,9 +38,9 @@ public class PointOrderReconciliationWorker {
     @Scheduled(fixedDelayString = "${integrations.mercado-pago.reconciliation-delay-ms:30000}",
             initialDelayString = "${integrations.mercado-pago.reconciliation-initial-delay-ms:30000}")
     public void reconcile() {
-        if (properties == null || !properties.enabled()
-                || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.accountReference() == null || properties.accountReference().isBlank()) {
+        if (settings() == null || !settings().enabled()
+                || !"sandbox".equalsIgnoreCase(settings().environment())
+                || settings().accountReference() == null || settings().accountReference().isBlank()) {
             return;
         }
         List<PendingOrder> pending = jdbc.query("""
@@ -55,7 +61,7 @@ public class PointOrderReconciliationWorker {
                 rs.getString("referencia_interna"), rs.getString("clave_idempotencia"),
                 rs.getString("terminal_id_externo"), rs.getString("orden_externa_id"),
                 rs.getString("cancel_idempotency_key")),
-                properties.accountReference(), BATCH_SIZE);
+                settings().accountReference(), BATCH_SIZE);
 
         for (PendingOrder item : pending) {
             try {
@@ -75,7 +81,7 @@ public class PointOrderReconciliationWorker {
                 if (item.providerOrderId() == null
                         && java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
                     settlement.rejectUncreatedOperation(item.operationId(),
-                            properties.accountReference(), statusCode);
+                            settings().accountReference(), statusCode);
                 } else {
                     markUncertain(item.operationId());
                 }
@@ -94,10 +100,10 @@ public class PointOrderReconciliationWorker {
     private void reconcileFinalState(PendingOrder item, PointOrderGateway.PointOrder order) {
         if ("processed".equalsIgnoreCase(order.status())
                 && "accredited".equalsIgnoreCase(order.statusDetail())) {
-            settlement.confirm(item.operationId(), properties.accountReference(), order);
+            settlement.confirm(item.operationId(), settings().accountReference(), order);
             return;
         }
-        if (settlement.resolveFinalNonPayment(item.operationId(), properties.accountReference(), order)) return;
+        if (settlement.resolveFinalNonPayment(item.operationId(), settings().accountReference(), order)) return;
 
         String status = order.status() == null ? "" : order.status().toLowerCase(java.util.Locale.ROOT);
         if (item.cancelIdempotencyKey() != null
@@ -107,9 +113,9 @@ public class PointOrderReconciliationWorker {
             if (cancelled != null && order.id().equals(cancelled.id())) {
                 if ("processed".equalsIgnoreCase(cancelled.status())
                         && "accredited".equalsIgnoreCase(cancelled.statusDetail())) {
-                    settlement.confirm(item.operationId(), properties.accountReference(), cancelled);
+                    settlement.confirm(item.operationId(), settings().accountReference(), cancelled);
                 } else {
-                    settlement.resolveFinalNonPayment(item.operationId(), properties.accountReference(), cancelled);
+                    settlement.resolveFinalNonPayment(item.operationId(), settings().accountReference(), cancelled);
                 }
                 saveCancelResponse(item.operationId(), cancelled);
             }

@@ -237,6 +237,12 @@ class AuthServiceIntegrationTest {
                 )
                 """);
         jdbc.execute("""
+                CREATE TABLE dimension_tech.mercado_pago_instalacion (
+                    id SMALLINT PRIMARY KEY, acceso_ref VARCHAR(128), publica_ref VARCHAR(128),
+                    cuenta_externa_ref VARCHAR(128), verificada_en TIMESTAMPTZ, habilitada BOOLEAN
+                )
+                """);
+        jdbc.execute("""
                 CREATE TABLE dimension_tech.configuracion_integraciones (
                     id UUID PRIMARY KEY, proveedor VARCHAR(40), producto VARCHAR(40),
                     ambiente VARCHAR(16), cuenta_externa_ref VARCHAR(128),

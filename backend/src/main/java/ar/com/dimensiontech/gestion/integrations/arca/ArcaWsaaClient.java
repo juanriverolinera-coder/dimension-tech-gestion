@@ -91,7 +91,7 @@ public class ArcaWsaaClient {
             List<CredentialReferences> configured = jdbc.query("""
                     SELECT certificado_secret_ref, clave_privada_secret_ref
                       FROM dimension_tech.arca_instalacion_configuracion
-                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                     WHERE id = 1
                        AND certificado_secret_ref IS NOT NULL
                        AND clave_privada_secret_ref IS NOT NULL
                     """, (rs, n) -> new CredentialReferences(
@@ -108,7 +108,7 @@ public class ArcaWsaaClient {
                         "Las credenciales fiscales no están guardadas en el almacén seguro de esta instalación");
             }
         }
-        String cacheKey = service + ":" + certificateReference + ":" + privateKeyReference;
+        String cacheKey = endpointUrl() + ":" + service + ":" + certificateReference + ":" + privateKeyReference;
         Ticket cached = tickets.get(cacheKey);
         if (cached != null && cached.expiresAt().isAfter(Instant.now().plus(Duration.ofMinutes(5)))) {
             return cached;
@@ -128,7 +128,7 @@ public class ArcaWsaaClient {
             String tra = buildLoginTicketRequest(service, now, uniqueId);
             String cms = signCms(tra, certificate, privateKey);
             String soap = soapRequest(cms);
-            String response = http.post().uri(properties.wsaaUrl())
+            String response = http.post().uri(endpointUrl())
                     .contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
                     .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
                     .header("SOAPAction", "\"\"")
@@ -144,8 +144,21 @@ public class ArcaWsaaClient {
         } catch (Exception ex) {
             // Do not expose provider payloads, certificate material, key contents or SOAP faults to callers.
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "No se pudo obtener el ticket de acceso de ARCA en homologación");
+                    "No se pudo obtener el ticket de acceso de ARCA");
         }
+    }
+
+    private static final String PRODUCTION_URL = "https://wsaa.afip.gov.ar/ws/services/LoginCms";
+
+    private boolean production() {
+        return jdbc != null && Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.arca_instalacion_configuracion
+                 WHERE id = 1 AND ambiente = 'PRODUCCION')
+                """, Boolean.class));
+    }
+
+    private String endpointUrl() {
+        return production() ? PRODUCTION_URL : properties.wsaaUrl();
     }
 
     private void requireSandbox() {
@@ -153,36 +166,36 @@ public class ArcaWsaaClient {
         if (installationSecrets != null && jdbc != null) {
             Integer configured = jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
-                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                     WHERE id = 1
                        AND certificado_secret_ref IS NOT NULL
                        AND clave_privada_secret_ref IS NOT NULL
                     """, Integer.class);
             installationConfigurationAvailable = configured != null && configured == 1;
         }
-        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
+        if (properties == null || (!production() && !"sandbox".equalsIgnoreCase(properties.environment()))
                 || (!installationConfigurationAvailable && (!properties.enabled()
                     || properties.certificateSecretReference() == null
                     || properties.privateKeySecretReference() == null))) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "ARCA WSAA no está habilitado en ambiente de homologación");
+                    "ARCA WSAA no está habilitado para el entorno elegido");
         }
         requireSandboxEndpoint();
     }
 
     private void requireSandboxEndpoint() {
-        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.wsaaUrl() == null || properties.wsaaUrl().isBlank()) {
+        if (properties == null || (!production() && !"sandbox".equalsIgnoreCase(properties.environment()))
+                || endpointUrl() == null || endpointUrl().isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "La verificación de ARCA solo admite homologación");
+                    "La verificación de ARCA requiere un entorno de ARCA válido");
         }
-        java.net.URI endpoint = java.net.URI.create(properties.wsaaUrl());
+        java.net.URI endpoint = java.net.URI.create(endpointUrl());
         String host = endpoint.getHost();
         if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
-                || !"wsaahomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null
+                || !(production() ? java.net.URI.create(PRODUCTION_URL).getHost() : "wsaahomo.afip.gov.ar").equalsIgnoreCase(host) || endpoint.getUserInfo() != null
                 || (endpoint.getPort() != -1 && endpoint.getPort() != 443)
                 || endpoint.getQuery() != null || endpoint.getFragment() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Se bloqueó la conexión: el endpoint configurado no corresponde a homologación");
+                    "Se bloqueó la conexión: el endpoint configurado no corresponde al entorno de ARCA");
         }
     }
 
@@ -202,7 +215,7 @@ public class ArcaWsaaClient {
             String tra = buildLoginTicketRequest(service, now, uniqueId);
             String cms = signCms(tra, certificate, privateKey);
             String soap = soapRequest(cms);
-            String response = http.post().uri(properties.wsaaUrl())
+            String response = http.post().uri(endpointUrl())
                     .contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
                     .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
                     .header("SOAPAction", "\"\"")
@@ -216,7 +229,7 @@ public class ArcaWsaaClient {
             throw ex;
         } catch (Exception ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "No se pudo verificar la autenticación WSAA de ARCA en homologación");
+                    "No se pudo verificar la autenticación WSAA de ARCA");
         }
     }
 

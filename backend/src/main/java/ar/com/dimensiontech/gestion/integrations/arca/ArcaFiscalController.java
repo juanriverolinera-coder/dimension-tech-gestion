@@ -44,8 +44,9 @@ public class ArcaFiscalController {
                   FROM dimension_tech.configuracion_fiscal cf
                   JOIN dimension_tech.puntos_venta_fiscales pv
                     ON pv.configuracion_fiscal_id = cf.id
-                 WHERE lower(cf.ambiente) IN ('sandbox','homologacion','prueba','testing')
-                   AND lower(pv.ambiente) IN ('sandbox','homologacion','prueba','testing')
+                  JOIN dimension_tech.arca_instalacion_configuracion i ON i.id = 1 AND i.cuit_emisor = cf.cuit_emisor
+                 WHERE (CASE WHEN lower(cf.ambiente) IN ('produccion','production','prod') THEN 'PRODUCCION' ELSE 'HOMOLOGACION' END) = i.ambiente
+                   AND (CASE WHEN lower(pv.ambiente) IN ('produccion','production','prod') THEN 'PRODUCCION' ELSE 'HOMOLOGACION' END) = i.ambiente
                    AND upper(cf.estado) IN ('ACTIVA','ACTIVO','HABILITADA')
                    AND pv.activo = true
                    AND cf.vigente_desde <= current_date

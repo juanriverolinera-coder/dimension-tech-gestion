@@ -65,7 +65,7 @@ public class ArcaInstallationCredentialService {
 
             String certificatePem = new String(certificateBytes, StandardCharsets.UTF_8);
             String privateKeyPem = new String(privateKeyBytes, StandardCharsets.UTF_8);
-            String scope = "installation:default:arca:homologacion";
+            String scope = "installation:default:arca";
             String suffix = UUID.randomUUID().toString();
             certificateRef = secrets.put(scope, "pending-certificate-" + suffix, certificatePem);
             privateKeyRef = secrets.put(scope, "pending-private-key-" + suffix, privateKeyPem);
@@ -89,7 +89,7 @@ public class ArcaInstallationCredentialService {
                      WHERE id = 1
                     """, certificateRef, privateKeyRef,
                     certificate.getSerialNumber().toString(16),
-                    certificate.getNotBefore().toInstant(), certificate.getNotAfter().toInstant());
+                    java.sql.Timestamp.from(certificate.getNotBefore().toInstant()), java.sql.Timestamp.from(certificate.getNotAfter().toInstant()));
             if (updated != 1) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "No existe una configuración fiscal inicial para esta instalación");

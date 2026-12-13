@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verifica el JAR en una base desechable con historial de producción y deriva física.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "Falló la prueba de arranque en la línea %s.\n" "$LINENO" >&2' ERR
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 jar=$(realpath -- "${1:?Indicá el JAR de backend}")
 port=${DT_MIGRATION_TEST_PORT:-18094}
@@ -55,6 +56,7 @@ grep -q 'Aplicando 0081_' "$work/backend.log"
 grep -q 'Aplicando 0099_' "$work/backend.log"
 grep -q 'Aplicando 0100_' "$work/backend.log"
 grep -q 'Aplicando 0101_' "$work/backend.log"
+grep -q 'Aplicando 0104_' "$work/backend.log"
 grep -q 'Aplicando 0103_' "$work/backend.log"
 grep -q 'Aplicando 0102_' "$work/backend.log"
 grep -q 'Aplicando 0094_' "$work/backend.log"
@@ -63,7 +65,7 @@ stop_backend
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100', '0101', '0102', '0103');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) >= '0094';
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -328,7 +330,7 @@ request -X PUT -H "$auth" --data "{\"accountId\":\"$cuenta_alternativa\"}" \
     "$api/configuration/commerce/branches/$branch/payment-routing/$debito" >/dev/null
 stop_backend
 psql_test --set=admin_id="$admin_id" --set=producto_id="$producto_id" --set=branch="$branch" <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE filename LIKE '0103_%';
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) >= '0103';
 UPDATE dimension_tech.productos SET sku = 'PROD-00112233445566778899AABBCCDDEEFF' WHERE id = :'producto_id'::uuid;
 INSERT INTO dimension_tech.inventario_salon_saldos (producto_id, deposito_id, cantidad)
 SELECT producto_id, deposito_id, 1 FROM dimension_tech.inventario_existencias WHERE producto_id = :'producto_id'::uuid
@@ -371,17 +373,34 @@ me=$(request -H "Authorization: Bearer $token" "$api/auth/me")
 for respuesta in "$login" "$me"; do
     python3 -c 'import json, sys; assert {"configuracion.administrar", "configuracion.prueba_caseros"} <= set(json.load(sys.stdin)["permissions"])' <<<"$respuesta"
 done
-# Comprueba la disponibilidad de homologación sin credenciales reales ni llamadas a ARCA.
+# Prueba carga real de archivos sintéticos y simula la validación externa de ARCA sin tráfico fiscal.
+arca="$api/admin/integrations/arca"
+mp="$api/admin/integrations/mercado-pago"
+fiscal='{"cuitEmisor":"20111111112","razonSocial":"Caseros de prueba","condicionIva":"Monotributo","puntoVenta":3,"domicilioFiscal":"Av. de Prueba 12","ambiente":"PRODUCCION"}'
+request -X PUT -H "$auth" --data "$fiscal" "$arca/configuration" | grep -q '"ambiente":"PRODUCCION"'
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Prueba Fiscal/serialNumber=CUIT 20111111112' \
+    -keyout "$work/arca-sintetica.key" -out "$work/arca-sintetico.crt" >/dev/null 2>&1
+curl --fail-with-body --silent --show-error -H "$auth" \
+    -F "certificate=@$work/arca-sintetico.crt" -F "privateKey=@$work/arca-sintetica.key" "$arca/credentials" >/dev/null
+[[ $(stat -c '%a' "$work/files/secrets/integraciones.jceks") == 600 ]]
+request -H "$auth" "$arca/configuration" | python3 -c 'import json,sys; raw=sys.stdin.read(); assert "jceks://" not in raw and "PRIVATE KEY" not in raw; assert json.loads(raw)["renovacionPendiente"]'
+request -X PUT -H "$auth" --data '{"accessToken":"TEST-acceso-sintetico-104","publicKey":"TEST-publica-sintetica-104"}' "$mp/credentials" >/dev/null
+request -H "$auth" "$mp" | python3 -c 'import json,sys; assert json.load(sys.stdin)==dict(credentialsStored=True,verified=False,enabled=False)'
 psql_test --set=branch="$branch" <<'SQL'
 UPDATE dimension_tech.organizaciones SET cuit = '20111111112'
  WHERE id = (SELECT organizacion_id FROM dimension_tech.sucursales WHERE id = :'branch'::uuid);
-INSERT INTO dimension_tech.arca_instalacion_configuracion
-    (id, cuit_emisor, punto_venta, certificado_secret_ref, clave_privada_secret_ref,
-     certificado_valido_hasta, certificado_cuit, certificado_verificado, clave_verificada,
-     wsaa_verificado, wsfev1_verificado, estado, emision_habilitada)
-VALUES (1, '20111111112', 3, 'jceks://sha256/certificado-sintetico', 'jceks://sha256/clave-sintetica',
-        now() + interval '1 day', '20111111112', true, true, true, true, 'VERIFICADA', true);
+UPDATE dimension_tech.arca_instalacion_configuracion
+   SET certificado_secret_ref = certificado_pendiente_secret_ref,
+       clave_privada_secret_ref = clave_privada_pendiente_secret_ref,
+       certificado_pendiente_secret_ref = NULL, clave_privada_pendiente_secret_ref = NULL,
+       certificado_valido_hasta = now() + interval '1 day', certificado_cuit = '20111111112',
+       certificado_verificado = true, clave_verificada = true,
+       wsaa_verificado = true, wsfev1_verificado = true, estado = 'VERIFICADA'
+ WHERE id = 1;
 SQL
-request -H "$auth" "$api/sales/invoice-availability?branchId=$branch" | grep -q '"enabled":true'
+request -X POST -H "$auth" "$arca/issuance/enable" >/dev/null
+request -H "$auth" "$api/sales/invoice-availability?branchId=$branch" | python3 -c 'import json,sys; assert json.load(sys.stdin)==dict(enabled=True,environment="PRODUCCION")'
+request -X POST -H "$auth" "$arca/issuance/disable" >/dev/null
+request -H "$auth" "$api/sales/invoice-availability?branchId=$branch" | grep -q '"enabled":false'
 
-printf 'Arranque y reparación de esquema, Recepción, Caja, Ventas, Inventario, RRHH y login verificados sobre PostgreSQL.\n'
+printf 'Arranque, reparación, integraciones, Recepción, Caja, Ventas, Inventario, RRHH y login verificados sobre PostgreSQL.\n'

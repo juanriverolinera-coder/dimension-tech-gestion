@@ -22,27 +22,22 @@ const message = (error: unknown, fallback: string) => error instanceof ApiError 
 const tabs = [
   ["fiscal", "Identidad y Datos Fiscales"], ["sucursales", "Sucursales"],
   ["logos", "Logos"], ["android", "App Móvil (Android)"],
+  ["integrations", "Integraciones (ARCA y Mercado Pago / Mercado Libre)"],
 ] as const;
 
 export function ConfigurationPanel({ initial = "fiscal", branchTools, manageBranches = false }: {
   initial?: typeof tabs[number][0]; branchTools?: React.ReactNode; manageBranches?: boolean;
 }) {
   const [tab, setTab] = useState(initial);
-  const [integrationsOpen, setIntegrationsOpen] = useState(false);
   return <>
     <h1>Configuración</h1>
     <nav className="module-tabs" aria-label="Secciones de configuración">
-      {tabs.map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"}
-        aria-pressed={tab === id} onClick={() => { if (tab !== id) { setTab(id); setIntegrationsOpen(false); } }}>{label}</button>)}
+      {tabs.filter(([id]) => id !== "integrations" || branchTools).map(([id, label]) => <button type="button" key={id} className={tab === id ? "tab active" : "tab"}
+        aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </nav>
     {tab === "fiscal" && <CommerceSettings />}
-    {tab === "sucursales" && <>
-      <CommerceSettings branches manageBranches={manageBranches} />
-      {branchTools && <details className="data-panel" onToggle={event => setIntegrationsOpen(event.currentTarget.open)}>
-        <summary>Integraciones</summary>
-        {integrationsOpen && branchTools}
-      </details>}
-    </>}
+    {tab === "sucursales" && <CommerceSettings branches manageBranches={manageBranches} />}
+    {tab === "integrations" && branchTools}
     {tab === "logos" && <PrintSettings />}
     {tab === "android" && <AndroidReleaseSettings />}
   </>;

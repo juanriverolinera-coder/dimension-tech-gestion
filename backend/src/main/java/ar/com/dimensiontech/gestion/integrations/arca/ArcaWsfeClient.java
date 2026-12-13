@@ -48,19 +48,19 @@ public class ArcaWsfeClient implements ArcaGateway {
 
     /** Verifies the homologation WSFEv1 endpoint and the configured point of sale. */
     public long verifyConnection(int pointOfSale, String cuit, ArcaWsaaClient.Ticket ticket) {
-        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.wsfeUrl() == null || properties.wsfeUrl().isBlank()) {
+        if (properties == null || (!production() && !"sandbox".equalsIgnoreCase(properties.environment()))
+                || endpointUrl() == null || endpointUrl().isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "La verificación WSFEv1 solo admite homologación");
+                    "La verificación WSFEv1 requiere un entorno de ARCA válido");
         }
-        java.net.URI endpoint = java.net.URI.create(properties.wsfeUrl());
+        java.net.URI endpoint = java.net.URI.create(endpointUrl());
         String host = endpoint.getHost();
         if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
-                || !"wswhomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null
+                || !(production() ? java.net.URI.create(PRODUCTION_URL).getHost() : "wswhomo.afip.gov.ar").equalsIgnoreCase(host) || endpoint.getUserInfo() != null
                 || (endpoint.getPort() != -1 && endpoint.getPort() != 443)
                 || endpoint.getQuery() != null || endpoint.getFragment() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Se bloqueó la conexión: WSFEv1 no apunta a homologación");
+                    "Se bloqueó la conexión: WSFEv1 no coincide con el entorno de ARCA");
         }
         if (pointOfSale < 1 || pointOfSale > 99998 || cuit == null || !cuit.matches("[0-9]{11}")
                 || ticket == null || !ticket.expiresAt().isAfter(java.time.Instant.now())) {
@@ -259,7 +259,7 @@ public class ArcaWsfeClient implements ArcaGateway {
                     + "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" "
                     + "xmlns:ar=\"" + NAMESPACE + "\"><soapenv:Header/><soapenv:Body>"
                     + body + "</soapenv:Body></soapenv:Envelope>";
-            String response = http.post().uri(properties.wsfeUrl()).contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
+            String response = http.post().uri(endpointUrl()).contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
                     .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
                     .header("SOAPAction", "\"" + NAMESPACE + operation + "\"")
                     .body(envelope).retrieve().body(String.class);
@@ -410,7 +410,7 @@ public class ArcaWsfeClient implements ArcaGateway {
         if (jdbc != null) {
             java.util.List<String> configured = jdbc.query("""
                     SELECT cuit_emisor FROM dimension_tech.arca_instalacion_configuracion
-                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                     WHERE id = 1
                        AND cuit_emisor IS NOT NULL
                     """, (rs, n) -> rs.getString("cuit_emisor"));
             if (configured.isEmpty()) {
@@ -428,31 +428,44 @@ public class ArcaWsfeClient implements ArcaGateway {
         return cuit;
     }
 
+    private static final String PRODUCTION_URL = "https://servicios1.afip.gov.ar/wsfev1/service.asmx";
+
+    private boolean production() {
+        return jdbc != null && Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.arca_instalacion_configuracion
+                 WHERE id = 1 AND ambiente = 'PRODUCCION')
+                """, Boolean.class));
+    }
+
+    private String endpointUrl() {
+        return production() ? PRODUCTION_URL : properties.wsfeUrl();
+    }
+
     private void requireSandbox() {
         boolean installationConfigurationAvailable = false;
         if (jdbc != null) {
             Integer configured = jdbc.queryForObject("""
                     SELECT count(*) FROM dimension_tech.arca_instalacion_configuracion
-                     WHERE id = 1 AND ambiente = 'HOMOLOGACION'
+                     WHERE id = 1
                        AND certificado_secret_ref IS NOT NULL
                        AND clave_privada_secret_ref IS NOT NULL
                     """, Integer.class);
             installationConfigurationAvailable = configured != null && configured == 1;
         }
-        if (properties == null || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.wsfeUrl() == null || properties.wsfeUrl().isBlank()
+        if (properties == null || (!production() && !"sandbox".equalsIgnoreCase(properties.environment()))
+                || endpointUrl() == null || endpointUrl().isBlank()
                 || (!installationConfigurationAvailable && !properties.enabled())) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "ARCA WSFEv1 no está habilitado en ambiente de homologación");
+                    "ARCA WSFEv1 no está habilitado para el entorno elegido");
         }
-        java.net.URI endpoint = java.net.URI.create(properties.wsfeUrl());
+        java.net.URI endpoint = java.net.URI.create(endpointUrl());
         String host = endpoint.getHost();
         if (!"https".equalsIgnoreCase(endpoint.getScheme()) || host == null
-                || !"wswhomo.afip.gov.ar".equalsIgnoreCase(host) || endpoint.getUserInfo() != null
+                || !(production() ? java.net.URI.create(PRODUCTION_URL).getHost() : "wswhomo.afip.gov.ar").equalsIgnoreCase(host) || endpoint.getUserInfo() != null
                 || (endpoint.getPort() != -1 && endpoint.getPort() != 443)
                 || endpoint.getQuery() != null || endpoint.getFragment() != null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Se bloqueó la conexión: el endpoint WSFEv1 no corresponde a homologación");
+                    "Se bloqueó la conexión: el endpoint WSFEv1 no corresponde al entorno de ARCA");
         }
     }
 

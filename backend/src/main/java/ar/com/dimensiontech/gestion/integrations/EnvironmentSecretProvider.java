@@ -11,8 +11,14 @@ public class EnvironmentSecretProvider implements SecretProvider {
         this.environment = environment;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private InstallationSecretStore installation;
+
     @Override
     public String requireSecret(String reference) {
+        if (reference != null && reference.startsWith("jceks://") && installation != null) {
+            return installation.require(reference);
+        }
         if (reference == null || !reference.matches("[A-Z][A-Z0-9_]{2,127}")) {
             throw new IllegalStateException("La referencia del secreto no está configurada correctamente");
         }

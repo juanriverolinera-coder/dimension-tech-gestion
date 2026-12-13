@@ -34,6 +34,12 @@ public class PointPosService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final IntegrationProperties.MercadoPago properties;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MercadoPagoInstallation installation;
+
+    private IntegrationProperties.MercadoPago settings() {
+        return installation == null ? properties : installation.resolve(properties);
+    }
     private final PointOrderGateway gateway;
     private final PointPaymentSettlementService settlement;
     private final TransactionTemplate tx;
@@ -51,7 +57,13 @@ public class PointPosService {
 
     public StartResult start(SessionUser actor, StartCommand command) {
         requireSandbox();
-        Intent intent = tx.execute(status -> persistIntent(actor, command));
+        Intent intent = tx.execute(status -> {
+            if (installation != null) {
+                jdbc.execute("SELECT pg_advisory_xact_lock_shared(104, 1)");
+                requireSandbox();
+            }
+            return persistIntent(actor, command);
+        });
         if (intent == null) throw new IllegalStateException("No se pudo persistir la intención Point");
         if ("CONFIRMADA".equalsIgnoreCase(intent.operationState())) return result(intent, "CONFIRMADA");
         if (intent.providerOrderId() != null) return reconcile(intent);
@@ -70,10 +82,10 @@ public class PointPosService {
             Intent attached = intent.withOrder(order.id());
             if ("processed".equalsIgnoreCase(order.status())
                     && "accredited".equalsIgnoreCase(order.statusDetail())) {
-                settlement.confirm(intent.operationId(), properties.accountReference(), order);
+                settlement.confirm(intent.operationId(), settings().accountReference(), order);
                 return result(attached, "CONFIRMADA");
             }
-            if (settlement.resolveFinalNonPayment(intent.operationId(), properties.accountReference(), order)) {
+            if (settlement.resolveFinalNonPayment(intent.operationId(), settings().accountReference(), order)) {
                 return result(attached, "failed".equalsIgnoreCase(order.status()) ? "RECHAZADA" : "CANCELADA");
             }
             return result(attached, "PENDIENTE_CONFIRMACION");
@@ -82,7 +94,7 @@ public class PointPosService {
             if (java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
                 try {
                     settlement.rejectUncreatedOperation(intent.operationId(),
-                            properties.accountReference(), statusCode);
+                            settings().accountReference(), statusCode);
                     return result(intent, "RECHAZADA");
                 } catch (RuntimeException unresolved) {
                     tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
@@ -157,10 +169,10 @@ public class PointPosService {
             }
             if ("processed".equalsIgnoreCase(current.status())
                     && "accredited".equalsIgnoreCase(current.statusDetail())) {
-                settlement.confirm(operationId, properties.accountReference(), current);
+                settlement.confirm(operationId, settings().accountReference(), current);
                 return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
             }
-            if (settlement.resolveFinalNonPayment(operationId, properties.accountReference(), current)) {
+            if (settlement.resolveFinalNonPayment(operationId, settings().accountReference(), current)) {
                 return new CancelResult(operationId, intent.providerOrderId(),
                         "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
             }
@@ -176,10 +188,10 @@ public class PointPosService {
             tx.executeWithoutResult(status -> saveCancelResponse(operationId, response));
             if ("processed".equalsIgnoreCase(response.status())
                     && "accredited".equalsIgnoreCase(response.statusDetail())) {
-                settlement.confirm(operationId, properties.accountReference(), response);
+                settlement.confirm(operationId, settings().accountReference(), response);
                 return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
             }
-            if (settlement.resolveFinalNonPayment(operationId, properties.accountReference(), response)) {
+            if (settlement.resolveFinalNonPayment(operationId, settings().accountReference(), response)) {
                 return new CancelResult(operationId, intent.providerOrderId(),
                         "failed".equalsIgnoreCase(response.status()) ? "RECHAZADA" : "CANCELADA");
             }
@@ -218,7 +230,7 @@ public class PointPosService {
         auth.requirePermission(actor, "ventas.crear", prior.branchId());
         if (!"MERCADO_PAGO".equalsIgnoreCase(prior.provider())
                 || !"prueba".equalsIgnoreCase(prior.environment())
-                || !properties.accountReference().equals(prior.accountReference())) {
+                || !settings().accountReference().equals(prior.accountReference())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La operación no pertenece a la cuenta Point de prueba configurada");
         }
         if ("CONFIRMADA".equalsIgnoreCase(prior.operationState())
@@ -280,10 +292,10 @@ public class PointPosService {
             }
             if ("processed".equalsIgnoreCase(current.status())
                     && "accredited".equalsIgnoreCase(current.statusDetail())) {
-                settlement.confirm(intent.operationId(), properties.accountReference(), current);
+                settlement.confirm(intent.operationId(), settings().accountReference(), current);
                 return result(intent, "CONFIRMADA");
             }
-            if (settlement.resolveFinalNonPayment(intent.operationId(), properties.accountReference(), current)) {
+            if (settlement.resolveFinalNonPayment(intent.operationId(), settings().accountReference(), current)) {
                 return result(intent, "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
             }
             return result(intent, "PENDIENTE_CONFIRMACION");
@@ -411,7 +423,7 @@ public class PointPosService {
                    AND ci.cuenta_externa_ref = ?
                 """, (rs, n) -> new Terminal(rs.getObject("id", UUID.class),
                 rs.getString("terminal_id_externo"), rs.getString("cuenta_externa_ref")),
-                cash.branchId(), cash.boxId(), properties.accountReference());
+                cash.branchId(), cash.boxId(), settings().accountReference());
         if (terminal.size() != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Debe existir una única terminal Point de prueba activa y vinculada a esta caja");
@@ -576,8 +588,8 @@ public class PointPosService {
     }
 
     private void requireSandbox() {
-        if (properties == null || !properties.enabled() || !"sandbox".equalsIgnoreCase(properties.environment())
-                || properties.accountReference() == null || properties.accountReference().isBlank()) {
+        if (settings() == null || !settings().enabled() || !"sandbox".equalsIgnoreCase(settings().environment())
+                || settings().accountReference() == null || settings().accountReference().isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Mercado Pago Point no está habilitado en ambiente de prueba");
         }

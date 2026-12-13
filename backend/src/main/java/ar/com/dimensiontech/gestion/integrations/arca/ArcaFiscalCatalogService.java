@@ -18,6 +18,9 @@ public class ArcaFiscalCatalogService {
     private final ArcaGateway gateway;
     private volatile Snapshot snapshot;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     public ArcaFiscalCatalogService(ArcaGateway gateway) {
         this.gateway = gateway;
     }
@@ -70,11 +73,14 @@ public class ArcaFiscalCatalogService {
     }
 
     private Snapshot catalogs() {
+        String environment = jdbc == null ? "HOMOLOGACION" : jdbc.queryForObject("""
+                SELECT coalesce((SELECT ambiente FROM dimension_tech.arca_instalacion_configuracion WHERE id = 1), 'HOMOLOGACION')
+                """, String.class);
         Snapshot current = snapshot;
-        if (current != null && current.expiresAt().isAfter(Instant.now())) return current;
+        if (current != null && current.environment().equals(environment) && current.expiresAt().isAfter(Instant.now())) return current;
         synchronized (this) {
             current = snapshot;
-            if (current != null && current.expiresAt().isAfter(Instant.now())) return current;
+            if (current != null && current.environment().equals(environment) && current.expiresAt().isAfter(Instant.now())) return current;
             List<FiscalCatalogEntry> rates = gateway.vatRates();
             List<FiscalCatalogEntry> conditions = gateway.receiverVatConditions(null);
             List<FiscalCatalogEntry> taxes = gateway.taxTypes();
@@ -83,7 +89,7 @@ public class ArcaFiscalCatalogService {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                         "ARCA devolvió catálogos fiscales incompletos; se bloqueó la emisión");
             }
-            snapshot = new Snapshot(List.copyOf(rates), List.copyOf(conditions), List.copyOf(taxes), Instant.now().plus(TTL));
+            snapshot = new Snapshot(List.copyOf(rates), List.copyOf(conditions), List.copyOf(taxes), Instant.now().plus(TTL), environment);
             return snapshot;
         }
     }
@@ -105,5 +111,5 @@ public class ArcaFiscalCatalogService {
     }
 
     private record Snapshot(List<FiscalCatalogEntry> vatRates,
-            List<FiscalCatalogEntry> receiverConditions, List<FiscalCatalogEntry> taxTypes, Instant expiresAt) {}
+            List<FiscalCatalogEntry> receiverConditions, List<FiscalCatalogEntry> taxTypes, Instant expiresAt, String environment) {}
 }
