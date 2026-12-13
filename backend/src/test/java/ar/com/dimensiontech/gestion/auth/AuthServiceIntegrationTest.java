@@ -3770,6 +3770,9 @@ class AuthServiceIntegrationTest {
                 "SELECT count(*) FROM dimension_tech.inventario_movimientos WHERE tipo_movimiento = 'venta'",
                 Integer.class));
 
+        // CSV settlement import has its own Sandbox-only workflow.
+        if (production) return;
+
         jdbc.execute("""
                 CREATE TABLE dimension_tech.mercadopago_reportes_liquidacion (
                     id UUID PRIMARY KEY, cuenta_proveedor_ref VARCHAR(128), ambiente VARCHAR(12),
