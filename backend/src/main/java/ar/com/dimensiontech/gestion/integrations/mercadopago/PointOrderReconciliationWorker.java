@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway.Scope;
 import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
 import java.util.List;
 import java.util.UUID;
@@ -38,11 +39,8 @@ public class PointOrderReconciliationWorker {
     @Scheduled(fixedDelayString = "${integrations.mercado-pago.reconciliation-delay-ms:30000}",
             initialDelayString = "${integrations.mercado-pago.reconciliation-initial-delay-ms:30000}")
     public void reconcile() {
-        if (settings() == null || !settings().enabled()
-                || !"sandbox".equalsIgnoreCase(settings().environment())
-                || settings().accountReference() == null || settings().accountReference().isBlank()) {
-            return;
-        }
+        var scope = Scope.active(settings());
+        if (scope == null) return;
         List<PendingOrder> pending = jdbc.query("""
                 SELECT op.id, op.estado, op.importe, op.moneda, op.referencia_interna,
                        op.clave_idempotencia, terminal.terminal_id_externo,
@@ -50,7 +48,7 @@ public class PointOrderReconciliationWorker {
                   FROM dimension_tech.operaciones_pago op
                   JOIN dimension_tech.terminal_operaciones terminal
                     ON terminal.id = op.terminal_operacion_id
-                 WHERE op.proveedor = 'MERCADO_PAGO' AND op.ambiente = 'prueba'
+                 WHERE op.proveedor = 'MERCADO_PAGO' AND op.ambiente = ?
                    AND op.cuenta_proveedor_ref = ?
                    AND op.estado IN ('PENDIENTE_CONFIRMACION','RESULTADO_INCIERTO')
                  ORDER BY op.iniciado_en
@@ -61,12 +59,12 @@ public class PointOrderReconciliationWorker {
                 rs.getString("referencia_interna"), rs.getString("clave_idempotencia"),
                 rs.getString("terminal_id_externo"), rs.getString("orden_externa_id"),
                 rs.getString("cancel_idempotency_key")),
-                settings().accountReference(), BATCH_SIZE);
+                scope.environment().databaseName, scope.account(), BATCH_SIZE);
 
         for (PendingOrder item : pending) {
             try {
                 PointOrderGateway.PointOrder order = item.providerOrderId() == null
-                        ? recreateWithSameKey(item) : gateway.get(item.providerOrderId());
+                        ? recreateWithSameKey(item, scope) : gateway.get(item.providerOrderId(), scope);
                 if (order == null || order.id() == null
                         || !item.externalReference().equals(order.externalReference())
                         || order.amount() == null || order.amount().compareTo(item.amount()) != 0
@@ -74,14 +72,14 @@ public class PointOrderReconciliationWorker {
                         || !item.terminalId().equals(order.terminalId())) {
                     throw new IllegalStateException("La orden consultada no coincide con la operación local");
                 }
-                if (item.providerOrderId() == null) attachOrder(item.operationId(), order);
-                reconcileFinalState(item, order);
+                if (item.providerOrderId() == null) settlement.attachOrder(item.operationId(), scope, order);
+                reconcileFinalState(item, order, scope);
             } catch (RestClientResponseException failure) {
                 int statusCode = failure.getStatusCode().value();
                 if (item.providerOrderId() == null
                         && java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
                     settlement.rejectUncreatedOperation(item.operationId(),
-                            settings().accountReference(), statusCode);
+                            scope, statusCode);
                 } else {
                     markUncertain(item.operationId());
                 }
@@ -91,50 +89,35 @@ public class PointOrderReconciliationWorker {
         }
     }
 
-    private PointOrderGateway.PointOrder recreateWithSameKey(PendingOrder item) {
+    private PointOrderGateway.PointOrder recreateWithSameKey(PendingOrder item, Scope scope) {
         return gateway.create(new PointOrderGateway.CreatePointOrder(item.operationId(),
                 item.terminalId(), item.amount(), item.currency(), item.externalReference(),
-                item.providerIdempotencyKey()));
+                item.providerIdempotencyKey()), scope);
     }
 
-    private void reconcileFinalState(PendingOrder item, PointOrderGateway.PointOrder order) {
+    private void reconcileFinalState(PendingOrder item, PointOrderGateway.PointOrder order, Scope scope) {
         if ("processed".equalsIgnoreCase(order.status())
                 && "accredited".equalsIgnoreCase(order.statusDetail())) {
-            settlement.confirm(item.operationId(), settings().accountReference(), order);
+            settlement.confirm(item.operationId(), scope, order);
             return;
         }
-        if (settlement.resolveFinalNonPayment(item.operationId(), settings().accountReference(), order)) return;
+        if (settlement.resolveFinalNonPayment(item.operationId(), scope, order)) return;
 
         String status = order.status() == null ? "" : order.status().toLowerCase(java.util.Locale.ROOT);
         if (item.cancelIdempotencyKey() != null
                 && ("created".equals(status) || "at_terminal".equals(status))) {
             PointOrderGateway.PointOrder cancelled = gateway.cancel(order.id(),
-                    item.cancelIdempotencyKey(), "at_terminal".equals(status));
+                    item.cancelIdempotencyKey(), "at_terminal".equals(status), scope);
             if (cancelled != null && order.id().equals(cancelled.id())) {
                 if ("processed".equalsIgnoreCase(cancelled.status())
                         && "accredited".equalsIgnoreCase(cancelled.statusDetail())) {
-                    settlement.confirm(item.operationId(), settings().accountReference(), cancelled);
+                    settlement.confirm(item.operationId(), scope, cancelled);
                 } else {
-                    settlement.resolveFinalNonPayment(item.operationId(), settings().accountReference(), cancelled);
+                    settlement.resolveFinalNonPayment(item.operationId(), scope, cancelled);
                 }
                 saveCancelResponse(item.operationId(), cancelled);
             }
         }
-    }
-
-    private void attachOrder(UUID operationId, PointOrderGateway.PointOrder order) {
-        jdbc.update("""
-                UPDATE dimension_tech.terminal_operaciones
-                   SET orden_externa_id = ?, estado = 'PENDIENTE_CONFIRMACION',
-                       response_saneada = jsonb_build_object('id', ?, 'status', ?, 'statusDetail', ?),
-                       actualizado_en = now()
-                 WHERE id = (SELECT terminal_operacion_id FROM dimension_tech.operaciones_pago WHERE id = ?)
-                """, order.id(), order.id(), order.status(), order.statusDetail(), operationId);
-        jdbc.update("""
-                UPDATE dimension_tech.operaciones_pago
-                   SET id_externo = ?, estado = 'PENDIENTE_CONFIRMACION', actualizado_en = now()
-                 WHERE id = ?
-                """, order.id(), operationId);
     }
 
     private void saveCancelResponse(UUID operationId, PointOrderGateway.PointOrder order) {

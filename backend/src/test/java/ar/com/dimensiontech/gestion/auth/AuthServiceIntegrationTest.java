@@ -67,6 +67,7 @@ class AuthServiceIntegrationTest {
     @Autowired private PointPosService pointPos;
     @Autowired private ar.com.dimensiontech.gestion.integrations.mercadopago.PointSettlementReconciliationService pointSettlementReconciliation;
     @MockBean private PointOrderGateway pointGateway;
+    @Autowired private ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderReconciliationWorker pointReconciliation;
 
     private UUID adminUser;
     private UUID adminPerson;
@@ -3480,8 +3481,18 @@ class AuthServiceIntegrationTest {
     }
 
 
-    @Test
-    void pointPosReservesThenSettlesInventoryCashAndTreasuryAndHandlesCancelAndProviderRejection() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(ar.com.dimensiontech.gestion.integrations.mercadopago.PointEnvironment.class)
+    void pointPosReservesThenSettlesInventoryCashAndTreasuryAndHandlesCancelAndProviderRejection(ar.com.dimensiontech.gestion.integrations.mercadopago.PointEnvironment environment) {
+        boolean production = environment == ar.com.dimensiontech.gestion.integrations.mercadopago.PointEnvironment.PRODUCTION;
+        String databaseEnvironment = production ? "produccion" : "prueba";
+        String account = production ? "production-account" : "sandbox-account";
+        var pointScope = new PointOrderGateway.Scope(environment, account);
+        if (production) jdbc.update("""
+                INSERT INTO dimension_tech.mercado_pago_instalacion
+                    (id, acceso_ref, publica_ref, cuenta_externa_ref, verificada_en, habilitada, ambiente)
+                VALUES (1, 'ci-access', 'ci-public', ?, now(), true, 'production')
+                """, account);
         UUID branch = UUID.randomUUID();
         UUID box = UUID.randomUUID();
         UUID pos = UUID.randomUUID();
@@ -3497,7 +3508,7 @@ class AuthServiceIntegrationTest {
         jdbc.update("""
                 INSERT INTO dimension_tech.cajas
                     (id, sucursal_id, codigo, nombre, moneda_base, estado, requiere_apertura, creado_en)
-                VALUES (?, ?, 'CAJA-POINT', 'Caja Point', 'ARS', 'ACTIVA', true, now())
+                VALUES (?, ?, 'PRINCIPAL-POINT', 'Caja principal', 'ARS', 'ACTIVA', true, now())
                 """, box, branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.puestos_pos
@@ -3546,8 +3557,8 @@ class AuthServiceIntegrationTest {
         jdbc.update("""
                 INSERT INTO dimension_tech.configuracion_integraciones
                     (id, proveedor, producto, ambiente, cuenta_externa_ref, estado, creada_en)
-                VALUES (?, 'MERCADO_PAGO', 'POINT', 'prueba', 'sandbox-account', 'ACTIVA', now())
-                """, integrationId);
+                VALUES (?, 'MERCADO_PAGO', 'POINT', ?, ?, 'ACTIVA', now())
+                """, integrationId, databaseEnvironment, account);
         jdbc.update("""
                 INSERT INTO dimension_tech.integraciones_terminales
                     (id, configuracion_integracion_id, sucursal_id, caja_id, terminal_id_externo,
@@ -3573,7 +3584,7 @@ class AuthServiceIntegrationTest {
         java.util.Map<String, PointOrderGateway.CreatePointOrder> providerOrders = new java.util.concurrent.ConcurrentHashMap<>();
         java.util.List<PointOrderGateway.CreatePointOrder> attemptedCreates = new java.util.concurrent.CopyOnWriteArrayList<>();
         java.util.concurrent.atomic.AtomicInteger createCalls = new java.util.concurrent.atomic.AtomicInteger();
-        when(pointGateway.create(any())).thenAnswer(invocation -> {
+        when(pointGateway.create(any(), org.mockito.ArgumentMatchers.eq(pointScope))).thenAnswer(invocation -> {
             PointOrderGateway.CreatePointOrder command = invocation.getArgument(0);
             attemptedCreates.add(command);
             int number = createCalls.incrementAndGet();
@@ -3593,7 +3604,7 @@ class AuthServiceIntegrationTest {
                     command.externalReference(), command.amount(), command.currency(),
                     command.terminalId(), "created");
         });
-        when(pointGateway.get(any())).thenAnswer(invocation -> {
+        when(pointGateway.get(any(), org.mockito.ArgumentMatchers.eq(pointScope))).thenAnswer(invocation -> {
             String orderId = invocation.getArgument(0);
             PointOrderGateway.CreatePointOrder command = providerOrders.get(orderId);
             boolean accredited = "ORD-POINT-1".equals(orderId) || "ORD-POINT-5".equals(orderId);
@@ -3605,7 +3616,7 @@ class AuthServiceIntegrationTest {
                     command.externalReference(), command.amount(), command.currency(),
                     command.terminalId(), state);
         });
-        when(pointGateway.cancel(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+        when(pointGateway.cancel(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.eq(pointScope)))
                 .thenAnswer(invocation -> {
                     String orderId = invocation.getArgument(0);
                     PointOrderGateway.CreatePointOrder command = providerOrders.get(orderId);
@@ -3619,6 +3630,13 @@ class AuthServiceIntegrationTest {
                 List.of(new PointPosService.LineInput(product, new java.math.BigDecimal("2.0000"))));
         var pending = pointPos.start(adminSession, firstCommand);
         assertEquals("PENDIENTE_CONFIRMACION", pending.state());
+        assertEquals(databaseEnvironment, jdbc.queryForObject("""
+                SELECT op.ambiente FROM dimension_tech.operaciones_pago op
+                JOIN dimension_tech.terminal_operaciones t ON t.id = op.terminal_operacion_id
+                WHERE op.id = ? AND op.ambiente = t.ambiente
+                """, String.class, pending.operationId()));
+        assertEquals(pending.operationId(), pointPos.statusBySaleNumber(adminSession, branch,
+                pending.externalReference()).operationId());
         assertEquals(new java.math.BigDecimal("3.0000"),
                 jdbc.queryForObject("""
                         SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
@@ -3633,6 +3651,7 @@ class AuthServiceIntegrationTest {
                  WHERE producto_id = ? AND deposito_id = ?
                 """, java.math.BigDecimal.class, product, warehouse));
 
+        pointReconciliation.reconcile();
         var confirmed = pointPos.start(adminSession, firstCommand);
         assertEquals("CONFIRMADA", confirmed.state());
         assertEquals(pending.saleId(), confirmed.saleId());
@@ -3673,7 +3692,7 @@ class AuthServiceIntegrationTest {
                 new PointPosService.StartCommand(session.id(), warehouse, customer, pointMethod,
                         new java.math.BigDecimal("80000.00"), "point-sale-key-001",
                         List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE)))));
-        verify(pointGateway, times(1)).create(any());
+        verify(pointGateway, times(1)).create(any(), any());
 
         var secondCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
                 pointMethod, new java.math.BigDecimal("40000.00"), "point-sale-key-002",
@@ -3701,7 +3720,7 @@ class AuthServiceIntegrationTest {
                 new PointPosService.CancelCommand("point-cancel-key-002", "El cliente desistió antes de pagar"));
         assertEquals("CANCELADA", cancelReplay.state());
         verify(pointGateway, times(1)).cancel(
-                org.mockito.ArgumentMatchers.eq("ORD-POINT-2"), any(), org.mockito.ArgumentMatchers.eq(true));
+                org.mockito.ArgumentMatchers.eq("ORD-POINT-2"), any(), org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.eq(pointScope));
 
         var rejected = pointPos.start(adminSession, new PointPosService.StartCommand(
                 session.id(), warehouse, customer, pointMethod, new java.math.BigDecimal("40000.00"), "point-sale-key-003",

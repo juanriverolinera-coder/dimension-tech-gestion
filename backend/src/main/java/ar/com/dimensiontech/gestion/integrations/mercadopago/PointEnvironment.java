@@ -1,17 +1,15 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
-enum PointEnvironment {
-    SANDBOX("sandbox", "prueba", "TEST-"),
-    PRODUCTION("production", "produccion", "APP_USR-");
+public enum PointEnvironment {
+    SANDBOX("sandbox", "prueba"),
+    PRODUCTION("production", "produccion");
 
     final String apiName;
     final String databaseName;
-    final String tokenPrefix;
 
-    PointEnvironment(String apiName, String databaseName, String tokenPrefix) {
+    PointEnvironment(String apiName, String databaseName) {
         this.apiName = apiName;
         this.databaseName = databaseName;
-        this.tokenPrefix = tokenPrefix;
     }
 
     static PointEnvironment from(String name) {

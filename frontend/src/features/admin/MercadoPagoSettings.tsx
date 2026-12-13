@@ -25,7 +25,7 @@ export function MercadoPagoSettings({ onEnabled }: { onEnabled(): void }) {
   const selected = environment ?? status?.environment ?? "sandbox";
   return <section className="data-panel" aria-label="Configuración de Mercado Pago">
     <h2>Mercado Pago / Mercado Libre</h2>
-    <p className="field-hint">El entorno determina qué terminales podés vincular. El cobro Point desde Ventas funciona en Sandbox.</p>
+    <p className="field-hint">El entorno determina qué terminales podés vincular. Para Sandbox podés usar TEST- o APP_USR- de una cuenta de prueba. Producción requiere APP_USR- de una cuenta real.</p>
     {error && <p role="alert">{error instanceof ApiError ? error.message : "No se pudo configurar Mercado Pago."}</p>}
     <p role="status">{status?.enabled ? (status.environment === "production" ? "Activo en producción" : "Activo en pruebas") : status?.verified ? "Conexión verificada" : status?.credentialsStored ? "Credenciales guardadas" : "Credenciales pendientes"}</p>
     <form className="customer-form" onSubmit={event => {
@@ -45,7 +45,6 @@ export function MercadoPagoSettings({ onEnabled }: { onEnabled(): void }) {
           onChange={event => {
             const token = event.target.value.trim();
             if (token.startsWith("TEST-")) setEnvironment("sandbox");
-            if (token.startsWith("APP_USR-")) setEnvironment("production");
           }} /></label>
         <label>Public Key<input name="publicKey" type="password" autoComplete="new-password" required maxLength={512} /></label>
       </div>

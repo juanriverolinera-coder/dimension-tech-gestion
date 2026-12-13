@@ -42,19 +42,20 @@ public class MercadoPagoInstallation {
 
     @Transactional
     public Status save(String access, String publicKey, String requestedEnvironment) {
-        var environment = access.startsWith("TEST-") ? PointEnvironment.SANDBOX
-                : access.startsWith("APP_USR-") ? PointEnvironment.PRODUCTION : null;
-        if (environment == null || !access.substring(environment.tokenPrefix.length()).matches("[A-Za-z0-9_-]{10,504}")) {
+        var environment = requestedEnvironment == null
+                ? (access.startsWith("TEST-") ? PointEnvironment.SANDBOX : PointEnvironment.PRODUCTION)
+                : PointEnvironment.from(requestedEnvironment);
+        if (environment == null || !validCredential(access)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El Access Token debe comenzar con TEST- o APP_USR- y contener un valor válido");
         }
-        if (requestedEnvironment != null && !environment.apiName.equals(requestedEnvironment)) {
+        if (environment == PointEnvironment.PRODUCTION && !access.startsWith("APP_USR-")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El Access Token no corresponde al entorno seleccionado");
         }
-        if (!publicKey.startsWith(environment.tokenPrefix)
-                || !publicKey.substring(environment.tokenPrefix.length()).matches("[A-Za-z0-9_-]{10,504}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La Public Key debe comenzar con " + environment.tokenPrefix
-                    + " y contener un valor válido para el mismo entorno");
+        if (!validCredential(publicKey)
+                || (environment == PointEnvironment.PRODUCTION && !publicKey.startsWith("APP_USR-"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Ingresá una Public Key válida para el entorno seleccionado");
         }
         jdbc.execute("SELECT pg_advisory_xact_lock(104, 1)");
         var previous = read(true);
@@ -99,13 +100,20 @@ public class MercadoPagoInstallation {
         return status();
     }
 
+    private boolean validCredential(String credential) {
+        return credential.matches("(TEST-|APP_USR-)[A-Za-z0-9_-]{10,504}");
+    }
+
     @Transactional
     public Status verify() {
         var row = read(false);
         if (row == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Guardá primero las credenciales de Mercado Pago");
         String account;
+        String access;
+        JsonNode response;
         try {
-            var response = http.get().uri("/users/me").headers(headers -> headers.setBearerAuth(vault.require(row.access())))
+            access = vault.require(row.access());
+            response = http.get().uri("/users/me").headers(headers -> headers.setBearerAuth(access))
                     .retrieve().body(JsonNode.class);
             account = response == null ? "" : response.path("id").asText();
         } catch (org.springframework.web.client.RestClientResponseException ex) {
@@ -116,6 +124,19 @@ public class MercadoPagoInstallation {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Mercado Pago no pudo verificar el Access Token");
         } catch (RuntimeException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "No se pudo conectar con Mercado Pago para verificar el Access Token");
+        }
+        if (response != null && response.hasNonNull("site_id") && !"MLA".equals(response.path("site_id").asText())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Point requiere una cuenta de Mercado Pago Argentina");
+        }
+        boolean testAccount = response != null && java.util.stream.StreamSupport.stream(
+                response.path("tags").spliterator(), false).anyMatch(tag -> "test_user".equals(tag.asText()));
+        if (row.environment() == PointEnvironment.SANDBOX && access.startsWith("APP_USR-") && !testAccount) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Para usar un Access Token APP_USR- en Sandbox, Mercado Pago debe identificar la cuenta como cuenta de prueba");
+        }
+        if (row.environment() == PointEnvironment.PRODUCTION && testAccount) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "La cuenta de prueba no puede activarse en Producción");
         }
         if (!account.matches("[0-9]{1,24}")) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                 "Mercado Pago no devolvió una cuenta válida");
