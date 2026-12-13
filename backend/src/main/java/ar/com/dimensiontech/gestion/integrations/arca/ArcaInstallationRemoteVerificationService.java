@@ -8,6 +8,10 @@ import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.security.auth.x500.X500Principal;
+import org.bouncycastle.asn1.ASN1String;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x500.style.BCStyle;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -244,14 +248,32 @@ public class ArcaInstallationRemoteVerificationService {
         audit("EMISION_DESHABILITADA", "Emisión fiscal bloqueada por administración");
     }
 
-    private String extractCuit(X509Certificate certificate) {
-        Matcher matcher = CUIT_IN_SUBJECT.matcher(certificate.getSubjectX500Principal().getName("RFC2253"));
+    static String extractCuit(X509Certificate certificate) {
+        X500Principal subject = certificate.getSubjectX500Principal();
+        // RFC2253 renders serialNumber (2.5.4.5) as #<hex DER>. Read the original ASN.1 value.
+        for (var rdn : X500Name.getInstance(subject.getEncoded()).getRDNs(BCStyle.SERIALNUMBER)) {
+            for (var attribute : rdn.getTypesAndValues()) {
+                if (BCStyle.SERIALNUMBER.equals(attribute.getType()) && attribute.getValue() instanceof ASN1String serial) {
+                    String cuit = findCuit(serial.getString());
+                    if (cuit != null) return cuit;
+                }
+            }
+        }
+        for (String format : List.of(X500Principal.RFC1779, X500Principal.CANONICAL)) {
+            String cuit = findCuit(subject.getName(format));
+            if (cuit != null) return cuit;
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El certificado no contiene un CUIT identificable en su titular");
+    }
+
+    private static String findCuit(String text) {
+        Matcher matcher = CUIT_IN_SUBJECT.matcher(text);
         while (matcher.find()) {
             String digits = matcher.group(1).replaceAll("[^0-9]", "");
             if (digits.length() == 11) return digits;
         }
-        throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "El certificado no contiene un CUIT identificable en su titular");
+        return null;
     }
 
     private void audit(String event, String detail) {

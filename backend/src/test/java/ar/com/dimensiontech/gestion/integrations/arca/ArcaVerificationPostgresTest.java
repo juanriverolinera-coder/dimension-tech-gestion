@@ -43,7 +43,7 @@ class ArcaVerificationPostgresTest {
         var jdbc = new JdbcTemplate(source);
         var store = mock(InstallationSecretStore.class);
         var keys = KeyPairGenerator.getInstance("RSA").generateKeyPair();
-        var name = new X500Name("CN=CUIT 20111111112");
+        var name = new X500Name("CN=DimensionTechHomo,serialNumber=CUIT 20111111112");
         var now = Instant.now();
         var cert = new JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date.from(now.minusSeconds(60)),
                 Date.from(now.plusSeconds(3600)), name, keys.getPublic())
