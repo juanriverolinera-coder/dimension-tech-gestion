@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cashBoxLabels } from "../cash/cashLabels";
 import { MercadoPagoSettings } from "./MercadoPagoSettings";
-import { BranchPaymentRouting } from "../configuration/BranchPaymentRouting";
+import { BranchPaymentRouting, type Routing } from "../configuration/BranchPaymentRouting";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 
@@ -19,7 +19,7 @@ type BranchOption = { id: string; code: string; name: string; status: string };
 type CashBoxOption = { id: string; code: string; name: string; currency: string; state: string };
 type CashCatalog = { boxes: CashBoxOption[] };
 type TerminalPage = { terminals: Terminal[]; total: number; offset: number; limit: number };
-type Assignment = { id: string; branchId: string; boxId: string; terminalId: string; model: string; operatingMode: string; state: string; active: boolean };
+type Assignment = { id: string; branchId: string; boxId: string; terminalId: string; model: string; operatingMode: string | null; state: string; active: boolean };
 type Settlement = { reportId: string; totalLines: number; matchedLines: number; observedLines: number; state: string; replayed: boolean };
 type FiscalPointOption = { configurationId: string; configurationEnvironment: string; configurationState: string; fiscalPointId: string; pointOfSale: number; pointEnvironment: string; active: boolean };
 type FiscalCatalogEntry = { id: number; description: string; validFrom: string | null; validTo: string | null; voucherClass: string | null };
@@ -67,6 +67,25 @@ export function IntegrationsPage() {
   const [boxes, setBoxes] = useState<CashBoxOption[]>([]);
   const boxLabels = cashBoxLabels(boxes);
   const [selectedBoxId, setSelectedBoxId] = useState("");
+  const [manual, setManual] = useState(false);
+  const [serial, setSerial] = useState("");
+  const validSerial = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(serial.trim());
+  const [model, setModel] = useState("");
+  const [methodId, setMethodId] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const routing = useQuery({
+    queryKey: ["payment-routing", selectedBranchId],
+    queryFn: () => apiRequest<Routing>(`/configuration/commerce/branches/${selectedBranchId}/payment-routing`),
+    enabled: manual && !!selectedBranchId
+  });
+  const methods = routing.data?.methods.filter(method => method.point) ?? [];
+  const method = methods.find(item => item.id === methodId) ?? methods[0];
+  const account = accountId || method?.accountId || "";
+  const visibleTerminals = [
+    ...terminals,
+    ...assignments.filter(a => !terminals.some(t => t.id === a.terminalId))
+      .map(a => ({ id: a.terminalId, model: a.model, operatingMode: a.operatingMode, posId: null }))
+  ];
   const [boxError, setBoxError] = useState("");
   const [settlement, setSettlement] = useState({ reportReference: "", fileName: "", currency: "ARS", periodStart: "", periodEnd: "", csvContent: "" });
   const [lastImport, setLastImport] = useState<Settlement | null>(null);
@@ -110,11 +129,18 @@ export function IntegrationsPage() {
       const branchRows = await apiRequest<BranchOption[]>("/admin/branches");
       setBranches(branchRows);
       setSelectedBranchId(current => current || branchRows.find(branch => branch.status.toUpperCase().startsWith("ACTIV"))?.id || "");
-      const [page, linked] = await Promise.all([
+      const [page, linked] = await Promise.allSettled([
         apiRequest<TerminalPage>("/point-terminals?offset=0&limit=50"),
         apiRequest<Assignment[]>("/point-terminals/assignments")
       ]);
-      setTerminals(page.terminals); setAssignments(linked);
+      if (linked.status === "rejected") throw linked.reason;
+      setAssignments(linked.value);
+      if (page.status === "rejected") {
+        setTerminals([]);
+        if (showError) setError(messageOf(page.reason));
+        return false;
+      }
+      setTerminals(page.value.terminals);
       return true;
     } catch (reason) { setTerminals([]); setAssignments([]); if (showError) setError(messageOf(reason)); return false; }
   }, []);
@@ -239,6 +265,22 @@ export function IntegrationsPage() {
       }) });
       setLastImport(result);
     }, "Archivo de liquidación importado. Revisá los registros conciliados y pendientes.");
+  }
+
+  async function registerManual(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!method || !account || busy) return;
+    await run(async () => {
+      const linked = await apiRequest<Assignment>("/point-terminals/manual", {
+        method: "POST", body: JSON.stringify({
+          terminalId: serial.trim(), model: model.trim(), branchId: selectedBranchId,
+          boxId: selectedBoxId, methodId: method.id, accountId: account
+        })
+      });
+      setAssignments(current => [...current.filter(a => a.terminalId !== linked.terminalId), linked]);
+      void queryClient.invalidateQueries({ queryKey: ["payment-routing", selectedBranchId] });
+      setManual(false); setSerial(""); setModel(""); setAccountId(""); setMethodId("");
+    }, "Terminal Point registrada y vinculada a la caja.");
   }
 
   async function link(terminalId: string) {
@@ -409,25 +451,72 @@ export function IntegrationsPage() {
         <h2>Mercado Pago Point · Terminales</h2>
         <p className="field-hint">Activá Mercado Pago para descubrir y vincular terminales de la cuenta y del entorno seleccionados. Si cambiás de entorno, volvé a vincular las terminales a sus cajas.</p>
         <button type="button" className="button-secondary" disabled={busy} onClick={() => void loadTerminals()}>Actualizar terminales</button>
+        <button type="button" className="button-secondary" aria-expanded={manual} disabled={busy}
+          onClick={() => { setManual(!manual); setMethodId(""); setAccountId(""); }}>
+          {manual ? "Cancelar registro" : "+ Registrar terminal manualmente"}
+        </button>
         <div className="form-grid">
           <label>Sucursal para vincular
-            <select value={selectedBranchId} onChange={event => setSelectedBranchId(event.target.value)}>
+            <select value={selectedBranchId} disabled={busy} onChange={event => {
+              setSelectedBranchId(event.target.value); setSelectedBoxId(""); setBoxes([]); setMethodId(""); setAccountId("");
+            }}>
               <option value="">Seleccionar sucursal</option>
               {branches.filter(branch => branch.status.toUpperCase().startsWith("ACTIV")).map(branch => <option key={branch.id} value={branch.id}>{branch.name} · {branch.code}</option>)}
             </select>
           </label>
           <label>Caja de la sucursal
-            <select value={selectedBoxId} onChange={event => setSelectedBoxId(event.target.value)} disabled={!boxes.length}>
+            <select value={selectedBoxId} onChange={event => setSelectedBoxId(event.target.value)} disabled={busy || !boxes.length}>
               <option value="">Seleccionar caja</option>
               {boxes.map(box => <option key={box.id} value={box.id}>{boxLabels.get(box.id)} · {box.currency}</option>)}
             </select>
           </label>
         </div>
-        {selectedBranchId && <BranchPaymentRouting key={selectedBranchId} branchId={selectedBranchId} mercadoPagoOnly />}
+        {manual && <form onSubmit={registerManual}>
+          <p className="field-hint">Si Mercado Pago no muestra la terminal, ingresá el ID completo. Verificá que esté en modo integrado. La cuenta se aplica a todos los cobros de ese medio en la sucursal.</p>
+          <div className="form-grid">
+            <label>ID / Número de serie de la terminal
+              <input required maxLength={128} placeholder="PAX_A910__…" value={serial} onChange={e => setSerial(e.target.value)} />
+            </label>
+            <label>Modelo
+              <input required list="point-models" maxLength={48} value={model} onChange={e => setModel(e.target.value)} />
+              <datalist id="point-models"><option value="Point Smart" /><option value="Point Pro" /><option value="Point Air" /></datalist>
+            </label>
+            {methods.length > 1 && <label>Medio de pago
+              <select value={method?.id} onChange={e => { setMethodId(e.target.value); setAccountId(""); }}>
+                {methods.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>}
+            <label>Cuenta de tesorería
+              <select required value={account} onChange={e => setAccountId(e.target.value)}>
+                <option value="" disabled>Seleccionar cuenta</option>
+                {routing.data?.accounts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}
+              </select>
+            </label>
+          </div>
+          {routing.isError && <p role="alert">{messageOf(routing.error)}</p>}
+          {routing.data && (!method || !routing.data.accounts.length) && <p role="alert">Configurá un medio Mercado Pago con confirmación y una cuenta activa en ARS.</p>}
+          {serial.trim() && !validSerial && <p role="alert">Revisá el ID de la terminal. Usá letras, números, guiones y puntos.</p>}
+          <button disabled={busy || !selectedBoxId || !method || !routing.data?.accounts.some(a => a.id === account)
+            || !model.trim() || !validSerial}>Registrar y vincular</button>
+        </form>}
+        {!manual && selectedBranchId && <BranchPaymentRouting key={selectedBranchId} branchId={selectedBranchId} mercadoPagoOnly />}
         {boxError && <p className="form-error">{boxError}</p>}
         <div className="table-scroll"><table className="data-table"><thead><tr><th>Terminal</th><th>Modelo</th><th>POS</th><th>Modo</th><th>Vinculación</th><th>Acción</th></tr></thead><tbody>
-          {terminals.map(t => { const linked = assignments.find(a => a.terminalId === t.id); return <tr key={t.id}><td>{t.id}</td><td>{t.model}</td><td>{t.posId ?? "—"}</td><td>{t.operatingMode}</td><td>{linked ? (branches.find(branch => branch.id === linked.branchId)?.name ?? "Sucursal vinculada") : "Sin vincular"}</td><td>{linked ? <button type="button" className="button-secondary compact" disabled={busy} onClick={() => void unlink(t.id)}>Desvincular</button> : <button type="button" className="button-secondary compact" disabled={busy || !selectedBranchId || !selectedBoxId} onClick={() => void link(t.id)}>Vincular a caja</button>}</td></tr>; })}
-          {terminals.length === 0 && <tr><td colSpan={6}>No hay terminales disponibles o la cuenta todavía no está configurada.</td></tr>}
+          {visibleTerminals.map(t => {
+            const linked = assignments.find(a => a.terminalId === t.id);
+            const branch = branches.find(b => b.id === linked?.branchId);
+            const box = linked && boxLabels.get(linked.boxId);
+            return <tr key={t.id}>
+              <td>{t.id}</td><td>{t.model}</td><td>{t.posId ?? "—"}</td><td>{t.operatingMode ?? "—"}</td>
+              <td>{linked ? [branch?.name ?? "Sucursal vinculada", box].filter(Boolean).join(" · ") : "Sin vincular"}</td>
+              <td>{linked
+                ? <button type="button" className="button-secondary compact" disabled={busy}
+                    onClick={() => void unlink(t.id)}>Desvincular</button>
+                : <button type="button" className="button-secondary compact" disabled={busy || !selectedBranchId || !selectedBoxId}
+                    onClick={() => void link(t.id)}>Vincular a caja</button>}</td>
+            </tr>;
+          })}
+          {visibleTerminals.length === 0 && <tr><td colSpan={6}>No hay terminales disponibles o la cuenta todavía no está configurada.</td></tr>}
         </tbody></table></div>
       </div>
 

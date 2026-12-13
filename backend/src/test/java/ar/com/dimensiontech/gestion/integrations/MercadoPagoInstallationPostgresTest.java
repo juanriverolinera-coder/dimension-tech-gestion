@@ -63,7 +63,8 @@ class MercadoPagoInstallationPostgresTest {
         ReflectionTestUtils.setField(discovery, "installation", installation);
         ReflectionTestUtils.setField(assignments, "installation", installation);
         var http = MockMvcBuilders.standaloneSetup(new MercadoPagoInstallationController(installation, auth),
-                new PointTerminalController(discovery, assignments, auth)).build();
+                new PointTerminalController(discovery, assignments, auth,
+                        new ar.com.dimensiontech.gestion.configuration.PaymentRoutingService(jdbc))).build();
         String path = "/api/v1/admin/integrations/mercado-pago";
         String terminals = "/api/v1/point-terminals";
         String bearer = "Bearer fixture";
@@ -106,6 +107,34 @@ class MercadoPagoInstallationPostgresTest {
                                     """.formatted(mode), org.springframework.test.json.JsonCompareMode.STRICT));
                     http.perform(get(terminals).header("Authorization", bearer)).andExpect(status().isOk())
                             .andExpect(jsonPath("$.terminals[0].id").value(terminal));
+                    if (!production) {
+                        UUID method = jdbc.queryForObject("""
+                                SELECT id FROM dimension_tech.medios_pago WHERE codigo = 'MERCADO_PAGO_QR'
+                                """, UUID.class);
+                        UUID account = UUID.randomUUID();
+                        jdbc.update("""
+                                INSERT INTO dimension_tech.tesoreria_cuentas
+                                    (id, sucursal_id, codigo, nombre, tipo, moneda, activa)
+                                VALUES (?, ?, 'POINT-MANUAL-CI', 'Cuenta Point', 'billetera', 'ARS', true)
+                                """, account, branch);
+                        String payload = """
+                                {"terminalId":"PAX_A910__001","model":"Point Air","branchId":"%s",
+                                 "boxId":"%s","methodId":"%s","accountId":"%s"}
+                                """.formatted(branch, box, method, account);
+                        http.perform(post(terminals + "/manual").header("Authorization", bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content(payload.replace("PAX_A910__001", " ")))
+                                .andExpect(status().isBadRequest());
+                        http.perform(post(terminals + "/manual").header("Authorization", bearer)
+                                .contentType(MediaType.APPLICATION_JSON).content(payload))
+                                .andExpect(status().isCreated()).andExpect(jsonPath("$.state").value("MANUAL"));
+                        assertEquals(account, jdbc.queryForObject("""
+                                SELECT cuenta_tesoreria_id FROM dimension_tech.medios_pago_cuentas
+                                WHERE sucursal_id = ? AND medio_pago_id = ? AND activo
+                                """, UUID.class, branch, method));
+                        http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                .delete(terminals + "/PAX_A910__001/link").header("Authorization", bearer))
+                                .andExpect(status().isNoContent());
+                    }
                     http.perform(post(terminals + "/" + terminal + "/link").header("Authorization", bearer)
                             .contentType(MediaType.APPLICATION_JSON).content("""
                                     {"branchId":"%s","boxId":"%s"}

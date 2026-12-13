@@ -21,14 +21,23 @@ Fuentes oficiales:
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/payment-processing
 - https://www.mercadopago.com.ar/developers/es/docs/mp-point/notifications
 
-Antes de habilitar la integración, el administrador deberá verificar que la terminal aparezca en el listado de la cuenta, esté vinculada a la aplicación/cuenta configurada y opere en modo PDV o SELF_SERVICE según el uso. El sistema no exige cargar manualmente un modelo o serial fijo en la configuración global.
+### Registro manual de terminales
+
+En **Configuración → Integraciones → Mercado Pago Point · Terminales**, usá **+ Registrar terminal manualmente** si **Actualizar terminales** devuelve una lista vacía, por ejemplo con una cuenta TESTUSER.
+
+1. Verificá que la terminal corresponda a la cuenta activa y opere en modo integrado.
+2. Elegí sucursal, caja y cuenta de tesorería en ARS. La cuenta se comparte entre las cajas de la misma sucursal para ese medio de pago.
+3. Ingresá el ID completo, incluidos el prefijo y los guiones bajos, y el modelo. Pulsá **Registrar y vincular**.
+4. En **Ventas y caja**, usá la sesión de la caja vinculada y elegí Mercado Pago como único medio por el total.
+
+`POST /api/v1/point-terminals/manual` requiere administrador y permiso de configuración en la sucursal. Guarda la vinculación y la cuenta en una transacción. El estado `MANUAL` distingue los datos ingresados de los verificados por descubrimiento. La vinculación sigue visible aunque el proveedor no la liste. Si el ID es incorrecto, desvinculá la terminal y volvé a registrarla. Cada cobro requiere confirmación del proveedor.
 
 ### Descubrimiento de terminales implementado
 
 - Endpoint interno autenticado: `GET /api/v1/point-terminals?offset=0&limit=50`.
 - El backend consulta el listado oficial de Mercado Pago y devuelve ID, prefijo/modelo informado, sucursal, caja y modo operativo.
 - Paginación limitada a 50 terminales por solicitud.
-- El endpoint solo opera con la integración habilitada en sandbox y no devuelve tokens ni secretos.
+- El endpoint solo opera con la integración habilitada en el entorno activo y no devuelve tokens ni secretos.
 - El ID elegido para una caja queda guardado en `integraciones_terminales`; cada orden usa el ID asociado a esa caja. No se configura un serial fijo en variables de entorno.
 
 ## 2. Flujo recomendado

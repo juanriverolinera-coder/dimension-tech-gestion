@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 
-type Routing = {
-  methods: { id: string; name: string; accountId: string | null }[];
+export type Routing = {
+  methods: { id: string; name: string; accountId: string | null; point: boolean }[];
   accounts: { id: string; name: string; code: string }[];
 };
 
