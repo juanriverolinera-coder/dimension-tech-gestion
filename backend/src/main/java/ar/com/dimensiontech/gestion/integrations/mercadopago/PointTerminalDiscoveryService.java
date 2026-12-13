@@ -36,7 +36,7 @@ public class PointTerminalDiscoveryService {
     }
 
     public TerminalPage list(int offset, int limit) {
-        var config = requireSandbox();
+        var config = requireActive();
         if (offset < 0 || limit < 1 || limit > 50) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST,
@@ -44,12 +44,21 @@ public class PointTerminalDiscoveryService {
         }
         var transport = config.accessTokenSecretReference() != null && config.accessTokenSecretReference().startsWith("jceks://")
                 ? installationHttp : http;
-        JsonNode response = transport.get().uri(uri -> uri.path("/terminals/v1/list")
-                        .queryParam("offset", offset).queryParam("limit", limit).build())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + secrets.requireSecret(
-                        config.accessTokenSecretReference()))
-                .retrieve().body(JsonNode.class);
-        return map(response, offset, limit);
+        try {
+            JsonNode response = transport.get().uri(uri -> uri.path("/terminals/v1/list")
+                            .queryParam("offset", offset).queryParam("limit", limit).build())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + secrets.requireSecret(config.accessTokenSecretReference()))
+                    .retrieve().body(JsonNode.class);
+            return map(response, offset, limit);
+        } catch (org.springframework.web.client.RestClientResponseException ex) {
+            String message = ex.getStatusCode().value() == 401 || ex.getStatusCode().value() == 403
+                    ? "Mercado Pago rechazó el acceso a las terminales. Revisá el token y los permisos de la cuenta"
+                    : "Mercado Pago no pudo listar las terminales Point";
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY, message);
+        } catch (RuntimeException ex) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY,
+                    "No se pudo obtener el listado de terminales Point");
+        }
     }
 
     static TerminalPage map(JsonNode response, int offset, int limit) {
@@ -72,10 +81,11 @@ public class PointTerminalDiscoveryService {
                 paging.path("offset").asInt(offset), paging.path("limit").asInt(limit));
     }
 
-    private IntegrationProperties.MercadoPago requireSandbox() {
+    private IntegrationProperties.MercadoPago requireActive() {
         var config = settings();
-        if (config == null || !config.enabled() || !"sandbox".equalsIgnoreCase(config.environment())) {
-            throw new IllegalStateException("El descubrimiento de terminales Point solo está habilitado en sandbox");
+        if (config == null || !config.enabled() || PointEnvironment.from(config.environment()) == null) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "Activá Mercado Pago antes de consultar las terminales Point");
         }
         return config;
     }

@@ -56,6 +56,7 @@ grep -q 'Aplicando 0081_' "$work/backend.log"
 grep -q 'Aplicando 0099_' "$work/backend.log"
 grep -q 'Aplicando 0100_' "$work/backend.log"
 grep -q 'Aplicando 0101_' "$work/backend.log"
+grep -q 'Aplicando 0105_' "$work/backend.log"
 grep -q 'Aplicando 0104_' "$work/backend.log"
 grep -q 'Aplicando 0103_' "$work/backend.log"
 grep -q 'Aplicando 0102_' "$work/backend.log"
@@ -385,7 +386,7 @@ curl --fail-with-body --silent --show-error -H "$auth" \
 [[ $(stat -c '%a' "$work/files/secrets/integraciones.jceks") == 600 ]]
 request -H "$auth" "$arca/configuration" | python3 -c 'import json,sys; raw=sys.stdin.read(); assert "jceks://" not in raw and "PRIVATE KEY" not in raw; assert json.loads(raw)["renovacionPendiente"]'
 request -X PUT -H "$auth" --data '{"accessToken":"TEST-acceso-sintetico-104","publicKey":"TEST-publica-sintetica-104"}' "$mp/credentials" >/dev/null
-request -H "$auth" "$mp" | python3 -c 'import json,sys; assert json.load(sys.stdin)==dict(credentialsStored=True,verified=False,enabled=False)'
+request -H "$auth" "$mp" | python3 -c 'import json,sys; assert json.load(sys.stdin)==dict(credentialsStored=True,verified=False,enabled=False,environment="sandbox")'
 psql_test --set=branch="$branch" <<'SQL'
 UPDATE dimension_tech.organizaciones SET cuit = '20111111112'
  WHERE id = (SELECT organizacion_id FROM dimension_tech.sucursales WHERE id = :'branch'::uuid);
