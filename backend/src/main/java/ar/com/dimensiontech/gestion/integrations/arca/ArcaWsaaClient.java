@@ -206,6 +206,7 @@ public class ArcaWsaaClient {
                 || certificatePem == null || privateKeyPem == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Faltan datos para verificar WSAA");
         }
+        final String soap;
         try {
             X509Certificate certificate = readCertificate(certificatePem);
             certificate.checkValidity();
@@ -214,22 +215,27 @@ public class ArcaWsaaClient {
             long uniqueId = uniqueIds.updateAndGet(previous -> Math.max(now.getEpochSecond(), previous + 1));
             String tra = buildLoginTicketRequest(service, now, uniqueId);
             String cms = signCms(tra, certificate, privateKey);
-            String soap = soapRequest(cms);
+            soap = soapRequest(cms);
+        } catch (Exception ex) {
+            throw ArcaVerificationFailure.rejection("WSAA", "", "No se pudo firmar la solicitud. Revisá el certificado y la clave privada");
+        }
+        try {
             String response = http.post().uri(endpointUrl())
                     .contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
                     .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
                     .header("SOAPAction", "\"\"")
                     .body(soap).retrieve().body(String.class);
-            Ticket ticket = parseTicket(response);
+            Document document = parseXml(response);
+            ArcaVerificationFailure.checkFault(document.getDocumentElement(), "WSAA");
+            Ticket ticket = parseTicket(document);
             if (!ticket.expiresAt().isAfter(Instant.now())) {
-                throw new IllegalStateException("ARCA devolvió un ticket vencido");
+                throw ArcaVerificationFailure.rejection("WSAA", "", "ARCA devolvió un ticket vencido");
             }
             return ticket;
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "No se pudo verificar la autenticación WSAA de ARCA");
+            throw ArcaVerificationFailure.remote("WSAA", ex);
         }
     }
 
@@ -295,7 +301,10 @@ public class ArcaWsaaClient {
     }
 
     static Ticket parseTicket(String soapResponse) throws Exception {
-        Document soap = parseXml(soapResponse);
+        return parseTicket(parseXml(soapResponse));
+    }
+
+    private static Ticket parseTicket(Document soap) throws Exception {
         Element returnNode = firstElementByLocalName(soap.getDocumentElement(), "loginCmsReturn");
         if (returnNode == null) throw new IllegalStateException("Respuesta WSAA sin loginCmsReturn");
         Document ticketXml = parseXml(returnNode.getTextContent().trim());
@@ -324,7 +333,10 @@ public class ArcaWsaaClient {
         factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        return factory.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
+        var builder = factory.newDocumentBuilder();
+        // Avoid the default parser printing fragments of malformed provider input to stderr.
+        builder.setErrorHandler(new org.xml.sax.helpers.DefaultHandler());
+        return builder.parse(new InputSource(new StringReader(xml)));
     }
 
     static Element firstElementByLocalName(Element parent, String name) {

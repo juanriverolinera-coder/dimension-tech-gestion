@@ -35,3 +35,16 @@ it("consulta un comprobante por número comercial y muestra la caja sin su códi
   expect(screen.queryByText(boxCode)).not.toBeInTheDocument();
   expect(screen.queryByPlaceholderText(/UUID/)).not.toBeInTheDocument();
 });
+
+it("muestra el diagnóstico del servidor al probar la conexión con ARCA", async () => {
+  const message = "WSFEv1 · 10016 · Punto de venta inexistente en Homologación";
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/arca/configuration")) return Response.json({ ambiente: "HOMOLOGACION", cuitEmisor: "20111111112" });
+    if (url.endsWith("/arca/verify")) return Response.json({ message }, { status: 502 });
+    if (url.includes("point-terminals?")) return Response.json({ terminals: [] });
+    return Response.json([]);
+  }));
+  render(<QueryClientProvider client={new QueryClient()}><IntegrationsPage /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Probar conexión con ARCA" }));
+  expect(await screen.findByText(message)).toBeInTheDocument();
+});

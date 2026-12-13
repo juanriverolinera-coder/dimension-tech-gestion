@@ -69,8 +69,8 @@ public class ArcaWsfeClient implements ArcaGateway {
         String body = "<ar:FECompUltimoAutorizado>" + auth(ticket, cuit)
                 + "<ar:PtoVta>" + pointOfSale + "</ar:PtoVta>"
                 + "<ar:CbteTipo>11</ar:CbteTipo></ar:FECompUltimoAutorizado>";
-        Element result = invoke("FECompUltimoAutorizado", body, "FECompUltimoAutorizadoResult");
-        checkErrors(result);
+        Element result = invoke("FECompUltimoAutorizado", body, "FECompUltimoAutorizadoResult", true);
+        ArcaVerificationFailure.checkInvoiceErrors(result);
         return parseLong(ArcaWsaaClient.childText(result, "CbteNro"), "número autorizado");
     }
 
@@ -254,6 +254,10 @@ public class ArcaWsfeClient implements ArcaGateway {
     }
 
     private Element invoke(String operation, String body, String resultName) {
+        return invoke(operation, body, resultName, false);
+    }
+
+    private Element invoke(String operation, String body, String resultName, boolean verification) {
         try {
             String envelope = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                     + "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" "
@@ -264,12 +268,14 @@ public class ArcaWsfeClient implements ArcaGateway {
                     .header("SOAPAction", "\"" + NAMESPACE + operation + "\"")
                     .body(envelope).retrieve().body(String.class);
             Element root = ArcaWsaaClient.parseXml(response).getDocumentElement();
+            if (verification) ArcaVerificationFailure.checkFault(root, "WSFEv1");
             Element result = ArcaWsaaClient.firstElementByLocalName(root, resultName);
             if (result == null) throw new IllegalStateException("Respuesta WSFEv1 incompleta");
             return result;
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (Exception ex) {
+            if (verification) throw ArcaVerificationFailure.remote("WSFEv1", ex);
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "No se pudo confirmar la respuesta de ARCA; consultá el comprobante antes de reintentar");
         }

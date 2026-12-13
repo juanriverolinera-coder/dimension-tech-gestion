@@ -2,7 +2,10 @@ package ar.com.dimensiontech.gestion.integrations.arca;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import jakarta.validation.Valid;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -60,6 +63,12 @@ public class ArcaInstallationAdminController {
             @RequestPart("privateKey") MultipartFile privateKey) {
         requireAdmin(authorization);
         return credentials.replace(certificate, privateKey);
+    }
+
+    @ExceptionHandler(ArcaVerificationFailure.class)
+    public ResponseEntity<Map<String, String>> verificationError(ArcaVerificationFailure failure) {
+        return ResponseEntity.status(failure.getStatusCode())
+                .body(Map.of("message", failure.getReason()));
     }
 
     @PostMapping("/verify")
