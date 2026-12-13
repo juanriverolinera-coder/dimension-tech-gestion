@@ -23,4 +23,21 @@ ALTER TABLE dimension_tech.arca_instalacion_configuracion
         AND punto_venta IS NOT NULL AND certificado_valido_hasta IS NOT NULL
         AND certificado_verificado AND clave_verificada AND wsaa_verificado AND wsfev1_verificado
     ));
+CREATE OR REPLACE FUNCTION dimension_tech.arca_exigir_verificacion_del_entorno()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.ambiente IS DISTINCT FROM OLD.ambiente AND
+       (NEW.emision_habilitada OR NEW.certificado_verificado OR NEW.clave_verificada
+        OR NEW.wsaa_verificado OR NEW.wsfev1_verificado) THEN
+        RAISE EXCEPTION USING ERRCODE = '23514',
+            MESSAGE = 'El entorno nuevo de ARCA requiere verificar las credenciales nuevamente';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_arca_exigir_verificacion_del_entorno ON dimension_tech.arca_instalacion_configuracion;
+CREATE TRIGGER trg_arca_exigir_verificacion_del_entorno
+BEFORE UPDATE OF ambiente ON dimension_tech.arca_instalacion_configuracion
+FOR EACH ROW EXECUTE FUNCTION dimension_tech.arca_exigir_verificacion_del_entorno();
+
 COMMIT;
