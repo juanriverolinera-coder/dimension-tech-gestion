@@ -407,7 +407,7 @@ export function IntegrationsPage() {
       <MercadoPagoSettings onEnabled={() => void refreshPoint(false)} />
       <div className="data-panel">
         <h2>Mercado Pago Point · Terminales</h2>
-        <p className="field-hint">La consulta obtiene las terminales desde la cuenta configurada. La vinculación a sucursal y caja requiere una cuenta Point activa en sandbox y se administra de forma controlada.</p>
+        <p className="field-hint">Activá Mercado Pago para descubrir y vincular terminales de la cuenta y del entorno seleccionados. Si cambiás de entorno, volvé a vincular las terminales a sus cajas.</p>
         <button type="button" className="button-secondary" disabled={busy} onClick={() => void loadTerminals()}>Actualizar terminales</button>
         <div className="form-grid">
           <label>Sucursal para vincular

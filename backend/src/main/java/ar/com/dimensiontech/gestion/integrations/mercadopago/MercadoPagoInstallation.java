@@ -27,22 +27,34 @@ public class MercadoPagoInstallation {
         var credentials = read(false);
         if (credentials == null) return fallback;
         boolean sameLegacyAccount = fallback != null && credentials.account() != null
-                && credentials.account().equals(fallback.accountReference());
-        return new IntegrationProperties.MercadoPago(credentials.enabled(), "sandbox", "https://api.mercadopago.com",
+                && credentials.account().equals(fallback.accountReference())
+                && PointEnvironment.from(fallback.environment()) == credentials.environment();
+        return new IntegrationProperties.MercadoPago(credentials.enabled(), credentials.environment().apiName, "https://api.mercadopago.com",
                 credentials.access(), sameLegacyAccount ? fallback.webhookSecretReference() : null,
                 credentials.account(), null);
     }
 
     public Status status() {
         var row = read(false);
-        return row == null ? new Status(false, false, false) : new Status(true, row.verified(), row.enabled());
+        return row == null ? new Status(false, false, false, "sandbox")
+                : new Status(true, row.verified(), row.enabled(), row.environment().apiName);
     }
 
     @Transactional
-    public Status save(String access, String publicKey) {
-        // The existing settlement and webhook ledger supports the sandbox only.
-        if (!access.matches("TEST-[A-Za-z0-9_-]{10,508}") || !publicKey.matches("TEST-[A-Za-z0-9_-]{10,508}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresá un Access Token y una Public Key de prueba");
+    public Status save(String access, String publicKey, String requestedEnvironment) {
+        var environment = access.startsWith("TEST-") ? PointEnvironment.SANDBOX
+                : access.startsWith("APP_USR-") ? PointEnvironment.PRODUCTION : null;
+        if (environment == null || !access.substring(environment.tokenPrefix.length()).matches("[A-Za-z0-9_-]{10,504}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "El Access Token debe comenzar con TEST- o APP_USR- y contener un valor válido");
+        }
+        if (requestedEnvironment != null && !environment.apiName.equals(requestedEnvironment)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El Access Token no corresponde al entorno seleccionado");
+        }
+        if (!publicKey.startsWith(environment.tokenPrefix)
+                || !publicKey.substring(environment.tokenPrefix.length()).matches("[A-Za-z0-9_-]{10,504}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La Public Key debe comenzar con " + environment.tokenPrefix
+                    + " y contener un valor válido para el mismo entorno");
         }
         jdbc.execute("SELECT pg_advisory_xact_lock(104, 1)");
         var previous = read(true);
@@ -56,12 +68,25 @@ public class MercadoPagoInstallation {
         } catch (RuntimeException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "No se pudieron guardar las credenciales en el almacén seguro");
         }
+        var previousEnvironment = previous == null ? PointEnvironment.SANDBOX : previous.environment();
+        if (previousEnvironment != environment) {
+            jdbc.update("""
+                    UPDATE dimension_tech.integraciones_terminales t
+                       SET activo = false, estado_vinculacion = 'DESVINCULADA'
+                      FROM dimension_tech.configuracion_integraciones c
+                     WHERE t.configuracion_integracion_id = c.id AND t.activo
+                       AND upper(c.proveedor) = 'MERCADO_PAGO' AND upper(c.producto) = 'POINT'
+                       AND lower(c.ambiente) IN (?, ?)
+                    """, previousEnvironment.apiName, previousEnvironment.databaseName);
+        }
         jdbc.update("""
-                INSERT INTO dimension_tech.mercado_pago_instalacion (id, acceso_ref, publica_ref)
-                VALUES (1, ?, ?)
+                INSERT INTO dimension_tech.mercado_pago_instalacion (id, acceso_ref, publica_ref, ambiente)
+                VALUES (1, ?, ?, ?)
                 ON CONFLICT (id) DO UPDATE SET acceso_ref = excluded.acceso_ref, publica_ref = excluded.publica_ref,
-                    verificada_en = NULL, habilitada = false
-                """, accessRef, publicRef);
+                    cuenta_externa_ref = CASE WHEN mercado_pago_instalacion.ambiente = excluded.ambiente
+                        THEN mercado_pago_instalacion.cuenta_externa_ref ELSE NULL END,
+                    ambiente = excluded.ambiente, verificada_en = NULL, habilitada = false
+                """, accessRef, publicRef, environment.apiName);
         if (previous != null) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
@@ -77,14 +102,20 @@ public class MercadoPagoInstallation {
     @Transactional
     public Status verify() {
         var row = read(false);
-        if (row == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Guardá primero las credenciales de prueba");
+        if (row == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Guardá primero las credenciales de Mercado Pago");
         String account;
         try {
             var response = http.get().uri("/users/me").headers(headers -> headers.setBearerAuth(vault.require(row.access())))
                     .retrieve().body(JsonNode.class);
             account = response == null ? "" : response.path("id").asText();
+        } catch (org.springframework.web.client.RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 401 || ex.getStatusCode().value() == 403) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Mercado Pago rechazó el Access Token. Revisá que esté vigente y pertenezca al entorno seleccionado");
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Mercado Pago no pudo verificar el Access Token");
         } catch (RuntimeException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Mercado Pago no pudo verificar el Access Token de prueba");
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "No se pudo conectar con Mercado Pago para verificar el Access Token");
         }
         if (!account.matches("[0-9]{1,24}")) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                 "Mercado Pago no devolvió una cuenta válida");
@@ -102,18 +133,23 @@ public class MercadoPagoInstallation {
     public Status enable(boolean enabled, UUID actorId) {
         jdbc.execute("SELECT pg_advisory_xact_lock(104, 1)");
         var row = read(true);
-        if (row == null || (enabled && !row.verified())) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Guardá las credenciales y probá la conexión antes de activar Mercado Pago");
+        if (row == null) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Guardá primero las credenciales de Mercado Pago");
+        if (enabled && !row.verified()) {
+            verify();
+            row = read(true);
+        }
         if (!enabled) requireIdle(row.account());
         if (enabled) jdbc.update("""
                 INSERT INTO dimension_tech.configuracion_integraciones
                     (proveedor, producto, ambiente, cuenta_externa_ref, estado, configurada_por, creada_en)
-                SELECT 'MERCADO_PAGO', 'POINT', 'prueba', ?, 'ACTIVA', ?, now()
+                SELECT 'MERCADO_PAGO', 'POINT', ?, ?, 'ACTIVA', ?, now()
                 WHERE NOT EXISTS (SELECT 1 FROM dimension_tech.configuracion_integraciones
                     WHERE upper(proveedor) = 'MERCADO_PAGO' AND upper(producto) = 'POINT'
-                    AND lower(ambiente) IN ('prueba','sandbox') AND upper(estado) IN ('ACTIVO','ACTIVA')
+                    AND lower(ambiente) IN (?, ?) AND upper(estado) IN ('ACTIVO','ACTIVA')
                     AND cuenta_externa_ref = ?)
-                """, row.account(), actorId, row.account());
+                """, row.environment().databaseName, row.account(), actorId,
+                row.environment().apiName, row.environment().databaseName, row.account());
         jdbc.update("UPDATE dimension_tech.mercado_pago_instalacion SET habilitada = ? WHERE id = 1", enabled);
         return status();
     }
@@ -130,12 +166,12 @@ public class MercadoPagoInstallation {
 
     private Credentials read(boolean lock) {
         return jdbc.query("""
-                SELECT acceso_ref, publica_ref, cuenta_externa_ref, verificada_en IS NOT NULL, habilitada
+                SELECT acceso_ref, publica_ref, cuenta_externa_ref, verificada_en IS NOT NULL, habilitada, ambiente
                   FROM dimension_tech.mercado_pago_instalacion WHERE id = 1
                 """ + (lock ? " FOR UPDATE" : ""), (rs, n) -> new Credentials(rs.getString(1), rs.getString(2),
-                rs.getString(3), rs.getBoolean(4), rs.getBoolean(5))).stream().findFirst().orElse(null);
+                rs.getString(3), rs.getBoolean(4), rs.getBoolean(5), PointEnvironment.from(rs.getString(6)))).stream().findFirst().orElse(null);
     }
 
-    private record Credentials(String access, String publicKey, String account, boolean verified, boolean enabled) {}
-    public record Status(boolean credentialsStored, boolean verified, boolean enabled) {}
+    private record Credentials(String access, String publicKey, String account, boolean verified, boolean enabled, PointEnvironment environment) {}
+    public record Status(boolean credentialsStored, boolean verified, boolean enabled, String environment) {}
 }

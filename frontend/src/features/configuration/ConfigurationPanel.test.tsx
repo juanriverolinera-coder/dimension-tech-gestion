@@ -100,10 +100,10 @@ it("guarda el comercio y permite crear y editar una sucursal desde Configuració
 
 it("abre la quinta pestaña y comprueba Mercado Pago sin volver a mostrar credenciales", async () => {
   const request = vi.fn(async (url: string) => {
-    if (url.endsWith("/credentials")) return Response.json({ credentialsStored: true, verified: false, enabled: false });
-    if (url.endsWith("/verify")) return Response.json({ credentialsStored: true, verified: true, enabled: false });
-    if (url.endsWith("/enabled")) return Response.json({ credentialsStored: true, verified: true, enabled: true });
-    return Response.json({ credentialsStored: false, verified: false, enabled: false });
+    if (url.endsWith("/credentials")) return Response.json({ credentialsStored: true, verified: false, enabled: false, environment: "production" });
+    if (url.endsWith("/verify")) return Response.json({ credentialsStored: true, verified: true, enabled: false, environment: "production" });
+    if (url.endsWith("/enabled")) return Response.json({ credentialsStored: true, verified: true, enabled: true, environment: "production" });
+    return Response.json({ credentialsStored: false, verified: false, enabled: false, environment: "production" });
   });
   vi.stubGlobal("fetch", request);
   render(<QueryClientProvider client={new QueryClient()}><ConfigurationPanel initial="integrations"
@@ -113,13 +113,16 @@ it("abre la quinta pestaña y comprueba Mercado Pago sin volver a mostrar creden
   await waitFor(() => expect(save).toBeEnabled());
   const token = screen.getByLabelText("Access Token");
   expect(token).toHaveAttribute("type", "password");
-  fireEvent.change(token, { target: { value: "TEST-acceso-sintetico" } });
-  fireEvent.change(screen.getByLabelText("Public Key"), { target: { value: "TEST-publica-sintetica" } });
+  fireEvent.change(token, { target: { value: "APP_USR-acceso-sintetico" } });
+  fireEvent.change(screen.getByLabelText("Public Key"), { target: { value: "APP_USR-publica-sintetica" } });
+  expect(screen.getByLabelText("Entorno")).toHaveValue("production");
   fireEvent.click(save);
   expect(await screen.findByText("Credenciales guardadas")).toBeInTheDocument();
   expect(token).toHaveValue("");
+  expect(screen.getByRole("switch", { name: "Activar Mercado Pago" })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Probar conexión con Mercado Pago" }));
   expect(await screen.findByText("Conexión verificada")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("switch", { name: "Activar Mercado Pago" }));
   await waitFor(() => expect(screen.getByRole("switch", { name: "Desactivar Mercado Pago" })).toBeChecked());
+  expect(screen.getByText("Activo en producción")).toBeInTheDocument();
 });

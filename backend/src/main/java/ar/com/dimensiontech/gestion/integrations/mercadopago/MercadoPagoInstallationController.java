@@ -30,7 +30,7 @@ public class MercadoPagoInstallationController {
     public MercadoPagoInstallation.Status save(@RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody Credentials credentials) {
         admin(authorization);
-        return installation.save(credentials.accessToken(), credentials.publicKey());
+        return installation.save(credentials.accessToken(), credentials.publicKey(), credentials.environment());
     }
 
     @PostMapping("/verify")
@@ -58,7 +58,12 @@ public class MercadoPagoInstallationController {
                 ? "No se pudo configurar Mercado Pago" : error.getReason()));
     }
 
-    public record Credentials(@NotBlank @Size(max = 512) String accessToken, @NotBlank @Size(max = 512) String publicKey) {
+    @ExceptionHandler(org.springframework.web.bind.MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String, String>> invalidCredentials() {
+        return ResponseEntity.badRequest().body(Map.of("message", "Ingresá un Access Token y una Public Key de hasta 512 caracteres"));
+    }
+
+    public record Credentials(@NotBlank @Size(max = 512) String accessToken, @NotBlank @Size(max = 512) String publicKey, String environment) {
         @Override public String toString() { return "Credentials[reservadas]"; }
     }
     public record Enabled(boolean enabled) {}

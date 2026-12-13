@@ -249,6 +249,11 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - La migración `0104_credenciales_mercado_pago.sql` conserva en PostgreSQL referencias opacas y estado de activación. Web permite guardar, verificar y activar las credenciales de prueba de Mercado Pago, vincular terminales Point a una caja de la sucursal y elegir la cuenta receptora. El circuito existente de Point opera en sandbox. QR independiente y enlaces de pago quedan pendientes de sus circuitos operativos.
 - Ventas toma la sesión y el depósito únicos y calcula el pago principal como el saldo restante en centavos. Al promover un medio adicional a principal vuelve a pago único, sin duplicar ese medio.
 
+### Entornos de Mercado Pago y administración de Point
+
+- La migración `0105` registra el entorno de Mercado Pago y conserva las instalaciones existentes como Sandbox. Configuración reconoce `TEST-` y `APP_USR-`, guarda los secretos en el almacén y permite probar la conexión o activar con verificación automática.
+- El descubrimiento y la vinculación administrativos usan la cuenta y el entorno activos. Al cambiar de entorno se desactivan las vinculaciones del anterior y pueden crearse nuevas para las mismas cajas. El procesamiento de cobros Point en Ventas permanece limitado a Sandbox.
+
 ### Referencias fiscales y etiquetas de caja
 
 - Integraciones de ARCA permite elegir un comprobante reciente o buscarlo por número de venta, punto y número de comprobante, o CAE. Si coinciden varios, muestra tipo, entorno y estado para elegir antes de consultar o recuperar.

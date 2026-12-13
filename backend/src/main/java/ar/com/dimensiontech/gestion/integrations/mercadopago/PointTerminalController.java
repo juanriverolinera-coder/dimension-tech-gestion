@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Point terminal discovery and administrator-only sandbox box assignment. */
+/** Point terminal discovery and administrator-only box assignment. */
 @RestController
 @RequestMapping("/api/v1/point-terminals")
 public class PointTerminalController {
@@ -47,6 +47,7 @@ public class PointTerminalController {
         return assignments.listAssignments(auth.authenticate(bearer(authorization)));
     }
 
+    @org.springframework.transaction.annotation.Transactional
     @PostMapping("/{terminalId}/link")
     @ResponseStatus(HttpStatus.CREATED)
     public PointTerminalAssignmentService.Assignment link(
@@ -55,6 +56,7 @@ public class PointTerminalController {
             @Valid @RequestBody LinkTerminalRequest request) {
         AuthService.SessionUser actor = auth.authenticate(bearer(authorization));
         auth.requireAdministrator(actor);
+        assignments.lockConfiguration();
         PointTerminalDiscoveryService.Terminal terminal = findDiscoveredTerminal(terminalId);
         return assignments.link(actor,
                 new PointTerminalAssignmentService.LinkCommand(request.branchId(), request.boxId()), terminal);
@@ -89,6 +91,13 @@ public class PointTerminalController {
     private String bearer(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return null;
         return authorization.substring(7).trim();
+    }
+
+    @org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public org.springframework.http.ResponseEntity<java.util.Map<String, String>> error(
+            org.springframework.web.server.ResponseStatusException error) {
+        return org.springframework.http.ResponseEntity.status(error.getStatusCode())
+                .body(java.util.Map.of("message", error.getReason() == null ? "No se pudo administrar la terminal Point" : error.getReason()));
     }
 
     public record LinkTerminalRequest(@NotNull UUID branchId, @NotNull UUID boxId) {}
