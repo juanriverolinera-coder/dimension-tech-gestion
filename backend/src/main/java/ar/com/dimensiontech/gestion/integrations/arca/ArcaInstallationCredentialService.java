@@ -89,7 +89,7 @@ public class ArcaInstallationCredentialService {
                      WHERE id = 1
                     """, certificateRef, privateKeyRef,
                     certificate.getSerialNumber().toString(16),
-                    certificate.getNotBefore().toInstant(), certificate.getNotAfter().toInstant());
+                    java.sql.Timestamp.from(certificate.getNotBefore().toInstant()), java.sql.Timestamp.from(certificate.getNotAfter().toInstant()));
             if (updated != 1) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "No existe una configuración fiscal inicial para esta instalación");

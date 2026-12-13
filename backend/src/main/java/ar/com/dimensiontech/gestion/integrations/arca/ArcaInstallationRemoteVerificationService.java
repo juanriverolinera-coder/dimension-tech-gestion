@@ -114,8 +114,8 @@ public class ArcaInstallationRemoteVerificationService {
                        ultima_verificacion_en = now(), emision_habilitada = FALSE,
                        actualizado_en = now()
                  WHERE id = 1
-                """, rotation, rotation, rotation, certificate.getNotBefore().toInstant(),
-                certificate.getNotAfter().toInstant(), certificateCuit);
+                """, rotation, rotation, rotation, java.sql.Timestamp.from(certificate.getNotBefore().toInstant()),
+                java.sql.Timestamp.from(certificate.getNotAfter().toInstant()), certificateCuit);
         audit(rotation ? "RENOVACION_CERTIFICADO_PROMOVIDA" : "VERIFICACION_REMOTA_OK",
                 "Certificado, CUIT, WSAA y WSFEv1 verificados; emisión continúa bloqueada");
         return new VerificationResult(true, true, true, true, false,

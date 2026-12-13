@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verifica el JAR en una base desechable con historial de producción y deriva física.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "Falló la prueba de arranque en la línea %s.\n" "$LINENO" >&2' ERR
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 jar=$(realpath -- "${1:?Indicá el JAR de backend}")
 port=${DT_MIGRATION_TEST_PORT:-18094}
