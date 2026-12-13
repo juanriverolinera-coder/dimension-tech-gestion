@@ -1,7 +1,12 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.configuration.ConfigurationAccess;
+import ar.com.dimensiontech.gestion.configuration.PaymentRoutingService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -23,9 +28,11 @@ public class PointTerminalController {
     private final PointTerminalDiscoveryService terminals;
     private final PointTerminalAssignmentService assignments;
     private final AuthService auth;
+    private final PaymentRoutingService routing;
 
     public PointTerminalController(PointTerminalDiscoveryService terminals,
-            PointTerminalAssignmentService assignments, AuthService auth) {
+            PointTerminalAssignmentService assignments, AuthService auth, PaymentRoutingService routing) {
+        this.routing = routing;
         this.terminals = terminals;
         this.assignments = assignments;
         this.auth = auth;
@@ -60,6 +67,27 @@ public class PointTerminalController {
         PointTerminalDiscoveryService.Terminal terminal = findDiscoveredTerminal(terminalId);
         return assignments.link(actor,
                 new PointTerminalAssignmentService.LinkCommand(request.branchId(), request.boxId()), terminal);
+    }
+
+    public record ManualRequest(
+            @NotBlank @Pattern(regexp = "[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}") String terminalId,
+            @NotBlank @Size(max = 48) String model,
+            @NotNull UUID branchId, @NotNull UUID boxId, @NotNull UUID methodId, @NotNull UUID accountId) {}
+
+    @PostMapping("/manual")
+    @ResponseStatus(HttpStatus.CREATED)
+    @org.springframework.transaction.annotation.Transactional
+    public PointTerminalAssignmentService.Assignment register(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody ManualRequest request) {
+        var actor = auth.authenticate(bearer(authorization));
+        auth.requireAdministrator(actor);
+        auth.requirePermission(actor, ConfigurationAccess.MANAGE, request.branchId());
+        var linked = assignments.register(actor,
+                new PointTerminalAssignmentService.LinkCommand(request.branchId(), request.boxId()),
+                request.terminalId(), request.model().strip());
+        routing.assign(actor.userId(), request.branchId(), request.methodId(), request.accountId(), true);
+        return linked;
     }
 
     @DeleteMapping("/{terminalId}/link")

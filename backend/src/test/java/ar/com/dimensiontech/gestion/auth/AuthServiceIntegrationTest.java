@@ -19,6 +19,8 @@ import java.util.UUID;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointTerminalController;
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointTerminalController.ManualRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -64,6 +66,7 @@ class AuthServiceIntegrationTest {
     @Autowired private ar.com.dimensiontech.gestion.sales.SalesExchangeService salesExchanges;
     @Autowired private ar.com.dimensiontech.gestion.quality.QualityService quality;
     @Autowired private ar.com.dimensiontech.gestion.suppliers.SupplierService suppliers;
+    @Autowired private PointTerminalController terminalController;
     @Autowired private PointPosService pointPos;
     @Autowired private ar.com.dimensiontech.gestion.integrations.mercadopago.PointSettlementReconciliationService pointSettlementReconciliation;
     @MockBean private PointOrderGateway pointGateway;
@@ -3503,7 +3506,7 @@ class AuthServiceIntegrationTest {
         UUID pointMethod = UUID.randomUUID();
         UUID treasuryAccount = UUID.randomUUID();
         UUID integrationId = UUID.randomUUID();
-        UUID terminalLinkId = UUID.randomUUID();
+
         jdbc.update("INSERT INTO dimension_tech.sucursales(id, codigo, nombre, zona_horaria, estado) VALUES (?, 'POINT', 'Caseros Point', 'America/Argentina/Buenos_Aires', 'ACTIVO')", branch);
         jdbc.update("""
                 INSERT INTO dimension_tech.cajas
@@ -3526,11 +3529,9 @@ class AuthServiceIntegrationTest {
                     (id, sucursal_id, codigo, nombre, tipo, proveedor, moneda, activa)
                 VALUES (?, ?, 'MP-POINT-ARS', 'Cuenta Point', 'billetera', 'MERCADO_PAGO', 'ARS', true)
                 """, treasuryAccount, branch);
-        jdbc.update("""
-                INSERT INTO dimension_tech.medios_pago_cuentas
-                    (id, medio_pago_id, sucursal_id, cuenta_tesoreria_id, moneda, activo)
-                VALUES (?, ?, ?, ?, 'ARS', true)
-                """, UUID.randomUUID(), pointMethod, branch, treasuryAccount);
+        jdbc.execute("ALTER TABLE dimension_tech.medios_pago_cuentas ALTER id SET DEFAULT gen_random_uuid(), ALTER activo SET DEFAULT true");
+        jdbc.execute("CREATE UNIQUE INDEX routing_active ON dimension_tech.medios_pago_cuentas(medio_pago_id,sucursal_id,moneda) WHERE activo");
+        jdbc.execute("ALTER TABLE dimension_tech.auditoria_eventos ALTER id SET DEFAULT gen_random_uuid()");
         jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
         jdbc.update("""
                 INSERT INTO dimension_tech.clientes
@@ -3559,14 +3560,7 @@ class AuthServiceIntegrationTest {
                     (id, proveedor, producto, ambiente, cuenta_externa_ref, estado, creada_en)
                 VALUES (?, 'MERCADO_PAGO', 'POINT', ?, ?, 'ACTIVA', now())
                 """, integrationId, databaseEnvironment, account);
-        jdbc.update("""
-                INSERT INTO dimension_tech.integraciones_terminales
-                    (id, configuracion_integracion_id, sucursal_id, caja_id, terminal_id_externo,
-                     estado_vinculacion, activo)
-                VALUES (?, ?, ?, ?, 'TERM-POINT-01', 'VERIFICADA', true)
-                """, terminalLinkId, integrationId, branch, box);
-
-        for (String code : List.of("caja.abrir", "caja.ver", "ventas.crear", "ventas.ver", "inventario.ver")) {
+        for (String code : List.of("configuracion.administrar", "caja.abrir", "caja.ver", "ventas.crear", "ventas.ver", "inventario.ver")) {
             UUID permission = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.permisos(id, codigo, modulo, accion, recurso)
@@ -3577,6 +3571,18 @@ class AuthServiceIntegrationTest {
                     VALUES (?, ?, ?, 'GLOBAL', now())
                     """, UUID.randomUUID(), adminRole, permission);
         }
+        String bearer = "Bearer " + auth.login("admin@dimension.test", "AdminInicial-2026").accessToken();
+        var invalid = new ManualRequest("PAX_A910__001", "Point Smart", branch, box, pointMethod, UUID.randomUUID());
+        assertEquals(400, assertThrows(ResponseStatusException.class,
+                () -> terminalController.register(bearer, invalid)).getStatusCode().value());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.integraciones_terminales", Integer.class));
+        var manual = new ManualRequest(
+                "PAX_A910__001", "Point Smart", branch, box, pointMethod, treasuryAccount);
+        var registered = terminalController.register(bearer, manual);
+        assertEquals("MANUAL", registered.state());
+        assertEquals("Point Smart", terminalController.assignments(bearer).getFirst().model());
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> terminalController.register(bearer, manual)).getStatusCode().value());
         var session = cash.openSession(adminSession,
                 new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
                         box, pos, new java.math.BigDecimal("10000.00")));
@@ -3586,6 +3592,7 @@ class AuthServiceIntegrationTest {
         java.util.concurrent.atomic.AtomicInteger createCalls = new java.util.concurrent.atomic.AtomicInteger();
         when(pointGateway.create(any(), org.mockito.ArgumentMatchers.eq(pointScope))).thenAnswer(invocation -> {
             PointOrderGateway.CreatePointOrder command = invocation.getArgument(0);
+            assertEquals("PAX_A910__001", command.terminalId());
             attemptedCreates.add(command);
             int number = createCalls.incrementAndGet();
             if (number == 4) {

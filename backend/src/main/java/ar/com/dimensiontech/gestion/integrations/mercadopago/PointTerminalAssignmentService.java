@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Administrative, association between a provider-discovered Point and a local cash box. */
+/** Administrative association between a Point and a local cash box. */
 @Service
 public class PointTerminalAssignmentService {
     private final JdbcTemplate jdbc;
@@ -34,12 +34,25 @@ public class PointTerminalAssignmentService {
     @Transactional
     public Assignment link(SessionUser actor, LinkCommand command,
             PointTerminalDiscoveryService.Terminal discovered) {
+        return save(actor, command, discovered, false);
+    }
+
+    @Transactional
+    public Assignment register(SessionUser actor, LinkCommand command, String terminalId, String model) {
+        auth.requireAdministrator(actor);
+        lockConfiguration();
+        return save(actor, command, new PointTerminalDiscoveryService.Terminal(
+                terminalId, model, null, null, null, null), true);
+    }
+
+    private Assignment save(SessionUser actor, LinkCommand command,
+            PointTerminalDiscoveryService.Terminal discovered, boolean manual) {
         auth.requireAdministrator(actor);
         var config = requireActive();
         var environment = PointEnvironment.from(config.environment());
         if (command == null || command.branchId() == null || command.boxId() == null
                 || discovered == null || discovered.id() == null || discovered.id().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sucursal, caja y terminal descubierta son obligatorias");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sucursal, caja y terminal son obligatorias");
         }
 
         List<Integration> integrations = jdbc.query("""
@@ -84,6 +97,7 @@ public class PointTerminalAssignmentService {
                     "La caja ya tiene una terminal activa. Desvinculala antes de asignar otra");
         }
 
+        String state = manual ? "MANUAL" : "VERIFICADA";
         UUID id = UUID.randomUUID();
         try {
             jdbc.update("""
@@ -91,17 +105,17 @@ public class PointTerminalAssignmentService {
                         (id, configuracion_integracion_id, sucursal_id, caja_id,
                          terminal_id_externo, pos_id_externo, store_id_externo,
                          modelo, operating_mode, estado_vinculacion, verificado_en, activo)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'VERIFICADA', now(), true)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN NULL ELSE now() END, true)
                     """, id, integration.id(), command.branchId(), command.boxId(),
                     discovered.id(), discovered.posId(), discovered.storeId(),
-                    discovered.model(), discovered.operatingMode());
+                    discovered.model(), discovered.operatingMode(), state, manual);
         } catch (DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "La terminal o la caja fue vinculada por otra operación concurrente");
         }
-        audit(actor.userId(), "POINT_TERMINAL_VINCULADA", id, command.branchId(), command.boxId());
+        audit(actor.userId(), manual ? "POINT_TERMINAL_MANUAL" : "POINT_TERMINAL_VINCULADA", id, command.branchId(), command.boxId());
         return new Assignment(id, command.branchId(), command.boxId(), discovered.id(),
-                discovered.model(), discovered.operatingMode(), "VERIFICADA", true);
+                discovered.model(), discovered.operatingMode(), state, true);
     }
 
     @Transactional(readOnly = true)

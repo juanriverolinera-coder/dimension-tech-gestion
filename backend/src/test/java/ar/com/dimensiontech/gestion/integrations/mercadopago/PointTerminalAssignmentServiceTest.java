@@ -57,6 +57,9 @@ class PointTerminalAssignmentServiceTest {
                         terminal));
 
         assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
+        assertThrows(ResponseStatusException.class, () -> service.register(actor,
+                new PointTerminalAssignmentService.LinkCommand(UUID.randomUUID(), UUID.randomUUID()),
+                "PAX_A910__001", "Point Smart"));
         verifyNoInteractions(jdbc);
     }
 
