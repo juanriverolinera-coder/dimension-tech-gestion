@@ -11,6 +11,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class MercadoPagoWebhookWorkerTest {
+    private static PointOrderGateway.Scope scope() {
+        return new PointOrderGateway.Scope(PointEnvironment.SANDBOX, "sandbox-account");
+    }
+
     @Test
     void reconcilesProviderOrderAndPostsMatchedPaymentBeforeAcknowledgingEvent() {
         var properties = properties();
@@ -25,16 +29,16 @@ class MercadoPagoWebhookWorkerTest {
                 new BigDecimal("100.00"), "ARS", "terminal-1", "processed");
         when(inbox.claimBatch(anyString(), eq(20), eq(Duration.ofMinutes(2))))
                 .thenReturn(List.of(event));
-        when(gateway.get("order-123")).thenReturn(order);
-        when(settlement.findOperationId("sandbox-account", "order-123")).thenReturn(operationId);
+        when(gateway.get("order-123", scope())).thenReturn(order);
+        when(settlement.findOperationId(scope(), "order-123")).thenReturn(operationId);
         when(inbox.associatePaymentOperation(eq(eventId), anyString(), eq(operationId))).thenReturn(true);
-        when(settlement.confirm(operationId, "sandbox-account", order)).thenReturn(true);
+        when(settlement.confirm(operationId, scope(), order)).thenReturn(true);
 
         new MercadoPagoWebhookWorker(properties, inbox, gateway, settlement).processPendingEvents();
 
-        verify(gateway).get("order-123");
-        verify(settlement).findOperationId("sandbox-account", "order-123");
-        verify(settlement).confirm(operationId, "sandbox-account", order);
+        verify(gateway).get("order-123", scope());
+        verify(settlement).findOperationId(scope(), "order-123");
+        verify(settlement).confirm(operationId, scope(), order);
         verify(inbox).markProcessed(eq(eventId), anyString());
         verify(inbox, never()).scheduleRetry(any(), anyString(), anyString());
     }
@@ -52,15 +56,15 @@ class MercadoPagoWebhookWorkerTest {
                 new BigDecimal("100.00"), "ARS", "terminal-1", "cancelled");
         when(inbox.claimBatch(anyString(), eq(20), eq(Duration.ofMinutes(2))))
                 .thenReturn(List.of(event));
-        when(gateway.get("order-cancelled")).thenReturn(order);
-        when(settlement.findOperationId("sandbox-account", "order-cancelled")).thenReturn(operationId);
+        when(gateway.get("order-cancelled", scope())).thenReturn(order);
+        when(settlement.findOperationId(scope(), "order-cancelled")).thenReturn(operationId);
         when(inbox.associatePaymentOperation(eq(eventId), anyString(), eq(operationId))).thenReturn(true);
-        when(settlement.resolveFinalNonPayment(operationId, "sandbox-account", order)).thenReturn(true);
+        when(settlement.resolveFinalNonPayment(operationId, scope(), order)).thenReturn(true);
 
         new MercadoPagoWebhookWorker(properties(), inbox, gateway, settlement).processPendingEvents();
 
-        verify(settlement).resolveFinalNonPayment(operationId, "sandbox-account", order);
-        verify(settlement, never()).confirm(any(), anyString(), any());
+        verify(settlement).resolveFinalNonPayment(operationId, scope(), order);
+        verify(settlement, never()).confirm(any(), any(), any());
         verify(inbox).markProcessed(eq(eventId), anyString());
         verify(inbox, never()).scheduleRetry(any(), anyString(), anyString());
     }
@@ -78,15 +82,15 @@ class MercadoPagoWebhookWorkerTest {
                 new BigDecimal("100.00"), "ARS", "terminal-1", "failed");
         when(inbox.claimBatch(anyString(), eq(20), eq(Duration.ofMinutes(2))))
                 .thenReturn(List.of(event));
-        when(gateway.get("order-failed")).thenReturn(order);
-        when(settlement.findOperationId("sandbox-account", "order-failed")).thenReturn(operationId);
+        when(gateway.get("order-failed", scope())).thenReturn(order);
+        when(settlement.findOperationId(scope(), "order-failed")).thenReturn(operationId);
         when(inbox.associatePaymentOperation(eq(eventId), anyString(), eq(operationId))).thenReturn(true);
-        when(settlement.resolveFinalNonPayment(operationId, "sandbox-account", order)).thenReturn(true);
+        when(settlement.resolveFinalNonPayment(operationId, scope(), order)).thenReturn(true);
 
         new MercadoPagoWebhookWorker(properties(), inbox, gateway, settlement).processPendingEvents();
 
-        verify(settlement).resolveFinalNonPayment(operationId, "sandbox-account", order);
-        verify(settlement, never()).confirm(any(), anyString(), any());
+        verify(settlement).resolveFinalNonPayment(operationId, scope(), order);
+        verify(settlement, never()).confirm(any(), any(), any());
         verify(inbox).markProcessed(eq(eventId), anyString());
         verify(inbox, never()).scheduleRetry(any(), anyString(), anyString());
     }
@@ -99,7 +103,7 @@ class MercadoPagoWebhookWorkerTest {
         var event = new MercadoPagoWebhookInbox.WebhookEvent(UUID.randomUUID(), "order-123", 2);
         when(inbox.claimBatch(anyString(), anyInt(), any()))
                 .thenReturn(List.of(event));
-        when(gateway.get("order-123")).thenReturn(new PointOrderGateway.PointOrder(
+        when(gateway.get("order-123", scope())).thenReturn(new PointOrderGateway.PointOrder(
                 "other-order", "processed", "accredited", "internal-ref",
                 new BigDecimal("100.00"), "ARS", "terminal-1", "processed"));
 

@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway.Scope;
 import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
 import java.time.Duration;
 import java.util.UUID;
@@ -40,35 +41,31 @@ public class MercadoPagoWebhookWorker {
     @Scheduled(fixedDelayString = "${integrations.mercado-pago.webhook-worker-delay-ms:5000}",
             initialDelayString = "${integrations.mercado-pago.webhook-worker-initial-delay-ms:5000}")
     public void processPendingEvents() {
-        if (settings() == null || !settings().enabled()
-                || !"sandbox".equalsIgnoreCase(settings().environment())) {
-            return;
-        }
+        var scope = Scope.active(settings());
+        if (scope == null || scope.environment() != PointEnvironment.SANDBOX) return;
 
         for (MercadoPagoWebhookInbox.WebhookEvent event :
                 inbox.claimBatch(workerId, BATCH_SIZE, CLAIM_LEASE)) {
             try {
-                if (event.resourceId() == null || event.resourceId().isBlank()
-                        || settings().accountReference() == null
-                        || settings().accountReference().isBlank()) {
+                if (event.resourceId() == null || event.resourceId().isBlank()) {
                     throw new IllegalStateException("La notificación no tiene orden o cuenta asociada");
                 }
-                PointOrderGateway.PointOrder current = pointOrders.get(event.resourceId());
+                PointOrderGateway.PointOrder current = pointOrders.get(event.resourceId(), scope);
                 if (current == null || current.id() == null
                         || !event.resourceId().equals(current.id())) {
                     throw new IllegalStateException("La orden consultada no coincide con el evento");
                 }
 
                 UUID operationId = settlement.findOperationId(
-                        settings().accountReference(), event.resourceId());
+                        scope, event.resourceId());
                 if (!inbox.associatePaymentOperation(event.id(), workerId, operationId)) {
                     throw new IllegalStateException("El evento dejó de pertenecer a este trabajador");
                 }
                 if ("processed".equalsIgnoreCase(current.status())
                         && "accredited".equalsIgnoreCase(current.statusDetail())) {
-                    settlement.confirm(operationId, settings().accountReference(), current);
+                    settlement.confirm(operationId, scope, current);
                 } else if (!settlement.resolveFinalNonPayment(
-                        operationId, settings().accountReference(), current)) {
+                        operationId, scope, current)) {
                     throw new IllegalStateException("La orden Point todavía no tiene un resultado final");
                 }
                 inbox.markProcessed(event.id(), workerId);

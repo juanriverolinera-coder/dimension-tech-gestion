@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway.Scope;
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import ar.com.dimensiontech.gestion.integrations.IntegrationProperties;
@@ -56,13 +57,9 @@ public class PointPosService {
     }
 
     public StartResult start(SessionUser actor, StartCommand command) {
-        requireSandbox();
         Intent intent = tx.execute(status -> {
-            if (installation != null) {
-                jdbc.execute("SELECT pg_advisory_xact_lock_shared(104, 1)");
-                requireSandbox();
-            }
-            return persistIntent(actor, command);
+            lockConfiguration();
+            return persistIntent(actor, command, requireScope());
         });
         if (intent == null) throw new IllegalStateException("No se pudo persistir la intención Point");
         if ("CONFIRMADA".equalsIgnoreCase(intent.operationState())) return result(intent, "CONFIRMADA");
@@ -70,7 +67,7 @@ public class PointPosService {
         try {
             PointOrderGateway.PointOrder order = gateway.create(new PointOrderGateway.CreatePointOrder(
                     intent.operationId(), intent.terminalId(), intent.amount(), intent.currency(),
-                    intent.externalReference(), intent.providerIdempotencyKey()));
+                    intent.externalReference(), intent.providerIdempotencyKey()), intent.scope());
             if (order == null || order.id() == null || order.id().isBlank()
                     || !intent.externalReference().equals(order.externalReference())
                     || order.amount() == null || order.amount().compareTo(intent.amount()) != 0
@@ -78,14 +75,14 @@ public class PointPosService {
                     || !intent.terminalId().equals(order.terminalId())) {
                 throw new IllegalStateException("La respuesta de Point no coincide con la intención local");
             }
-            tx.executeWithoutResult(status -> attachOrder(intent, order));
+            settlement.attachOrder(intent.operationId(), intent.scope(), order);
             Intent attached = intent.withOrder(order.id());
             if ("processed".equalsIgnoreCase(order.status())
                     && "accredited".equalsIgnoreCase(order.statusDetail())) {
-                settlement.confirm(intent.operationId(), settings().accountReference(), order);
+                settlement.confirm(intent.operationId(), intent.scope(), order);
                 return result(attached, "CONFIRMADA");
             }
-            if (settlement.resolveFinalNonPayment(intent.operationId(), settings().accountReference(), order)) {
+            if (settlement.resolveFinalNonPayment(intent.operationId(), intent.scope(), order)) {
                 return result(attached, "failed".equalsIgnoreCase(order.status()) ? "RECHAZADA" : "CANCELADA");
             }
             return result(attached, "PENDIENTE_CONFIRMACION");
@@ -94,7 +91,7 @@ public class PointPosService {
             if (java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
                 try {
                     settlement.rejectUncreatedOperation(intent.operationId(),
-                            settings().accountReference(), statusCode);
+                            intent.scope(), statusCode);
                     return result(intent, "RECHAZADA");
                 } catch (RuntimeException unresolved) {
                     tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
@@ -118,7 +115,7 @@ public class PointPosService {
                 SELECT op.id FROM dimension_tech.operaciones_pago op
                   JOIN dimension_tech.ventas v ON v.id = op.venta_id
                  WHERE v.sucursal_id = ? AND v.numero_venta = upper(?)
-                   AND upper(op.proveedor) = 'MERCADO_PAGO' AND lower(op.ambiente) = 'prueba'
+                   AND upper(op.proveedor) = 'MERCADO_PAGO' AND op.terminal_operacion_id IS NOT NULL
                  ORDER BY op.creado_en DESC LIMIT 1
                 """, (rs, row) -> rs.getObject(1, UUID.class), branchId, number.strip()).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No hay un cobro Point para ese número de venta"));
@@ -133,7 +130,7 @@ public class PointPosService {
                   FROM dimension_tech.operaciones_pago op
                   JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
                  WHERE op.id = ? AND upper(op.proveedor) = 'MERCADO_PAGO'
-                   AND lower(op.ambiente) = 'prueba'
+                   AND op.terminal_operacion_id IS NOT NULL
                 """, (rs, n) -> new PaymentStatus(
                 rs.getObject("id", UUID.class), rs.getObject("venta_id", UUID.class),
                 rs.getString("sale_state"), rs.getString("estado"), rs.getString("id_externo"),
@@ -150,8 +147,10 @@ public class PointPosService {
     }
 
     public CancelResult cancel(SessionUser actor, UUID operationId, CancelCommand command) {
-        requireSandbox();
-        CancelIntent intent = tx.execute(status -> persistCancel(actor, operationId, command));
+        CancelIntent intent = tx.execute(status -> {
+            lockConfiguration();
+            return persistCancel(actor, operationId, command, requireScope());
+        });
         if (intent == null) throw new IllegalStateException("No se pudo persistir la solicitud de cancelación Point");
         if ("CONFIRMADA".equalsIgnoreCase(intent.operationState())) {
             return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
@@ -163,16 +162,16 @@ public class PointPosService {
             return new CancelResult(operationId, intent.providerOrderId(), "RECHAZADA");
         }
         try {
-            PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId());
+            PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId(), intent.scope());
             if (current == null || !intent.providerOrderId().equals(current.id())) {
                 throw new IllegalStateException("No se pudo verificar la orden antes de cancelarla");
             }
             if ("processed".equalsIgnoreCase(current.status())
                     && "accredited".equalsIgnoreCase(current.statusDetail())) {
-                settlement.confirm(operationId, settings().accountReference(), current);
+                settlement.confirm(operationId, intent.scope(), current);
                 return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
             }
-            if (settlement.resolveFinalNonPayment(operationId, settings().accountReference(), current)) {
+            if (settlement.resolveFinalNonPayment(operationId, intent.scope(), current)) {
                 return new CancelResult(operationId, intent.providerOrderId(),
                         "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
             }
@@ -181,17 +180,17 @@ public class PointPosService {
                 return new CancelResult(operationId, intent.providerOrderId(), "PENDIENTE_CONFIRMACION");
             }
             PointOrderGateway.PointOrder response = gateway.cancel(intent.providerOrderId(),
-                    intent.providerCancelKey(), "at_terminal".equals(providerState));
+                    intent.providerCancelKey(), "at_terminal".equals(providerState), intent.scope());
             if (response == null || !intent.providerOrderId().equals(response.id())) {
                 throw new IllegalStateException("La respuesta de cancelación no coincide con la orden Point");
             }
             tx.executeWithoutResult(status -> saveCancelResponse(operationId, response));
             if ("processed".equalsIgnoreCase(response.status())
                     && "accredited".equalsIgnoreCase(response.statusDetail())) {
-                settlement.confirm(operationId, settings().accountReference(), response);
+                settlement.confirm(operationId, intent.scope(), response);
                 return new CancelResult(operationId, intent.providerOrderId(), "CONFIRMADA");
             }
-            if (settlement.resolveFinalNonPayment(operationId, settings().accountReference(), response)) {
+            if (settlement.resolveFinalNonPayment(operationId, intent.scope(), response)) {
                 return new CancelResult(operationId, intent.providerOrderId(),
                         "failed".equalsIgnoreCase(response.status()) ? "RECHAZADA" : "CANCELADA");
             }
@@ -202,7 +201,7 @@ public class PointPosService {
         }
     }
 
-    private CancelIntent persistCancel(SessionUser actor, UUID operationId, CancelCommand command) {
+    private CancelIntent persistCancel(SessionUser actor, UUID operationId, CancelCommand command, Scope scope) {
         if (operationId == null || command == null || command.idempotencyKey() == null
                 || command.idempotencyKey().isBlank() || command.idempotencyKey().trim().length() > 128
                 || command.reason() == null || command.reason().isBlank()
@@ -229,9 +228,8 @@ public class PointPosService {
         CancelIntent prior = rows.get(0);
         auth.requirePermission(actor, "ventas.crear", prior.branchId());
         if (!"MERCADO_PAGO".equalsIgnoreCase(prior.provider())
-                || !"prueba".equalsIgnoreCase(prior.environment())
-                || !settings().accountReference().equals(prior.accountReference())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "La operación no pertenece a la cuenta Point de prueba configurada");
+                || !scope.equals(prior.scope())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La operación no pertenece a la cuenta y al entorno Point activos");
         }
         if ("CONFIRMADA".equalsIgnoreCase(prior.operationState())
                 || "CANCELADA".equalsIgnoreCase(prior.operationState())
@@ -286,16 +284,16 @@ public class PointPosService {
 
     private StartResult reconcile(Intent intent) {
         try {
-            PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId());
+            PointOrderGateway.PointOrder current = gateway.get(intent.providerOrderId(), intent.scope());
             if (current == null || !intent.providerOrderId().equals(current.id())) {
                 throw new IllegalStateException("La consulta de Point no devolvió la orden persistida");
             }
             if ("processed".equalsIgnoreCase(current.status())
                     && "accredited".equalsIgnoreCase(current.statusDetail())) {
-                settlement.confirm(intent.operationId(), settings().accountReference(), current);
+                settlement.confirm(intent.operationId(), intent.scope(), current);
                 return result(intent, "CONFIRMADA");
             }
-            if (settlement.resolveFinalNonPayment(intent.operationId(), settings().accountReference(), current)) {
+            if (settlement.resolveFinalNonPayment(intent.operationId(), intent.scope(), current)) {
                 return result(intent, "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
             }
             return result(intent, "PENDIENTE_CONFIRMACION");
@@ -307,7 +305,7 @@ public class PointPosService {
         }
     }
 
-    private Intent persistIntent(SessionUser actor, StartCommand command) {
+    private Intent persistIntent(SessionUser actor, StartCommand command, Scope scope) {
         validate(command);
         String key = command.idempotencyKey().trim();
         String payloadHash = payloadHash(command);
@@ -317,7 +315,7 @@ public class PointPosService {
         List<Intent> prior = jdbc.query("""
                 SELECT op.id, sale.id AS sale_id, sale.caja_sesion_id, op.importe, op.moneda,
                        op.referencia_interna, op.clave_idempotencia, terminal.terminal_id_externo,
-                       terminal.orden_externa_id, sale.estado, op.estado AS operation_state
+                       terminal.orden_externa_id, sale.estado, op.estado AS operation_state, op.ambiente, op.cuenta_proveedor_ref
                   FROM dimension_tech.ventas sale
                   JOIN dimension_tech.operaciones_pago op ON op.venta_id = sale.id
                   JOIN dimension_tech.terminal_operaciones terminal
@@ -328,13 +326,16 @@ public class PointPosService {
                 rs.getString("referencia_interna"), rs.getString("clave_idempotencia"),
                 rs.getString("terminal_id_externo"), rs.getString("orden_externa_id"),
                 rs.getObject("sale_id", UUID.class), rs.getObject("caja_sesion_id", UUID.class),
-                rs.getString("estado"), rs.getString("operation_state")), key);
+                rs.getString("estado"), rs.getString("operation_state"),
+                new Scope(PointEnvironment.from(rs.getString("ambiente")), rs.getString("cuenta_proveedor_ref"))), key);
         if (!prior.isEmpty()) {
             Intent existing = prior.get(0);
             UUID existingBranch = jdbc.queryForObject(
                     "SELECT sucursal_id FROM dimension_tech.ventas WHERE id = ?",
                     UUID.class, existing.saleId());
             auth.requirePermission(actor, "ventas.crear", existingBranch);
+            if (!scope.equals(existing.scope())) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La venta pertenece a otra cuenta o entorno de Mercado Pago");
             String storedHash = jdbc.queryForObject(
                     "SELECT payload_hash FROM dimension_tech.ventas WHERE idempotencia = ?",
                     String.class, key);
@@ -418,15 +419,18 @@ public class PointPosService {
                  WHERE it.sucursal_id = ? AND it.caja_id = ? AND it.activo = true
                    AND upper(ci.proveedor) = 'MERCADO_PAGO'
                    AND upper(ci.producto) = 'POINT'
-                   AND lower(ci.ambiente) IN ('prueba','sandbox')
+                   AND lower(ci.ambiente) IN (?, ?)
                    AND upper(ci.estado) IN ('ACTIVO','ACTIVA')
                    AND ci.cuenta_externa_ref = ?
                 """, (rs, n) -> new Terminal(rs.getObject("id", UUID.class),
                 rs.getString("terminal_id_externo"), rs.getString("cuenta_externa_ref")),
-                cash.branchId(), cash.boxId(), settings().accountReference());
+                cash.branchId(), cash.boxId(), scope.environment().apiName, scope.environment().databaseName, scope.account());
         if (terminal.size() != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Debe existir una única terminal Point de prueba activa y vinculada a esta caja");
+                    "Debe existir una única terminal Point activa y vinculada a esta caja en el entorno seleccionado");
+        }
+        if (!"ARS".equals(cash.currency())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mercado Pago Point solo admite cobros en pesos argentinos");
         }
         Terminal selectedTerminal = terminal.get(0);
         List<PricedLine> lines = new ArrayList<>();
@@ -503,9 +507,9 @@ public class PointPosService {
                     (id, integracion_terminal_id, proveedor, ambiente, terminal_id_externo,
                      referencia_externa, clave_idempotencia, importe, moneda, estado,
                      solicitado_en, actualizado_en, request_saneado, venta_id, caja_sesion_id)
-                VALUES (?, ?, 'MERCADO_PAGO', 'prueba', ?, ?, ?, ?, ?, 'PENDIENTE_CONFIRMACION',
+                VALUES (?, ?, 'MERCADO_PAGO', ?, ?, ?, ?, ?, ?, 'PENDIENTE_CONFIRMACION',
                         ?, ?, jsonb_build_object('amount', ?, 'currency', ?, 'externalReference', ?, 'terminalId', ?), ?, ?)
-                """, terminalOperationId, selectedTerminal.id(), selectedTerminal.terminalId(),
+                """, terminalOperationId, selectedTerminal.id(), scope.environment().databaseName, selectedTerminal.terminalId(),
                 saleNumber, providerKey, total, cash.currency(), Timestamp.from(now), Timestamp.from(now),
                 total.toPlainString(), cash.currency(), saleNumber, selectedTerminal.terminalId(),
                 saleId, command.cashSessionId());
@@ -516,14 +520,14 @@ public class PointPosService {
                      referencia_interna, clave_idempotencia, importe, moneda, iniciado_en,
                      creado_por, creado_en, actualizado_en, venta_id, caja_sesion_id)
                 VALUES (?, 'COBRO_VENTA', 'PENDIENTE_CONFIRMACION', ?, ?, ?, 'MERCADO_PAGO',
-                        'prueba', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, operationId, payment.id(), payment.treasuryAccountId(), terminalOperationId,
-                selectedTerminal.accountReference(), saleNumber, providerKey, total, cash.currency(),
+                scope.environment().databaseName, selectedTerminal.accountReference(), saleNumber, providerKey, total, cash.currency(),
                 Timestamp.from(now), actor.userId(), Timestamp.from(now), Timestamp.from(now),
                 saleId, command.cashSessionId());
         audit(actor.userId(), "VENTA_POINT_PENDIENTE", saleId);
         return new Intent(operationId, total, cash.currency(), saleNumber, providerKey,
-                selectedTerminal.terminalId(), null, saleId, command.cashSessionId(), "PENDIENTE_PAGO", "PENDIENTE_CONFIRMACION");
+                selectedTerminal.terminalId(), null, saleId, command.cashSessionId(), "PENDIENTE_PAGO", "PENDIENTE_CONFIRMACION", scope);
     }
 
     private void reserveStock(UUID actorId, UUID saleId, UUID detailId, UUID warehouseId, PricedLine line) {
@@ -558,21 +562,6 @@ public class PointPosService {
                 saleId, detailId, actorId, "point-res-" + saleId + "-" + detailId);
     }
 
-    private void attachOrder(Intent intent, PointOrderGateway.PointOrder order) {
-        jdbc.update("""
-                UPDATE dimension_tech.terminal_operaciones
-                   SET orden_externa_id = ?, estado = 'PENDIENTE_CONFIRMACION',
-                       response_saneada = jsonb_build_object('id', ?, 'status', ?, 'statusDetail', ?),
-                       actualizado_en = now()
-                 WHERE id = (SELECT terminal_operacion_id FROM dimension_tech.operaciones_pago WHERE id = ?)
-                """, order.id(), order.id(), order.status(), order.statusDetail(), intent.operationId());
-        jdbc.update("""
-                UPDATE dimension_tech.operaciones_pago
-                   SET id_externo = ?, estado = 'PENDIENTE_CONFIRMACION', actualizado_en = now()
-                 WHERE id = ?
-                """, order.id(), intent.operationId());
-    }
-
     private void markUncertain(UUID operationId) {
         jdbc.update("""
                 UPDATE dimension_tech.operaciones_pago
@@ -587,12 +576,15 @@ public class PointPosService {
                 """, operationId);
     }
 
-    private void requireSandbox() {
-        if (settings() == null || !settings().enabled() || !"sandbox".equalsIgnoreCase(settings().environment())
-                || settings().accountReference() == null || settings().accountReference().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Mercado Pago Point no está habilitado en ambiente de prueba");
-        }
+    private void lockConfiguration() {
+        if (installation != null) jdbc.execute("SELECT pg_advisory_xact_lock_shared(104, 1)");
+    }
+
+    private Scope requireScope() {
+        var scope = Scope.active(settings());
+        if (scope == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Activá Mercado Pago Point en Configuración antes de cobrar");
+        return scope;
     }
 
     static void validateExpectedAmount(BigDecimal expectedAmount, BigDecimal actualAmount) {
@@ -664,9 +656,9 @@ public class PointPosService {
                          BigDecimal available, long version) {}
     private record Intent(UUID operationId, BigDecimal amount, String currency, String externalReference,
                           String providerIdempotencyKey, String terminalId, String providerOrderId,
-                          UUID saleId, UUID cashSessionId, String saleState, String operationState) {
+                          UUID saleId, UUID cashSessionId, String saleState, String operationState, Scope scope) {
         Intent withOrder(String id) { return new Intent(operationId, amount, currency, externalReference,
-                providerIdempotencyKey, terminalId, id, saleId, cashSessionId, saleState, operationState); }
+                providerIdempotencyKey, terminalId, id, saleId, cashSessionId, saleState, operationState, scope); }
     }
     private record CancelIntent(UUID operationId, String operationState, String provider,
             String environment, String accountReference, String providerOrderId,
@@ -679,6 +671,8 @@ public class PointPosService {
                     terminalOperationId, cancelIdempotencyKey, cancelPayloadHash, saleId, branchId,
                     cancelIdempotencyKey);
         }
+        Scope scope() { return new Scope(PointEnvironment.from(environment), accountReference); }
+
         CancelIntent withProviderCancelKey(String key) {
             return new CancelIntent(operationId, operationState, provider, environment, accountReference,
                     providerOrderId, terminalOperationId, cancelIdempotencyKey, cancelPayloadHash,

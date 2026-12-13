@@ -43,7 +43,13 @@ class MercadoPagoInstallationPostgresTest {
         var vault = new JceksInstallationSecretStore("", "", data.toString());
         var builder = RestClient.builder();
         var remote = MockRestServiceServer.bindTo(builder).build();
-        expectProvider(remote, "TEST-", 1234104L, "POINT__TEST");
+        remote.expect(requestTo("https://api.mercadopago.com/users/me"))
+                .andExpect(header("Authorization", "Bearer APP_USR-real-en-sandbox"))
+                .andRespond(withSuccess("{\"id\":1234104,\"tags\":[]}", MediaType.APPLICATION_JSON));
+        remote.expect(requestTo("https://api.mercadopago.com/users/me"))
+                .andExpect(header("Authorization", "Bearer APP_USR-cuenta-de-prueba"))
+                .andRespond(withSuccess("{\"id\":1234104,\"tags\":[\"test_user\"]}", MediaType.APPLICATION_JSON));
+        expectProvider(remote, "TEST-", 1234106L, "POINT__TEST");
         expectProvider(remote, "APP_USR-", 1234105L, "POINT__REAL");
 
         var installation = new MercadoPagoInstallation(jdbc, vault, builder);
@@ -70,6 +76,15 @@ class MercadoPagoInstallationPostgresTest {
                 http.perform(put(path + "/credentials").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
                         .content(credentials("TEST-", "production")))
                         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("El Access Token no corresponde al entorno seleccionado"));
+                http.perform(put(path + "/credentials").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                        .content(credentials("APP_USR-", "sandbox").replace("APP_USR-acceso-sintetico", "APP_USR-real-en-sandbox")))
+                        .andExpect(status().isOk());
+                http.perform(post(path + "/verify").header("Authorization", bearer)).andExpect(status().isUnprocessableEntity());
+                http.perform(put(path + "/credentials").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                        .content(credentials("APP_USR-", "sandbox").replace("APP_USR-acceso-sintetico", "APP_USR-cuenta-de-prueba")))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.environment").value("sandbox"));
+                http.perform(post(path + "/verify").header("Authorization", bearer))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.verified").value(true));
                 for (String mode : new String[]{"sandbox", "production"}) {
                     boolean production = mode.equals("production");
                     String prefix = production ? "APP_USR-" : "TEST-";

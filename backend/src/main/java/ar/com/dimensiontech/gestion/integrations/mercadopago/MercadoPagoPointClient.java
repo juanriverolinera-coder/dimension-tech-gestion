@@ -33,10 +33,10 @@ public class MercadoPagoPointClient implements PointOrderGateway {
     }
 
     @Override
-    public PointOrder create(CreatePointOrder command) {
-        var config = requireEnabled();
+    public PointOrder create(CreatePointOrder command, Scope scope) {
+        var config = requireEnabled(scope);
         if (command == null || command.amount() == null || command.amount().signum() <= 0
-                || command.currency() == null || !command.currency().matches("[A-Z]{3}")
+                || command.currency() == null || !"ARS".equals(command.currency())
                 || command.terminalId() == null || command.terminalId().isBlank()
                 || command.idempotencyKey() == null || command.idempotencyKey().isBlank()
                 || command.externalReference() == null
@@ -60,8 +60,8 @@ public class MercadoPagoPointClient implements PointOrderGateway {
     }
 
     @Override
-    public PointOrder get(String providerOrderId) {
-        var config = requireEnabled();
+    public PointOrder get(String providerOrderId, Scope scope) {
+        var config = requireEnabled(scope);
         if (providerOrderId == null || providerOrderId.isBlank()) {
             throw new IllegalArgumentException("Falta el identificador de la orden Point");
         }
@@ -72,8 +72,8 @@ public class MercadoPagoPointClient implements PointOrderGateway {
     }
 
     @Override
-    public PointOrder cancel(String providerOrderId, String idempotencyKey, boolean allowAtTerminal) {
-        var config = requireEnabled();
+    public PointOrder cancel(String providerOrderId, String idempotencyKey, boolean allowAtTerminal, Scope scope) {
+        var config = requireEnabled(scope);
         if (providerOrderId == null || providerOrderId.isBlank()
                 || idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("Faltan datos para cancelar la orden Point");
@@ -83,16 +83,13 @@ public class MercadoPagoPointClient implements PointOrderGateway {
                 .header("X-Idempotency-Key", idempotencyKey);
         if (allowAtTerminal) request.header("x-allow-cancelable-status", "at_terminal");
         JsonNode response = request.retrieve().body(JsonNode.class);
-        return response == null ? get(providerOrderId) : map(response);
+        return response == null ? get(providerOrderId, scope) : map(response);
     }
 
-    private IntegrationProperties.MercadoPago requireEnabled() {
+    private IntegrationProperties.MercadoPago requireEnabled(Scope expected) {
         var config = settings();
-        if (config == null || !config.enabled()) {
-            throw new IllegalStateException("La integración Mercado Pago Point está desactivada");
-        }
-        if (!"sandbox".equalsIgnoreCase(config.environment())) {
-            throw new IllegalStateException("Este adaptador solo permite ambiente sandbox");
+        if (expected == null || !expected.equals(Scope.active(config))) {
+            throw new IllegalStateException("La cuenta o el entorno activo de Mercado Pago cambió");
         }
         return config;
     }
@@ -109,13 +106,13 @@ public class MercadoPagoPointClient implements PointOrderGateway {
         JsonNode point = node.path("config").path("point");
         JsonNode transaction = node.path("transactions").path("payments");
         BigDecimal amount = transaction.isArray() && !transaction.isEmpty()
-                ? transaction.get(0).path("amount").decimalValue() : BigDecimal.ZERO;
+                ? new BigDecimal(transaction.get(0).path("amount").asText()) : BigDecimal.ZERO;
         String transactionDetail = transaction.isArray() && !transaction.isEmpty()
                 ? transaction.get(0).path("status_detail").asText() : "";
         String orderDetail = node.path("status_detail").asText();
         return new PointOrder(node.path("id").asText(), node.path("status").asText(),
                 transactionDetail.isBlank() ? orderDetail : transactionDetail, node.path("external_reference").asText(),
-                amount, node.path("currency").asText(), point.path("terminal_id").asText(),
+                amount, node.path("currency").asText("ARS"), point.path("terminal_id").asText(),
                 node.path("status").asText());
     }
 }

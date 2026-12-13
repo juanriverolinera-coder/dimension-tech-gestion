@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway.Scope;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -24,19 +25,19 @@ public class PointPaymentSettlementService {
     }
 
     @Transactional(readOnly = true)
-    public UUID findOperationId(String accountReference, String providerOrderId) {
+    public UUID findOperationId(Scope scope, String providerOrderId) {
         List<UUID> ids = jdbc.query("""
                 SELECT op.id
                   FROM dimension_tech.operaciones_pago op
                   JOIN dimension_tech.terminal_operaciones terminal
                     ON terminal.id = op.terminal_operacion_id
                  WHERE op.proveedor = 'MERCADO_PAGO'
-                   AND op.ambiente = 'prueba'
+                   AND op.ambiente = ?
                    AND op.cuenta_proveedor_ref = ?
                    AND terminal.orden_externa_id = ?
                  ORDER BY op.creado_en DESC
                  LIMIT 2
-                """, (rs, row) -> rs.getObject(1, UUID.class), accountReference, providerOrderId);
+                """, (rs, row) -> rs.getObject(1, UUID.class), scope.environment().databaseName, scope.account(), providerOrderId);
         if (ids.size() != 1) {
             throw new IllegalStateException(ids.isEmpty()
                     ? "La orden Point no está vinculada a un cobro interno"
@@ -46,7 +47,27 @@ public class PointPaymentSettlementService {
     }
 
     @Transactional
-    public boolean confirm(UUID operationId, String accountReference,
+    public void attachOrder(UUID operationId, Scope scope, PointOrderGateway.PointOrder order) {
+        var changed = jdbc.query("""
+                UPDATE dimension_tech.operaciones_pago SET id_externo = ?, estado = 'PENDIENTE_CONFIRMACION', actualizado_en = now()
+                 WHERE id = ? AND proveedor = 'MERCADO_PAGO' AND ambiente = ? AND cuenta_proveedor_ref = ?
+                   AND estado IN ('PENDIENTE_CONFIRMACION','RESULTADO_INCIERTO')
+                   AND (id_externo IS NULL OR id_externo = ?)
+                 RETURNING terminal_operacion_id
+                """, (rs, row) -> rs.getObject(1, UUID.class), order.id(), operationId,
+                scope.environment().databaseName, scope.account(), order.id());
+        if (!changed.isEmpty()) {
+            jdbc.update("""
+                    UPDATE dimension_tech.terminal_operaciones
+                       SET orden_externa_id = ?, estado = 'PENDIENTE_CONFIRMACION',
+                           response_saneada = jsonb_build_object('id', ?, 'status', ?, 'statusDetail', ?), actualizado_en = now()
+                     WHERE id = ?
+                    """, order.id(), order.id(), order.status(), order.statusDetail(), changed.getFirst());
+        }
+    }
+
+    @Transactional
+    public boolean confirm(UUID operationId, Scope scope,
             PointOrderGateway.PointOrder order) {
         List<Payment> rows = jdbc.query("""
                 SELECT op.id, op.estado, op.proveedor, op.ambiente,
@@ -88,6 +109,9 @@ public class PointPaymentSettlementService {
                     "El cobro pendiente no tiene todos sus vínculos internos");
         }
         Payment payment = rows.get(0);
+        requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
+        requireEquals(scope.environment().databaseName, payment.environment(), "ambiente");
+        requireEquals(scope.account(), payment.accountReference(), "cuenta del proveedor");
         if ("CONFIRMADA".equalsIgnoreCase(payment.state())) return true;
         if (payment.treasuryAccountId() == null || payment.paymentMethodId() == null
                 || payment.createdBy() == null) {
@@ -98,9 +122,6 @@ public class PointPaymentSettlementService {
             throw new IllegalStateException("El cobro no está pendiente de confirmación");
         }
 
-        requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
-        requireEquals("prueba", payment.environment(), "ambiente");
-        requireEquals(accountReference, payment.accountReference(), "cuenta del proveedor");
         requireEquals(payment.providerOrderId(), order.id(), "orden externa");
         requireEquals(payment.internalReference(), order.externalReference(), "referencia interna");
         requireEquals(payment.terminalId(), order.terminalId(), "terminal");
@@ -290,7 +311,7 @@ public class PointPaymentSettlementService {
      * remote order identifier was ever persisted. Ambiguous/network failures retain stock.
      */
     @Transactional
-    public void rejectUncreatedOperation(UUID operationId, String accountReference, int httpStatus) {
+    public void rejectUncreatedOperation(UUID operationId, Scope scope, int httpStatus) {
         List<Payment> rows = jdbc.query("""
                 SELECT op.id, op.estado, op.proveedor, op.ambiente, op.cuenta_proveedor_ref,
                        op.referencia_interna, op.importe, op.moneda, op.medio_pago_id,
@@ -322,6 +343,9 @@ public class PointPaymentSettlementService {
                 rs.getObject("caja_id", UUID.class), rs.getObject("documento_id", UUID.class)), operationId);
         if (rows.isEmpty()) throw new IllegalStateException("No se encontró la operación Point rechazada");
         Payment payment = rows.get(0);
+        requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
+        requireEquals(scope.environment().databaseName, payment.environment(), "ambiente");
+        requireEquals(scope.account(), payment.accountReference(), "cuenta del proveedor");
         if ("RECHAZADA".equalsIgnoreCase(payment.state())) return;
         if (!"PENDIENTE_CONFIRMACION".equalsIgnoreCase(payment.state())
                 && !"RESULTADO_INCIERTO".equalsIgnoreCase(payment.state())) {
@@ -330,9 +354,6 @@ public class PointPaymentSettlementService {
         if (payment.providerOrderId() != null) {
             throw new IllegalStateException("No se puede liberar stock si existe una orden remota");
         }
-        requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
-        requireEquals("prueba", payment.environment(), "ambiente");
-        requireEquals(accountReference, payment.accountReference(), "cuenta del proveedor");
         releaseSaleReservations(payment);
         jdbc.update("""
                 UPDATE dimension_tech.operaciones_pago
@@ -362,7 +383,7 @@ public class PointPaymentSettlementService {
      * non-payment status. Reservations are released exactly once.
      */
     @Transactional
-    public boolean resolveFinalNonPayment(UUID operationId, String accountReference,
+    public boolean resolveFinalNonPayment(UUID operationId, Scope scope,
             PointOrderGateway.PointOrder order) {
         if (order == null || order.id() == null) throw new IllegalArgumentException("Falta la orden Point");
         String providerState = order.status() == null ? "" : order.status().toLowerCase(java.util.Locale.ROOT);
@@ -405,14 +426,14 @@ public class PointPaymentSettlementService {
                 rs.getObject("caja_id", UUID.class), rs.getObject("documento_id", UUID.class)), operationId);
         if (rows.isEmpty()) throw new IllegalStateException("No se encontró la operación Point completa");
         Payment payment = rows.get(0);
+        requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
+        requireEquals(scope.environment().databaseName, payment.environment(), "ambiente");
+        requireEquals(scope.account(), payment.accountReference(), "cuenta del proveedor");
         if ("CANCELADA".equalsIgnoreCase(payment.state()) || "RECHAZADA".equalsIgnoreCase(payment.state())) return true;
         if (!"PENDIENTE_CONFIRMACION".equalsIgnoreCase(payment.state())
                 && !"RESULTADO_INCIERTO".equalsIgnoreCase(payment.state())) {
             throw new IllegalStateException("No se puede cancelar un cobro que ya fue liquidado o cerrado");
         }
-        requireEquals("MERCADO_PAGO", payment.provider(), "proveedor");
-        requireEquals("prueba", payment.environment(), "ambiente");
-        requireEquals(accountReference, payment.accountReference(), "cuenta del proveedor");
         requireEquals(payment.providerOrderId(), order.id(), "orden externa");
         requireEquals(payment.internalReference(), order.externalReference(), "referencia interna");
         requireEquals(payment.terminalId(), order.terminalId(), "terminal");

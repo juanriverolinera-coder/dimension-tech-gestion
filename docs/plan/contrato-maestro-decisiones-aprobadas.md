@@ -252,7 +252,10 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 ### Entornos de Mercado Pago y administración de Point
 
 - La migración `0105` registra el entorno de Mercado Pago y conserva las instalaciones existentes como Sandbox. Configuración reconoce `TEST-` y `APP_USR-`, guarda los secretos en el almacén y permite probar la conexión o activar con verificación automática.
-- El descubrimiento y la vinculación administrativos usan la cuenta y el entorno activos. Al cambiar de entorno se desactivan las vinculaciones del anterior y pueden crearse nuevas para las mismas cajas. El procesamiento de cobros Point en Ventas permanece limitado a Sandbox.
+- El descubrimiento y la vinculación administrativos usan la cuenta y el entorno activos. Al cambiar de entorno se desactivan las vinculaciones del anterior y pueden crearse nuevas para las mismas cajas. El procesamiento de cobros Point en Ventas utiliza el entorno de la cuenta y la caja vinculada.
+
+- Sandbox admite `APP_USR-` si Mercado Pago identifica al titular como cuenta de prueba. El guardado respeta el entorno seleccionado y la verificación separa las cuentas de prueba de las reales.
+- Las órdenes, cancelaciones y conciliación automática por consulta usan la cuenta y el entorno persistidos. Los webhooks y la importación de liquidaciones conservan el circuito de Sandbox. Queda pendiente la prueba del Point físico con la cuenta de Caseros.
 
 ### Referencias fiscales y etiquetas de caja
 

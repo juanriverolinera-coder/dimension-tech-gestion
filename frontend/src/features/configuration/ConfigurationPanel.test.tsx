@@ -113,6 +113,10 @@ it("abre la quinta pestaña y comprueba Mercado Pago sin volver a mostrar creden
   await waitFor(() => expect(save).toBeEnabled());
   const token = screen.getByLabelText("Access Token");
   expect(token).toHaveAttribute("type", "password");
+  fireEvent.change(screen.getByLabelText("Entorno"), { target: { value: "sandbox" } });
+  fireEvent.change(token, { target: { value: "APP_USR-prueba" } });
+  expect(screen.getByLabelText("Entorno")).toHaveValue("sandbox");
+  fireEvent.change(screen.getByLabelText("Entorno"), { target: { value: "production" } });
   fireEvent.change(token, { target: { value: "APP_USR-acceso-sintetico" } });
   fireEvent.change(screen.getByLabelText("Public Key"), { target: { value: "APP_USR-publica-sintetica" } });
   expect(screen.getByLabelText("Entorno")).toHaveValue("production");
