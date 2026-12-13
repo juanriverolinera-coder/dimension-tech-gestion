@@ -49,7 +49,7 @@ class MercadoPagoInstallationPostgresTest {
         remote.expect(requestTo("https://api.mercadopago.com/users/me"))
                 .andExpect(header("Authorization", "Bearer APP_USR-cuenta-de-prueba"))
                 .andRespond(withSuccess("{\"id\":1234104,\"tags\":[\"test_user\"]}", MediaType.APPLICATION_JSON));
-        expectProvider(remote, "TEST-", 1234104L, "POINT__TEST");
+        expectProvider(remote, "TEST-", 1234106L, "POINT__TEST");
         expectProvider(remote, "APP_USR-", 1234105L, "POINT__REAL");
 
         var installation = new MercadoPagoInstallation(jdbc, vault, builder);

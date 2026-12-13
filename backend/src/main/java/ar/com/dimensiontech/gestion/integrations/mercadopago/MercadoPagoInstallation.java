@@ -71,14 +71,7 @@ public class MercadoPagoInstallation {
         }
         var previousEnvironment = previous == null ? PointEnvironment.SANDBOX : previous.environment();
         if (previousEnvironment != environment) {
-            jdbc.update("""
-                    UPDATE dimension_tech.integraciones_terminales t
-                       SET activo = false, estado_vinculacion = 'DESVINCULADA'
-                      FROM dimension_tech.configuracion_integraciones c
-                     WHERE t.configuracion_integracion_id = c.id AND t.activo
-                       AND upper(c.proveedor) = 'MERCADO_PAGO' AND upper(c.producto) = 'POINT'
-                       AND lower(c.ambiente) IN (?, ?)
-                    """, previousEnvironment.apiName, previousEnvironment.databaseName);
+            retireBindings(previousEnvironment, previous == null ? null : previous.account());
         }
         jdbc.update("""
                 INSERT INTO dimension_tech.mercado_pago_instalacion (id, acceso_ref, publica_ref, ambiente)
@@ -140,13 +133,16 @@ public class MercadoPagoInstallation {
         }
         if (!account.matches("[0-9]{1,24}")) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                 "Mercado Pago no devolvió una cuenta válida");
-        if (row.account() != null && !row.account().equals(account)) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Las credenciales nuevas deben corresponder a la misma cuenta ya vinculada");
+        jdbc.execute("SELECT pg_advisory_xact_lock(104, 1)");
+        boolean accountChanged = row.account() != null && !row.account().equals(account);
+        if (accountChanged) requireIdle(row.account());
         int updated = jdbc.update("""
-                UPDATE dimension_tech.mercado_pago_instalacion SET cuenta_externa_ref = ?, verificada_en = now()
+                UPDATE dimension_tech.mercado_pago_instalacion SET cuenta_externa_ref = ?, verificada_en = now(),
+                       habilitada = habilitada AND NOT ?
                  WHERE id = 1 AND acceso_ref = ?
-                """, account, row.access());
+                """, account, accountChanged, row.access());
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "Las credenciales cambiaron. Volvé a probar la conexión");
+        if (accountChanged) retireBindings(row.environment(), row.account());
         return status();
     }
 
@@ -173,6 +169,17 @@ public class MercadoPagoInstallation {
                 row.environment().apiName, row.environment().databaseName, row.account());
         jdbc.update("UPDATE dimension_tech.mercado_pago_instalacion SET habilitada = ? WHERE id = 1", enabled);
         return status();
+    }
+
+    private void retireBindings(PointEnvironment environment, String account) {
+        jdbc.update("""
+                UPDATE dimension_tech.integraciones_terminales t
+                   SET activo = false, estado_vinculacion = 'DESVINCULADA'
+                  FROM dimension_tech.configuracion_integraciones c
+                 WHERE t.configuracion_integracion_id = c.id AND t.activo
+                   AND upper(c.proveedor) = 'MERCADO_PAGO' AND upper(c.producto) = 'POINT'
+                   AND lower(c.ambiente) IN (?, ?) AND (?::varchar IS NULL OR c.cuenta_externa_ref = ?)
+                """, environment.apiName, environment.databaseName, account, account);
     }
 
     private void requireIdle(String account) {
