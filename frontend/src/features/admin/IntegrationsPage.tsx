@@ -1,3 +1,5 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { cashBoxLabels } from "../cash/cashLabels";
 import { MercadoPagoSettings } from "./MercadoPagoSettings";
 import { BranchPaymentRouting } from "../configuration/BranchPaymentRouting";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -22,6 +24,14 @@ type Settlement = { reportId: string; totalLines: number; matchedLines: number; 
 type FiscalPointOption = { configurationId: string; configurationEnvironment: string; configurationState: string; fiscalPointId: string; pointOfSale: number; pointEnvironment: string; active: boolean };
 type FiscalCatalogEntry = { id: number; description: string; validFrom: string | null; validTo: string | null; voucherClass: string | null };
 type IssuanceResult = { fiscalDocumentId: string; voucherNumber: number; status: string; payloadHash?: string; cae: string | null; caeDueDate: string | null; environment?: string; pointOfSale?: number; voucherType?: string; errorCode?: string | null; detailError?: string | null; lastArcaResult?: string | null; requestedAt?: string | null; finishedAt?: string | null };
+type FiscalReference = {
+  id: string; saleNumber: string | null; pointOfSale: number; voucherNumber: number | null;
+  cae: string | null; voucherType: string; status: string; environment: string;
+};
+
+const fiscalNumber = (point: number, number: number) =>
+  `${String(point).padStart(5, "0")}-${String(number).padStart(8, "0")}`;
+
 type SettlementDetail = { lineNumber: number; sourceId: string | null; orderId: string | null; externalReference: string | null; description: string | null; grossAmount: number; mpFee: number; netCredit: number; netDebit: number; state: string; note: string | null };
 
 function formatDate(value?: string | null) { return value ? new Date(value).toLocaleString("es-AR") : "—"; }
@@ -31,12 +41,22 @@ function messageOf(error: unknown): string {
 }
 
 export function IntegrationsPage() {
+  const queryClient = useQueryClient();
   const [arca, setArca] = useState<ArcaConfig | null>(null);
   const [fiscalPoints, setFiscalPoints] = useState<FiscalPointOption[]>([]);
   const [fiscalCatalogs, setFiscalCatalogs] = useState({ ivaRates: [] as FiscalCatalogEntry[], taxTypes: [] as FiscalCatalogEntry[], receiverConditions: [] as FiscalCatalogEntry[] });
   const [emissionForm, setEmissionForm] = useState({ configurationId: "", fiscalPointId: "", pointOfSale: "", idempotencyKey: "", voucherJson: "" });
   const [issuance, setIssuance] = useState<IssuanceResult | null>(null);
-  const [lookupFiscalId, setLookupFiscalId] = useState("");
+  const [fiscalInput, setFiscalInput] = useState("");
+  const [fiscalSearch, setFiscalSearch] = useState("");
+  const [selectedFiscalId, setSelectedFiscalId] = useState("");
+  const references = useQuery({
+    queryKey: ["arca-fiscal-references", fiscalSearch],
+    queryFn: ({ signal }) => apiRequest<FiscalReference[]>(`/arca/fiscal-issuances?reference=${encodeURIComponent(fiscalSearch)}`, { signal }),
+    retry: false
+  });
+  const fiscalSelection = references.data?.some(item => item.id === selectedFiscalId) ? selectedFiscalId
+    : references.data?.length === 1 ? references.data[0].id : "";
   const [form, setForm] = useState({ cuitEmisor: "", razonSocial: "", condicionIva: "", puntoVenta: "1", domicilioFiscal: "", ambiente: "HOMOLOGACION" });
   const [certificate, setCertificate] = useState<File | null>(null);
   const [privateKey, setPrivateKey] = useState<File | null>(null);
@@ -45,6 +65,7 @@ export function IntegrationsPage() {
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [boxes, setBoxes] = useState<CashBoxOption[]>([]);
+  const boxLabels = cashBoxLabels(boxes);
   const [selectedBoxId, setSelectedBoxId] = useState("");
   const [boxError, setBoxError] = useState("");
   const [settlement, setSettlement] = useState({ reportReference: "", fileName: "", currency: "ARS", periodStart: "", periodEnd: "", csvContent: "" });
@@ -180,15 +201,18 @@ export function IntegrationsPage() {
           voucher
         })
       });
-      setLookupFiscalId(result.fiscalDocumentId);
       setIssuance(result);
       const detail = await apiRequest<IssuanceResult>(`/arca/fiscal-issuances/${encodeURIComponent(result.fiscalDocumentId)}`);
       setIssuance(detail);
+      setFiscalInput("");
+      setFiscalSearch("");
+      setSelectedFiscalId(result.fiscalDocumentId);
+      void queryClient.invalidateQueries({ queryKey: ["arca-fiscal-references"] });
     }, "Solicitud fiscal procesada. Consultá el estado antes de repetir cualquier emisión.");
   }
 
   async function lookupFiscal(recover: boolean) {
-    const id = lookupFiscalId.trim();
+    const id = fiscalSelection;
     if (!id) return;
     await run(async () => {
       if (recover) {
@@ -293,21 +317,20 @@ export function IntegrationsPage() {
             <label>Configuración y punto de venta fiscal
               <select required value={emissionForm.fiscalPointId} onChange={event => {
                 const selected = fiscalPoints.find(option => option.fiscalPointId === event.target.value);
-                setEmissionForm(current => ({ ...current, fiscalPointId: event.target.value,
+                setEmissionForm(current => ({ ...current, idempotencyKey: "", fiscalPointId: event.target.value,
                   configurationId: selected?.configurationId ?? "", pointOfSale: selected ? String(selected.pointOfSale) : "" }));
               }}>
                 <option value="">Seleccionar configuración fiscal</option>
                 {fiscalPoints.map(option => <option key={option.fiscalPointId} value={option.fiscalPointId}>
-                  PV {option.pointOfSale} · {option.configurationState} · {option.configurationId.slice(0, 8)}
+                  PV {String(option.pointOfSale).padStart(5, "0")} · {option.pointEnvironment} · {option.configurationState}
                 </option>)}
               </select>
             </label>
-            <label>Clave de idempotencia<input maxLength={128} value={emissionForm.idempotencyKey}
-              onChange={event => setEmissionForm(current => ({ ...current, idempotencyKey: event.target.value }))} placeholder="Se genera automáticamente si queda vacía"/></label>
+
           </div>
           <label>Datos del comprobante (JSON)
             <textarea required rows={12} value={emissionForm.voucherJson}
-              onChange={event => setEmissionForm(current => ({ ...current, voucherJson: event.target.value }))}
+              onChange={event => setEmissionForm(current => ({ ...current, idempotencyKey: "", voucherJson: event.target.value }))}
               placeholder={`{
   "concept": 1,
   "voucherType": 0,
@@ -335,20 +358,46 @@ export function IntegrationsPage() {
           </div>
           <button type="submit" disabled={busy || !emissionForm.configurationId || !emissionForm.fiscalPointId || !emissionForm.pointOfSale || !emissionForm.voucherJson.trim() || !arca?.emisionHabilitada || !arca?.certificadoVerificado || !arca?.claveVerificada || !arca?.wsaaVerificado || !arca?.wsfev1Verificado || arca?.renovacionPendiente}>Emitir comprobante fiscal</button>
         </form>
+        <form className="search-controls" onSubmit={event => {
+          event.preventDefault();
+          setSelectedFiscalId("");
+          setIssuance(null);
+          if (fiscalSearch === fiscalInput.trim()) void references.refetch();
+          else setFiscalSearch(fiscalInput.trim());
+        }}>
+          <label>Número de venta, comprobante o CAE
+            <input value={fiscalInput} maxLength={40} onChange={event => setFiscalInput(event.target.value)}
+              placeholder="V-8ABE310A o 00001-00000001" />
+          </label>
+          <button disabled={busy || references.isFetching}>Buscar comprobantes</button>
+        </form>
+        {references.isError && <p role="alert">No se pudieron buscar los comprobantes fiscales.</p>}
+        {references.data?.length === 0 && <p role="status">No se encontraron comprobantes fiscales.</p>}
         <div className="search-controls">
-          <input value={lookupFiscalId} onChange={event => setLookupFiscalId(event.target.value)} placeholder="UUID del comprobante fiscal"/>
-          <button type="button" className="button-secondary" disabled={busy || !lookupFiscalId.trim()} onClick={() => void lookupFiscal(false)}>Consultar resultado</button>
-          <button type="button" disabled={busy || !lookupFiscalId.trim()} onClick={() => void lookupFiscal(true)}>Recuperar estado en ARCA</button>
+          <label>{fiscalSearch ? "Comprobantes encontrados" : "Comprobantes recientes"}
+            <select value={fiscalSelection}
+              onChange={event => { setSelectedFiscalId(event.target.value); setIssuance(null); }}
+              disabled={busy || references.isFetching || !references.data?.length}>
+              <option value="">Seleccionar comprobante</option>
+              {references.data?.map(item => <option key={item.id} value={item.id}>
+                {[item.saleNumber, item.voucherNumber === null ? "Sin numerar" : fiscalNumber(item.pointOfSale, item.voucherNumber),
+                  `Tipo ${item.voucherType}`, item.environment, item.status, item.cae && `CAE ${item.cae}`].filter(Boolean).join(" · ")}
+              </option>)}
+            </select>
+          </label>
+          <button type="button" className="button-secondary" disabled={busy || references.isFetching || !fiscalSelection}
+            onClick={() => void lookupFiscal(false)}>Consultar resultado</button>
+          <button type="button" disabled={busy || references.isFetching || !fiscalSelection}
+            onClick={() => void lookupFiscal(true)}>Recuperar estado en ARCA</button>
         </div>
         {issuance && <div className="sale-summary">
           <div><small>Estado</small><strong>{issuance.status}</strong></div>
-          <div><small>Número</small><strong>{issuance.voucherNumber}</strong></div>
+          <div><small>Comprobante</small><strong>{issuance.pointOfSale && issuance.voucherNumber ? fiscalNumber(issuance.pointOfSale, issuance.voucherNumber) : "Sin numerar"}</strong></div>
           <div><small>CAE</small><strong>{issuance.cae ?? "Pendiente"}</strong></div>
           <div><small>Vencimiento CAE</small><strong>{issuance.caeDueDate ?? "—"}</strong></div>
           <div><small>Punto de venta / tipo</small><strong>{issuance.pointOfSale ?? "—"} / {issuance.voucherType ?? "—"}</strong></div>
           <div><small>Ambiente</small><strong>{issuance.environment ?? "—"}</strong></div>
           <div><small>Resultado ARCA</small><strong>{issuance.lastArcaResult ?? "—"}</strong></div>
-          <div><small>ID fiscal</small><strong>{issuance.fiscalDocumentId}</strong></div>
           <div><small>Solicitud</small><strong>{formatDate(issuance.requestedAt)}</strong></div>
           <div><small>Respuesta final</small><strong>{formatDate(issuance.finishedAt)}</strong></div>
         </div>}
@@ -370,7 +419,7 @@ export function IntegrationsPage() {
           <label>Caja de la sucursal
             <select value={selectedBoxId} onChange={event => setSelectedBoxId(event.target.value)} disabled={!boxes.length}>
               <option value="">Seleccionar caja</option>
-              {boxes.map(box => <option key={box.id} value={box.id}>{box.code} · {box.name} · {box.currency} · {box.state}</option>)}
+              {boxes.map(box => <option key={box.id} value={box.id}>{boxLabels.get(box.id)} · {box.currency}</option>)}
             </select>
           </label>
         </div>

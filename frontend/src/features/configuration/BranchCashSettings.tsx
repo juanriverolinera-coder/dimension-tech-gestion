@@ -1,9 +1,10 @@
+import { cashBoxLabels } from "../cash/cashLabels";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 
 type CashSetup = {
-  boxes: { id: string; name: string }[];
+  boxes: { id: string; name: string; code: string }[];
   positions: { id: string; boxId: string; name: string }[];
 };
 
@@ -34,6 +35,7 @@ export function BranchCashSettings({ branchId, branchName }: { branchId: string;
     save.mutate({ name, box }, { onSuccess: () => form.reset() });
   }
 
+  const boxLabels = cashBoxLabels(catalog.data?.boxes ?? []);
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Cajas y puestos POS · {branchName}</summary>
     {open && <>
@@ -49,7 +51,7 @@ export function BranchCashSettings({ branchId, branchName }: { branchId: string;
         </form>
         <form className="customer-form" onSubmit={event => submit(event, true)}>
           <label>Caja del puesto POS <select name="box" required>{catalog.data.boxes.map(box =>
-            <option key={box.id} value={box.id}>{box.name}</option>)}</select></label>
+            <option key={box.id} value={box.id}>{boxLabels.get(box.id)}</option>)}</select></label>
           <label>Nombre del puesto POS <input name="name" maxLength={80} required /></label>
           <button disabled={save.isPending || !catalog.data.boxes.length}>Agregar puesto POS</button>
         </form>

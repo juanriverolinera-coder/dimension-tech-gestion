@@ -82,6 +82,39 @@ public class ArcaFiscalController {
         return catalogs.receiverVatConditions(voucherClass);
     }
 
+    @GetMapping("/fiscal-issuances")
+    public List<FiscalReference> search(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(defaultValue = "") String reference) {
+        auth.requireAdministrator(auth.authenticate(bearer(authorization)));
+        String term = reference.strip().toUpperCase(java.util.Locale.ROOT);
+        if (term.length() > 40) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Ingresá un número de venta, comprobante o CAE válido");
+        }
+        var voucher = java.util.regex.Pattern.compile("([0-9]{1,5})-([0-9]{1,8})").matcher(term);
+        boolean numbered = voucher.matches();
+        return jdbc.query("""
+                SELECT f.id, v.numero_venta, pv.numero_punto_venta, f.numero_comprobante, f.cae,
+                       f.tipo_comprobante, f.estado, cfg.ambiente
+                  FROM dimension_tech.comprobantes_fiscales f
+                  JOIN dimension_tech.puntos_venta_fiscales pv ON pv.id = f.punto_venta_fiscal_id
+                  JOIN dimension_tech.configuracion_fiscal cfg ON cfg.id = f.configuracion_fiscal_id
+                  LEFT JOIN dimension_tech.ventas v ON v.id = f.venta_id
+                 WHERE ? = '' OR upper(v.numero_venta) = ? OR f.cae = ?
+                    OR (pv.numero_punto_venta = ? AND f.numero_comprobante = ?)
+                 ORDER BY f.creado_en DESC, f.id DESC
+                 LIMIT 25
+                """, (rs, row) -> new FiscalReference(rs.getObject(1, UUID.class), rs.getString(2),
+                rs.getInt(3), rs.getObject(4, Long.class), rs.getString(5), rs.getString(6), rs.getString(7),
+                rs.getString(8)), term, term, term,
+                numbered ? Integer.parseInt(voucher.group(1)) : -1,
+                numbered ? Long.parseLong(voucher.group(2)) : -1L);
+    }
+
+    public record FiscalReference(UUID id, String saleNumber, int pointOfSale, Long voucherNumber,
+                                  String cae, String voucherType, String status, String environment) {}
+
     @PostMapping("/fiscal-issuances")
     @ResponseStatus(HttpStatus.OK)
     public ArcaFiscalIssuanceService.IssuanceResult issue(
