@@ -65,7 +65,7 @@ stop_backend
 # Simula una deriva posterior a 0093 y una capacidad de Configuración agregada
 # en la instalación. Se cambian exclusivamente los objetos de esta base desechable.
 psql_test <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) IN ('0094', '0095', '0096', '0097', '0098', '0099', '0100', '0101', '0102', '0103');
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) >= '0094';
 INSERT INTO dimension_tech.puestos (area_id, nombre, activo)
 SELECT id, 'Administración y supervisión', true FROM dimension_tech.areas WHERE nombre = 'Administración';
 DROP TABLE dimension_tech.rrhh_legajos;
@@ -330,7 +330,7 @@ request -X PUT -H "$auth" --data "{\"accountId\":\"$cuenta_alternativa\"}" \
     "$api/configuration/commerce/branches/$branch/payment-routing/$debito" >/dev/null
 stop_backend
 psql_test --set=admin_id="$admin_id" --set=producto_id="$producto_id" --set=branch="$branch" <<'SQL'
-DELETE FROM dimension_deploy.schema_migrations WHERE filename LIKE '0103_%';
+DELETE FROM dimension_deploy.schema_migrations WHERE left(filename, 4) >= '0103';
 UPDATE dimension_tech.productos SET sku = 'PROD-00112233445566778899AABBCCDDEEFF' WHERE id = :'producto_id'::uuid;
 INSERT INTO dimension_tech.inventario_salon_saldos (producto_id, deposito_id, cantidad)
 SELECT producto_id, deposito_id, 1 FROM dimension_tech.inventario_existencias WHERE producto_id = :'producto_id'::uuid
