@@ -119,12 +119,11 @@ public class MercadoPagoInstallation {
     }
 
     private void requireIdle(String account) {
-        if (account == null) return;
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM dimension_tech.operaciones_pago
-                 WHERE proveedor = 'MERCADO_PAGO' AND cuenta_proveedor_ref = ?
+                 WHERE proveedor = 'MERCADO_PAGO' AND (?::varchar IS NULL OR cuenta_proveedor_ref = ?)
                    AND estado NOT IN ('CONFIRMADA', 'RECHAZADA', 'CANCELADA', 'REVERSADA'))
-                """, Boolean.class, account))) {
+                """, Boolean.class, account, account))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolvé los cobros Point pendientes antes de cambiar la integración");
         }
     }
