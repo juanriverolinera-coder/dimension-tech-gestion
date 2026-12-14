@@ -59,17 +59,19 @@ public class OrderService {
 
     @Transactional
     public Order create(SessionUser actor, CreateOrder command, String idempotencyKey) {
-        return create(actor, command, idempotencyKey, "", orderId -> {});
+        return create(actor, command, idempotencyKey, "", orderId -> {}, orderId -> {});
     }
 
     @Transactional
     Order createWithEvidence(SessionUser actor, CreateOrder command, String idempotencyKey, String evidenceHash,
-                             java.util.function.Consumer<UUID> saveEvidence) {
-        return create(actor, command, idempotencyKey, evidenceHash, saveEvidence);
+                             java.util.function.Consumer<UUID> saveEvidence,
+                             java.util.function.Consumer<UUID> verifyReplay) {
+        return create(actor, command, idempotencyKey, evidenceHash, saveEvidence, verifyReplay);
     }
 
     private Order create(SessionUser actor, CreateOrder command, String idempotencyKey, String evidenceHash,
-                         java.util.function.Consumer<UUID> saveEvidence) {
+                         java.util.function.Consumer<UUID> saveEvidence,
+                         java.util.function.Consumer<UUID> verifyReplay) {
         if (command == null || command.branchId() == null || command.customerId() == null
                 || command.equipmentId() == null || command.initialStatusId() == null
                 || blank(command.declaredFault()) || blank(command.conditionsVersion())
@@ -112,6 +114,7 @@ public class OrderService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "La recepción con esta clave todavía está en proceso");
             }
+            verifyReplay.accept(existing.orderId());
             return getInternal(existing.orderId());
         }
 

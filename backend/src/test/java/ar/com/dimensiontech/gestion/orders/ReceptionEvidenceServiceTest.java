@@ -45,7 +45,7 @@ class ReceptionEvidenceServiceTest {
     @SuppressWarnings({"rawtypes", "unchecked"})
     void setUp() throws Exception {
         MockitoAnnotations.openMocks(this);
-        service = new ReceptionEvidenceService(jdbc, auth, storage.toString());
+        service = new ReceptionEvidenceService(jdbc, auth, storage.toString(), new com.fasterxml.jackson.databind.ObjectMapper(), null);
         doAnswer(invocation -> {
             RowMapper mapper = invocation.getArgument(1);
             ResultSet rs = org.mockito.Mockito.mock(ResultSet.class);

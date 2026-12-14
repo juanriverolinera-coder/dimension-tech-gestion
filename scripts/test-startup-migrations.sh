@@ -57,6 +57,7 @@ grep -q 'Aplicando 0099_' "$work/backend.log"
 grep -q 'Aplicando 0100_' "$work/backend.log"
 grep -q 'Aplicando 0101_' "$work/backend.log"
 grep -q 'Aplicando 0105_' "$work/backend.log"
+grep -q 'Aplicando 0107_' "$work/backend.log"
 grep -q 'Aplicando 0106_' "$work/backend.log"
 grep -q 'Aplicando 0104_' "$work/backend.log"
 grep -q 'Aplicando 0103_' "$work/backend.log"
@@ -184,6 +185,9 @@ json.dump({
               "declaredFault": "No enciende", "lockPatternDeclared": False,
               "diagnosticConsent": True, "dataConsent": True, "conditionsVersion": "RECEPCION-1"},
     "diagram": "NOTEBOOK",
+    "inspection": {"checks": {"CAMARA_FRONTAL": "FUNCIONA", "CARGA": "FALLA"},
+                   "estimate": "9000.50", "deposit": "1200.75", "unlockConsent": True,
+                   "unlock": {"type": "PATRON", "pattern": [1, 2, 3, 6]}},
     "items": [{"type": "ACCESORIO", "description": "Cargador", "quantity": 1, "condition": "BUENO"}],
     "marks": [{"view": view, "damage": "ROTO", "x": 250 + i * 20, "y": 750, "note": "Borde rajado"}
               for i, view in enumerate(("FRENTE", "DORSO", "IZQUIERDO", "DERECHO", "SUPERIOR", "INFERIOR"))],
@@ -199,6 +203,11 @@ subir_recepcion() {
         -F "data=@$work/recepcion.json;type=application/json" -F "photos=@$work/equipo.png;type=image/png" \
         "$@" "$api/orders/reception"
 }
+cp "$work/recepcion.json" "$work/recepcion-valida.json"
+sed -i 's/1200.75/9999.99/' "$work/recepcion.json"
+[[ $(subir_recepcion 'recepcion-anticipo-invalido' -o "$work/error.json" -w '%{http_code}') == 400 ]]
+grep -q 'El anticipo no puede superar el presupuesto estimado' "$work/error.json"
+cp "$work/recepcion-valida.json" "$work/recepcion.json"
 total_ordenes=$(psql_test -Atc "SELECT count(*) FROM dimension_tech.ordenes")
 [[ $(subir_recepcion 'recepcion-foto-invalida' -F "photos=@$work/invalida.png;type=image/png" -o "$work/error.json" -w '%{http_code}') == 415 ]]
 [[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.ordenes") == "$total_ordenes" ]]
@@ -209,7 +218,16 @@ completa_id=$(json_field id <<<"$completa")
 reintento=$(subir_recepcion 'recepcion-completa-0100' --fail-with-body)
 [[ $(json_field id <<<"$reintento") == "$completa_id" ]]
 [[ $(subir_recepcion 'recepcion-completa-0100' -F "photos=@$work/equipo.png;type=image/png" -o "$work/error.json" -w '%{http_code}') == 409 ]]
+sed -i 's/1, 2, 3, 6/1, 2, 3, 5/' "$work/recepcion.json"
+[[ $(subir_recepcion 'recepcion-completa-0100' -o "$work/error.json" -w '%{http_code}') == 409 ]]
+cp "$work/recepcion-valida.json" "$work/recepcion.json"
 ficha_recepcion=$(request -H "$auth" "$api/orders/$completa_id/reception")
+python3 -c 'import json,sys; i=json.load(sys.stdin)["inspection"]; assert i == {"checks":{"CAMARA_FRONTAL":"FUNCIONA","CARGA":"FALLA"},"estimate":9000.50,"deposit":1200.75,"unlockType":"PATRON"}' <<<"$ficha_recepcion"
+[[ $(curl --silent --show-error -o /dev/null -w '%{http_code}' "$api/orders/$completa_id/reception/unlock") == 401 ]]
+request -H "$auth" "$api/orders/$completa_id/reception/unlock" |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["type"] == "PATRON" and d["pattern"] == [1,2,3,6]'
+[[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.orden_recepciones WHERE orden_id = '$completa_id' AND desbloqueo_referencia LIKE 'jceks://%'") == 1 ]]
+
 foto_inicial=$(python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["order"]["diagram"]=="NOTEBOOK"; assert len(r["receivedItems"])==1 and r["receivedItems"][0]["description"]=="Cargador"; assert {m["zone"] for m in r["physicalConditions"]}=={"FRENTE","DORSO","IZQUIERDO","DERECHO","SUPERIOR","INFERIOR"}; assert len(r["physicalConditions"])==6 and all(m["y"]==750 for m in r["physicalConditions"]); assert len(r["attachments"])==1 and r["attachments"][0]["initial"]; print(r["attachments"][0]["id"])' <<<"$ficha_recepcion")
 curl --fail --silent --show-error -H "$auth" "$api/orders/$completa_id/attachments/$foto_inicial" > "$work/equipo-descargado.png"
 cmp "$work/equipo.png" "$work/equipo-descargado.png"

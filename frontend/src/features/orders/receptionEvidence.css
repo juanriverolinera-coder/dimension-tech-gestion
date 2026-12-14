@@ -47,3 +47,35 @@ button.reception-drawing { cursor: crosshair; touch-action: manipulation; }
 }
 
 .reception-main-fields { min-width: 0; border: 0; padding: 0; margin: 0; }
+
+.reception-evidence .workshop-inspection { display: grid; gap: 12px; border: 0; padding: 0; margin: 0; }
+.workshop-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+.workshop-checks > label, .workshop-checks > div {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 4px 8px; padding: 5px 0; border-bottom: 1px solid #ced9e6; font-size: .88em;
+}
+.workshop-checks select { width: auto; min-width: 0; }
+.workshop-checks [data-result="FUNCIONA"] { color: #116441; }
+.workshop-checks [data-result="FALLA"] { color: #a82332; }
+.workshop-checks [data-result="NO_TESTEABLE"] { color: #79520e; }
+.workshop-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.workshop-amounts > div { min-width: 0; border-top: 1px solid #ced9e6; padding-top: 5px; overflow-wrap: anywhere; }
+.workshop-amounts dd { margin: 0; font-weight: 700; }
+.workshop-pattern { position: relative; width: min(100%, 132px); aspect-ratio: 1; touch-action: none; }
+.workshop-pattern svg { display: block; width: 100%; }
+.workshop-pattern circle { fill: #fff; stroke: #293d56; stroke-width: 2; }
+.workshop-pattern circle.selected { fill: #0a84ff; }
+.workshop-pattern polyline { fill: none; stroke: #0a64b8; stroke-width: 4; }
+.pattern-controls { position: absolute; inset: 0; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); }
+.pattern-controls button { background: transparent; border: 0; padding: 0; min-height: 0; border-radius: 0; }
+.pattern-controls button:hover { background: transparent; }
+.pattern-controls button:focus-visible { outline: 2px solid #0a64b8; outline-offset: -3px; }
+
+@media print {
+  .reception-print .no-print { display: none !important; }
+  .workshop-checks > div, .workshop-amounts, .workshop-pattern, .receipt-signatures { break-inside: avoid; }
+  .reception-print[data-paper="ticket"] { width: min(100%, 74mm); font-size: 9pt; }
+  .reception-print[data-paper="ticket"] .reception-diagram { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reception-print[data-paper="ticket"] .reception-drawing svg { height: auto; }
+  .reception-print[data-paper="ticket"] .workshop-amounts { grid-template-columns: 1fr; }
+}

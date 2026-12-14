@@ -22,6 +22,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ar.com.dimensiontech.gestion.integrations.InstallationSecretStore;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.util.Map;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -31,9 +37,13 @@ public class ReceptionEvidenceService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
     private final Path storageRoot;
+    private final ObjectMapper json;
+    private final InstallationSecretStore secrets;
 
     public ReceptionEvidenceService(JdbcTemplate jdbc, AuthService auth,
-            @Value("${dimension-tech.storage.root:./var/files}") String storageRoot) {
+            @Value("${dimension-tech.storage.root:./var/files}") String storageRoot, ObjectMapper json, InstallationSecretStore secrets) {
+        this.json = json;
+        this.secrets = secrets;
         this.jdbc = jdbc;
         this.auth = auth;
         this.storageRoot = Path.of(storageRoot).toAbsolutePath().normalize();
@@ -108,7 +118,94 @@ public class ReceptionEvidenceService {
                  WHERE h.orden_id = ? ORDER BY h.ocurrido_en, h.id
                 """, (rs, row) -> new StatusHistory(rs.getString("codigo"), rs.getString("nombre"),
                 rs.getString("motivo"), rs.getTimestamp("ocurrido_en").toInstant()), orderId);
-        return new ReceptionDetail(header, items, conditions, attachments, history);
+        ReceptionInspection.Summary inspection = jdbc.queryForObject("""
+                SELECT r.inspeccion_funcional, r.presupuesto_estimado, r.anticipo_declarado,
+                       CASE WHEN NOT e.es_final THEN r.desbloqueo_tipo END AS desbloqueo_tipo
+                  FROM dimension_tech.orden_recepciones r
+                  JOIN dimension_tech.ordenes o ON o.id = r.orden_id
+                  JOIN dimension_tech.estados_orden e ON e.id = o.estado_orden_id
+                 WHERE r.orden_id = ?
+                """, (rs, row) -> {
+            String type = rs.getString("desbloqueo_tipo");
+            return new ReceptionInspection.Summary(
+                    readJson(rs.getString("inspeccion_funcional"), new TypeReference<>() {}),
+                    rs.getBigDecimal("presupuesto_estimado"), rs.getBigDecimal("anticipo_declarado"),
+                    type == null ? null : ReceptionInspection.UnlockType.valueOf(type));
+        }, orderId);
+        return new ReceptionDetail(header, items, conditions, attachments, history, inspection);
+    }
+
+    void saveInspection(SessionUser actor, UUID orderId, ReceptionInspection inspection) {
+        var unlock = inspection.unlock();
+        String reference = null;
+        if (unlock != null) {
+            String stored = secrets.put("recepcion-" + orderId, "desbloqueo", writeJson(unlock));
+            reference = stored;
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) secrets.delete(stored);
+                }
+            });
+            audit(actor, orderId, "DESBLOQUEO_RECEPCION_REGISTRADO");
+        }
+        jdbc.update("""
+                UPDATE dimension_tech.orden_recepciones
+                   SET inspeccion_funcional = ?::jsonb, presupuesto_estimado = ?, anticipo_declarado = ?,
+                       desbloqueo_tipo = ?, desbloqueo_referencia = ?,
+                       patron_bloqueo_declarado = patron_bloqueo_declarado OR CAST(? AS text) IS NOT NULL
+                 WHERE orden_id = ?
+                """, writeJson(inspection.checks()), inspection.estimate(),
+                inspection.deposit() == null ? BigDecimal.ZERO : inspection.deposit(),
+                unlock == null ? null : unlock.type().name(), reference, reference, orderId);
+    }
+
+    void verifyUnlockReplay(UUID orderId, ReceptionInspection.Unlock unlock) {
+        // Comparar con el almacén cifrado para no persistir un hash verificable de un PIN corto.
+        String reference = jdbc.queryForObject("""
+                SELECT desbloqueo_referencia FROM dimension_tech.orden_recepciones WHERE orden_id = ?
+                """, String.class, orderId);
+        if (reference == null || !secrets.require(reference).equals(writeJson(unlock))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La clave de idempotencia ya fue utilizada con otros datos");
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> revealUnlock(SessionUser actor, UUID orderId) {
+        OrderScope scope = orderScope(orderId);
+        auth.requirePermission(actor, "ordenes.ver", scope.branchId());
+        auth.requirePermission(actor, "ordenes.crear", scope.branchId());
+        String reference = jdbc.query("""
+                SELECT r.desbloqueo_referencia
+                  FROM dimension_tech.orden_recepciones r
+                  JOIN dimension_tech.ordenes o ON o.id = r.orden_id
+                  JOIN dimension_tech.estados_orden e ON e.id = o.estado_orden_id
+                 WHERE r.orden_id = ? AND NOT e.es_final
+                """, (rs, row) -> java.util.Optional.ofNullable(rs.getString(1)), orderId)
+                .stream().findFirst().flatMap(value -> value).orElse(null);
+        if (reference == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La orden no tiene datos de desbloqueo disponibles");
+        }
+        Map<String, Object> unlock = readJson(secrets.require(reference), new TypeReference<>() {});
+        audit(actor, orderId, "DESBLOQUEO_RECEPCION_CONSULTADO");
+        return unlock;
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("No se pudo guardar la inspección de recepción", ex);
+        }
+    }
+
+    private <T> T readJson(String value, TypeReference<T> type) {
+        try {
+            return json.readValue(value, type);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("No se pudo leer la inspección de recepción", ex);
+        }
     }
 
     @Transactional
@@ -359,7 +456,7 @@ public class ReceptionEvidenceService {
                                   boolean dataConsent, String conditionsVersion, String diagram) {}
     public record ReceptionDetail(ReceptionHeader order, List<ReceivedItem> receivedItems,
                                   List<PhysicalCondition> physicalConditions, List<Attachment> attachments,
-                                  List<StatusHistory> statusHistory) {}
+                                  List<StatusHistory> statusHistory, ReceptionInspection.Summary inspection) {}
     public record Download(String name, String mimeType, byte[] bytes) {}
     private record OrderScope(UUID branchId) {}
     private record FileRow(String name, String mimeType, String storageKey) {}

@@ -33,6 +33,14 @@ public class ReceptionEvidenceController {
         return evidence.detail(auth.authenticate(bearer(authorization)), orderId);
     }
 
+    @GetMapping("/{orderId}/reception/unlock")
+    public ResponseEntity<java.util.Map<String, Object>> unlock(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(evidence.revealUnlock(auth.authenticate(bearer(authorization)), orderId));
+    }
+
     @PostMapping("/{orderId}/received-items")
     @ResponseStatus(HttpStatus.CREATED)
     public ReceptionEvidenceService.ReceivedItem addReceivedItem(

@@ -225,6 +225,12 @@ El agente autónomo debe ejecutar esta lista en orden estricto sin detenerse ni 
 - `POST /api/v1/orders/reception` admite hasta seis imágenes JPEG, PNG o WebP, de 10 MB por foto. La clave de idempotencia cubre la orden y la evidencia completa. La migración `0100_recepcion_evidencia_inicial.sql` conserva las condiciones físicas históricas y agrega coordenadas, silueta e identificación de las fotos iniciales.
 - El JAR se verificó con PostgreSQL 16. Se probó la emisión con accesorio y marcas en las seis vistas, la descarga de la foto, la nota posterior y el reintento sin duplicados. Una foto inválida revirtió la creación y limpió los archivos parciales. Queda pendiente la verificación en la impresora de Caseros.
 
+### Ficha de taller y comprobante de recepción
+
+- La migración `0107_ficha_recepcion_taller.sql`, incluida automáticamente por `ProductionMigrations`, amplía la recepción con el chequeo de 12 componentes, presupuesto estimado, anticipo declarado y referencia al desbloqueo cifrado.
+- El comprobante ofrece A4 y ticket de 80 mm con los datos de recepción, seis vistas de daños y firma de aceptación. El patrón se incluye en la impresión solo si Recepción lo habilita expresamente. El PIN o contraseña queda en pantalla y su consulta requiere permiso de sucursal y se audita.
+- La verificación física de la cámara y la impresión en Caseros quedan pendientes.
+
 ### Venta de mostrador y reimpresión
 
 - La migración `0101_consumidor_final_y_ventas_del_dia.sql` registra un único cliente de sistema para ventas sin cliente seleccionado. Un saldo a favor requiere un cliente identificado, salvo su aplicación íntegra dentro de un cambio de la venta original.

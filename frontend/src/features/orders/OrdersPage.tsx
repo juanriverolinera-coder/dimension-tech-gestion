@@ -1,3 +1,4 @@
+import { WorkshopInspectionReceipt } from "./WorkshopInspection";
 import { EquipmentDrawing, damages, views } from "./EquipmentDrawing";
 import { IntakeEvidenceForm, ReceiptPhotos, emptyEvidence } from "./IntakeEvidenceForm";
 import { QuickCustomer } from "../customers/QuickCustomer";
@@ -27,6 +28,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const [newNote, setNewNote] = useState("");
   const receiptRef = useRef<HTMLDivElement>(null);
   const [printing, setPrinting] = useState(false);
+  const [paper, setPaper] = useState("a4");
   const [form, setForm] = useState(initial);
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const [error, setError] = useState("");
@@ -116,7 +118,10 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
     try {
       await Promise.allSettled(Array.from(receiptElement.querySelectorAll("img"),
         image => image.decode?.()));
-      window.print();
+      const style = document.createElement("style");
+      style.textContent = paper === "ticket" ? "@page { margin: 3mm; }" : "@page { size: A4; margin: 10mm; }";
+      document.head.append(style);
+      try { window.print(); } finally { style.remove(); }
     } finally {
       setPrinting(false);
     }
@@ -193,10 +198,11 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       </details>}
     </>}
     {selectedOrderId && canView && <section className="data-panel reception-detail" aria-label="Ficha de recepción">
-      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><button type="button" className="button-secondary" onClick={() => void printReceipt()} disabled={!receipt || printing}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
+      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><label>Formato<select value={paper}
+        onChange={event => setPaper(event.target.value)}><option value="a4">A4</option><option value="ticket">Ticket 80 mm</option></select></label><button type="button" className="button-secondary" onClick={() => void printReceipt()} disabled={!receipt || printing}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
       {detail.isPending && <p className="empty-state">Cargando ficha…</p>}
       {detail.isError && <p className="form-error">{detail.error instanceof ApiError ? detail.error.message : "No se pudo consultar la ficha."}</p>}
-      {receipt && <div className="reception-print" ref={receiptRef}>
+      {receipt && <div className="reception-print" data-paper={paper} ref={receiptRef}>
         <DocumentBrand /><div className="receipt-heading"><h2>Comprobante de recepción</h2><strong>{receipt.number}</strong></div>
         <p><strong>Sucursal:</strong> {receipt.branchName} · <strong>Canal:</strong> {receipt.channel} · <strong>Estado:</strong> {receipt.statusName}</p>
         <p><strong>Recepción:</strong> {new Date(receipt.receivedAt).toLocaleString("es-AR")} · <strong>Entrega prometida:</strong> {receipt.promisedAt ? new Date(receipt.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</p>
@@ -206,13 +212,15 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <p><strong>Falla declarada:</strong> {receipt.declaredFault}</p>
         <p><strong>Antecedentes:</strong> {receipt.declaredHistory ?? "No informados"} · <strong>Accesorios declarados:</strong> {receipt.accessories ?? "Ninguno informado"}</p>
         <p><strong>Consentimiento diagnóstico:</strong> {receipt.diagnosticConsent ? "Sí" : "No"} · <strong>Tratamiento de datos:</strong> {receipt.dataConsent ? "Sí" : "No"} · <strong>Versión:</strong> {receipt.conditionsVersion}</p>
+        {detailData?.inspection && <WorkshopInspectionReceipt key={selectedOrderId} inspection={detailData.inspection}
+          orderId={selectedOrderId} canReveal={canCreate} />}
         <h3>Elementos recibidos</h3><ul>{detailData!.receivedItems.map(x => <li key={x.id}>{x.description} · {x.quantity} · {x.condition}{x.notes ? ` · ${x.notes}` : ""}</li>)}</ul>
         <h3>Inspección física</h3>
         <ReceiptInspection conditions={detailData!.physicalConditions} diagram={receipt.diagram} />
         <ReceiptPhotos orderId={selectedOrderId} photos={detailData!.attachments.filter(photo => photo.initial)} />
         {receipt.notes && <><h3>Observaciones generales</h3><p className="reception-note">{receipt.notes}</p></>}
         <h3>Documentación y evidencia adjunta</h3><ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {x.mimeType}</li>)}</ul>
-        <p className="receipt-signatures">Firma del cliente: ___________________________    Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
+        <p className="receipt-signatures">Firma de aceptación del cliente: ____________________ · Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
         <DocumentFooter />
       </div>}
       {selectedOrderId && branch && <OrderPaymentPanel orderId={selectedOrderId} branchId={branch} permissions={effectivePermissions} />}
