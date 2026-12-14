@@ -39,7 +39,7 @@ public class SalesController {
                 new SalesService.CreateSale(request.cashSessionId(), request.warehouseId(),
                         request.customerId(), request.paymentMethodId(), request.idempotencyKey(), lines,
                         request.payments() == null ? null : request.payments().stream()
-                                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount())).toList(),
+                                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount(), p.transfer())).toList(),
                         request.creditDocumentId(), request.creditAmount()));
     }
 
@@ -68,7 +68,7 @@ public class SalesController {
                         request.replacementLines().stream().map(line -> new SalesService.SaleLineInput(
                                 line.productId(), line.quantity())).toList(),
                         request.payments() == null ? null : request.payments().stream()
-                                .map(p -> new SalesExchangeService.PaymentInput(p.paymentMethodId(), p.amount())).toList()));
+                                .map(p -> new SalesExchangeService.PaymentInput(p.paymentMethodId(), p.amount(), p.transfer())).toList()));
     }
 
     @PostMapping("/{saleId}/cancel")
@@ -116,7 +116,8 @@ public class SalesController {
                                     List<@Valid PaymentAllocationRequest> payments,
                                     UUID creditDocumentId, BigDecimal creditAmount) {}
     public record PaymentAllocationRequest(@NotNull UUID paymentMethodId,
-                                           @NotNull @jakarta.validation.constraints.DecimalMin("0.01") BigDecimal amount) {}
+                                           @NotNull @jakarta.validation.constraints.DecimalMin("0.01") BigDecimal amount,
+                                           @Valid SalesService.TransferConfirmation transfer) {}
     public record SaleLineRequest(@NotNull UUID productId,
                                   @NotNull @jakarta.validation.constraints.DecimalMin("0.0001") BigDecimal quantity) {}
     public record RefundRequest(@NotBlank String refundType, @NotBlank @Size(max = 500) String reason,

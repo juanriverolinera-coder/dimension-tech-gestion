@@ -218,8 +218,29 @@ public class SalesService {
             }
             UUID accountId = method.affectsPhysicalCash()
                     ? loadCashAccount(cash.boxId(), cash.currency())
-                    : loadConfiguredPaymentAccount(method.id(), cash.branchId(), cash.currency());
-            resolvedPayments.add(new ResolvedPayment(method, accountId, allocation.amount().setScale(2, RoundingMode.HALF_UP)));
+                    : loadConfiguredPaymentAccount(method, cash.branchId(), cash.currency());
+            String reference = null;
+            if ("TRANSFERENCIA".equalsIgnoreCase(method.code())) {
+                var transfer = allocation.transfer();
+                if (transfer == null || !transfer.verified()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Verificá el ingreso del dinero en la cuenta bancaria antes de confirmar la venta");
+                }
+                if (!accountId.equals(transfer.accountId()) || method.affectsPhysicalCash()) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "La cuenta de transferencia cambió. Actualizá la venta y verificá la acreditación");
+                }
+                if (transfer.reference() != null && !transfer.reference().isBlank()) {
+                    reference = transfer.reference().strip();
+                    if (reference.length() > 128 || reference.chars().anyMatch(Character::isISOControl)) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Referencia de transferencia inválida");
+                    }
+                }
+            } else if (allocation.transfer() != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La verificación bancaria solo corresponde a transferencias");
+            }
+            resolvedPayments.add(new ResolvedPayment(method, accountId,
+                    allocation.amount().setScale(2, RoundingMode.HALF_UP), reference));
             paymentTotal = paymentTotal.add(allocation.amount());
         }
         if (paymentTotal.compareTo(amountDue) != 0) {
@@ -255,7 +276,8 @@ public class SalesService {
                          importe, moneda, fecha_hora, referencia_externa, creado_por, creado_en, idempotencia)
                     VALUES (?, ?, ?, 'COBRO_VENTA', 'ingreso', ?, ?, ?, ?, ?, ?, ?)
                     """, treasuryMovementId, allocation.accountId(), paymentId, allocation.amount(), cash.currency(),
-                    Timestamp.from(now), number, actor.userId(), Timestamp.from(now), paymentKey);
+                    Timestamp.from(now), allocation.reference() == null ? number : allocation.reference(),
+                    actor.userId(), Timestamp.from(now), paymentKey);
             jdbc.update("""
                     INSERT INTO dimension_tech.caja_movimientos
                         (id, caja_id, caja_sesion_id, tesoreria_movimiento_id, tipo_movimiento, creado_en, medio_pago_id)
@@ -536,7 +558,7 @@ public class SalesService {
         return available;
     }
 
-    private UUID loadConfiguredPaymentAccount(UUID paymentMethodId, UUID branchId, String currency) {
+    private UUID loadConfiguredPaymentAccount(PaymentMethod method, UUID branchId, String currency) {
         List<UUID> rows = jdbc.query("""
                 SELECT mpc.cuenta_tesoreria_id
                   FROM dimension_tech.medios_pago_cuentas mpc
@@ -545,7 +567,9 @@ public class SalesService {
                    AND mpc.activo = true AND tc.activa = true
                    AND tc.moneda = mpc.moneda
                    AND (tc.sucursal_id IS NULL OR tc.sucursal_id = mpc.sucursal_id)
-                """, (rs, row) -> rs.getObject(1, UUID.class), paymentMethodId, branchId, currency);
+                   AND (upper(?) <> 'TRANSFERENCIA' OR upper(tc.tipo) = 'BANCO')
+                 FOR SHARE OF mpc, tc
+                """, (rs, row) -> rs.getObject(1, UUID.class), method.id(), branchId, currency, method.code());
         if (rows.size() != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El medio de pago no tiene una única cuenta de tesorería configurada para esta sucursal y moneda");
@@ -603,7 +627,8 @@ public class SalesService {
         } else {
             command.payments().stream().sorted(java.util.Comparator.comparing(p -> p.paymentMethodId().toString()))
                     .forEach(p -> value.append('|').append(p.paymentMethodId()).append(':')
-                            .append(p.amount().stripTrailingZeros().toPlainString()));
+                            .append(p.amount().stripTrailingZeros().toPlainString())
+                            .append(p.transfer() == null ? "" : p.transfer().fingerprint()));
         }
         for (SaleLineInput line : command.lines().stream()
                 .sorted(java.util.Comparator.comparing(item -> item.productId().toString())).toList()) {
@@ -656,7 +681,7 @@ public class SalesService {
     }
     private record CashScope(UUID boxId, String state, String currency, UUID branchId) {}
     private record PaymentMethod(UUID id, String code, String provider, boolean requiresConfirmation, boolean affectsPhysicalCash) {}
-    private record ResolvedPayment(PaymentMethod method, UUID accountId, BigDecimal amount) {}
+    private record ResolvedPayment(PaymentMethod method, UUID accountId, BigDecimal amount, String reference) {}
     private record Product(UUID id, String sku, String name, BigDecimal price, BigDecimal cost,
                            String currency, boolean controlsStock) {}
     private record PricedSaleLine(Product product, BigDecimal quantity, BigDecimal subtotal) {}
@@ -666,7 +691,15 @@ public class SalesService {
                               BigDecimal total, String currency) {}
     private record SaleScope(UUID branchId) {}
     public record SaleLineInput(UUID productId, BigDecimal quantity) {}
-    public record PaymentAllocationInput(UUID paymentMethodId, BigDecimal amount) {}
+    public record TransferConfirmation(UUID accountId, boolean verified,
+            @jakarta.validation.constraints.Size(max = 128) String reference) {
+        String fingerprint() {
+            return ":transfer:" + accountId + ":" + verified + ":" + (reference == null ? "" : reference.strip());
+        }
+    }
+    public record PaymentAllocationInput(UUID paymentMethodId, BigDecimal amount, TransferConfirmation transfer) {
+        public PaymentAllocationInput(UUID paymentMethodId, BigDecimal amount) { this(paymentMethodId, amount, null); }
+    }
     public record CreateSale(UUID cashSessionId, UUID warehouseId, UUID customerId,
                              UUID paymentMethodId, String idempotencyKey, List<SaleLineInput> lines,
                              List<PaymentAllocationInput> payments, UUID creditDocumentId, BigDecimal creditAmount) {

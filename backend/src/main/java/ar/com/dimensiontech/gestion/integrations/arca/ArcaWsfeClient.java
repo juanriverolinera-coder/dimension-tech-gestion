@@ -137,7 +137,7 @@ public class ArcaWsfeClient implements ArcaGateway {
                 throw providerFailure("ARCA devolvió un identificador de catálogo inválido");
             }
         }
-        if (entries.isEmpty()) throw providerFailure("ARCA devolvió un catálogo vacío");
+        if (entries.isEmpty() && !includeVoucherClass) throw providerFailure("ARCA devolvió un catálogo vacío");
         return java.util.List.copyOf(entries);
     }
 

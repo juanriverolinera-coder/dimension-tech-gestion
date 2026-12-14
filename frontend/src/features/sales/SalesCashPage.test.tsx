@@ -1,3 +1,4 @@
+import { SaleInvoiceForm } from "./SaleInvoiceForm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -215,4 +216,74 @@ describe("módulo de ventas y caja", () => {
     expect(screen.getByRole("heading", { name: "Ventas y caja" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Caja y cierres" })).toHaveClass("active");
   });
+});
+
+async function checkout(method: string) {
+    const request = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/inventory/branches")) return Response.json([{ id: "cas", name: "Caseros", code: "CAS" }]);
+      if (url.includes("/inventory/catalog")) return Response.json({ warehouses: [{ id: "dep", name: "Principal", code: "DP" }],
+        products: [{ id: "prod", name: "Auricular", sku: "AUR-001", currency: "ARS", salePrice: 90000 }] });
+      if (url.includes("/cash/catalog")) return Response.json({ boxes: [], positions: [],
+        openSessions: [{ id: "session", number: "CAJ-000001", boxId: "main", boxCode: "CJ", posCode: "POS", currency: "ARS" }],
+        pointTerminals: [{ boxId: "other", terminalId: "OTHER" }, { boxId: "main", terminalId: "NCD300235653", paymentMethodId: "mp" }],
+        transferAccounts: [{ accountId: "bank", paymentMethodId: "bank-pay", name: "Banco principal", code: "CTA", currency: "ARS" }],
+        paymentMethods: [{ id: "credit", code: "CREDITO", name: "Crédito" },
+          { id: "bank-pay", code: "TRANSFERENCIA", name: "Transferencia bancaria" },
+          { id: "cash", code: "EFECTIVO", name: "Efectivo" },
+          { id: "debit", code: "DEBITO", name: "Tarjeta de débito" }] });
+      if (init?.method === "POST") {
+        return Response.json({ message: "Venta capturada para la prueba" }, { status: 409 });
+      }
+      return Response.json([]);
+    });
+    vi.stubGlobal("fetch", request);
+    render(<QueryClientProvider client={new QueryClient()}>
+      <SalesCashPage permissions={["ventas.crear"]} onBack={() => undefined} />
+    </QueryClientProvider>);
+    await screen.findByRole("option", { name: /CAJ-000001/ });
+    expect(screen.getByLabelText("Sesión de caja abierta")).toHaveValue("session");
+    fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "prod" } });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar artículo al carrito" }));
+    fireEvent.change(screen.getByLabelText("Medio de pago principal"), { target: { value: method } });
+    return async (path: string) => {
+      await waitFor(() => expect(request.mock.calls.some(([url, init]) => url.endsWith(path) && init?.method === "POST")).toBe(true));
+      return JSON.parse(String(request.mock.calls.find(([url, init]) => url.endsWith(path) && init?.method === "POST")?.[1]?.body));
+    };
+}
+
+it.each(["debit", "credit"])("ofrece el Point de la caja para %s y permite posnet manual", async method => {
+  const posted = await checkout(method);
+  const toggle = screen.getByLabelText("Usar posnet manual");
+  fireEvent.click(toggle);
+  expect(screen.getByText("Confirmar venta y cobro")).toBeEnabled();
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByText("Cobrar con Point (NCD300235653)"));
+  expect(await posted("/point-payments")).toMatchObject({
+    expectedTerminalId: "NCD300235653", cashSessionId: "session", paymentMethodId: "mp", expectedAmount: 90000
+  });
+});
+
+it("exige verificar el ingreso en la cuenta de destino para el importe actual", async () => {
+  const posted = await checkout("bank-pay");
+  const submit = screen.getByText("Confirmar venta y cobro");
+  expect(submit).toBeDisabled();
+  expect(screen.getByText(/Banco principal/)).toBeInTheDocument();
+  const check = screen.getByLabelText("Verifiqué el ingreso del dinero en la cuenta bancaria");
+  fireEvent.click(check);
+  expect(submit).toBeEnabled();
+  fireEvent.click(screen.getByText("Agregar artículo al carrito"));
+  expect(check).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText(/Referencia .*operación/), { target: { value: "OP123" } });
+  fireEvent.click(check);
+  fireEvent.click(submit);
+  expect((await posted("/sales")).payments[0].transfer).toEqual({ verified: true, accountId: "bank", reference: "OP123" });
+});
+
+it("requiere identificar al receptor de factura C desde el umbral inclusive", () => {
+  render(<QueryClientProvider client={new QueryClient()}>
+    <SaleInvoiceForm saleId="sale" type="C" total={10000000} onAuthorized={() => undefined} />
+  </QueryClientProvider>);
+  expect(screen.queryByText("Consumidor Final sin documento")).toBeNull();
+  expect(screen.getByLabelText("Documento del receptor")).toHaveValue("96");
+  expect(screen.getByLabelText("Número de documento")).toBeRequired();
 });

@@ -40,7 +40,7 @@ public class PointPosController {
                 new PointPosService.StartCommand(request.cashSessionId(), request.warehouseId(),
                         request.customerId(), request.paymentMethodId(), request.expectedAmount(), request.idempotencyKey(),
                         request.lines().stream().map(line ->
-                                new PointPosService.LineInput(line.productId(), line.quantity())).toList()));
+                                new PointPosService.LineInput(line.productId(), line.quantity())).toList(), request.expectedTerminalId()));
     }
 
     @GetMapping("/by-sale-number")
@@ -79,7 +79,7 @@ public class PointPosController {
             @NotNull UUID paymentMethodId,
             @NotNull @DecimalMin("0.01") BigDecimal expectedAmount,
             @NotBlank @Size(max = 128) String idempotencyKey,
-            @NotEmpty List<@Valid PointLineRequest> lines) {}
+            @NotEmpty List<@Valid PointLineRequest> lines, @Size(max = 128) String expectedTerminalId) {}
 
     public record PointLineRequest(@NotNull UUID productId,
                                    @NotNull @DecimalMin("0.0001") BigDecimal quantity) {}

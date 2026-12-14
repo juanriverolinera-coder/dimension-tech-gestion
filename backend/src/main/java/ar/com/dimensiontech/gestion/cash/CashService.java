@@ -2,6 +2,7 @@ package ar.com.dimensiontech.gestion.cash;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
+import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -18,7 +19,10 @@ public class CashService {
     private final JdbcTemplate jdbc;
     private final AuthService auth;
 
-    public CashService(JdbcTemplate jdbc, AuthService auth) {
+    private final PointPosService point;
+
+    public CashService(JdbcTemplate jdbc, AuthService auth, PointPosService point) {
+        this.point = point;
         this.jdbc = jdbc;
         this.auth = auth;
     }
@@ -68,7 +72,19 @@ public class CashService {
                 """, (rs, row) -> new OpenCashSessionOption(rs.getObject("id", UUID.class),
                 rs.getObject("caja_id", UUID.class), rs.getObject("puesto_pos_id", UUID.class),
                 rs.getString("caja_codigo"), rs.getString("pos_codigo"), rs.getString("moneda").trim(), cashNumber(rs.getLong("numero_operativo"))), branchId);
-        return new CashCatalog(branchId, boxes, positions, paymentMethods, openSessions);
+        boolean canSell = permissions.contains("ventas.crear");
+        List<TransferAccount> accounts = canSell ? jdbc.query("""
+                SELECT m.id, t.id, t.nombre, t.codigo, t.moneda
+                  FROM dimension_tech.medios_pago m
+                  JOIN dimension_tech.medios_pago_cuentas mc ON mc.medio_pago_id = m.id
+                  JOIN dimension_tech.tesoreria_cuentas t ON t.id = mc.cuenta_tesoreria_id
+                 WHERE upper(m.codigo) = 'TRANSFERENCIA' AND m.activo AND mc.activo AND mc.sucursal_id = ?
+                   AND t.activa AND upper(t.tipo) = 'BANCO' AND t.moneda = mc.moneda
+                   AND (t.sucursal_id IS NULL OR t.sucursal_id = mc.sucursal_id)
+                """, (rs, n) -> new TransferAccount(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getString(3), rs.getString(4), rs.getString(5).strip()), branchId) : List.of();
+        return new CashCatalog(branchId, boxes, positions, paymentMethods, openSessions, accounts,
+                canSell ? point.checkoutTerminals(actor, branchId) : List.of());
     }
 
     @Transactional
@@ -397,7 +413,9 @@ public class CashService {
     private record SessionData(UUID id, UUID boxId, UUID posId, String state, BigDecimal initialFund, String currency, Instant openedAt, Instant closedAt, String number) {}
 
     public record CashCatalog(UUID branchId, List<CashBoxOption> boxes, List<PosOption> positions,
-                              List<PaymentMethodOption> paymentMethods, List<OpenCashSessionOption> openSessions) {}
+                              List<PaymentMethodOption> paymentMethods, List<OpenCashSessionOption> openSessions,
+                              List<TransferAccount> transferAccounts, List<PointPosService.CheckoutTerminal> pointTerminals) {}
+    public record TransferAccount(UUID paymentMethodId, UUID accountId, String name, String code, String currency) {}
     public record CashBoxOption(UUID id, String code, String name, String currency, String state) {}
     public record PosOption(UUID id, UUID boxId, String code, String name) {}
     public record PaymentMethodOption(UUID id, String code, String name, String provider,

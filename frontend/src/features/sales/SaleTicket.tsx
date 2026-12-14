@@ -98,7 +98,7 @@ export function SaleTicketDialog({ saleId, invoiceType, onClose }: { saleId: str
     {query.isError && <><p role="alert">{query.error instanceof ApiError ? query.error.message : "No se pudo cargar el comprobante."}</p>
       <button type="button" onClick={() => void query.refetch()}>Reintentar comprobante</button></>}
     {query.data && <>
-      {invoiceType && !query.data.fiscal && <SaleInvoiceForm saleId={saleId} type={invoiceType}
+      {invoiceType && !query.data.fiscal && <SaleInvoiceForm total={Number(query.data.header.total)} saleId={saleId} type={invoiceType}
         onAuthorized={() => void query.refetch()} />}
       <div ref={preview}>{copyTemplate(query.data)}</div>
       <div className="action-row">

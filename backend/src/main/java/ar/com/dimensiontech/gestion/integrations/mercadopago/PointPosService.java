@@ -433,6 +433,9 @@ public class PointPosService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mercado Pago Point solo admite cobros en pesos argentinos");
         }
         Terminal selectedTerminal = terminal.get(0);
+        if (command.expectedTerminalId() != null && !command.expectedTerminalId().equals(selectedTerminal.terminalId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cambió la terminal Point de la caja. Actualizá la venta");
+        }
         List<PricedLine> lines = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (LineInput line : command.lines()) {
@@ -580,6 +583,35 @@ public class PointPosService {
         if (installation != null) jdbc.execute("SELECT pg_advisory_xact_lock_shared(104, 1)");
     }
 
+    public record CheckoutTerminal(UUID boxId, String terminalId, UUID paymentMethodId) {}
+
+    /** Cash catalog for the active account only. A missing route must not silently select manual payment. */
+    public List<CheckoutTerminal> checkoutTerminals(SessionUser actor, UUID branchId) {
+        auth.requirePermission(actor, "ventas.crear", branchId);
+        Scope scope = Scope.active(settings());
+        if (scope == null) return List.of();
+        return jdbc.query("""
+                SELECT it.caja_id, it.terminal_id_externo, route.id
+                  FROM dimension_tech.integraciones_terminales it
+                  JOIN dimension_tech.configuracion_integraciones ci ON ci.id = it.configuracion_integracion_id
+                  LEFT JOIN LATERAL (
+                      SELECT m.id FROM dimension_tech.medios_pago m
+                        JOIN dimension_tech.medios_pago_cuentas mc ON mc.medio_pago_id = m.id
+                        JOIN dimension_tech.tesoreria_cuentas tc ON tc.id = mc.cuenta_tesoreria_id
+                       WHERE upper(m.proveedor) = 'MERCADO_PAGO' AND m.requiere_confirmacion AND m.activo
+                         AND mc.activo AND mc.sucursal_id = it.sucursal_id AND mc.moneda = 'ARS'
+                         AND tc.activa AND tc.moneda = mc.moneda
+                         AND (tc.sucursal_id IS NULL OR tc.sucursal_id = mc.sucursal_id)
+                       ORDER BY (m.codigo = 'MERCADO_PAGO_POINT') DESC, m.codigo LIMIT 1
+                  ) route ON true
+                 WHERE it.sucursal_id = ? AND it.activo AND upper(ci.proveedor) = 'MERCADO_PAGO'
+                   AND upper(ci.producto) = 'POINT' AND upper(ci.estado) IN ('ACTIVO','ACTIVA')
+                   AND lower(ci.ambiente) IN (?, ?) AND ci.cuenta_externa_ref = ?
+                """, (rs, n) -> new CheckoutTerminal(rs.getObject(1, UUID.class), rs.getString(2),
+                        rs.getObject(3, UUID.class)), branchId, scope.environment().apiName,
+                scope.environment().databaseName, scope.account());
+    }
+
     private Scope requireScope() {
         var scope = Scope.active(settings());
         if (scope == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
@@ -686,7 +718,12 @@ public class PointPosService {
     public record LineInput(UUID productId, BigDecimal quantity) {}
     public record StartCommand(UUID cashSessionId, UUID warehouseId, UUID customerId,
                                UUID paymentMethodId, BigDecimal expectedAmount,
-                               String idempotencyKey, List<LineInput> lines) {}
+                               String idempotencyKey, List<LineInput> lines, String expectedTerminalId) {
+        public StartCommand(UUID cashSessionId, UUID warehouseId, UUID customerId, UUID paymentMethodId,
+                BigDecimal expectedAmount, String idempotencyKey, List<LineInput> lines) {
+            this(cashSessionId, warehouseId, customerId, paymentMethodId, expectedAmount, idempotencyKey, lines, null);
+        }
+    }
     public record StartResult(UUID saleId, UUID operationId, String externalReference,
                               String providerOrderId, BigDecimal amount, String currency, String state) {}
 }
