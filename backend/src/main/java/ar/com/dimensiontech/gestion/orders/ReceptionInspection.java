@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.orders;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
@@ -10,7 +11,7 @@ import java.util.Map;
 
 public record ReceptionInspection(
         @NotNull Map<Component, @NotNull Result> checks,
-        @Size(max = 500) String additionalInfo,
+        @JsonInclude(JsonInclude.Include.NON_NULL) @Size(max = 500) String additionalInfo,
         @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal estimate,
         @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal deposit,
         boolean unlockConsent,
@@ -48,5 +49,7 @@ public record ReceptionInspection(
         }
     }
 
-    public record Summary(Map<Component, Result> checks, String additionalInfo, BigDecimal estimate, BigDecimal deposit, UnlockType unlockType) {}
+    public record Summary(Map<Component, Result> checks,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String additionalInfo,
+                          BigDecimal estimate, BigDecimal deposit, UnlockType unlockType) {}
 }

@@ -69,6 +69,8 @@ class ReceptionEvidenceServiceTest {
                 """, ReceptionInspection.class);
         assertEquals(ReceptionInspection.Result.NO_TESTEABLE,
                 previous.checks().get(ReceptionInspection.Component.PANTALLA));
+        var summary = new ReceptionInspection.Summary(previous.checks(), null, null, null, null);
+        org.junit.jupiter.api.Assertions.assertFalse(json.valueToTree(summary).has("additionalInfo"));
     }
 
     @Test
