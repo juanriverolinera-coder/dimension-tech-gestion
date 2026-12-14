@@ -14,6 +14,11 @@ import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.mock.http.client.MockClientHttpRequest;
+import org.springframework.test.web.client.RequestMatcher;
+import org.w3c.dom.Element;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -27,6 +32,42 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 class ArcaWsfeClientTest {
+    private static final String WSFE = "http://ar.gov.afip.dif.FEV1/";
+
+    private static RequestMatcher authenticated(String operation) {
+        return request -> assertDoesNotThrow(() -> {
+            assertEquals("\"" + WSFE + operation + "\"", request.getHeaders().getFirst("SOAPAction"));
+            String xml = ((MockClientHttpRequest) request).getBodyAsString(java.nio.charset.StandardCharsets.UTF_8);
+            var doc = ArcaWsaaClient.parseXml(xml);
+            var body = doc.getElementsByTagNameNS("http://schemas.xmlsoap.org/soap/envelope/", "Body").item(0);
+            var method = (Element) body.getFirstChild();
+            assertEquals(operation, method.getLocalName());
+            assertEquals(WSFE, method.getNamespaceURI());
+            var descendants = method.getElementsByTagName("*");
+            for (int i = 0; i < descendants.getLength(); i++) {
+                assertEquals(WSFE, descendants.item(i).getNamespaceURI(), descendants.item(i).getNodeName());
+            }
+            assertEquals(1, method.getElementsByTagNameNS(WSFE, "Auth").getLength());
+            var auth = method.getFirstChild();
+            assertEquals("Auth", auth.getLocalName());
+            var fields = auth.getChildNodes();
+            assertEquals(3, fields.getLength());
+            assertEquals("Token", fields.item(0).getLocalName());
+            assertEquals("ticket-token", fields.item(0).getTextContent());
+            assertEquals("Sign", fields.item(1).getLocalName());
+            assertEquals("ticket-sign", fields.item(1).getTextContent());
+            assertEquals("Cuit", fields.item(2).getLocalName());
+            assertEquals("20111111112", fields.item(2).getTextContent());
+            if ("FECAESolicitar".equals(operation)) {
+                assertEquals(2, method.getChildNodes().getLength());
+                var data = auth.getNextSibling();
+                assertEquals("FeCAEReq", data.getLocalName());
+                assertEquals("FeCabReq", data.getFirstChild().getLocalName());
+                assertEquals("FeDetReq", data.getLastChild().getLocalName());
+            }
+        });
+    }
+
     private ArcaWsaaClient wsaa;
     private SecretProvider secrets;
     private ArcaWsfeClient client;
@@ -76,8 +117,8 @@ class ArcaWsfeClientTest {
                 """;
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:ImpTrib>7.80</ar:ImpTrib>")))
-                .andExpect(content().string(containsString("<ar:Tributos><ar:Tributo><ar:Id>2</ar:Id><ar:Desc>IIBB Pcia Bs AS</ar:Desc><ar:BaseImp>100.00</ar:BaseImp><ar:Alic>7.80</ar:Alic><ar:Importe>7.80</ar:Importe></ar:Tributo></ar:Tributos>")))
+                .andExpect(content().string(containsString("<ImpTrib>7.80</ImpTrib>")))
+                .andExpect(content().string(containsString("<Tributos><Tributo><Id>2</Id><Desc>IIBB Pcia Bs AS</Desc><BaseImp>100.00</BaseImp><Alic>7.80</Alic><Importe>7.80</Importe></Tributo></Tributos>")))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
@@ -152,7 +193,7 @@ class ArcaWsfeClientTest {
                 """;
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:CbteTipo>11</ar:CbteTipo>")))
+                .andExpect(content().string(containsString("<CbteTipo>11</CbteTipo>")))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(false, "sandbox",
@@ -165,6 +206,16 @@ class ArcaWsfeClientTest {
 
         assertEquals(0L, client.verifyConnection(3, "20111111112", ticket));
         server.verify();
+    }
+
+    @Test
+    void rejectsIncompleteAuthenticationBeforeSendingSoap() {
+        when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
+                "ticket-token", "  ", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+        var error = assertThrows(ResponseStatusException.class, () -> client.lastAuthorizedVoucher(3, 11));
+        assertEquals(HttpStatus.BAD_GATEWAY, error.getStatusCode());
+        assertEquals("El ticket de WSAA no contiene Token y Sign válidos", error.getReason());
     }
 
     @Test
@@ -183,7 +234,7 @@ class ArcaWsfeClientTest {
                 """;
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:FECompUltimoAutorizado>")))
+                .andExpect(authenticated("FECompUltimoAutorizado"))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
@@ -198,26 +249,32 @@ class ArcaWsfeClientTest {
         server.verify();
     }
 
-    @Test
-    void submitsSingleVoucherWithExplicitReceiverVatCondition() {
+    @ParameterizedTest
+    @CsvSource({"1,A,1,80,20111111112", "6,B,5,99,0", "11,C,5,99,0"})
+    void submitsInvoiceWithQualifiedAuthAndReceiverVatCondition(int type, String invoiceClass,
+            String condition, String docType, String docNumber) {
+        boolean monotributo = type == 11;
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         when(wsaa.accessTicket("wsfe")).thenReturn(new ArcaWsaaClient.Ticket(
-                "ticket-token", "ticket-sign", java.time.Instant.now().plusSeconds(3600)));
-        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20111111112");
+                " ticket-token\n", "ticket-sign\r\n", java.time.Instant.now().plusSeconds(3600)));
+        when(secrets.requireSecret("ARCA_CUIT")).thenReturn("20-11111111-2");
         String response = """
                 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
                   <soap:Body><FECAESolicitarResponse xmlns="http://ar.gov.afip.dif.FEV1/">
-                    <FECAESolicitarResult><FeCabResp><PtoVta>3</PtoVta><CbteTipo>1</CbteTipo></FeCabResp><FeDetResp><FECAEDetResponse><CbteDesde>28</CbteDesde><CbteHasta>28</CbteHasta>
+                    <FECAESolicitarResult><FeCabResp><PtoVta>3</PtoVta><CbteTipo>%d</CbteTipo></FeCabResp><FeDetResp><FECAEDetResponse><CbteDesde>28</CbteDesde><CbteHasta>28</CbteHasta>
                       <Resultado>A</Resultado><CAE>74123456789012</CAE><CAEFchVto>20261201</CAEFchVto>
                     </FECAEDetResponse></FeDetResp></FECAESolicitarResult>
                   </FECAESolicitarResponse></soap:Body>
                 </soap:Envelope>
-                """;
+                """.formatted(type);
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:CondicionIVAReceptorId>1</ar:CondicionIVAReceptorId>")))
-                .andExpect(content().string(containsString("<ar:AlicIva>")))
+                .andExpect(authenticated("FECAESolicitar"))
+                .andExpect(content().string(containsString("<CbteTipo>" + type + "</CbteTipo>")))
+                .andExpect(content().string(containsString("<CondicionIVAReceptorId>" + condition + "</CondicionIVAReceptorId>")))
+                .andExpect(content().string(containsString(monotributo ? "<ImpIVA>0.00</ImpIVA>" : "<ImpIVA>21.00</ImpIVA>")))
+                .andExpect(content().string(monotributo ? org.hamcrest.Matchers.not(containsString("<Iva>")) : containsString("<AlicIva>")))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
@@ -225,11 +282,12 @@ class ArcaWsfeClientTest {
                         "https://wswhomo.afip.gov.ar/wsfev1/service.asmx",
                         "ARCA_CERTIFICATE_PEM", "ARCA_PRIVATE_KEY_PEM", "ARCA_CUIT"), null),
                 secrets, wsaa);
-        var command = new ArcaGateway.AuthorizeVoucher("sale-3", 1, 3, 1, 28,
+        var command = new ArcaGateway.AuthorizeVoucher("sale-3", 1, 3, type, 28,
                 LocalDate.of(2026, 11, 18), "PES", BigDecimal.ONE,
-                "A", "1", "80", "20111111112",
+                invoiceClass, condition, docType, docNumber,
                 new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO,
-                new BigDecimal("21.00"), BigDecimal.ZERO, new BigDecimal("121.00"), List.of(
+                monotributo ? BigDecimal.ZERO : new BigDecimal("21.00"), BigDecimal.ZERO,
+                new BigDecimal(monotributo ? "100.00" : "121.00"), monotributo ? List.of() : List.of(
                     new ArcaGateway.VoucherLine("repuesto", BigDecimal.ONE,
                             new BigDecimal("100.00"), new BigDecimal("100.00"),
                             new BigDecimal("21.00"), 5)));
@@ -261,7 +319,7 @@ class ArcaWsfeClientTest {
                 """;
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:FEParamGetTiposIva>")))
+                .andExpect(authenticated("FEParamGetTiposIva"))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
@@ -297,7 +355,7 @@ class ArcaWsfeClientTest {
                 """;
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:FEParamGetTiposTributos>")))
+                .andExpect(authenticated("FEParamGetTiposTributos"))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
@@ -333,8 +391,8 @@ class ArcaWsfeClientTest {
                 """;
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:FEParamGetCondicionFrenteIvaReceptor>")))
-                .andExpect(content().string(containsString("<ar:ClaseCmp>A</ar:ClaseCmp>")))
+                .andExpect(authenticated("FEParamGetCondicionIvaReceptor"))
+                .andExpect(content().string(containsString("<ClaseCmp>A</ClaseCmp>")))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
@@ -400,7 +458,7 @@ class ArcaWsfeClientTest {
                 """;
         server.expect(requestTo("https://wswhomo.afip.gov.ar/wsfev1/service.asmx"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(containsString("<ar:CbtesAsoc><ar:CbteAsoc><ar:Tipo>6</ar:Tipo><ar:PtoVta>3</ar:PtoVta><ar:Nro>28</ar:Nro></ar:CbteAsoc></ar:CbtesAsoc>")))
+                .andExpect(content().string(containsString("<CbtesAsoc><CbteAsoc><Tipo>6</Tipo><PtoVta>3</PtoVta><Nro>28</Nro></CbteAsoc></CbtesAsoc>")))
                 .andRespond(withSuccess(response, MediaType.TEXT_XML));
         var client = new ArcaWsfeClient(builder,
                 new IntegrationProperties(new IntegrationProperties.Arca(true, "sandbox",
