@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
+import { emptyInspection, WorkshopInspectionForm } from "./WorkshopInspection";
 import { damages, EquipmentDrawing, views } from "./EquipmentDrawing";
 import { downloadReceptionAttachment, type Damage, type IntakeEvidence, type IntakeItem, type ReceptionAttachment } from "./orderApi";
 
 const emptyItem: IntakeItem = { type: "ACCESORIO", description: "", quantity: 1, condition: "BUENO", notes: "" };
 
-export const emptyEvidence: IntakeEvidence = { diagram: "MOVIL", items: [], marks: [], photos: [] };
+export const emptyEvidence: IntakeEvidence = { diagram: "MOVIL", items: [], marks: [], photos: [], inspection: emptyInspection };
 
 export function IntakeEvidenceForm({ evidence, onChange, disabled }: {
   evidence: IntakeEvidence; onChange(value: IntakeEvidence): void; disabled: boolean;
@@ -14,7 +15,24 @@ export function IntakeEvidenceForm({ evidence, onChange, disabled }: {
   const { diagram, items, marks, photos } = evidence;
   const updateItem = (index: number, patch: Partial<IntakeItem>) =>
     onChange({ ...evidence, items: items.map((item, i) => i === index ? { ...item, ...patch } : item) });
+  function addPhotos(event: ChangeEvent<HTMLInputElement>) {
+    const chosen = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (photos.length + chosen.length > 6 || chosen.some(file => !file.size || file.size > 10 * 1024 * 1024)) {
+      setPhotoError("Seleccioná hasta 6 fotos de 10 MB como máximo por archivo.");
+      return;
+    }
+    if (chosen.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type))) {
+      setPhotoError("Usá fotos en formato JPG, PNG o WebP.");
+      return;
+    }
+    setPhotoError("");
+    onChange({ ...evidence, photos: [...photos, ...chosen] });
+  }
   return <div className="reception-evidence">
+    <fieldset className="workshop-inspection" disabled={disabled}>
+      <WorkshopInspectionForm value={evidence.inspection} onChange={inspection => onChange({ ...evidence, inspection })} />
+    </fieldset>
     <fieldset disabled={disabled}>
       <legend>Elementos y accesorios recibidos</legend>
       {items.length === 0 && <p className="field-hint">Todavía no se agregaron elementos.</p>}
@@ -63,17 +81,11 @@ export function IntakeEvidenceForm({ evidence, onChange, disabled }: {
     </fieldset>
     <fieldset disabled={disabled}>
       <legend>Fotografías iniciales</legend>
-      <label>Agregar fotos (hasta 6, 10 MB por foto)<input type="file" accept="image/jpeg,image/png,image/webp" multiple
-        onChange={e => {
-          const chosen = Array.from(e.target.files ?? []);
-          e.target.value = "";
-          if (photos.length + chosen.length > 6 || chosen.some(file => !file.size || file.size > 10 * 1024 * 1024)) {
-            setPhotoError("Seleccioná hasta 6 fotos de 10 MB como máximo por archivo.");
-            return;
-          }
-          setPhotoError("");
-          onChange({ ...evidence, photos: [...photos, ...chosen] });
-        }} /></label>
+      <div className="form-grid">
+        <label>Tomar foto con la cámara<input type="file" accept="image/*" capture="environment" onChange={addPhotos} /></label>
+        <label>Agregar fotos (hasta 6, 10 MB por foto)<input type="file" accept="image/jpeg,image/png,image/webp"
+          multiple onChange={addPhotos} /></label>
+      </div>
       {photoError && <p role="alert" className="form-error">{photoError}</p>}
       <ul>{photos.map((file, i) => <li key={i}>{file.name}{" "}
         <button type="button" className="button-secondary compact"

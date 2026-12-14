@@ -25,10 +25,25 @@ function Silhouette({ diagram, view }: { diagram: EquipmentDiagram; view: Device
   }
   return face ? <>
     <rect x="34" y="5" width="52" height="70" rx="8" />
-    {view === "FRENTE" ? <rect x="38" y="11" width="44" height="57" rx="4" /> :
-      <><rect x="40" y="11" width="13" height="16" rx="3" /><circle cx="46.5" cy="17" r="2.5" /></>}
-  </> : side ? <><rect x="53" y="5" width="14" height="70" rx="5" /><path d="M60 23v12m0 5v10" /></> :
-    <><rect x="28" y="33" width="64" height="14" rx="5" /><path d="M55 40h10" /></>;
+    {view === "FRENTE" ? <>
+      <rect x="37" y="8" width="46" height="64" rx="6" fill="#e9f1f9" />
+      <path d="M46 62h28M51 10h18" strokeWidth=".8" />
+      <circle cx="60" cy="14" r="1.6" fill="#293d56" />
+    </> :
+      <>
+        <rect x="38" y="9" width="44" height="62" rx="5" fill="#e9f1f9" />
+        <rect x="41" y="12" width="21" height="21" rx="4" />
+        <circle cx="47" cy="18" r="3" fill="#293d56" />
+        <circle cx="55" cy="25" r="3" fill="#293d56" />
+        <circle cx="47" cy="27" r="2.3" fill="#293d56" />
+        <circle cx="56" cy="17" r="1.2" />
+      </>}
+  </> : side ? <><rect x="53" y="5" width="14" height="70" rx="5" /><path d={view === "IZQUIERDO" ? "M57 20v15m0 4v8" : "M63 25v12m-6 17v10"} />
+    <path d="M53 14h14m-14 52h14" strokeWidth=".7" /></> :
+    <><rect x="28" y="33" width="64" height="14" rx="5" />{view === "INFERIOR" ? <>
+      <rect x="54" y="38" width="12" height="4" rx="2" />
+      <path d="M37 40h2m3 0h2m3 0h2m22 0h2m3 0h2m3 0h2" strokeLinecap="round" />
+    </> : <><path d="M43 37h12m22 0h5" /><circle cx="68" cy="40" r="1" /></>}</>;
 }
 
 export function EquipmentDrawing({ diagram, marks, onMark }: {

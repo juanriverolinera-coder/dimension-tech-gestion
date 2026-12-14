@@ -70,7 +70,9 @@ describe("recepción de órdenes", () => {
       }
       if (url.endsWith("/spare-parts/catalog")) return Response.json({ products: [], warehouses: [] });
       if (url.endsWith("/payments")) return Response.json({ state: "SIN_PRESUPUESTO" });
+      if (url.endsWith("/order-1/reception/unlock")) return Response.json({ type: "PATRON", pattern: [1, 2, 3, 6] });
       if (url.endsWith("/order-1/reception")) return Response.json({
+        inspection: { checks: { CAMARA_FRONTAL: "FUNCIONA" }, estimate: 9000.50, deposit: 1200.75, unlockType: "PATRON" },
         ...reception, order: { ...reception.order, diagram: "NOTEBOOK" },
         physicalConditions: [{ id: "marca", zone: "FRENTE", condition: "HUMEDAD", detail: "Humedad en la esquina", x: 500, y: 500 }],
       });
@@ -114,6 +116,13 @@ describe("recepción de órdenes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Marcar daño en Frente" }));
     fireEvent.click(screen.getByRole("button", { name: "Quitar marca 7" }));
     fireEvent.change(screen.getByLabelText("Nota de marca 1"), { target: { value: "Humedad en la esquina" } });
+    fireEvent.change(screen.getByLabelText("Dato de desbloqueo"), { target: { value: "PATRON" } });
+    for (const point of [1, 2, 3, 6]) fireEvent.click(screen.getByRole("button", { name: `Punto ${point}` }));
+    fireEvent.click(screen.getByLabelText("El cliente autoriza registrar el desbloqueo para el diagnóstico"));
+    fireEvent.change(screen.getByLabelText("Cámara frontal"), { target: { value: "FUNCIONA" } });
+    fireEvent.change(screen.getByLabelText("Presupuesto estimado (ARS)"), { target: { value: "9000.50" } });
+    fireEvent.change(screen.getByLabelText("Anticipo / seña declarada (ARS)"), { target: { value: "1200.75" } });
+    expect(screen.getByLabelText("Tomar foto con la cámara")).toHaveAttribute("capture", "environment");
     fireEvent.change(screen.getByLabelText(/Agregar fotos/), { target: { files: [new File(["foto"], "equipo.png", { type: "image/png" })] } });
     fireEvent.click(screen.getByRole("button", { name: "Generar orden de recepción" }));
     expect(await screen.findByText("La foto no tiene un formato válido.")).toBeInTheDocument();
@@ -130,6 +139,10 @@ describe("recepción de órdenes", () => {
     expect(payload.order).toMatchObject({ customerId: "customer-1", equipmentId: "equipment-1",
       declaredFault: "No enciende", diagnosticConsent: true, dataConsent: true });
     expect(payload.diagram).toBe("NOTEBOOK");
+    expect(payload.inspection).toEqual({
+      checks: { CAMARA_FRONTAL: "FUNCIONA" }, estimate: "9000.50", deposit: "1200.75",
+      unlockConsent: true, unlock: { type: "PATRON", pattern: [1, 2, 3, 6] },
+    });
     expect(payload.items).toEqual([expect.objectContaining({ description: "Cargador", quantity: 1 })]);
     expect(payload.marks.map((mark: { view: string }) => mark.view))
       .toEqual(["FRENTE", "DORSO", "IZQUIERDO", "DERECHO", "SUPERIOR", "INFERIOR"]);
@@ -141,6 +154,16 @@ describe("recepción de órdenes", () => {
     const receipt = document.querySelector(".reception-print");
     expect(receipt?.querySelectorAll(".reception-view")).toHaveLength(6);
     expect(receipt?.querySelectorAll(".reception-marker")).toHaveLength(1);
+    const voucher = within(receipt as HTMLElement);
+    expect(voucher.getByText("Funciona")).toBeInTheDocument();
+    expect(voucher.queryByLabelText("Patrón de desbloqueo")).not.toBeInTheDocument();
+    fireEvent.click(voucher.getByRole("button", { name: "Mostrar desbloqueo" }));
+    const pattern = await voucher.findByLabelText("Patrón de desbloqueo");
+    expect(pattern.closest(".no-print")).not.toBeNull();
+    fireEvent.click(voucher.getByLabelText("Incluir el patrón en esta impresión"));
+    expect(pattern.closest(".no-print")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Formato"), { target: { value: "ticket" } });
+    expect(receipt).toHaveAttribute("data-paper", "ticket");
   });
 
   it("no consulta catálogos ni expone acciones sin permisos de órdenes", () => {

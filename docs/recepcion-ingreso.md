@@ -87,10 +87,16 @@ Los estados deben poder cambiarse desde la ficha de la orden y guardar fecha, ho
 - No guardar contraseñas ni códigos de desbloqueo como texto sin definir previamente un procedimiento seguro y consentimiento explícito.
 - El ticket y la etiqueta deben compartir el número de orden; la etiqueta no debe exponer datos personales.
 
+## Ficha de taller y comprobante
+
+- El chequeo funcional y los importes iniciales se registran al emitir la orden. La seña declarada en la ficha informa el saldo estimado y no genera un movimiento de caja.
+- El patrón o PIN es opcional y requiere autorización expresa del cliente. El backend guarda el dato en el almacén cifrado de la instalación y conserva en PostgreSQL una referencia. Solo se puede mostrar con permisos de lectura y alta de órdenes para la sucursal y mientras la orden esté abierta. La consulta queda auditada.
+- El comprobante en A4 o ticket de 80 mm incluye los daños en seis vistas, el chequeo, los importes y la firma. Recepción puede incluir el patrón de forma explícita al imprimir la copia del cliente. El PIN o contraseña solo se muestra en pantalla. La etiqueta del equipo continúa identificándose con el número de orden.
+- En móvil, la acción de cámara solicita la cámara trasera. El selector de archivos permite adjuntar varias imágenes JPEG, PNG o WebP.
+
 ## Datos pendientes de definir
 
 - Si se registra DNI u otro dato del cliente.
-- Si se registra patrón/PIN y bajo qué procedimiento seguro.
 - Si se detallan accesorios recibidos junto con el equipo.
 - Si el cliente firma una constancia de recepción.
 - Datos definitivos que aparecerán en el ticket y tamaño/formato de la etiqueta.

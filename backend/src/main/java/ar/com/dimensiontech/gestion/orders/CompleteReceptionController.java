@@ -42,9 +42,22 @@ public class CompleteReceptionController {
             @RequestPart(value = "photos", required = false) List<MultipartFile> photos) {
         var actor = auth.authenticate(bearer(authorization));
         auth.requirePermission(actor, "ordenes.crear", data.order().branchId());
+        var inspection = data.inspection();
+        if (inspection != null && !inspection.validAmounts()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El anticipo no puede superar el presupuesto estimado");
+        }
+        if (inspection != null && inspection.unlock() != null) {
+            if (!inspection.unlockConsent()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Registrá la autorización del cliente para guardar el desbloqueo");
+            }
+            if (!inspection.unlock().valid()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresá un código o un patrón de al menos cuatro puntos distintos");
+            }
+        }
         var files = photos == null ? List.<MultipartFile>of() : photos;
         String hash = fingerprint(data, files);
         return orders.createWithEvidence(actor, data.order().command(), key, hash, id -> {
+            if (inspection != null) evidence.saveInspection(actor, id, inspection);
             evidence.setDiagram(id, data.diagram().name());
             for (var item : data.items()) {
                 evidence.addReceivedItem(actor, id, new ReceptionEvidenceService.ReceivedItemCommand(
@@ -55,6 +68,8 @@ public class CompleteReceptionController {
                         mark.view().name(), mark.damage().name(), mark.note(), mark.x(), mark.y()));
             }
             for (var file : files) evidence.initialPhoto(actor, id, file);
+        }, id -> {
+            if (inspection != null && inspection.unlock() != null) evidence.verifyUnlockReplay(id, inspection.unlock());
         });
     }
 
@@ -79,7 +94,9 @@ public class CompleteReceptionController {
                 }
                 photos.add(new FileFingerprint(file.getOriginalFilename(), HexFormat.of().formatHex(digest.digest())));
             }
-            return HexFormat.of().formatHex(digest.digest(json.writeValueAsBytes(List.of(data, photos))));
+            return HexFormat.of().formatHex(digest.digest(json.writeValueAsBytes(List.of(data, photos,
+                    data.inspection() == null || data.inspection().unlock() == null
+                            ? "" : data.inspection().unlock().type().name()))));
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo leer la evidencia inicial", ex);
         } catch (NoSuchAlgorithmException ex) {
@@ -96,9 +113,15 @@ public class CompleteReceptionController {
         return ResponseEntity.status(ex.getStatusCode()).headers(ex.getHeaders()).body(Map.of("message", ex.getReason()));
     }
 
+    @ExceptionHandler({org.springframework.web.bind.MethodArgumentNotValidException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class})
+    public ResponseEntity<Map<String, String>> invalidRequest() {
+        return ResponseEntity.badRequest().body(Map.of("message", "Revisá el patrón, los importes y los datos de recepción"));
+    }
+
     public record Request(@NotNull @Valid OrderController.CreateOrderRequest order, @NotNull Diagram diagram,
             @NotNull @Size(max = 30) List<@NotNull @Valid Item> items,
-            @NotNull @Size(max = 60) List<@NotNull @Valid Mark> marks) {}
+            @NotNull @Size(max = 60) List<@NotNull @Valid Mark> marks, @Valid ReceptionInspection inspection) {}
     public record Item(@NotBlank @Size(max = 32) String type, @NotBlank @Size(max = 180) String description,
             @NotNull @DecimalMin("0.01") @Digits(integer = 8, fraction = 2) java.math.BigDecimal quantity,
             @NotBlank @Size(max = 24) String condition, @Size(max = 2000) String notes) {}
