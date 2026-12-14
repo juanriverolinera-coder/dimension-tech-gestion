@@ -215,7 +215,6 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         {detailData?.inspection && <WorkshopInspectionReceipt key={selectedOrderId} inspection={detailData.inspection}
           orderId={selectedOrderId} canReveal={canCreate} />}
         <h3>Elementos recibidos</h3><ul>{detailData!.receivedItems.map(x => <li key={x.id}>{x.description} · {x.quantity} · {x.condition}{x.notes ? ` · ${x.notes}` : ""}</li>)}</ul>
-        <h3>Inspección física</h3>
         <ReceiptInspection conditions={detailData!.physicalConditions} diagram={receipt.diagram} />
         <ReceiptPhotos orderId={selectedOrderId} photos={detailData!.attachments.filter(photo => photo.initial)} />
         {receipt.notes && <><h3>Observaciones generales</h3><p className="reception-note">{receipt.notes}</p></>}

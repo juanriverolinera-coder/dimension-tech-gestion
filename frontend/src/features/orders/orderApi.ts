@@ -23,10 +23,11 @@ export type ReceptionHeader = {
   declaredHistory: string | null; accessories: string | null; lockPatternDeclared: boolean;
   diagnosticConsent: boolean; dataConsent: boolean; conditionsVersion: string; diagram?: EquipmentDiagram | null;
 };
-export type CheckResult = "FUNCIONA" | "FALLA" | "NO_TESTEABLE";
+export type CheckResult = "BIEN" | "REGULAR" | "MALO" | "FUNCIONA" | "FALLA" | "NO_TESTEABLE";
 export type Unlock = { type: "PATRON"; pattern: number[] } | { type: "CODIGO"; code: string };
 export type WorkshopInspection = {
   checks: Record<string, CheckResult>;
+  additionalInfo?: string;
   estimate: string | number | null;
   deposit: string | number | null;
 };

@@ -55,6 +55,23 @@ class ReceptionEvidenceServiceTest {
     }
 
     @Test
+    void acceptsTheNewGradesAndKeepsPreviousResultsReadable() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var inspection = json.readValue("""
+                {"checks":{"CAMARA_FRONTAL":"BIEN","PANEL_TACTIL":"REGULAR","ACELEROMETRO":"MALO"},
+                 "additionalInfo":"Pantalla intermitente"}
+                """, ReceptionInspection.class);
+        assertEquals(ReceptionInspection.Result.REGULAR,
+                inspection.checks().get(ReceptionInspection.Component.PANEL_TACTIL));
+        assertEquals("Pantalla intermitente", inspection.additionalInfo());
+        var previous = json.readValue("""
+                {"checks":{"PANTALLA":"NO_TESTEABLE"}}
+                """, ReceptionInspection.class);
+        assertEquals(ReceptionInspection.Result.NO_TESTEABLE,
+                previous.checks().get(ReceptionInspection.Component.PANTALLA));
+    }
+
+    @Test
     void photoUploadWritesPrivateFileAndPersistsMetadata() throws Exception {
         byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 1};
         var upload = new MockMultipartFile("file", "../frente.png", "application/octet-stream", png);

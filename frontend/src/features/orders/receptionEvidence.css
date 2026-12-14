@@ -1,27 +1,14 @@
 .reception-evidence { display: grid; gap: 12px; margin-block: 18px; }
 .reception-evidence fieldset { min-width: 0; border: 1px solid #dce5ef; border-radius: 10px; padding: 12px; }
 .reception-evidence legend { font-weight: 700; padding-inline: 6px; }
-.reception-diagram { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.reception-view { min-width: 0; text-align: center; font-size: .82rem; }
-.reception-drawing { display: block; width: 100%; padding: 0; border: 1px solid #ced9e6; border-radius: 7px; background: #f4f7fb; }
-button.reception-drawing { cursor: crosshair; touch-action: manipulation; }
-.reception-drawing svg { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; overflow: visible; }
-.reception-silhouette { stroke: #293d56; stroke-width: 1.5; fill: #fff; }
-.reception-marker circle { fill: #fff; stroke: #a82332; stroke-width: 1.4; }
-.reception-marker text { fill: #7f1520; font: 700 7px sans-serif; }
-.reception-mark-list { padding-inline-start: 24px; }
-.reception-mark-list > li { margin-block: 8px; }
 .reception-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .reception-photos figure { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .reception-photos img { width: 100%; height: 105px; object-fit: contain; }
 .reception-print .reception-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
-  .reception-diagram, .reception-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reception-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media print {
-  .reception-diagram { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .reception-drawing { background: #fff; }
-  .reception-drawing svg { height: 24mm; }
   .reception-view, .reception-photos figure, .reception-mark-list li { break-inside: avoid; }
   .reception-photos img { height: 28mm; }
 }
@@ -49,15 +36,6 @@ button.reception-drawing { cursor: crosshair; touch-action: manipulation; }
 .reception-main-fields { min-width: 0; border: 0; padding: 0; margin: 0; }
 
 .reception-evidence .workshop-inspection { display: grid; gap: 12px; border: 0; padding: 0; margin: 0; }
-.workshop-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
-.workshop-checks > label, .workshop-checks > div {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  gap: 4px 8px; padding: 5px 0; border-bottom: 1px solid #ced9e6; font-size: .88em;
-}
-.workshop-checks select { width: auto; min-width: 0; }
-.workshop-checks [data-result="FUNCIONA"] { color: #116441; }
-.workshop-checks [data-result="FALLA"] { color: #a82332; }
-.workshop-checks [data-result="NO_TESTEABLE"] { color: #79520e; }
 .workshop-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .workshop-amounts > div { min-width: 0; border-top: 1px solid #ced9e6; padding-top: 5px; overflow-wrap: anywhere; }
 .workshop-amounts dd { margin: 0; font-weight: 700; }
@@ -73,9 +51,68 @@ button.reception-drawing { cursor: crosshair; touch-action: manipulation; }
 
 @media print {
   .reception-print .no-print { display: none !important; }
-  .workshop-checks > div, .workshop-amounts, .workshop-pattern, .receipt-signatures { break-inside: avoid; }
+  .workshop-amounts, .workshop-pattern, .receipt-signatures { break-inside: avoid; }
   .reception-print[data-paper="ticket"] { width: min(100%, 74mm); font-size: 9pt; }
-  .reception-print[data-paper="ticket"] .reception-diagram { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .reception-print[data-paper="ticket"] .reception-drawing svg { height: auto; }
   .reception-print[data-paper="ticket"] .workshop-amounts { grid-template-columns: 1fr; }
+}
+
+.reception-evidence, .odr-checklist, .odr-frame { container-type: inline-size; }
+.reception-evidence .odr-sheet, .odr-frame {
+  background: white; color: black; border: 1px solid; border-radius: 0; margin: 0;
+}
+.odr-halves, .odr-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.odr-halves > div, .odr-columns > div { min-width: 0; }
+.customer-form .odr-sheet label, .odr-sheet .field-hint, .odr-sheet legend, .odr-checklist { color: black; }
+.odr-sheet :is(select, textarea, input:not([type=radio]), button.button-secondary) {
+  width: 100%; min-width: 0; margin: 4px 0; background: white; color: black;
+  border: 1px solid; border-radius: 3px; padding: 6px; height: auto; min-height: 32px;
+}
+.odr-sheet textarea { display: block; resize: vertical; }
+.odr-key { display: flex; gap: 14px; font-size: 12px; margin: 8px 0; }
+.odr-row {
+  display: grid; grid-template-columns: minmax(0,1fr) repeat(3, 26px); align-items: center;
+  min-height: 28px; border-bottom: 1px solid #bbb; font-size: 12px; break-inside: avoid;
+}
+.odr-row:first-child { border-block: 1px solid; }
+.odr-row > :first-child { overflow-wrap: anywhere; }
+.odr-row > :not(:first-child) { text-align: center; font-size: 15px; }
+.customer-form .odr-checklist .odr-row label { display: grid; place-items: center; margin: 0; height: 28px; cursor: pointer; }
+.odr-row input[type=radio] {
+  appearance: none; cursor: pointer; margin: 0; padding: 0; min-height: 0; width: 16px; height: 16px;
+  border: 1.5px solid black; border-radius: 50%; background: white;
+}
+.odr-row input[type=radio]:checked { background: radial-gradient(circle, black 43%, white 46%); }
+.customer-form .odr-sheet .odr-checklist > label { margin-top: 12px; }
+.odr-frame { padding: 12px; text-align: center; font-size: 13px; break-inside: avoid; }
+.reception-diagram { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px 8px; margin-top: 16px; }
+.reception-diagram[data-diagram=MOVIL] { grid-template-columns: 1fr 2fr 2fr 1fr; }
+.reception-diagram[data-diagram=MOVIL] > :nth-child(n+5) { grid-column: span 2; }
+.reception-view { min-width: 0; text-align: center; font-size: 12px; overflow-wrap: anywhere; }
+.reception-view strong { display: grid; place-items: center; min-height: 2.6em; line-height: 1.2; }
+.odr-frame .reception-view .reception-drawing {
+  display: block; width: 100%; height: auto; min-height: 0; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: white; box-shadow: none; color: black;
+}
+.odr-frame button.reception-drawing { cursor: crosshair; touch-action: manipulation; }
+.reception-drawing svg { display: block; width: 100%; height: auto; overflow: visible; }
+.reception-silhouette { stroke: black; stroke-width: 1; fill: white; }
+.reception-marker { pointer-events: none; }
+.reception-marker path { stroke: black; stroke-width: 1.7; }
+.reception-marker text { font: bold 8px sans-serif; stroke: white; stroke-width: 2; paint-order: stroke; fill: black; }
+.reception-mark-list { padding-left: 24px; overflow-wrap: anywhere; }
+.reception-mark-list li { margin-block: 8px; font-size: 13px; }
+.customer-form .odr-sheet .reception-mark-list label { display: inline-block; width: 60%; margin: 4px 3% 0 0; }
+.odr-sheet .reception-mark-list button { width: 37%; box-shadow: none; }
+.odr-sheet .reception-mark-list strong { display: block; }
+@container (max-width: 820px) { .odr-halves { grid-template-columns: 1fr; } }
+@container (max-width: 390px) { .odr-columns { grid-template-columns: 1fr; } }
+@container (max-width: 380px) {
+  .reception-diagram[data-diagram] { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .reception-diagram[data-diagram=MOVIL] > :nth-child(n+5) { grid-column: auto; }
+  .odr-frame .reception-diagram[data-diagram=MOVIL] > :is(:first-child,:nth-child(4)) .reception-drawing { width: 50%; margin: auto; }
+}
+@media print {
+  .reception-print .odr-row { min-height: 0; font-size: 8pt; grid-template-columns: 1fr repeat(3, 5mm); }
+  .reception-print .odr-frame { max-width: 110mm; margin: auto; }
+  .reception-print[data-paper=ticket] .odr-columns { grid-template-columns: 1fr; }
 }

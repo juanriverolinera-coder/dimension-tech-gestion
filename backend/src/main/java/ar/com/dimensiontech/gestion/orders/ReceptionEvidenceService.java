@@ -119,7 +119,8 @@ public class ReceptionEvidenceService {
                 """, (rs, row) -> new StatusHistory(rs.getString("codigo"), rs.getString("nombre"),
                 rs.getString("motivo"), rs.getTimestamp("ocurrido_en").toInstant()), orderId);
         ReceptionInspection.Summary inspection = jdbc.queryForObject("""
-                SELECT r.inspeccion_funcional, r.presupuesto_estimado, r.anticipo_declarado,
+                SELECT r.inspeccion_funcional - 'additionalInfo' AS inspeccion_funcional,
+                       r.inspeccion_funcional ->> 'additionalInfo' AS additional_info, r.presupuesto_estimado, r.anticipo_declarado,
                        CASE WHEN NOT e.es_final THEN r.desbloqueo_tipo END AS desbloqueo_tipo
                   FROM dimension_tech.orden_recepciones r
                   JOIN dimension_tech.ordenes o ON o.id = r.orden_id
@@ -129,7 +130,7 @@ public class ReceptionEvidenceService {
             String type = rs.getString("desbloqueo_tipo");
             return new ReceptionInspection.Summary(
                     readJson(rs.getString("inspeccion_funcional"), new TypeReference<>() {}),
-                    rs.getBigDecimal("presupuesto_estimado"), rs.getBigDecimal("anticipo_declarado"),
+                    rs.getString("additional_info"), rs.getBigDecimal("presupuesto_estimado"), rs.getBigDecimal("anticipo_declarado"),
                     type == null ? null : ReceptionInspection.UnlockType.valueOf(type));
         }, orderId);
         return new ReceptionDetail(header, items, conditions, attachments, history, inspection);
@@ -151,11 +152,12 @@ public class ReceptionEvidenceService {
         }
         jdbc.update("""
                 UPDATE dimension_tech.orden_recepciones
-                   SET inspeccion_funcional = ?::jsonb, presupuesto_estimado = ?, anticipo_declarado = ?,
+                   SET inspeccion_funcional = ?::jsonb || jsonb_strip_nulls(jsonb_build_object('additionalInfo', ?::text)),
+                       presupuesto_estimado = ?, anticipo_declarado = ?,
                        desbloqueo_tipo = ?, desbloqueo_referencia = ?,
                        patron_bloqueo_declarado = patron_bloqueo_declarado OR CAST(? AS text) IS NOT NULL
                  WHERE orden_id = ?
-                """, writeJson(inspection.checks()), inspection.estimate(),
+                """, writeJson(inspection.checks()), inspection.additionalInfo(), inspection.estimate(),
                 inspection.deposit() == null ? BigDecimal.ZERO : inspection.deposit(),
                 unlock == null ? null : unlock.type().name(), reference, reference, orderId);
     }

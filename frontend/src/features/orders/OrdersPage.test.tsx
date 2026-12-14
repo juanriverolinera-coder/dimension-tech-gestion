@@ -1,3 +1,5 @@
+import { EquipmentDrawing } from "./EquipmentDrawing";
+import { DiagnosticSheet } from "./DiagnosticSheet";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -110,7 +112,7 @@ describe("recepción de órdenes", () => {
     const front = screen.getByRole("button", { name: "Marcar daño en Frente" });
     vi.spyOn(front, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 10, 200, 100));
     fireEvent.click(front, { clientX: 70, clientY: 85, detail: 1 });
-    for (const name of ["Dorso (Atrás)", "Lateral izquierdo", "Lateral derecho", "Superior (Arriba)", "Inferior (Abajo)"]) {
+    for (const name of ["Dorso", "Lateral izquierdo", "Lateral derecho", "Superior", "Inferior"]) {
       fireEvent.click(screen.getByRole("button", { name: `Marcar daño en ${name}` }));
     }
     fireEvent.click(screen.getByRole("button", { name: "Marcar daño en Frente" }));
@@ -119,7 +121,14 @@ describe("recepción de órdenes", () => {
     fireEvent.change(screen.getByLabelText("Dato de desbloqueo"), { target: { value: "PATRON" } });
     for (const point of [1, 2, 3, 6]) fireEvent.click(screen.getByRole("button", { name: `Punto ${point}` }));
     fireEvent.click(screen.getByLabelText("El cliente autoriza registrar el desbloqueo para el diagnóstico"));
-    fireEvent.change(screen.getByLabelText("Cámara frontal"), { target: { value: "FUNCIONA" } });
+    expect(document.querySelectorAll(".odr-row input[type=radio]")).toHaveLength(90);
+    const good = screen.getByLabelText("Cámaras frontales · Bien");
+    fireEvent.click(good);
+    expect(good).toBeChecked();
+    fireEvent.click(good);
+    expect(good).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText("Cámaras frontales · Regular"));
+    fireEvent.change(screen.getByLabelText("Información adicional"), { target: { value: "Lente opaca" } });
     fireEvent.change(screen.getByLabelText("Presupuesto estimado (ARS)"), { target: { value: "9000.50" } });
     fireEvent.change(screen.getByLabelText("Anticipo / seña declarada (ARS)"), { target: { value: "1200.75" } });
     expect(screen.getByLabelText("Tomar foto con la cámara")).toHaveAttribute("capture", "environment");
@@ -140,7 +149,7 @@ describe("recepción de órdenes", () => {
       declaredFault: "No enciende", diagnosticConsent: true, dataConsent: true });
     expect(payload.diagram).toBe("NOTEBOOK");
     expect(payload.inspection).toEqual({
-      checks: { CAMARA_FRONTAL: "FUNCIONA" }, estimate: "9000.50", deposit: "1200.75",
+      checks: { CAMARA_FRONTAL: "REGULAR" }, additionalInfo: "Lente opaca", estimate: "9000.50", deposit: "1200.75",
       unlockConsent: true, unlock: { type: "PATRON", pattern: [1, 2, 3, 6] },
     });
     expect(payload.items).toEqual([expect.objectContaining({ description: "Cargador", quantity: 1 })]);
@@ -164,6 +173,24 @@ describe("recepción de órdenes", () => {
     expect(pattern.closest(".no-print")).toBeNull();
     fireEvent.change(screen.getByLabelText("Formato"), { target: { value: "ticket" } });
     expect(receipt).toHaveAttribute("data-paper", "ticket");
+  });
+
+  it("reproduce el diagnóstico y la X numerada en la coordenada del teléfono", () => {
+    const onMark = vi.fn();
+    const { rerender, container } = render(<EquipmentDrawing diagram="MOVIL" marks={[]} onMark={onMark} />);
+    const front = screen.getByRole("button", { name: "Marcar daño en Frente" });
+    vi.spyOn(front, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 128, 160));
+    fireEvent.click(front, { clientX: 98, clientY: 60, detail: 1 });
+    expect(onMark).toHaveBeenCalledWith("FRENTE", 600, 250);
+    rerender(<>
+      <DiagnosticSheet value={{ checks: { ACELEROMETRO: "MALO" }, additionalInfo: "Sin respuesta", estimate: null, deposit: null }} />
+      <EquipmentDrawing diagram="MOVIL" marks={[{ view: "FRENTE", x: 600, y: 250, damage: "ROTO", note: "" }]} />
+    </>);
+    expect(screen.getByLabelText("Acelerómetro · Malo")).toHaveTextContent("◉");
+    expect(screen.getByText(/Sin respuesta/)).toBeInTheDocument();
+    expect(container.querySelector(".reception-marker")).toHaveAttribute("transform", "translate(72 20)");
+    expect(container.querySelector(".reception-marker text")).toHaveTextContent("1");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("no consulta catálogos ni expone acciones sin permisos de órdenes", () => {
