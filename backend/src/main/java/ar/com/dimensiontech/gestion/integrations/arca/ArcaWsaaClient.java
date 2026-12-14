@@ -256,8 +256,8 @@ public class ArcaWsaaClient {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                 + "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" "
                 + "xmlns:wsaa=\"http://wsaa.view.sua.dvadac.desein.afip.gov\">"
-                + "<soapenv:Header/><soapenv:Body><wsaa:loginCms><wsaa:in0><![CDATA["
-                + cms + "]]></wsaa:in0></wsaa:loginCms></soapenv:Body></soapenv:Envelope>";
+                + "<soapenv:Header/><soapenv:Body><wsaa:loginCms><wsaa:in0>"
+                + cms + "</wsaa:in0></wsaa:loginCms></soapenv:Body></soapenv:Envelope>";
     }
 
     private String signCms(String tra, X509Certificate certificate, PrivateKey privateKey) throws Exception {
@@ -275,9 +275,7 @@ public class ArcaWsaaClient {
         generator.addCertificates(new JcaCertStore(List.of(certificate)));
         CMSSignedData signed = generator.generate(
                 new CMSProcessableByteArray(tra.getBytes(StandardCharsets.UTF_8)), true);
-        String encoded = Base64.getMimeEncoder(64, new byte[] {'\n'})
-                .encodeToString(signed.getEncoded());
-        return "-----BEGIN CMS-----\n" + encoded + "\n-----END CMS-----";
+        return Base64.getEncoder().encodeToString(signed.getEncoded());
     }
 
     private X509Certificate readCertificate(String pem) throws Exception {
