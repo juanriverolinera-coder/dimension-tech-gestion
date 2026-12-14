@@ -14,6 +14,7 @@ import ar.com.dimensiontech.gestion.equipment.EquipmentService;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
+import ar.com.dimensiontech.gestion.sales.SalesService.TransferConfirmation;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.util.UUID;
 import java.util.List;
@@ -2028,12 +2029,27 @@ class AuthServiceIntegrationTest {
                         new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
                                 cashMethod, new java.math.BigDecimal("50000.00")),
                         new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
-                                transferMethod, new java.math.BigDecimal("30000.00"))));
+                                transferMethod, new java.math.BigDecimal("30000.00"),
+                                new TransferConfirmation(transferAccount, true, " OP-5588 "))));
+        assertEquals(transferAccount, cash.catalog(adminSession, branch).transferAccounts().getFirst().accountId());
+        for (var check : new TransferConfirmation[] { null, new TransferConfirmation(transferAccount, false, null),
+                new TransferConfirmation(UUID.randomUUID(), true, null) }) {
+            var unchecked = new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
+                    session.id(), warehouse, customer, null, "sale-unverified-001", request.lines(),
+                    List.of(new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
+                            transferMethod, new java.math.BigDecimal("80000.00"), check)));
+            var error = assertThrows(ResponseStatusException.class, () -> sales.createCashSale(adminSession, unchecked));
+            assertEquals(check != null && check.verified() ? 409 : 400, error.getStatusCode().value());
+        }
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
         var saleFuture = java.util.concurrent.CompletableFuture.supplyAsync(
                 () -> sales.createCashSale(adminSession, request));
         var replayFuture = java.util.concurrent.CompletableFuture.supplyAsync(
                 () -> sales.createCashSale(adminSession, request));
         var sale = saleFuture.join();
+        assertEquals("OP-5588", jdbc.queryForObject("""
+                SELECT referencia_externa FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ?
+                """, String.class, transferAccount));
         var replay = replayFuture.join();
         assertEquals("CONFIRMADA", sale.state());
         assertEquals(new java.math.BigDecimal("80000.00"), sale.total());
@@ -2051,7 +2067,8 @@ class AuthServiceIntegrationTest {
                         new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
                                 cashMethod, new java.math.BigDecimal("1000.00")),
                         new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
-                                transferMethod, new java.math.BigDecimal("1000.00"))));
+                                transferMethod, new java.math.BigDecimal("1000.00"),
+                                new TransferConfirmation(transferAccount, true, null))));
         assertThrows(ResponseStatusException.class, () -> sales.createCashSale(adminSession, invalidMixedSale));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM dimension_tech.ventas", Integer.class));
         assertEquals(new java.math.BigDecimal("3.0000"),
@@ -2182,7 +2199,8 @@ class AuthServiceIntegrationTest {
                                 new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
                                         cashMethod, new java.math.BigDecimal("50000.00")),
                                 new ar.com.dimensiontech.gestion.sales.SalesService.PaymentAllocationInput(
-                                        transferMethod, new java.math.BigDecimal("30000.00")))));
+                                        transferMethod, new java.math.BigDecimal("30000.00"),
+                                        new TransferConfirmation(transferAccount, true, null)))));
         var creditRefund = salesReturns.refund(adminSession, secondSale.id(),
                 new ar.com.dimensiontech.gestion.sales.SalesReturnsService.RefundCommand(
                         "SALDO_FAVOR", "Primera devolución a saldo a favor", "refund-credit-first-001", null,
@@ -3587,6 +3605,10 @@ class AuthServiceIntegrationTest {
                 new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
                         box, pos, new java.math.BigDecimal("10000.00")));
 
+        var terminal = cash.catalog(adminSession, branch).pointTerminals().getFirst();
+        assertEquals(box, terminal.boxId());
+        assertEquals("PAX_A910__001", terminal.terminalId());
+        assertEquals(pointMethod, terminal.paymentMethodId());
         java.util.Map<String, PointOrderGateway.CreatePointOrder> providerOrders = new java.util.concurrent.ConcurrentHashMap<>();
         java.util.List<PointOrderGateway.CreatePointOrder> attemptedCreates = new java.util.concurrent.CopyOnWriteArrayList<>();
         java.util.concurrent.atomic.AtomicInteger createCalls = new java.util.concurrent.atomic.AtomicInteger();
@@ -3634,7 +3656,11 @@ class AuthServiceIntegrationTest {
 
         var firstCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
                 pointMethod, new java.math.BigDecimal("80000.00"), "point-sale-key-001",
-                List.of(new PointPosService.LineInput(product, new java.math.BigDecimal("2.0000"))));
+                List.of(new PointPosService.LineInput(product, new java.math.BigDecimal("2.0000"))), terminal.terminalId());
+        var staleTerminal = new PointPosService.StartCommand(session.id(), warehouse, customer, pointMethod,
+                firstCommand.expectedAmount(), "point-sale-stale-001", firstCommand.lines(), "OTHER");
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> pointPos.start(adminSession, staleTerminal)).getStatusCode().value());
         var pending = pointPos.start(adminSession, firstCommand);
         assertEquals("PENDIENTE_CONFIRMACION", pending.state());
         assertEquals(databaseEnvironment, jdbc.queryForObject("""

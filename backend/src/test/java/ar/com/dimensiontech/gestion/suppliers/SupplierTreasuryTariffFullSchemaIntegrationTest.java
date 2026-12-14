@@ -46,7 +46,8 @@ class SupplierTreasuryTariffFullSchemaIntegrationTest {
         SupplierService suppliers = new SupplierService(jdbc, auth, new InventoryService(jdbc, auth));
         TreasuryService treasury = new TreasuryService(jdbc, auth);
         BankReconciliationService bankReconciliation = new BankReconciliationService(jdbc, auth);
-        CashService cash = new CashService(jdbc, auth);
+        CashService cash = new CashService(jdbc, auth, org.mockito.Mockito.mock(
+                ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService.class));
         TariffService tariffs = new TariffService(jdbc, auth);
 
         transaction.executeWithoutResult(status -> {

@@ -36,6 +36,9 @@ class SaleInvoiceControllerTest {
         var c = new SaleInvoiceController.Invoice("C", "99", "0", 5, null);
         var voucher = SaleInvoiceController.voucher(sale, point, saleId, c, null);
         assertEquals(11, voucher.voucherType());
+        assertEquals("5", voucher.receiverTaxCondition());
+        assertEquals("99", voucher.receiverDocumentType());
+        assertEquals("0", voucher.receiverDocumentNumber());
         assertEquals(sale.total(), voucher.netAmount());
         assertTrue(voucher.lines().isEmpty());
         assertEquals(0, voucher.taxAmount().signum());
@@ -44,5 +47,20 @@ class SaleInvoiceControllerTest {
         assertEquals(400, assertThrows(ResponseStatusException.class,
                 () -> SaleInvoiceController.voucher(sale, point, saleId, invalid, SaleInvoiceController.Vat.of(5)))
                 .getStatusCode().value());
+    }
+
+    @Test
+    void requiresIdentificationAtTheInclusiveLimitAndAcceptsDniOrCuit() {
+        var anonymous = new SaleInvoiceController.Invoice("C", "99", "0", 5, null);
+        for (String amount : new String[]{"10000000.00", "10000000.01"}) {
+            var large = new SaleInvoiceController.ConfirmedSale(sale.branch(), new BigDecimal(amount), "ARS", sale.date());
+            assertThrows(ResponseStatusException.class, () -> SaleInvoiceController.voucher(large, point, saleId, anonymous, null));
+            for (String document : new String[]{"32456789", "20324567891"}) {
+                var identified = new SaleInvoiceController.Invoice("C", document.length() == 8 ? "96" : "80", document, 5, null);
+                assertEquals(document, SaleInvoiceController.voucher(large, point, saleId, identified, null).receiverDocumentNumber());
+            }
+        }
+        var below = new SaleInvoiceController.ConfirmedSale(sale.branch(), new BigDecimal("9999999.99"), "ARS", sale.date());
+        assertEquals("99", SaleInvoiceController.voucher(below, point, saleId, anonymous, null).receiverDocumentType());
     }
 }

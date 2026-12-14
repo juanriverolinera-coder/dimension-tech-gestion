@@ -62,4 +62,26 @@ class ArcaFiscalCatalogServiceTest {
 
         assertThrows(ResponseStatusException.class, () -> service.validate(voucher));
     }
+
+    @Test
+    void readsGroupedClassesAndUsesOnlyKnownFallbackCombinationsForMissingEntries() {
+        var gateway = mock(ArcaGateway.class);
+        when(gateway.vatRates()).thenReturn(List.of(new FiscalCatalogEntry(5, "21%", null, null, null)));
+        when(gateway.taxTypes()).thenReturn(List.of(new FiscalCatalogEntry(2, "IIBB", null, null, null)));
+        when(gateway.receiverVatConditions(null)).thenReturn(List.of(
+                new FiscalCatalogEntry(5, "Consumidor Final", null, null, "B / C / 49")));
+        var service = new ArcaFiscalCatalogService(gateway);
+        var voucher = new ArcaGateway.AuthorizeVoucher("sale-123", 1, 1, 11, 1, LocalDate.now(), "PES",
+                BigDecimal.ONE, "C", "5", "99", "0", BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.TEN, List.of());
+        service.validate(voucher);
+        assertEquals(List.of(1, 6), service.receiverVatConditions("A").stream().map(FiscalCatalogEntry::id).toList());
+        assertEquals(List.of(5, 4), service.receiverVatConditions("B").stream().map(FiscalCatalogEntry::id).toList());
+        verify(gateway).receiverVatConditions(null);
+
+        when(gateway.receiverVatConditions(null)).thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY));
+        var offline = new ArcaFiscalCatalogService(gateway);
+        offline.validate(voucher);
+        assertEquals(4, offline.receiverVatConditions("C").size());
+    }
 }

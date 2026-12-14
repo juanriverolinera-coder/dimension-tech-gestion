@@ -95,7 +95,7 @@ public class SalesExchangeService {
 
         List<SalesService.PaymentAllocationInput> paymentInputs = command.payments() == null
                 ? List.of() : command.payments().stream()
-                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount())).toList();
+                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount(), p.transfer())).toList();
         if (differenceDue.signum() == 0 && !paymentInputs.isEmpty()) {
             throw bad("No corresponde cobrar una diferencia cuando el saldo a favor cubre todo el reemplazo");
         }
@@ -253,7 +253,8 @@ public class SalesExchangeService {
         if (c.payments() != null) c.payments().stream()
                 .sorted(java.util.Comparator.comparing(x -> x.paymentMethodId().toString()))
                 .forEach(x -> value.append("|P:").append(x.paymentMethodId()).append(':')
-                        .append(x.amount().stripTrailingZeros().toPlainString()));
+                        .append(x.amount().stripTrailingZeros().toPlainString())
+                        .append(x.transfer() == null ? "" : x.transfer().fingerprint()));
         try {
             return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(value.toString().getBytes(StandardCharsets.UTF_8)));
@@ -271,7 +272,9 @@ public class SalesExchangeService {
     private ResponseStatusException conflict(String message) { return new ResponseStatusException(HttpStatus.CONFLICT, message); }
     private ResponseStatusException notFound(String message) { return new ResponseStatusException(HttpStatus.NOT_FOUND, message); }
 
-    public record PaymentInput(UUID paymentMethodId, BigDecimal amount) {}
+    public record PaymentInput(UUID paymentMethodId, BigDecimal amount, SalesService.TransferConfirmation transfer) {
+        public PaymentInput(UUID paymentMethodId, BigDecimal amount) { this(paymentMethodId, amount, null); }
+    }
     public record ExchangeCommand(UUID cashSessionId, UUID warehouseId, String reason,
                                   String idempotencyKey,
                                   List<SalesReturnsService.RefundLineInput> returnLines,

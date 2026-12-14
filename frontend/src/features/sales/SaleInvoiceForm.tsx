@@ -4,10 +4,11 @@ import { ApiError, apiRequest } from "../../api/client";
 
 export type InvoiceType = "A" | "B" | "C";
 
-export function SaleInvoiceForm({ saleId, type, onAuthorized }: {
-  saleId: string; type: InvoiceType; onAuthorized(): void;
+export function SaleInvoiceForm({ saleId, type, total, onAuthorized }: {
+  saleId: string; type: InvoiceType; total: number; onAuthorized(): void;
 }) {
-  const [documentType, setDocumentType] = useState(type === "A" ? "80" : "99");
+  const identify = total >= 10_000_000;
+  const [documentType, setDocumentType] = useState(type === "A" ? "80" : identify ? "96" : "99");
   const issue = useMutation({
     mutationFn: (data: FormData) => apiRequest<{ status: string }>(`/sales/${encodeURIComponent(saleId)}/invoice`, {
       method: "POST",
@@ -27,17 +28,18 @@ export function SaleInvoiceForm({ saleId, type, onAuthorized }: {
     <h3>Factura {type}</h3>
     <p>El cobro ya está registrado. Confirmá los datos fiscales para solicitar el CAE en el entorno fiscal configurado.</p>
     <fieldset className="form-grid" disabled={issue.isPending}>
+      {identify && type !== "A" && <p>Por el importe de la venta, ingresá DNI o CUIT del comprador.</p>}
       <label>Documento del receptor<select value={documentType} onChange={event => setDocumentType(event.target.value)}>
         <option value="80">CUIT</option>
-        {type !== "A" && <><option value="96">DNI</option><option value="99">Consumidor Final sin documento</option></>}
+        {type !== "A" && <><option value="96">DNI</option>{!identify && <option value="99">Consumidor Final sin documento</option>}</>}
       </select></label>
       {documentType !== "99" && <>
         <label>Número de documento<input name="documentNumber" inputMode="numeric" required
           pattern={documentType === "80" ? "[0-9]{11}" : "[0-9]{7,8}"} /></label>
         <label>Condición de IVA del receptor<select name="receiverVatCondition" required defaultValue={type === "A" ? "1" : "5"}>
-          <option value="1">Responsable Inscripto</option>
-          <option value="6">Monotributo</option>
-          {type !== "A" && <><option value="5">Consumidor Final</option><option value="4">Exento</option></>}
+          {type !== "B" && documentType === "80" && <><option value="1">Responsable Inscripto</option>
+          <option value="6">Monotributo</option></>}
+          {type !== "A" && <><option value="5">Consumidor Final</option>{documentType === "80" && <option value="4">Exento</option>}</>}
         </select></label>
       </>}
       {type !== "C" && <label>Alícuota de IVA de toda la venta<select name="vatId" required defaultValue="">

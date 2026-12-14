@@ -111,9 +111,11 @@ public class SaleInvoiceController {
             case "C" -> 11;
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Seleccioná Factura A, B o C");
         };
-        return new ArcaGateway.AuthorizeVoucher("mostrador-" + saleId, 1, point.number(), code, 0, sale.date(),
+        var voucher = new ArcaGateway.AuthorizeVoucher("mostrador-" + saleId, 1, point.number(), code, 0, sale.date(),
                 "PES", BigDecimal.ONE, input.type(), Integer.toString(input.receiverVatCondition()),
                 input.documentType(), document, net, ZERO, ZERO, tax, ZERO, sale.total(), lines);
+        ArcaFiscalIssuanceService.validateBuyer(voucher);
+        return voucher;
     }
 
     private FiscalPoint preparePoint(UUID branchId, UUID actorId) {

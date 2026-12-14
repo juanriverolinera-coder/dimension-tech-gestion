@@ -4,6 +4,7 @@ import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizeVouch
 import ar.com.dimensiontech.gestion.integrations.arca.ArcaGateway.AuthorizationResult;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Instant;
 import java.time.Duration;
@@ -243,6 +244,31 @@ public class ArcaFiscalIssuanceService {
         }
     }
 
+    // RG 1415, anexo II (RG 5700/2025). The threshold includes the exact limit.
+    public static final BigDecimal IDENTIFICATION_LIMIT_ARS = new BigDecimal("10000000");
+
+    public static void validateBuyer(ArcaGateway.AuthorizeVoucher voucher) {
+        if (!List.of(1, 6, 11).contains(voucher.voucherType())) return;
+        String type = voucher.receiverDocumentType();
+        String number = voucher.receiverDocumentNumber();
+        boolean consumer = "5".equals(voucher.receiverTaxCondition());
+        if ("99".equals(type)) {
+            if (!consumer || !"0".equals(number) || voucher.voucherType() == 1) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Solo Consumidor Final admite documento 99 con número 0 en facturas B y C");
+            }
+            BigDecimal pesos = "PES".equals(voucher.currency()) ? voucher.totalAmount()
+                    : voucher.totalAmount().multiply(voucher.exchangeRate());
+            if (pesos.compareTo(IDENTIFICATION_LIMIT_ARS) >= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Por el importe de la factura, identificá al consumidor final con DNI o CUIT");
+            }
+        } else if (consumer && (!("96".equals(type) && number.matches("[0-9]{7,8}")
+                || "80".equals(type) && number.matches("[0-9]{11}")) || number.matches("0+"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresá el DNI o CUIT del consumidor final");
+        }
+    }
+
     private void validate(EmissionCommand c) {
         if (c == null || c.configurationId() == null || c.fiscalPointId() == null
                 || c.arcaPointOfSale() < 1 || c.idempotencyKey() == null
@@ -266,6 +292,7 @@ public class ArcaFiscalIssuanceService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "La solicitud fiscal no contiene claves de idempotencia o referencias válidas");
         }
+        validateBuyer(c.voucher());
     }
 
     private Reservation reserve(EmissionCommand c, long remoteLastNumber, String payloadHash) {

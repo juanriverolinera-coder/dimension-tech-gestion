@@ -272,6 +272,7 @@ class ArcaWsfeClientTest {
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(authenticated("FECAESolicitar"))
                 .andExpect(content().string(containsString("<CbteTipo>" + type + "</CbteTipo>")))
+                .andExpect(content().string(containsString("<DocTipo>" + docType + "</DocTipo><DocNro>" + docNumber + "</DocNro>")))
                 .andExpect(content().string(containsString("<CondicionIVAReceptorId>" + condition + "</CondicionIVAReceptorId>")))
                 .andExpect(content().string(containsString(monotributo ? "<ImpIVA>0.00</ImpIVA>" : "<ImpIVA>21.00</ImpIVA>")))
                 .andExpect(content().string(monotributo ? org.hamcrest.Matchers.not(containsString("<Iva>")) : containsString("<AlicIva>")))
