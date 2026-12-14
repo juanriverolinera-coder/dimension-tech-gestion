@@ -25,12 +25,20 @@ it("consulta un comprobante por número comercial y muestra la caja sin su códi
   const box = await screen.findByLabelText("Caja de la sucursal");
   expect(await within(box).findByRole("option", { name: "Caja 1 (Principal) · ARS" })).toBeInTheDocument();
   expect(within(box).getByRole("option", { name: "Caja 2 · ARS" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Comprobantes recientes")).toBeInTheDocument();
+  expect(screen.queryByText(/Datos del comprobante .*JSON/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Catálogo no disponible/)).not.toBeInTheDocument();
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => /arca\/(catalogs|fiscal-configurations)/.test(String(url)))).toBe(false);
   const reference = screen.getByLabelText("Número de venta, comprobante o CAE");
   fireEvent.change(reference, { target: { value: "V-8ABE310A" } });
   fireEvent.click(screen.getByRole("button", { name: "Buscar comprobantes" }));
   expect(await screen.findByRole("option", { name: /V-8ABE310A.*00001-00000001/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Consultar resultado" }));
   expect(await screen.findByText("00001-00000001")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Recuperar estado en ARCA" }));
+  expect(await screen.findByText("Recuperación consultada en ARCA.")).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining(`/arca/fiscal-issuances/${internal}/recover`),
+    expect.objectContaining({ method: "POST" }));
   expect(screen.queryByText(internal)).not.toBeInTheDocument();
   expect(screen.queryByText(boxCode)).not.toBeInTheDocument();
   expect(screen.queryByPlaceholderText(/UUID/)).not.toBeInTheDocument();

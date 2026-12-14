@@ -66,10 +66,7 @@ public class ArcaWsfeClient implements ArcaGateway {
                 || ticket == null || !ticket.expiresAt().isAfter(java.time.Instant.now())) {
             throw badRequest("Los datos de verificación WSFEv1 son inválidos");
         }
-        String body = "<ar:FECompUltimoAutorizado>" + auth(ticket, cuit)
-                + "<ar:PtoVta>" + pointOfSale + "</ar:PtoVta>"
-                + "<ar:CbteTipo>11</ar:CbteTipo></ar:FECompUltimoAutorizado>";
-        Element result = invoke("FECompUltimoAutorizado", body, "FECompUltimoAutorizadoResult", true);
+        Element result = invoke("FECompUltimoAutorizado", ticket, cuit, voucherCoordinates(pointOfSale, 11), true);
         ArcaVerificationFailure.checkInvoiceErrors(result);
         return parseLong(ArcaWsaaClient.childText(result, "CbteNro"), "número autorizado");
     }
@@ -84,12 +81,7 @@ public class ArcaWsfeClient implements ArcaGateway {
     public LastAuthorizedVoucher lastAuthorizedVoucher(int pointOfSale, int voucherType) {
         requireSandbox();
         if (pointOfSale < 1 || voucherType < 1) throw badRequest("Punto de venta y tipo de comprobante son obligatorios");
-        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
-        String cuit = requireCuit();
-        String body = "<ar:FECompUltimoAutorizado>" + auth(ticket, cuit)
-                + "<ar:PtoVta>" + pointOfSale + "</ar:PtoVta>"
-                + "<ar:CbteTipo>" + voucherType + "</ar:CbteTipo></ar:FECompUltimoAutorizado>";
-        Element result = invoke("FECompUltimoAutorizado", body, "FECompUltimoAutorizadoResult");
+        Element result = invoke("FECompUltimoAutorizado", voucherCoordinates(pointOfSale, voucherType));
         checkErrors(result);
         long number = parseLong(ArcaWsaaClient.childText(result, "CbteNro"), "número autorizado");
         return new LastAuthorizedVoucher(pointOfSale, voucherType, number);
@@ -98,10 +90,7 @@ public class ArcaWsfeClient implements ArcaGateway {
     @Override
     public java.util.List<FiscalCatalogEntry> vatRates() {
         requireSandbox();
-        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
-        Element result = invoke("FEParamGetTiposIva",
-                "<ar:FEParamGetTiposIva>" + auth(ticket, requireCuit()) + "</ar:FEParamGetTiposIva>",
-                "FEParamGetTiposIvaResult");
+        Element result = invoke("FEParamGetTiposIva", "");
         checkErrors(result);
         return catalogEntries(result, "IvaTipo", false);
     }
@@ -109,10 +98,7 @@ public class ArcaWsfeClient implements ArcaGateway {
     @Override
     public java.util.List<FiscalCatalogEntry> taxTypes() {
         requireSandbox();
-        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
-        Element result = invoke("FEParamGetTiposTributos",
-                "<ar:FEParamGetTiposTributos>" + auth(ticket, requireCuit()) + "</ar:FEParamGetTiposTributos>",
-                "FEParamGetTiposTributosResult");
+        Element result = invoke("FEParamGetTiposTributos", "");
         checkErrors(result);
         return catalogEntries(result, "TributoTipo", false);
     }
@@ -124,15 +110,11 @@ public class ArcaWsfeClient implements ArcaGateway {
                 .contains(voucherClass.toUpperCase(java.util.Locale.ROOT))) {
             throw badRequest("Clase de comprobante inválida para consultar condición IVA");
         }
-        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
         String classCode = voucherClass == null ? null : voucherClass.toUpperCase(java.util.Locale.ROOT);
         if ("BU".equals(classCode)) classCode = "49";
         String classXml = classCode == null || classCode.isBlank()
-                ? "" : "<ar:ClaseCmp>" + xml(classCode) + "</ar:ClaseCmp>";
-        String body = "<ar:FEParamGetCondicionFrenteIvaReceptor>" + auth(ticket, requireCuit())
-                + classXml + "</ar:FEParamGetCondicionFrenteIvaReceptor>";
-        Element result = invoke("FEParamGetCondicionIvaReceptor", body,
-                "FEParamGetCondicionIvaReceptorResult");
+                ? "" : "<ClaseCmp>" + xml(classCode) + "</ClaseCmp>";
+        Element result = invoke("FEParamGetCondicionIvaReceptor", classXml);
         checkErrors(result);
         return catalogEntries(result, "CondicionIvaReceptor", true);
     }
@@ -163,31 +145,27 @@ public class ArcaWsfeClient implements ArcaGateway {
     public AuthorizationResult authorize(AuthorizeVoucher command) {
         requireSandbox();
         validate(command);
-        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
-        String cuit = requireCuit();
-        String body = "<ar:FECAESolicitar>" + auth(ticket, cuit)
-                + "<ar:FeCAEReq><ar:FeCabReq><ar:CantReg>1</ar:CantReg>"
-                + "<ar:PtoVta>" + command.pointOfSale() + "</ar:PtoVta>"
-                + "<ar:CbteTipo>" + command.voucherType() + "</ar:CbteTipo></ar:FeCabReq>"
-                + "<ar:FeDetReq><ar:FECAEDetRequest>"
-                + "<ar:Concepto>" + command.concept() + "</ar:Concepto>"
-                + "<ar:DocTipo>" + command.receiverDocumentType() + "</ar:DocTipo>"
-                + "<ar:DocNro>" + command.receiverDocumentNumber() + "</ar:DocNro>"
-                + "<ar:CbteDesde>" + command.voucherNumber() + "</ar:CbteDesde>"
-                + "<ar:CbteHasta>" + command.voucherNumber() + "</ar:CbteHasta>"
-                + "<ar:CbteFch>" + ARCA_DATE.format(command.issueDate()) + "</ar:CbteFch>"
+        String request = "<FeCAEReq><FeCabReq><CantReg>1</CantReg>"
+                + voucherCoordinates(command.pointOfSale(), command.voucherType()) + "</FeCabReq>"
+                + "<FeDetReq><FECAEDetRequest>"
+                + "<Concepto>" + command.concept() + "</Concepto>"
+                + "<DocTipo>" + command.receiverDocumentType() + "</DocTipo>"
+                + "<DocNro>" + command.receiverDocumentNumber() + "</DocNro>"
+                + "<CbteDesde>" + command.voucherNumber() + "</CbteDesde>"
+                + "<CbteHasta>" + command.voucherNumber() + "</CbteHasta>"
+                + "<CbteFch>" + ARCA_DATE.format(command.issueDate()) + "</CbteFch>"
                 + amount("ImpTotal", command.totalAmount())
                 + amount("ImpTotConc", command.nonTaxedAmount())
                 + amount("ImpNeto", command.netAmount())
                 + amount("ImpOpEx", command.exemptAmount())
                 + amount("ImpTrib", command.otherTaxAmount())
                 + amount("ImpIVA", command.taxAmount())
-                + "<ar:MonId>" + command.currency() + "</ar:MonId>"
+                + "<MonId>" + command.currency() + "</MonId>"
                 + amount("MonCotiz", command.exchangeRate())
-                + "<ar:CondicionIVAReceptorId>" + command.receiverTaxCondition()
-                + "</ar:CondicionIVAReceptorId>" + associatedVouchers(command) + taxBreakdown(command) + vatBreakdown(command)
-                + "</ar:FECAEDetRequest></ar:FeDetReq></ar:FeCAEReq></ar:FECAESolicitar>";
-        Element result = invoke("FECAESolicitar", body, "FECAESolicitarResult");
+                + "<CondicionIVAReceptorId>" + command.receiverTaxCondition()
+                + "</CondicionIVAReceptorId>" + associatedVouchers(command) + taxBreakdown(command) + vatBreakdown(command)
+                + "</FECAEDetRequest></FeDetReq></FeCAEReq>";
+        Element result = invoke("FECAESolicitar", request);
         requireResponseCoordinates(result, "FeCabResp", command.pointOfSale(), command.voucherType());
         Element detail = ArcaWsaaClient.firstElementByLocalName(result, "FECAEDetResponse");
         if (detail == null) {
@@ -214,13 +192,11 @@ public class ArcaWsfeClient implements ArcaGateway {
         if (pointOfSale < 1 || voucherType < 1 || voucherNumber < 1) {
             throw badRequest("Punto de venta, tipo y número de comprobante son obligatorios");
         }
-        ArcaWsaaClient.Ticket ticket = wsaa.accessTicket("wsfe");
-        String body = "<ar:FECompConsultar>" + auth(ticket, requireCuit())
-                + "<ar:FeCompConsReq><ar:CbteTipo>" + voucherType
-                + "</ar:CbteTipo><ar:CbteNro>" + voucherNumber
-                + "</ar:CbteNro><ar:PtoVta>" + pointOfSale
-                + "</ar:PtoVta></ar:FeCompConsReq></ar:FECompConsultar>";
-        Element result = invoke("FECompConsultar", body, "FECompConsultarResult");
+        String request = "<FeCompConsReq><CbteTipo>" + voucherType
+                + "</CbteTipo><CbteNro>" + voucherNumber
+                + "</CbteNro><PtoVta>" + pointOfSale
+                + "</PtoVta></FeCompConsReq>";
+        Element result = invoke("FECompConsultar", request);
         Element voucher = ArcaWsaaClient.firstElementByLocalName(result, "ResultGet");
         if (voucher == null) {
             ErrorDetail error = firstError(result);
@@ -253,23 +229,30 @@ public class ArcaWsfeClient implements ArcaGateway {
         }
     }
 
-    private Element invoke(String operation, String body, String resultName) {
-        return invoke(operation, body, resultName, false);
+    private String voucherCoordinates(int pointOfSale, int voucherType) {
+        return "<PtoVta>" + pointOfSale + "</PtoVta><CbteTipo>" + voucherType + "</CbteTipo>";
     }
 
-    private Element invoke(String operation, String body, String resultName, boolean verification) {
+    private Element invoke(String operation, String parameters) {
+        return invoke(operation, wsaa.accessTicket("wsfe"), requireCuit(), parameters, false);
+    }
+
+    private Element invoke(String operation, ArcaWsaaClient.Ticket ticket, String cuit,
+            String parameters, boolean verification) {
+        // WSFEv1 uses qualified elements. The action and the body must name the same operation.
+        String envelope = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                + "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                + "<soapenv:Header/><soapenv:Body><" + operation + " xmlns=\"" + NAMESPACE + "\">"
+                + auth(ticket, cuit) + parameters
+                + "</" + operation + "></soapenv:Body></soapenv:Envelope>";
         try {
-            String envelope = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-                    + "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" "
-                    + "xmlns:ar=\"" + NAMESPACE + "\"><soapenv:Header/><soapenv:Body>"
-                    + body + "</soapenv:Body></soapenv:Envelope>";
             String response = http.post().uri(endpointUrl()).contentType(MediaType.parseMediaType("text/xml;charset=UTF-8"))
                     .header(HttpHeaders.ACCEPT, MediaType.TEXT_XML_VALUE)
                     .header("SOAPAction", "\"" + NAMESPACE + operation + "\"")
                     .body(envelope).retrieve().body(String.class);
             Element root = ArcaWsaaClient.parseXml(response).getDocumentElement();
             if (verification) ArcaVerificationFailure.checkFault(root, "WSFEv1");
-            Element result = ArcaWsaaClient.firstElementByLocalName(root, resultName);
+            Element result = ArcaWsaaClient.firstElementByLocalName(root, operation + "Result");
             if (result == null) throw new IllegalStateException("Respuesta WSFEv1 incompleta");
             return result;
         } catch (ResponseStatusException ex) {
@@ -365,30 +348,30 @@ public class ArcaWsfeClient implements ArcaGateway {
 
     private String taxBreakdown(AuthorizeVoucher command) {
         if (command.fiscalTaxes() == null || command.fiscalTaxes().isEmpty()) return "";
-        StringBuilder xml = new StringBuilder("<ar:Tributos>");
+        StringBuilder xml = new StringBuilder("<Tributos>");
         for (ArcaGateway.FiscalTax tax : command.fiscalTaxes()) {
-            xml.append("<ar:Tributo><ar:Id>").append(tax.id()).append("</ar:Id>");
+            xml.append("<Tributo><Id>").append(tax.id()).append("</Id>");
             if (tax.description() != null && !tax.description().isBlank()) {
-                xml.append("<ar:Desc>").append(xml(tax.description())).append("</ar:Desc>");
+                xml.append("<Desc>").append(xml(tax.description())).append("</Desc>");
             }
             xml.append(amount("BaseImp", tax.taxableBase()))
                     .append(amount("Alic", tax.rate()))
                     .append(amount("Importe", tax.amount()))
-                    .append("</ar:Tributo>");
+                    .append("</Tributo>");
         }
-        return xml.append("</ar:Tributos>").toString();
+        return xml.append("</Tributos>").toString();
     }
 
     private String associatedVouchers(AuthorizeVoucher command) {
         if (command.associatedVouchers() == null || command.associatedVouchers().isEmpty()) return "";
-        StringBuilder xml = new StringBuilder("<ar:CbtesAsoc>");
+        StringBuilder xml = new StringBuilder("<CbtesAsoc>");
         for (ArcaGateway.AssociatedVoucher associated : command.associatedVouchers()) {
-            xml.append("<ar:CbteAsoc><ar:Tipo>").append(associated.voucherType())
-                    .append("</ar:Tipo><ar:PtoVta>").append(associated.pointOfSale())
-                    .append("</ar:PtoVta><ar:Nro>").append(associated.voucherNumber())
-                    .append("</ar:Nro></ar:CbteAsoc>");
+            xml.append("<CbteAsoc><Tipo>").append(associated.voucherType())
+                    .append("</Tipo><PtoVta>").append(associated.pointOfSale())
+                    .append("</PtoVta><Nro>").append(associated.voucherNumber())
+                    .append("</Nro></CbteAsoc>");
         }
-        return xml.append("</ar:CbtesAsoc>").toString();
+        return xml.append("</CbtesAsoc>").toString();
     }
 
     private String vatBreakdown(AuthorizeVoucher command) {
@@ -399,16 +382,20 @@ public class ArcaWsfeClient implements ArcaGateway {
             byRate.put(line.ivaRateId(), new Totals(
                     current.base().add(line.taxableBase()), current.tax().add(line.taxAmount())));
         }
-        StringBuilder xml = new StringBuilder("<ar:Iva>");
-        byRate.forEach((rate, totals) -> xml.append("<ar:AlicIva><ar:Id>").append(rate)
-                .append("</ar:Id>").append(amount("BaseImp", totals.base()))
-                .append(amount("Importe", totals.tax())).append("</ar:AlicIva>"));
-        return xml.append("</ar:Iva>").toString();
+        StringBuilder xml = new StringBuilder("<Iva>");
+        byRate.forEach((rate, totals) -> xml.append("<AlicIva><Id>").append(rate)
+                .append("</Id>").append(amount("BaseImp", totals.base()))
+                .append(amount("Importe", totals.tax())).append("</AlicIva>"));
+        return xml.append("</Iva>").toString();
     }
 
     private String auth(ArcaWsaaClient.Ticket ticket, String cuit) {
-        return "<ar:Auth><ar:Token>" + xml(ticket.token()) + "</ar:Token><ar:Sign>"
-                + xml(ticket.sign()) + "</ar:Sign><ar:Cuit>" + cuit + "</ar:Cuit></ar:Auth>";
+        if (ticket == null || ticket.token() == null || ticket.token().isBlank()
+                || ticket.sign() == null || ticket.sign().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "El ticket de WSAA no contiene Token y Sign válidos");
+        }
+        return "<Auth><Token>" + xml(ticket.token().strip()) + "</Token><Sign>"
+                + xml(ticket.sign().strip()) + "</Sign><Cuit>" + cuit + "</Cuit></Auth>";
     }
 
     private String requireCuit() {
@@ -427,6 +414,7 @@ public class ArcaWsfeClient implements ArcaGateway {
         } else {
             cuit = secrets.requireSecret(properties.cuitReference());
         }
+        if (cuit != null && cuit.matches("[0-9]{2}-[0-9]{8}-[0-9]")) cuit = cuit.replace("-", "");
         if (cuit == null || !cuit.matches("[0-9]{11}")) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "La referencia de CUIT configurada para ARCA no contiene un identificador válido");
@@ -502,8 +490,8 @@ public class ArcaWsfeClient implements ArcaGateway {
 
     private String amount(String name, BigDecimal value) {
         int scale = "MonCotiz".equals(name) ? 6 : 2;
-        return "<ar:" + name + ">" + value.setScale(scale, RoundingMode.HALF_UP).toPlainString()
-                + "</ar:" + name + ">";
+        return "<" + name + ">" + value.setScale(scale, RoundingMode.HALF_UP).toPlainString()
+                + "</" + name + ">";
     }
 
     private boolean nonNegative(BigDecimal value) { return value != null && value.signum() >= 0; }
