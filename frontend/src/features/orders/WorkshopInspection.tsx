@@ -1,16 +1,8 @@
+import { DiagnosticSheet } from "./DiagnosticSheet";
 import { useRef, useState, type PointerEvent } from "react";
 import { ApiError } from "../../api/client";
-import { getReceptionUnlock, type CheckResult, type InspectionDraft, type InspectionSummary, type Unlock, type WorkshopInspection } from "./orderApi";
+import { getReceptionUnlock, type InspectionDraft, type InspectionSummary, type Unlock, type WorkshopInspection } from "./orderApi";
 
-const components = {
-  CAMARA_FRONTAL: "Cámara frontal", CAMARA_TRASERA: "Cámara trasera", MICROFONO: "Micrófono",
-  AURICULAR: "Auricular", ALTAVOZ: "Altavoz", PANTALLA: "Pantalla / táctil",
-  BOTONERA: "Botonera física", CARGA: "Puerto de carga", BATERIA: "Batería",
-  BIOMETRIA: "Huella / Face ID", CONECTIVIDAD: "Señal / Wi-Fi", SIM: "Bandeja SIM",
-};
-const results: Record<CheckResult, string> = {
-  FUNCIONA: "Funciona", FALLA: "Con falla", NO_TESTEABLE: "No testeable",
-};
 const money = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
 export const emptyInspection: InspectionDraft = { checks: {}, estimate: null, deposit: null, unlock: null, unlockConsent: false };
 
@@ -89,16 +81,6 @@ export function WorkshopInspectionForm({ value, onChange }: {
         El cliente autoriza registrar el desbloqueo para el diagnóstico
       </label>}
     </fieldset>
-    <fieldset><legend>Chequeo funcional</legend>
-      <div className="workshop-checks">{Object.entries(components).map(([key, name]) => <label key={key}>{name}
-        <select value={value.checks[key] ?? ""} data-result={value.checks[key]} onChange={event => {
-          const checks = { ...value.checks };
-          if (event.target.value) checks[key] = event.target.value as CheckResult;
-          else delete checks[key];
-          onChange({ ...value, checks });
-        }}><option value="">Sin revisar</option>{Object.entries(results).map(([status, text]) =>
-          <option key={status} value={status}>{text}</option>)}</select></label>)}</div>
-    </fieldset>
     <fieldset><legend>Presupuesto inicial</legend>
       <div className="form-grid">
         <label>Presupuesto estimado (ARS)<input type="number" min={0} max="999999999999.99" step="0.01"
@@ -139,10 +121,7 @@ export function WorkshopInspectionReceipt({ inspection, orderId, canReveal }: {
       </div>}
       {unlock?.type === "PATRON" && <div className={include ? "" : "no-print"}><Pattern points={unlock.pattern} /></div>}
     </section>}
-    <h3>Chequeo funcional</h3>
-    <div className="workshop-checks">{Object.entries(components).map(([key, name]) => <div key={key}>
-      <strong>{name}</strong><span data-result={inspection.checks[key]}>{results[inspection.checks[key]] ?? "Sin revisar"}</span>
-    </div>)}</div>
+    <DiagnosticSheet value={inspection} />
     <h3>Presupuesto inicial</h3><Amounts inspection={inspection} />
   </>;
 }

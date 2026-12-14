@@ -1,3 +1,4 @@
+import { DiagnosticSheet } from "./DiagnosticSheet";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { emptyInspection, WorkshopInspectionForm } from "./WorkshopInspection";
 import { damages, EquipmentDrawing, views } from "./EquipmentDrawing";
@@ -53,31 +54,37 @@ export function IntakeEvidenceForm({ evidence, onChange, disabled }: {
       <button type="button" className="button-secondary" disabled={items.length >= 30}
         onClick={() => onChange({ ...evidence, items: [...items, { ...emptyItem }] })}>+ Agregar elemento recibido</button>
     </fieldset>
-    <fieldset disabled={disabled}>
+    <fieldset disabled={disabled} className="odr-sheet">
       <legend>Condición física del equipo</legend>
-      <div className="form-grid">
-        <label>Silueta<select value={diagram} disabled={marks.length > 0}
-          onChange={e => onChange({ ...evidence, diagram: e.target.value as IntakeEvidence["diagram"] })}>
-          <option value="MOVIL">Smartphone / tablet</option><option value="NOTEBOOK">Notebook / equipo</option>
-        </select></label>
-        <label>Tipo de daño<select value={damage} onChange={e => setDamage(e.target.value as Damage)}>
-          {Object.entries(damages).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-        </select></label>
+      <div className="odr-halves">
+        <DiagnosticSheet value={evidence.inspection}
+          change={patch => onChange({ ...evidence, inspection: { ...evidence.inspection, ...patch } })} />
+        <div className="odr-damage">
+          <div className="form-grid">
+            <label>Silueta<select value={diagram} disabled={marks.length > 0}
+              onChange={e => onChange({ ...evidence, diagram: e.target.value as IntakeEvidence["diagram"] })}>
+              <option value="MOVIL">Smartphone / tablet</option><option value="NOTEBOOK">Notebook / equipo</option>
+            </select></label>
+            <label>Tipo de daño<select value={damage} onChange={e => setDamage(e.target.value as Damage)}>
+              {Object.entries(damages).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select></label>
+          </div>
+          <p className="field-hint">Tocá o hacé clic sobre la vista para marcar el daño. Con el teclado, la marca queda en el centro.</p>
+          {marks.length >= 60 && <p role="status">Se alcanzó el límite de 60 marcas.</p>}
+          <EquipmentDrawing diagram={diagram} marks={marks} onMark={(view, x, y) => {
+            if (marks.length < 60) onChange({ ...evidence, marks: [...marks, { view, x, y, damage, note: "" }] });
+          }} />
+          {marks.length > 0 && <ol className="reception-mark-list">{marks.map((mark, i) => <li key={i}>
+            <strong>{views[mark.view]} · {damages[mark.damage]}</strong>
+            <label>Nota de marca {i + 1}<input value={mark.note} maxLength={240} onChange={e => {
+              const note = e.target.value;
+              onChange({ ...evidence, marks: marks.map((row, j) => j === i ? { ...row, note } : row) });
+            }} /></label>
+            <button type="button" className="button-secondary compact"
+              onClick={() => onChange({ ...evidence, marks: marks.filter((_, j) => j !== i) })}>Quitar marca {i + 1}</button>
+          </li>)}</ol>}
+        </div>
       </div>
-      <p className="field-hint">Tocá o hacé clic sobre la vista para marcar el daño. Con el teclado, la marca queda en el centro.</p>
-      {marks.length >= 60 && <p role="status">Se alcanzó el límite de 60 marcas.</p>}
-      <EquipmentDrawing diagram={diagram} marks={marks} onMark={(view, x, y) => {
-        if (marks.length < 60) onChange({ ...evidence, marks: [...marks, { view, x, y, damage, note: "" }] });
-      }} />
-      {marks.length > 0 && <ol className="reception-mark-list">{marks.map((mark, i) => <li key={i}>
-        <strong>{views[mark.view]} · {damages[mark.damage]}</strong>
-        <label>Nota de marca {i + 1}<input value={mark.note} maxLength={240} onChange={e => {
-          const note = e.target.value;
-          onChange({ ...evidence, marks: marks.map((row, j) => j === i ? { ...row, note } : row) });
-        }} /></label>
-        <button type="button" className="button-secondary compact"
-          onClick={() => onChange({ ...evidence, marks: marks.filter((_, j) => j !== i) })}>Quitar marca {i + 1}</button>
-      </li>)}</ol>}
     </fieldset>
     <fieldset disabled={disabled}>
       <legend>Fotografías iniciales</legend>

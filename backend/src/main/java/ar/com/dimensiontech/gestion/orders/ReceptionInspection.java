@@ -1,6 +1,7 @@
 package ar.com.dimensiontech.gestion.orders;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
@@ -10,6 +11,7 @@ import java.util.Map;
 
 public record ReceptionInspection(
         @NotNull Map<Component, @NotNull Result> checks,
+        @JsonInclude(JsonInclude.Include.NON_NULL) @Size(max = 500) String additionalInfo,
         @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal estimate,
         @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal deposit,
         boolean unlockConsent,
@@ -21,10 +23,13 @@ public record ReceptionInspection(
 
     public enum Component {
         CAMARA_FRONTAL, CAMARA_TRASERA, MICROFONO, AURICULAR, ALTAVOZ, PANTALLA,
-        BOTONERA, CARGA, BATERIA, BIOMETRIA, CONECTIVIDAD, SIM
+        BOTONERA, CARGA, BATERIA, BIOMETRIA, CONECTIVIDAD, SIM,
+        ANTENA, BOTONERIA_TACTICA, PANEL_TACTIL, JACK, MOTOR_HAPTICO, ESCANER_DACTILAR, DISPLAY,
+        BOCINAS, MEMBRANA_TECLADO, TAPA_SERVICIO, SENSOR_PROXIMIDAD, SENSOR_LUZ, LED_INDICADOR,
+        FLASH_LED, FLEX, VIBRADOR, LECTOR_MEMORIA, PROCESADOR, MEMORIA_RAM, GIROSCOPIO, ACELEROMETRO
     }
 
-    public enum Result { FUNCIONA, FALLA, NO_TESTEABLE }
+    public enum Result { FUNCIONA, FALLA, NO_TESTEABLE, BIEN, REGULAR, MALO }
     public enum UnlockType { PATRON, CODIGO }
 
     public record Unlock(@NotNull UnlockType type,
@@ -44,5 +49,7 @@ public record ReceptionInspection(
         }
     }
 
-    public record Summary(Map<Component, Result> checks, BigDecimal estimate, BigDecimal deposit, UnlockType unlockType) {}
+    public record Summary(Map<Component, Result> checks,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String additionalInfo,
+                          BigDecimal estimate, BigDecimal deposit, UnlockType unlockType) {}
 }
