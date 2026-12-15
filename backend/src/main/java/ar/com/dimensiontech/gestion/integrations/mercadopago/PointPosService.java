@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
+import ar.com.dimensiontech.gestion.inventory.SaleInventory;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway.Scope;
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
@@ -537,35 +538,16 @@ public class PointPosService {
     }
 
     private void reserveStock(UUID actorId, UUID saleId, UUID detailId, UUID warehouseId, PricedLine line) {
-        List<Stock> stocks = jdbc.query("""
-                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
-                       cantidad_disponible, version
-                  FROM dimension_tech.inventario_existencias
-                 WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
-                """, (rs, n) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
-                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
-                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")),
-                line.product().id(), warehouseId);
-        if (stocks.isEmpty() || stocks.get(0).available().compareTo(line.quantity()) < 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock disponible insuficiente");
-        }
-        Stock stock = stocks.get(0);
-        BigDecimal reserved = stock.reserved().add(line.quantity());
-        BigDecimal available = stock.physical().subtract(reserved).subtract(stock.blocked());
-        int updated = jdbc.update("""
-                UPDATE dimension_tech.inventario_existencias
-                   SET cantidad_reservada = ?, cantidad_disponible = ?,
-                       actualizado_en = now(), version = version + 1
-                 WHERE producto_id = ? AND deposito_id = ? AND version = ?
-                """, reserved, available, line.product().id(), warehouseId, stock.version());
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió; reintentá la operación");
+        var source = SaleInventory.take(jdbc, line.product().id(), warehouseId, line.quantity(),
+                SaleInventory.Action.RESERVE);
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_reservas
                     (id, producto_id, deposito_id, cantidad, venta_id, venta_detalle_id, estado,
-                     reservada_por, reservada_en, idempotencia)
-                VALUES (?, ?, ?, ?, ?, ?, 'activa', ?, now(), ?)
+                     reservada_por, reservada_en, idempotencia, ubicacion_id, cantidad_salon)
+                VALUES (?, ?, ?, ?, ?, ?, 'activa', ?, now(), ?, ?, ?)
                 """, UUID.randomUUID(), line.product().id(), warehouseId, line.quantity(),
-                saleId, detailId, actorId, "point-res-" + saleId + "-" + detailId);
+                saleId, detailId, actorId, "point-res-" + saleId + "-" + detailId,
+                source.locationId(), source.floorQuantity());
     }
 
 
@@ -678,8 +660,6 @@ public class PointPosService {
     private record Product(UUID id, String sku, String name, BigDecimal price, BigDecimal cost,
                            String currency, boolean controlsStock) {}
     private record PricedLine(Product product, BigDecimal quantity, BigDecimal subtotal) {}
-    private record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
-                         BigDecimal available, long version) {}
     private record Intent(UUID operationId, BigDecimal amount, String currency, String externalReference,
                           String providerIdempotencyKey, String terminalId, String providerOrderId,
                           UUID saleId, UUID cashSessionId, String saleState, String operationState, Scope scope) {

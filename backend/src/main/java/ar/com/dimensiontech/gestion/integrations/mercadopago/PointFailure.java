@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
+import ar.com.dimensiontech.gestion.inventory.SaleInventory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -14,6 +15,9 @@ final class PointFailure {
     private PointFailure() {}
 
     static String describe(RuntimeException failure) {
+        if (failure instanceof SaleInventory.InventoryConflict conflict) {
+            return conflict.getReason() + " Consultá el estado antes de repetir el cobro.";
+        }
         if (failure instanceof ResourceAccessException) {
             return "No se obtuvo respuesta de Mercado Pago. Revisá la conexión y consultá el estado antes de repetir el cobro.";
         }

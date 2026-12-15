@@ -58,6 +58,7 @@ grep -q 'Aplicando 0100_' "$work/backend.log"
 grep -q 'Aplicando 0101_' "$work/backend.log"
 grep -q 'Aplicando 0105_' "$work/backend.log"
 grep -q 'Aplicando 0107_' "$work/backend.log"
+grep -q 'Aplicando 0108_' "$work/backend.log"
 grep -q 'Aplicando 0106_' "$work/backend.log"
 grep -q 'Aplicando 0104_' "$work/backend.log"
 grep -q 'Aplicando 0103_' "$work/backend.log"
@@ -272,11 +273,21 @@ WITH vendedor AS (
 )
 UPDATE dimension_tech.usuarios SET empleado_id = vendedor.id FROM vendedor WHERE usuarios.id = :'admin_id'::uuid;
 SQL
+psql_test -c "INSERT INTO dimension_tech.inventario_salon_saldos (producto_id, deposito_id, cantidad)
+    VALUES ('$producto_id', '$deposito', 5)
+    ON CONFLICT (producto_id, deposito_id) DO UPDATE SET cantidad = EXCLUDED.cantidad"
 detalle_venta="{\"cashSessionId\":\"$sesion_id\",\"warehouseId\":\"$deposito\",\"paymentMethodId\":\"$efectivo\",\"idempotencyKey\":\"venta-arranque-0101\",\"lines\":[{\"productId\":\"$producto_id\",\"quantity\":1}],\"payments\":[{\"paymentMethodId\":\"$efectivo\",\"amount\":100}]}"
 [[ $(curl --silent --show-error -o "$work/venta-efectivo.json" -w '%{http_code}' -H "$auth" \
     -H 'Content-Type: application/json' --data "$detalle_venta" "$api/sales") == 200 ]] || { cat "$work/venta-efectivo.json" >&2; exit 1; }
 venta=$(cat "$work/venta-efectivo.json")
 venta_id=$(json_field id <<<"$venta")
+[[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.inventario_existencias e
+    JOIN dimension_tech.inventario_salon_saldos s USING (producto_id, deposito_id)
+    JOIN dimension_tech.inventario_ubicaciones u USING (producto_id, deposito_id)
+    JOIN dimension_tech.inventario_ubicacion_existencias l ON l.ubicacion_id = u.id
+    WHERE e.producto_id = '$producto_id' AND e.deposito_id = '$deposito'
+      AND u.zona = 'ALMACENAMIENTO' AND u.estado = 'ACTIVA'
+      AND e.cantidad_disponible = 4 AND l.cantidad_disponible = 4 AND s.cantidad = 4") == 1 ]]
 [[ $(curl --silent --show-error -o "$work/arca-apagado.json" -w '%{http_code}' -H "$auth" -H 'Content-Type: application/json' \
     --data '{"type":"C","documentType":"99","documentNumber":"0","receiverVatCondition":5}' "$api/sales/$venta_id/invoice") == 409 ]]
 grep -q 'ARCA aún no está habilitado' "$work/arca-apagado.json"

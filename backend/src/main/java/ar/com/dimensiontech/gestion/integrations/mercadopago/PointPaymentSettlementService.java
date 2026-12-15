@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.integrations.mercadopago;
 
+import ar.com.dimensiontech.gestion.inventory.SaleInventory;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway.Scope;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -249,7 +250,7 @@ public class PointPaymentSettlementService {
                 """, Integer.class, payment.saleId());
         List<StockReservation> reservations = jdbc.query("""
                 SELECT reservation.id, reservation.producto_id, reservation.deposito_id,
-                       reservation.cantidad, reservation.venta_detalle_id,
+                       reservation.cantidad, reservation.venta_detalle_id, reservation.ubicacion_id, reservation.cantidad_salon,
                        detail.costo_unitario_snapshot, product.moneda_costo_referencia
                   FROM dimension_tech.inventario_reservas reservation
                   JOIN dimension_tech.ventas_detalles detail
@@ -263,7 +264,8 @@ public class PointPaymentSettlementService {
                 rs.getObject("deposito_id", UUID.class), rs.getBigDecimal("cantidad"),
                 rs.getObject("venta_detalle_id", UUID.class),
                 rs.getBigDecimal("costo_unitario_snapshot"),
-                rs.getString("moneda_costo_referencia")), payment.saleId());
+                rs.getString("moneda_costo_referencia"), rs.getObject("ubicacion_id", UUID.class),
+                rs.getBigDecimal("cantidad_salon")), payment.saleId());
         if (controlledLines == null || reservations.size() != controlledLines) {
             throw new IllegalStateException("La venta no tiene una reserva activa por cada renglón con control de stock");
         }
@@ -286,7 +288,7 @@ public class PointPaymentSettlementService {
                 throw new IllegalStateException("La reserva Point ya fue consumida o no tiene remanente");
             }
             if (stock.physical().compareTo(remaining) < 0 || stock.reserved().compareTo(remaining) < 0) {
-                throw new IllegalStateException("El saldo físico/reservado no permite consumir la reserva Point");
+                throw new SaleInventory.InventoryConflict("El saldo físico/reservado no permite consumir la reserva Point");
             }
             BigDecimal physical = stock.physical().subtract(remaining);
             BigDecimal reserved = stock.reserved().subtract(remaining);
@@ -299,14 +301,15 @@ public class PointPaymentSettlementService {
                     """, physical, reserved, available, reservation.productId(),
                     reservation.warehouseId(), stock.version());
             if (updated != 1) throw new IllegalStateException("El inventario cambió durante la liquidación Point");
+            SaleInventory.consume(jdbc, reservation.locationId(), remaining);
             UUID movementId = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO dimension_tech.inventario_movimientos
-                        (id, producto_id, deposito_id, tipo_movimiento, cantidad, sentido,
+                        (id, producto_id, deposito_id, ubicacion_id, tipo_movimiento, cantidad, sentido,
                          costo_unitario_snapshot, moneda_costo, venta_detalle_id, reserva_id,
                          referencia, confirmado_por, confirmado_en, idempotencia)
-                    VALUES (?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, ?, now(), ?)
-                    """, movementId, reservation.productId(), reservation.warehouseId(),
+                    VALUES (?, ?, ?, ?, 'venta', ?, 'salida', ?, ?, ?, ?, ?, ?, now(), ?)
+                    """, movementId, reservation.productId(), reservation.warehouseId(), reservation.locationId(),
                     remaining, reservation.unitCost(), reservation.costCurrency(),
                     reservation.saleDetailId(), reservation.id(), payment.saleNumber(),
                     payment.createdBy(), "point-sale-stock-" + reservation.saleDetailId());
@@ -488,7 +491,7 @@ public class PointPaymentSettlementService {
     private void releaseSaleReservations(Payment payment) {
         List<StockReservation> reservations = jdbc.query("""
                 SELECT reservation.id, reservation.producto_id, reservation.deposito_id,
-                       reservation.cantidad, reservation.venta_detalle_id,
+                       reservation.cantidad, reservation.venta_detalle_id, reservation.ubicacion_id, reservation.cantidad_salon,
                        detail.costo_unitario_snapshot, product.moneda_costo_referencia
                   FROM dimension_tech.inventario_reservas reservation
                   JOIN dimension_tech.ventas_detalles detail ON detail.id = reservation.venta_detalle_id
@@ -500,7 +503,8 @@ public class PointPaymentSettlementService {
                 rs.getObject("id", UUID.class), rs.getObject("producto_id", UUID.class),
                 rs.getObject("deposito_id", UUID.class), rs.getBigDecimal("cantidad"),
                 rs.getObject("venta_detalle_id", UUID.class), rs.getBigDecimal("costo_unitario_snapshot"),
-                rs.getString("moneda_costo_referencia")), payment.saleId());
+                rs.getString("moneda_costo_referencia"), rs.getObject("ubicacion_id", UUID.class),
+                rs.getBigDecimal("cantidad_salon")), payment.saleId());
         for (StockReservation reservation : reservations) {
             BigDecimal consumed = jdbc.queryForObject("""
                     SELECT COALESCE(sum(cantidad), 0)
@@ -519,7 +523,7 @@ public class PointPaymentSettlementService {
                     rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
                     rs.getLong("version")), reservation.productId(), reservation.warehouseId());
             if (stock.reserved().compareTo(remaining) < 0) {
-                throw new IllegalStateException("El inventario reservado no coincide con la reserva pendiente");
+                throw new SaleInventory.InventoryConflict("El inventario reservado no coincide con la reserva pendiente");
             }
             BigDecimal reserved = stock.reserved().subtract(remaining);
             BigDecimal available = stock.physical().subtract(reserved).subtract(stock.blocked());
@@ -529,6 +533,8 @@ public class PointPaymentSettlementService {
                            actualizado_en = now(), version = version + 1
                      WHERE producto_id = ? AND deposito_id = ? AND version = ?
                     """, reserved, available, reservation.productId(), reservation.warehouseId(), stock.version());
+            SaleInventory.release(jdbc, reservation.locationId(), reservation.productId(),
+                    reservation.warehouseId(), remaining, reservation.floorQuantity());
             jdbc.update("""
                     UPDATE dimension_tech.inventario_reservas
                        SET estado = 'liberada', liberada_en = now(),
@@ -551,7 +557,7 @@ public class PointPaymentSettlementService {
     }
 
     private record StockReservation(UUID id, UUID productId, UUID warehouseId, BigDecimal quantity,
-            UUID saleDetailId, BigDecimal unitCost, String costCurrency) {}
+            UUID saleDetailId, BigDecimal unitCost, String costCurrency, UUID locationId, BigDecimal floorQuantity) {}
     private record StockBalance(BigDecimal physical, BigDecimal reserved, BigDecimal blocked, long version) {}
 
     private record Payment(UUID id, String state, String provider, String environment,

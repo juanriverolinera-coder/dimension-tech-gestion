@@ -920,7 +920,7 @@ class AuthServiceIntegrationTest {
 
         jdbc.execute("ALTER TABLE dimension_tech.depositos ADD COLUMN tipo VARCHAR(24) NOT NULL DEFAULT 'principal'");
         jdbc.execute("ALTER TABLE dimension_tech.ordenes_compra ADD COLUMN solicitud_compra_id UUID");
-        jdbc.execute("ALTER TABLE dimension_tech.inventario_reservas ADD COLUMN ubicacion_id UUID");
+        jdbc.execute("ALTER TABLE dimension_tech.inventario_reservas ADD COLUMN ubicacion_id UUID, ADD COLUMN cantidad_salon NUMERIC(18,4) NOT NULL DEFAULT 0");
         jdbc.execute("ALTER TABLE dimension_tech.inventario_movimientos ADD COLUMN ubicacion_id UUID");
         jdbc.execute("ALTER TABLE dimension_tech.inventario_movimientos ADD COLUMN custodia_id UUID");
         jdbc.execute("ALTER TABLE dimension_tech.inventario_devoluciones ADD COLUMN ubicacion_cuarentena_id UUID");
@@ -1936,9 +1936,45 @@ class AuthServiceIntegrationTest {
 
     }
 
+    // This suite builds a minimal schema. Install the actual deferred production checks,
+    // including the trigger that caps the sales floor after a decrease in availability.
+    private void loadSalesFloor(UUID product, UUID warehouse) throws java.io.IOException {
+        String locationSql = new org.springframework.core.io.ClassPathResource(
+                "db/migrations/0071_spare_part_relational_integrity.sql").getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        jdbc.execute(locationSql.substring(locationSql.indexOf("CREATE OR REPLACE FUNCTION dimension_tech.fn_assert_saldos_ubicacion_inventario"),
+                locationSql.indexOf("CREATE OR REPLACE FUNCTION dimension_tech.fn_rechazar_mutacion_historial_inventario")));
+        String floorSql = new org.springframework.core.io.ClassPathResource(
+                "db/migrations/0088_salon_ventas_y_transferencias.sql").getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        jdbc.execute(floorSql.substring(floorSql.indexOf("CREATE FUNCTION dimension_tech.limitar_salon_al_disponible"), floorSql.indexOf("COMMIT;")));
+        UUID location = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicaciones
+                    (id, deposito_id, codigo, nombre, producto_id, qr_token, creada_por)
+                VALUES (?, ?, 'SALON', 'Salón de Ventas', ?, ?, ?)
+                """, location, warehouse, product, UUID.randomUUID(), adminUser);
+        jdbc.update("""
+                INSERT INTO dimension_tech.inventario_ubicacion_existencias
+                    (ubicacion_id, cantidad_fisica, cantidad_disponible) VALUES (?, 5, 5)
+                """, location);
+        jdbc.update("INSERT INTO dimension_tech.inventario_salon_saldos VALUES (?, ?, 4)", product, warehouse);
+    }
+
+    private void assertSalesFloor(UUID product, int physical, int reserved, int floor) {
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT count(*) FROM dimension_tech.inventario_existencias e
+                  JOIN dimension_tech.inventario_ubicaciones u USING (producto_id, deposito_id)
+                  JOIN dimension_tech.inventario_ubicacion_existencias l ON l.ubicacion_id = u.id
+                  JOIN dimension_tech.inventario_salon_saldos s ON s.producto_id = e.producto_id AND s.deposito_id = e.deposito_id
+                 WHERE e.producto_id = ? AND e.cantidad_fisica = ? AND e.cantidad_reservada = ?
+                   AND e.cantidad_disponible = ? AND s.cantidad = ?
+                   AND l.cantidad_fisica = e.cantidad_fisica AND l.cantidad_reservada = e.cantidad_reservada
+                   AND l.cantidad_disponible = e.cantidad_disponible
+                """, Integer.class, product, physical, reserved, physical - reserved, floor));
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void cashSaleAppliesPaymentAndDeductsStockExactlyOnce(boolean manualQr) {
+    void cashSaleAppliesPaymentAndDeductsStockExactlyOnce(boolean manualQr) throws java.io.IOException {
         UUID branch = UUID.randomUUID();
         UUID box = UUID.randomUUID();
         UUID pos = UUID.randomUUID();
@@ -2025,6 +2061,7 @@ class AuthServiceIntegrationTest {
                 new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
                         box, pos, java.math.BigDecimal.valueOf(10000)));
         if (manualQr) {
+            loadSalesFloor(product, warehouse);
             UUID qr = UUID.randomUUID();
             jdbc.update("INSERT INTO dimension_tech.medios_pago VALUES (?, 'MERCADO_PAGO_QR', 'Mercado Pago / QR', 'MERCADO_PAGO', true, false, true)", qr);
             jdbc.update("""
@@ -2050,6 +2087,7 @@ class AuthServiceIntegrationTest {
             var paid = sales.createCashSale(adminSession, verified);
             assertEquals("CONFIRMADA", paid.state());
             assertEquals(paid.id(), sales.createCashSale(adminSession, verified).id());
+            assertSalesFloor(product, 4, 0, 3);
             assertEquals("MP-998", jdbc.queryForObject("SELECT referencia_externa FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ?", String.class, transferAccount));
             assertEquals(new java.math.BigDecimal("4.0000"), inventory.getStock(adminSession, product, warehouse).available());
             assertEquals(qr, jdbc.queryForObject("""
@@ -3542,7 +3580,7 @@ class AuthServiceIntegrationTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(ar.com.dimensiontech.gestion.integrations.mercadopago.PointEnvironment.class)
-    void pointPosReservesThenSettlesInventoryCashAndTreasuryAndHandlesCancelAndProviderRejection(ar.com.dimensiontech.gestion.integrations.mercadopago.PointEnvironment environment) {
+    void pointPosReservesThenSettlesInventoryCashAndTreasuryAndHandlesCancelAndProviderRejection(ar.com.dimensiontech.gestion.integrations.mercadopago.PointEnvironment environment) throws java.io.IOException {
         boolean production = environment == ar.com.dimensiontech.gestion.integrations.mercadopago.PointEnvironment.PRODUCTION;
         String databaseEnvironment = production ? "produccion" : "prueba";
         String account = production ? "production-account" : "sandbox-account";
@@ -3695,6 +3733,7 @@ class AuthServiceIntegrationTest {
                             command.terminalId(), "canceled");
                 });
 
+        if (production) loadSalesFloor(product, warehouse);
         var firstCommand = new PointPosService.StartCommand(session.id(), warehouse, customer,
                 pointMethod, new java.math.BigDecimal("80000.00"), "point-sale-key-001",
                 List.of(new PointPosService.LineInput(product, new java.math.BigDecimal("2.0000"))), terminal.terminalId());
@@ -3702,7 +3741,20 @@ class AuthServiceIntegrationTest {
                 firstCommand.expectedAmount(), "point-sale-stale-001", firstCommand.lines(), "OTHER");
         assertEquals(409, assertThrows(ResponseStatusException.class,
                 () -> pointPos.start(adminSession, staleTerminal)).getStatusCode().value());
+        if (production) {
+            String changeStock = """
+                    UPDATE dimension_tech.inventario_ubicacion_existencias SET cantidad_fisica = ?, cantidad_disponible = ?
+                     WHERE ubicacion_id IN (SELECT id FROM dimension_tech.inventario_ubicaciones WHERE producto_id = ?)
+                    """;
+            jdbc.update(changeStock, 1, 1, product);
+            var shortage = assertThrows(ResponseStatusException.class, () -> pointPos.start(adminSession, firstCommand));
+            assertEquals(409, shortage.getStatusCode().value());
+            assertTrue(shortage.getReason().contains("ubicación"));
+            jdbc.update(changeStock, 5, 5, product);
+            assertSalesFloor(product, 5, 0, 4);
+        }
         var pending = pointPos.start(adminSession, firstCommand);
+        if (production) assertSalesFloor(product, 5, 2, 2);
         var edit = new ar.com.dimensiontech.gestion.integrations.mercadopago.PointTerminalController.EditManualRequest(
                 "NEWLAND_N950__NCD300235653");
         assertEquals(409, assertThrows(ResponseStatusException.class,
@@ -3732,6 +3784,7 @@ class AuthServiceIntegrationTest {
         pointReconciliation.reconcile();
         var confirmed = pointPos.start(adminSession, firstCommand);
         assertEquals("CONFIRMADA", confirmed.state());
+        if (production) assertSalesFloor(product, 3, 0, 2);
         assertEquals(pending.saleId(), confirmed.saleId());
         assertEquals(pending.operationId(), confirmed.operationId());
         assertEquals("CONFIRMADA", jdbc.queryForObject(
@@ -3797,6 +3850,7 @@ class AuthServiceIntegrationTest {
         var cancelReplay = pointPos.cancel(adminSession, secondPending.operationId(),
                 new PointPosService.CancelCommand("point-cancel-key-002", "El cliente desistió antes de pagar"));
         assertEquals("CANCELADA", cancelReplay.state());
+        if (production) assertSalesFloor(product, 3, 0, 2);
         verify(pointGateway, times(1)).cancel(
                 org.mockito.ArgumentMatchers.eq("ORD-POINT-2"), any(), org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.eq(pointScope));
 
@@ -3804,6 +3858,7 @@ class AuthServiceIntegrationTest {
                 session.id(), warehouse, customer, pointMethod, new java.math.BigDecimal("40000.00"), "point-sale-key-003",
                 List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE))));
         assertEquals("RECHAZADA", rejected.state());
+        if (production) assertSalesFloor(product, 3, 0, 2);
         assertEquals("Mercado Pago · HTTP 400 · invalid_device_id · Terminal desconectada · device_id inválido", rejected.diagnostic());
         assertEquals(rejected.diagnostic(), pointPos.status(adminSession, rejected.operationId()).diagnostic());
         var edited = terminalController.editManual(bearer, registered.id(), edit);
@@ -3831,6 +3886,7 @@ class AuthServiceIntegrationTest {
                 List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE)));
         var uncertain = pointPos.start(adminSession, timeoutCommand);
         assertEquals("RESULTADO_INCIERTO", uncertain.state());
+        if (production) assertSalesFloor(product, 3, 1, 1);
         assertEquals(new java.math.BigDecimal("2.0000"),
                 jdbc.queryForObject("""
                         SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
@@ -3843,6 +3899,7 @@ class AuthServiceIntegrationTest {
         assertEquals(attemptedCreates.get(3).idempotencyKey(), attemptedCreates.get(4).idempotencyKey());
         var timeoutReplay = pointPos.start(adminSession, timeoutCommand);
         assertEquals("CONFIRMADA", timeoutReplay.state());
+        if (production) assertSalesFloor(product, 2, 0, 1);
         assertEquals(new java.math.BigDecimal("2.0000"),
                 jdbc.queryForObject("""
                         SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
