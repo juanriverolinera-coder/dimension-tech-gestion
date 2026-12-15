@@ -1,5 +1,6 @@
 package ar.com.dimensiontech.gestion.sales;
 
+import ar.com.dimensiontech.gestion.inventory.SaleInventory;
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.cash.PaymentMethodPolicy;
 import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
@@ -363,35 +364,8 @@ public class SalesService {
 
     private void deductStock(SessionUser actor, UUID warehouseId, UUID saleId,
                              UUID detailId, PricedSaleLine line) {
-        lockInventoryPosition(line.product().id(), warehouseId);
-        List<Stock> rows = jdbc.query("""
-                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
-                       cantidad_disponible, version
-                  FROM dimension_tech.inventario_existencias
-                 WHERE producto_id = ? AND deposito_id = ? FOR UPDATE
-                """, (rs, row) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
-                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
-                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")),
-                line.product().id(), warehouseId);
-        if (rows.isEmpty() || rows.get(0).available().compareTo(line.quantity()) < 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock disponible insuficiente para completar la venta");
-        }
-        Stock stock = rows.get(0);
-        BigDecimal physical = stock.physical().subtract(line.quantity());
-        BigDecimal available = stock.available().subtract(line.quantity());
-        jdbc.update("""
-                UPDATE dimension_tech.inventario_salon_saldos
-                   SET cantidad = greatest(0, cantidad - ?)
-                 WHERE producto_id = ? AND deposito_id = ? AND cantidad > 0
-                """, line.quantity(), line.product().id(), warehouseId);
-        int updated = jdbc.update("""
-                UPDATE dimension_tech.inventario_existencias
-                   SET cantidad_fisica = ?, cantidad_disponible = ?, actualizado_en = now(), version = version + 1
-                 WHERE producto_id = ? AND deposito_id = ? AND version = ?
-                """, physical, available, line.product().id(), warehouseId, stock.version());
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "El stock cambió; volvé a intentar la venta");
-        UUID locationId = findActiveStorageLocation(line.product().id(), warehouseId);
-        if (locationId != null) updateLocationBalance(locationId, line.quantity());
+        UUID locationId = SaleInventory.take(jdbc, line.product().id(), warehouseId, line.quantity(),
+                SaleInventory.Action.SELL).locationId();
         UUID movementId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO dimension_tech.inventario_movimientos
@@ -468,48 +442,6 @@ public class SalesService {
                 """, (rs, row) -> rs.getObject(1, UUID.class), userId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El vendedor debe ser un empleado vigente");
         return rows.get(0);
-    }
-
-    private void lockInventoryPosition(UUID productId, UUID warehouseId) {
-        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
-                rs -> { rs.next(); return null; },
-                "inventory-position:" + warehouseId + ":" + productId);
-    }
-
-    private UUID findActiveStorageLocation(UUID productId, UUID warehouseId) {
-        return jdbc.query("""
-                SELECT id FROM dimension_tech.inventario_ubicaciones
-                 WHERE producto_id = ? AND deposito_id = ? AND estado = 'ACTIVA'
-                   AND zona = 'ALMACENAMIENTO'
-                """, (rs, row) -> rs.getObject(1, UUID.class), productId, warehouseId)
-                .stream().findFirst().orElse(null);
-    }
-
-    private void updateLocationBalance(UUID locationId, BigDecimal quantity) {
-        List<Stock> rows = jdbc.query("""
-                SELECT cantidad_fisica, cantidad_reservada, cantidad_bloqueada,
-                       cantidad_disponible, version
-                  FROM dimension_tech.inventario_ubicacion_existencias
-                 WHERE ubicacion_id = ? FOR UPDATE
-                """, (rs, row) -> new Stock(rs.getBigDecimal("cantidad_fisica"),
-                rs.getBigDecimal("cantidad_reservada"), rs.getBigDecimal("cantidad_bloqueada"),
-                rs.getBigDecimal("cantidad_disponible"), rs.getLong("version")), locationId);
-        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "El compartimiento de almacenamiento no tiene saldo inicial");
-        Stock stock = rows.get(0);
-        if (stock.physical().compareTo(quantity) < 0 || stock.available().compareTo(quantity) < 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "El saldo del compartimiento no alcanza para completar la venta");
-        }
-        int updated = jdbc.update("""
-                UPDATE dimension_tech.inventario_ubicacion_existencias
-                   SET cantidad_fisica = cantidad_fisica - ?,
-                       cantidad_disponible = cantidad_disponible - ?,
-                       actualizado_en = now(), version = version + 1
-                 WHERE ubicacion_id = ? AND version = ?
-                """, quantity, quantity, locationId, stock.version());
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "El saldo del compartimiento cambió durante la venta");
     }
 
     private void ensureWarehouseBranch(UUID warehouseId, UUID branchId) {
@@ -705,8 +637,6 @@ public class SalesService {
     private record Product(UUID id, String sku, String name, BigDecimal price, BigDecimal cost,
                            String currency, boolean controlsStock) {}
     private record PricedSaleLine(Product product, BigDecimal quantity, BigDecimal subtotal) {}
-    private record Stock(BigDecimal physical, BigDecimal reserved, BigDecimal blocked,
-                         BigDecimal available, long version) {}
     private record SaleHeader(UUID id, String number, String payloadHash, String state,
                               BigDecimal total, String currency) {}
     private record SaleScope(UUID branchId) {}
