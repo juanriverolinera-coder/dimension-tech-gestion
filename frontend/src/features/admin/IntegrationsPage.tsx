@@ -63,6 +63,7 @@ export function IntegrationsPage() {
   const boxLabels = cashBoxLabels(boxes);
   const [selectedBoxId, setSelectedBoxId] = useState("");
   const [manual, setManual] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; serial: string } | null>(null);
   const [serial, setSerial] = useState("");
   const validSerial = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(serial.trim());
   const [model, setModel] = useState("");
@@ -222,6 +223,20 @@ export function IntegrationsPage() {
       void queryClient.invalidateQueries({ queryKey: ["payment-routing", selectedBranchId] });
       setManual(false); setSerial(""); setModel(""); setAccountId(""); setMethodId("");
     }, "Terminal Point registrada y vinculada a la caja.");
+  }
+
+  async function saveTerminalId(event: FormEvent<HTMLFormElement>, assignment: Assignment) {
+    event.preventDefault();
+    if (!editing || editing.id !== assignment.id || busy) return;
+    const terminalId = editing.serial.trim();
+    await run(async () => {
+      const updated = await apiRequest<Assignment>(`/point-terminals/manual/${assignment.id}`, {
+        method: "PUT", body: JSON.stringify({ terminalId })
+      });
+      setAssignments(rows => rows.map(row => row.id === updated.id ? updated : row));
+      setEditing(null);
+      await queryClient.invalidateQueries({ queryKey: ["cash-catalog", updated.branchId] });
+    }, "ID de terminal actualizado. Se conservó la vinculación con la caja.");
   }
 
   async function link(terminalId: string) {
@@ -404,8 +419,20 @@ export function IntegrationsPage() {
             return <tr key={t.id}>
               <td>{t.id}</td><td>{t.model}</td><td>{t.posId ?? "—"}</td><td>{t.operatingMode ?? "—"}</td>
               <td>{linked ? [branch?.name ?? "Sucursal vinculada", box].filter(Boolean).join(" · ") : "Sin vincular"}</td>
-              <td>{linked
-                ? <button type="button" className="button-secondary compact" disabled={busy}
+              <td>
+                {linked?.state === "MANUAL" && (editing && editing.id === linked.id
+                  ? <form onSubmit={event => void saveTerminalId(event, linked)}>
+                    <label>ID completo de la terminal
+                      <input autoFocus required maxLength={128} pattern="[a-zA-Z0-9_\x2D][a-zA-Z0-9_.\x2D]*"
+                        value={editing.serial} onChange={event => setEditing({ id: linked.id, serial: event.target.value })} />
+                    </label>
+                    <button disabled={busy || !editing.serial.trim() || editing.serial.trim() === t.id}>Guardar ID</button>
+                    <button type="button" disabled={busy} onClick={() => setEditing(null)}>Cancelar edición</button>
+                  </form>
+                  : <button type="button" className="button-secondary compact" disabled={busy}
+                      onClick={() => setEditing({ id: linked.id, serial: t.id })}>Editar ID</button>)}
+                {linked
+                ? <button type="button" className="button-secondary compact" disabled={busy || editing?.id === linked.id}
                     onClick={() => void unlink(t.id)}>Desvincular</button>
                 : <button type="button" className="button-secondary compact" disabled={busy || !selectedBranchId || !selectedBoxId}
                     onClick={() => void link(t.id)}>Vincular a caja</button>}</td>

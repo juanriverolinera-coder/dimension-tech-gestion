@@ -1,3 +1,4 @@
+import { DiagnosticSheet } from "./DiagnosticSheet";
 import { WorkshopInspectionReceipt } from "./WorkshopInspection";
 import { EquipmentDrawing, damages, views } from "./EquipmentDrawing";
 import { IntakeEvidenceForm, ReceiptPhotos, emptyEvidence } from "./IntakeEvidenceForm";
@@ -36,6 +37,8 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const [branch, setBranch] = useState("");
   const [status, setStatus] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [panel, setPanel] = useState<"Detalle" | "Seguimiento" | "Impresión">("Detalle");
+  const detailRef = useRef<HTMLElement>(null);
   const [item, setItem] = useState({ type: "ACCESORIO", description: "", quantity: "1", condition: "BUENO", notes: "" });
   const [physical, setPhysical] = useState({ zone: "PANTALLA", condition: "SIN_DANOS", detail: "" });
   const [attachmentCategory, setAttachmentCategory] = useState("FOTO");
@@ -49,6 +52,12 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
   const effectivePermissions = branch ? branchPermissions.data ?? [] : permissions;
   const canCreate = effectivePermissions.includes("ordenes.crear");
   const canView = effectivePermissions.includes("ordenes.ver");
+  useEffect(() => {
+    if (selectedOrderId && canView) {
+      detailRef.current?.focus({ preventScroll: true });
+      detailRef.current?.scrollIntoView?.({ block: "start" });
+    }
+  }, [selectedOrderId, canView]);
   const customers = useQuery({ queryKey: ["customers-for-order"], queryFn: listCustomersForOrder, enabled: canCreate });
   const equipment = useQuery({ queryKey: ["equipment-for-order"], queryFn: listEquipmentForOrder, enabled: canCreate });
   const orders = useQuery({ queryKey: ["orders", branch, status], queryFn: () => listOrders(branch, status), enabled: Boolean(branch) && canView });
@@ -64,6 +73,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       setNotice(`Orden ${order.number} recibida correctamente.`);
       setError("");
       setForm(current => ({ ...initial, branchId: current.branchId, initialStatusId: current.initialStatusId }));
+      setPanel("Impresión");
       setSelectedOrderId(order.id);
       setNewNote("");
       await client.invalidateQueries({ queryKey: ["orders"] });
@@ -153,12 +163,13 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
     {catalog.isError && <p className="form-error">No se pudo cargar el catálogo de órdenes.</p>}
     {branchPermissions.isError && <p className="form-error">No se pudieron verificar los permisos para la sucursal seleccionada.</p>}
     {catalog.data && <>
+      <div hidden={Boolean(selectedOrderId && canView)}>
       <div className="data-panel"><div className="data-panel-heading"><strong>Órdenes de {branchName || "la sucursal"}</strong><span>{orders.data?.length ?? 0} órdenes</span></div>
         <div className="search-controls"><label className="field-inline">Sucursal <select value={branch} onChange={(e) => { setBranch(e.target.value); setSelectedOrderId(""); update("branchId", e.target.value); }}><option value="">Seleccionar</option>{catalog.data.branches.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.code}</option>)}</select></label>
           <label className="field-inline">Estado <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos</option>{catalog.data.statuses.map((x) => <option key={x.id} value={x.code}>{x.name}</option>)}</select></label></div>
         {orders.isPending && <p className="empty-state">Cargando órdenes…</p>}
         {orders.isError && <p className="form-error">{orders.error instanceof ApiError ? orders.error.message : "No se pudieron consultar las órdenes."}</p>}
-        {orders.data && <div className="table-scroll"><table className="data-table"><thead><tr><th>Número</th><th>Estado</th><th>Prioridad</th><th>Recepción</th><th>Entrega prometida</th>{canView && <th>Ficha</th>}</tr></thead><tbody>{orders.data.map((x) => <tr key={x.id}><td><strong>{x.number}</strong></td><td><span className="status-pill">{x.statusCode}</span></td><td>{x.priority}</td><td>{new Date(x.receivedAt).toLocaleString("es-AR")}</td><td>{x.promisedAt ? new Date(x.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</td>{canView && <td><button type="button" className="button-secondary" onClick={() => { setSelectedOrderId(x.id); setNewNote(""); setError(""); setNotice(""); }}>Abrir ficha</button></td>}</tr>)}</tbody></table></div>}
+        {orders.data && <div className="table-scroll"><table className="data-table"><thead><tr><th>Número</th><th>Estado</th><th>Prioridad</th><th>Recepción</th><th>Entrega prometida</th>{canView && <th>Ficha</th>}</tr></thead><tbody>{orders.data.map((x) => <tr key={x.id}><td><strong>{x.number}</strong></td><td><span className="status-pill">{x.statusCode}</span></td><td>{x.priority}</td><td>{new Date(x.receivedAt).toLocaleString("es-AR")}</td><td>{x.promisedAt ? new Date(x.promisedAt).toLocaleString("es-AR") : "Sin fecha"}</td>{canView && <td><button type="button" className="button-secondary" onClick={() => { setPanel("Detalle"); setSelectedOrderId(x.id); setNewNote(""); setError(""); setNotice(""); }}>Abrir ficha</button></td>}</tr>)}</tbody></table></div>}
       </div>
       {canCreate && <details className="customer-create" open><summary>Registrar recepción de equipo</summary>
         <div className="action-row">
@@ -196,12 +207,29 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
             ? create.error.message : "No se pudo registrar la recepción."}</p>}<button disabled={create.isPending || quick !== null || !branch || !form.initialStatusId}>{create.isPending ? "Registrando…" : "Generar orden de recepción"}</button></form>
         </>}
       </details>}
+      </div>
     </>}
-    {selectedOrderId && canView && <section className="data-panel reception-detail" aria-label="Ficha de recepción">
-      <div className="data-panel-heading"><strong>Ficha de recepción</strong><div className="action-row"><label>Formato<select value={paper}
-        onChange={event => setPaper(event.target.value)}><option value="a4">A4</option><option value="ticket">Ticket 80 mm</option></select></label><button type="button" className="button-secondary" onClick={() => void printReceipt()} disabled={!receipt || printing}>Imprimir comprobante</button><button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button><button type="button" className="button-secondary" onClick={() => setSelectedOrderId("")}>Cerrar ficha</button></div></div>
+    {selectedOrderId && canView && <section ref={detailRef} tabIndex={-1} className="data-panel reception-detail" aria-label="Ficha de recepción">
+      <div className="data-panel-heading">
+        <strong>Ficha de recepción · {receipt?.number ?? orders.data?.find(row => row.id === selectedOrderId)?.number}</strong>
+        <button type="button" className="button-secondary" onClick={() => { setSelectedOrderId(""); setError(""); }}>Cerrar ficha</button>
+      </div>
+      <nav className="module-tabs" aria-label="Secciones de la ficha">
+        {(["Detalle", "Seguimiento", "Impresión"] as const).map(name =>
+          <button type="button" key={name} className={panel === name ? "tab active" : "tab"}
+            aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>)}
+      </nav>
+      {panel === "Impresión" && <div className="action-row">
+        <label>Formato<select value={paper} onChange={event => setPaper(event.target.value)}>
+          <option value="a4">A4</option><option value="ticket">Ticket 80 mm</option>
+        </select></label>
+        <button type="button" className="button-secondary" onClick={() => void printReceipt()} disabled={!receipt || printing}>Imprimir comprobante</button>
+        <button type="button" className="button-secondary" onClick={printDeviceLabel} disabled={!receipt}>Imprimir etiqueta del equipo</button>
+      </div>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       {detail.isPending && <p className="empty-state">Cargando ficha…</p>}
       {detail.isError && <p className="form-error">{detail.error instanceof ApiError ? detail.error.message : "No se pudo consultar la ficha."}</p>}
+      <div hidden={panel === "Seguimiento"}>
       {receipt && <div className="reception-print" data-paper={paper} ref={receiptRef}>
         <DocumentBrand /><div className="receipt-heading"><h2>Comprobante de recepción</h2><strong>{receipt.number}</strong></div>
         <p><strong>Sucursal:</strong> {receipt.branchName} · <strong>Canal:</strong> {receipt.channel} · <strong>Estado:</strong> {receipt.statusName}</p>
@@ -215,14 +243,20 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         {detailData?.inspection && <WorkshopInspectionReceipt key={selectedOrderId} inspection={detailData.inspection}
           orderId={selectedOrderId} canReveal={canCreate} />}
         <h3>Elementos recibidos</h3><ul>{detailData!.receivedItems.map(x => <li key={x.id}>{x.description} · {x.quantity} · {x.condition}{x.notes ? ` · ${x.notes}` : ""}</li>)}</ul>
-        <ReceiptInspection conditions={detailData!.physicalConditions} diagram={receipt.diagram} />
+        <ReceiptInspection checklist={detailData?.inspection && <DiagnosticSheet value={detailData.inspection} />} conditions={detailData!.physicalConditions} diagram={receipt.diagram} />
         <ReceiptPhotos orderId={selectedOrderId} photos={detailData!.attachments.filter(photo => photo.initial)} />
         {receipt.notes && <><h3>Observaciones generales</h3><p className="reception-note">{receipt.notes}</p></>}
         <h3>Documentación y evidencia adjunta</h3><ul>{detailData!.attachments.map(x => <li key={x.id}>{x.name} · {x.category} · {x.mimeType}</li>)}</ul>
         <p className="receipt-signatures">Firma de aceptación del cliente: ____________________ · Recibido por: {receipt.receivedByFirstName} {receipt.receivedByLastName}</p>
         <DocumentFooter />
       </div>}
+      </div>
+      <div hidden={panel !== "Detalle"}>
+      {receipt && <div className="no-print"><h3>Fotografías y documentos</h3><ul>{detailData!.attachments.map(x => <li key={x.id}><span>{x.name} · {x.category} · {(x.sizeBytes/1024).toFixed(1)} KB</span> <button type="button" className="button-secondary" onClick={() => downloadAttachment(x.id, x.name)}>Descargar</button></li>)}</ul></div>}
       {selectedOrderId && branch && <OrderPaymentPanel orderId={selectedOrderId} branchId={branch} permissions={effectivePermissions} />}
+      </div>
+      <div hidden={panel !== "Seguimiento"}>
+      {receipt && <div className="no-print"><h3>Historial de estados</h3><ul>{detailData!.statusHistory.map((x,i)=><li key={i}>{new Date(x.occurredAt).toLocaleString("es-AR")} · {x.statusName} · {x.reason ?? "Sin motivo"}</li>)}</ul></div>}
       {receipt && effectivePermissions.includes("ordenes.cambiar_estado") && (receipt.statusCode === "ENTREGADA" || !catalog.data?.statuses.some(status => status.code === receipt.statusCode && status.finalState)) && <div className="data-panel no-print">
         <h3>Entrega del equipo</h3>
         {receipt.statusCode === "ENTREGADA"
@@ -260,8 +294,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
         <div><h3>Fotografías y documentos</h3><div className="form-grid"><div><label htmlFor="attachment-category">Tipo de archivo</label><select id="attachment-category" value={attachmentCategory} onChange={e => setAttachmentCategory(e.target.value)}><option>FOTO</option><option>DOCUMENTO</option><option>FIRMA</option></select></div><div><label htmlFor="reception-file">Archivo (máx. 10 MB)</label><input id="reception-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e => {const file=e.target.files?.[0];if(file)upload.mutate(file);e.currentTarget.value="";}}/></div></div>
         </div>
       </div>}
-      {receipt && <div className="no-print"><h3>Fotografías y documentos</h3><ul>{detailData!.attachments.map(x => <li key={x.id}><span>{x.name} · {x.category} · {(x.sizeBytes/1024).toFixed(1)} KB</span> <button type="button" className="button-secondary" onClick={() => downloadAttachment(x.id, x.name)}>Descargar</button></li>)}</ul></div>}
-      {receipt && <div className="no-print"><h3>Historial de estados</h3><ul>{detailData!.statusHistory.map((x,i)=><li key={i}>{new Date(x.occurredAt).toLocaleString("es-AR")} · {x.statusName} · {x.reason ?? "Sin motivo"}</li>)}</ul></div>}
+      </div>
     </section>}
     {error && !selectedOrderId && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="success-note" role="status">{notice}</p>}
@@ -269,7 +302,8 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
 }
 
 
-function ReceiptInspection({ conditions, diagram }: {
+function ReceiptInspection({ conditions, diagram, checklist }: {
+  checklist: React.ReactNode;
   conditions: PhysicalCondition[]; diagram?: IntakeEvidence["diagram"] | null;
 }) {
   const marks: DamageMark[] = conditions.flatMap(row =>
@@ -278,7 +312,10 @@ function ReceiptInspection({ conditions, diagram }: {
       : []);
   const general = conditions.filter(row => row.x == null || row.y == null);
   return <>
-    {(diagram || marks.length > 0) && <EquipmentDrawing diagram={diagram ?? "MOVIL"} marks={marks} />}
+    <div className="receipt-inspection">
+      {checklist}
+      {(diagram || marks.length > 0) && <EquipmentDrawing diagram={diagram ?? "MOVIL"} marks={marks} />}
+    </div>
     {marks.length > 0 && <ol className="reception-mark-list">{marks.map((mark, i) => <li key={i}>
       {views[mark.view]} · {damages[mark.damage]}{mark.note ? ` · ${mark.note}` : ""}
     </li>)}</ol>}

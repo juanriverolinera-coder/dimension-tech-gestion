@@ -83,7 +83,8 @@ public class PointPosService {
                 return result(attached, "CONFIRMADA");
             }
             if (settlement.resolveFinalNonPayment(intent.operationId(), intent.scope(), order)) {
-                return result(attached, "failed".equalsIgnoreCase(order.status()) ? "RECHAZADA" : "CANCELADA");
+                return result(attached, "failed".equalsIgnoreCase(order.status()) || "rejected".equalsIgnoreCase(order.status())
+                        ? "RECHAZADA" : "CANCELADA", PointFailure.clean(order.statusDetail()));
             }
             return result(attached, "PENDIENTE_CONFIRMACION");
         } catch (RestClientResponseException failure) {
@@ -91,18 +92,18 @@ public class PointPosService {
             if (java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
                 try {
                     settlement.rejectUncreatedOperation(intent.operationId(),
-                            intent.scope(), statusCode);
-                    return result(intent, "RECHAZADA");
+                            intent.scope(), statusCode, PointFailure.describe(failure));
+                    return result(intent, "RECHAZADA", PointFailure.describe(failure));
                 } catch (RuntimeException unresolved) {
-                    tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
-                    return result(intent, "RESULTADO_INCIERTO");
+                    settlement.markUncertain(intent.operationId(), PointFailure.describe(failure));
+                    return result(intent, "RESULTADO_INCIERTO", PointFailure.describe(failure));
                 }
             }
-            tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
-            return result(intent, "RESULTADO_INCIERTO");
+            settlement.markUncertain(intent.operationId(), PointFailure.describe(failure));
+            return result(intent, "RESULTADO_INCIERTO", PointFailure.describe(failure));
         } catch (RuntimeException failure) {
-            tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
-            return result(intent, "RESULTADO_INCIERTO");
+            settlement.markUncertain(intent.operationId(), PointFailure.describe(failure));
+            return result(intent, "RESULTADO_INCIERTO", PointFailure.describe(failure));
         }
     }
 
@@ -126,8 +127,9 @@ public class PointPosService {
         PaymentStatus status = jdbc.query("""
                 SELECT op.id, op.venta_id, sale.estado AS sale_state, op.estado,
                        op.id_externo, op.importe, op.moneda, op.actualizado_en,
-                       sale.sucursal_id, sale.numero_venta
+                       sale.sucursal_id, sale.numero_venta, terminal.response_saneada ->> 'diagnostic' AS diagnostic
                   FROM dimension_tech.operaciones_pago op
+                  JOIN dimension_tech.terminal_operaciones terminal ON terminal.id = op.terminal_operacion_id
                   JOIN dimension_tech.ventas sale ON sale.id = op.venta_id
                  WHERE op.id = ? AND upper(op.proveedor) = 'MERCADO_PAGO'
                    AND op.terminal_operacion_id IS NOT NULL
@@ -136,7 +138,7 @@ public class PointPosService {
                 rs.getString("sale_state"), rs.getString("estado"), rs.getString("id_externo"),
                 rs.getBigDecimal("importe"), rs.getString("moneda"),
                 rs.getTimestamp("actualizado_en").toInstant(),
-                rs.getObject("sucursal_id", UUID.class), rs.getString("numero_venta")), operationId)
+                rs.getObject("sucursal_id", UUID.class), rs.getString("numero_venta"), rs.getString("diagnostic")), operationId)
                 .stream().findFirst().orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.NOT_FOUND, "Operación Point no encontrada"));
         List<String> permissions = auth.effectivePermissions(actor, status.branchId());
@@ -294,14 +296,14 @@ public class PointPosService {
                 return result(intent, "CONFIRMADA");
             }
             if (settlement.resolveFinalNonPayment(intent.operationId(), intent.scope(), current)) {
-                return result(intent, "failed".equalsIgnoreCase(current.status()) ? "RECHAZADA" : "CANCELADA");
+                return result(intent, "failed".equalsIgnoreCase(current.status()) || "rejected".equalsIgnoreCase(current.status())
+                        ? "RECHAZADA" : "CANCELADA", PointFailure.clean(current.statusDetail()));
             }
             return result(intent, "PENDIENTE_CONFIRMACION");
         } catch (RuntimeException failure) {
-            log.warn("No se pudo conciliar la operación Point {}; se conserva el resultado incierto",
-                    intent.operationId(), failure);
-            tx.executeWithoutResult(status -> markUncertain(intent.operationId()));
-            return result(intent, "RESULTADO_INCIERTO");
+            log.warn("No se pudo conciliar la operación Point {} · {}", intent.operationId(), PointFailure.describe(failure));
+            settlement.markUncertain(intent.operationId(), PointFailure.describe(failure));
+            return result(intent, "RESULTADO_INCIERTO", PointFailure.describe(failure));
         }
     }
 
@@ -422,6 +424,7 @@ public class PointPosService {
                    AND lower(ci.ambiente) IN (?, ?)
                    AND upper(ci.estado) IN ('ACTIVO','ACTIVA')
                    AND ci.cuenta_externa_ref = ?
+                 FOR SHARE OF it
                 """, (rs, n) -> new Terminal(rs.getObject("id", UUID.class),
                 rs.getString("terminal_id_externo"), rs.getString("cuenta_externa_ref")),
                 cash.branchId(), cash.boxId(), scope.environment().apiName, scope.environment().databaseName, scope.account());
@@ -565,19 +568,6 @@ public class PointPosService {
                 saleId, detailId, actorId, "point-res-" + saleId + "-" + detailId);
     }
 
-    private void markUncertain(UUID operationId) {
-        jdbc.update("""
-                UPDATE dimension_tech.operaciones_pago
-                   SET estado = 'RESULTADO_INCIERTO', actualizado_en = now()
-                 WHERE id = ? AND estado = 'PENDIENTE_CONFIRMACION'
-                """, operationId);
-        jdbc.update("""
-                UPDATE dimension_tech.terminal_operaciones
-                   SET estado = 'RESULTADO_INCIERTO', actualizado_en = now()
-                 WHERE id = (SELECT terminal_operacion_id FROM dimension_tech.operaciones_pago WHERE id = ?)
-                   AND orden_externa_id IS NULL
-                """, operationId);
-    }
 
     private void lockConfiguration() {
         if (installation != null) jdbc.execute("SELECT pg_advisory_xact_lock_shared(104, 1)");
@@ -673,8 +663,12 @@ public class PointPosService {
     }
 
     private StartResult result(Intent intent, String state) {
+        return result(intent, state, null);
+    }
+
+    private StartResult result(Intent intent, String state, String diagnostic) {
         return new StartResult(intent.saleId(), intent.operationId(), intent.externalReference(),
-                intent.providerOrderId(), intent.amount(), intent.currency(), state);
+                intent.providerOrderId(), intent.amount(), intent.currency(), state, diagnostic);
     }
 
     private record CashScope(UUID boxId, String state, String currency, UUID branchId) {}
@@ -712,7 +706,7 @@ public class PointPosService {
         }
     }
     public record PaymentStatus(UUID operationId, UUID saleId, String saleState, String state,
-            String providerOrderId, BigDecimal amount, String currency, Instant updatedAt, UUID branchId, String saleNumber) {}
+            String providerOrderId, BigDecimal amount, String currency, Instant updatedAt, UUID branchId, String saleNumber, String diagnostic) {}
     public record CancelCommand(String idempotencyKey, String reason) {}
     public record CancelResult(UUID operationId, String providerOrderId, String state) {}
     public record LineInput(UUID productId, BigDecimal quantity) {}
@@ -725,5 +719,5 @@ public class PointPosService {
         }
     }
     public record StartResult(UUID saleId, UUID operationId, String externalReference,
-                              String providerOrderId, BigDecimal amount, String currency, String state) {}
+                              String providerOrderId, BigDecimal amount, String currency, String state, String diagnostic) {}
 }

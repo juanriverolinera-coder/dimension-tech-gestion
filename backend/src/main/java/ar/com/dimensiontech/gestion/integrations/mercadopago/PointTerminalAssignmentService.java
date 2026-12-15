@@ -143,6 +143,43 @@ public class PointTerminalAssignmentService {
     }
 
     @Transactional
+    public Assignment editManual(SessionUser actor, UUID id, String terminalId) {
+        auth.requireAdministrator(actor);
+        lockConfiguration();
+        var config = requireActive();
+        var environment = PointEnvironment.from(config.environment());
+        var linked = jdbc.query("""
+                SELECT it.sucursal_id, it.caja_id, it.modelo, it.operating_mode
+                  FROM dimension_tech.integraciones_terminales it
+                  JOIN dimension_tech.configuracion_integraciones ci ON ci.id = it.configuracion_integracion_id
+                 WHERE it.id = ? AND it.activo AND it.estado_vinculacion = 'MANUAL'
+                   AND upper(ci.proveedor) = 'MERCADO_PAGO' AND upper(ci.producto) = 'POINT'
+                   AND upper(ci.estado) IN ('ACTIVO','ACTIVA') AND lower(ci.ambiente) IN (?, ?)
+                   AND ci.cuenta_externa_ref = ?
+                 FOR UPDATE OF it
+                """, (rs, n) -> new Assignment(id, rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                terminalId, rs.getString(3), rs.getString(4), "MANUAL", true),
+                id, environment.apiName, environment.databaseName, config.accountReference())
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "No se encontró una terminal manual activa en esta cuenta y entorno"));
+        auth.requirePermission(actor, ar.com.dimensiontech.gestion.configuration.ConfigurationAccess.MANAGE, linked.branchId());
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dimension_tech.terminal_operaciones t
+                    JOIN dimension_tech.operaciones_pago op ON op.terminal_operacion_id = t.id
+                    WHERE t.integracion_terminal_id = ? AND op.estado IN ('PENDIENTE_CONFIRMACION','RESULTADO_INCIERTO'))
+                """, Boolean.class, id))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Resolvé el cobro pendiente antes de editar la terminal");
+        }
+        try {
+            jdbc.update("UPDATE dimension_tech.integraciones_terminales SET terminal_id_externo = ? WHERE id = ?", terminalId, id);
+        } catch (DuplicateKeyException duplicate) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El ID ya está vinculado a otra terminal");
+        }
+        audit(actor.userId(), "POINT_TERMINAL_EDITADA", id, linked.branchId(), linked.boxId());
+        return linked;
+    }
+
+    @Transactional
     public void unlink(SessionUser actor, String externalTerminalId) {
         auth.requireAdministrator(actor);
         lockConfiguration();

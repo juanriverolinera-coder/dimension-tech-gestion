@@ -3662,7 +3662,10 @@ class AuthServiceIntegrationTest {
             if (number == 3) {
                 throw org.springframework.web.client.HttpClientErrorException.create(
                         org.springframework.http.HttpStatus.BAD_REQUEST, "Bad Request",
-                        org.springframework.http.HttpHeaders.EMPTY, new byte[0],
+                        org.springframework.http.HttpHeaders.EMPTY, """
+                        {"errors":[{"code":"invalid_device_id","message":"Terminal desconectada",
+                          "details":["device_id inválido","Bearer TEST-no-mostrar"]}],"access_token":"privado"}
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                         java.nio.charset.StandardCharsets.UTF_8);
             }
             String orderId = number == 5 ? "ORD-POINT-5" : "ORD-POINT-" + number;
@@ -3700,6 +3703,10 @@ class AuthServiceIntegrationTest {
         assertEquals(409, assertThrows(ResponseStatusException.class,
                 () -> pointPos.start(adminSession, staleTerminal)).getStatusCode().value());
         var pending = pointPos.start(adminSession, firstCommand);
+        var edit = new ar.com.dimensiontech.gestion.integrations.mercadopago.PointTerminalController.EditManualRequest(
+                "NEWLAND_N950__NCD300235653");
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> terminalController.editManual(bearer, registered.id(), edit)).getStatusCode().value());
         assertEquals("PENDIENTE_CONFIRMACION", pending.state());
         assertEquals(databaseEnvironment, jdbc.queryForObject("""
                 SELECT op.ambiente FROM dimension_tech.operaciones_pago op
@@ -3797,6 +3804,14 @@ class AuthServiceIntegrationTest {
                 session.id(), warehouse, customer, pointMethod, new java.math.BigDecimal("40000.00"), "point-sale-key-003",
                 List.of(new PointPosService.LineInput(product, java.math.BigDecimal.ONE))));
         assertEquals("RECHAZADA", rejected.state());
+        assertEquals("Mercado Pago · HTTP 400 · invalid_device_id · Terminal desconectada · device_id inválido", rejected.diagnostic());
+        assertEquals(rejected.diagnostic(), pointPos.status(adminSession, rejected.operationId()).diagnostic());
+        var edited = terminalController.editManual(bearer, registered.id(), edit);
+        assertEquals(box, edited.boxId());
+        assertEquals(edit.terminalId(), cash.catalog(adminSession, branch).pointTerminals().getFirst().terminalId());
+        assertEquals("PAX_A910__001", attemptedCreates.getFirst().terminalId());
+        terminalController.editManual(bearer, registered.id(),
+                new ar.com.dimensiontech.gestion.integrations.mercadopago.PointTerminalController.EditManualRequest(registered.terminalId()));
         assertEquals("RECHAZADA", jdbc.queryForObject(
                 "SELECT estado FROM dimension_tech.operaciones_pago WHERE id = ?", String.class, rejected.operationId()));
         assertEquals("ANULADA", jdbc.queryForObject(

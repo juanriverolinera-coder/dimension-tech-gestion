@@ -116,3 +116,30 @@
   .reception-print .odr-frame { max-width: 110mm; margin: auto; }
   .reception-print[data-paper=ticket] .odr-columns { grid-template-columns: 1fr; }
 }
+
+.reception-detail { scroll-margin-top: 12px; }
+.reception-print[data-paper=a4] .receipt-inspection {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  break-inside: avoid;
+  margin-block: 12px;
+}
+.receipt-inspection > :only-child { grid-column: 1 / -1; }
+@media screen and (max-width: 760px) {
+  .reception-print[data-paper=a4] .receipt-inspection { grid-template-columns: 1fr; }
+}
+@media print {
+  .reception-print[data-paper=a4] .receipt-inspection { gap: 3mm; margin-block: 2mm; }
+  .receipt-inspection .odr-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2mm; }
+  .receipt-inspection .odr-row { grid-template-columns: 1fr repeat(3, 3.6mm); font-size: 7pt; }
+  .receipt-inspection .odr-row > :not(:first-child) { font-size: 9pt; }
+  .receipt-inspection .odr-frame { margin: 0; padding: 2mm; font-size: 8pt; }
+  .receipt-inspection .reception-view { font-size: 7pt; }
+  .receipt-inspection .reception-diagram { gap: 2mm; margin-top: 2mm; }
+  .reception-print[data-paper=a4] .reception-diagram[data-diagram=MOVIL] { grid-template-columns: 1fr 2fr 2fr 1fr; }
+  .reception-print[data-paper=a4] .reception-diagram[data-diagram=MOVIL] > :nth-child(n+5) { grid-column: span 2; }
+  .reception-print[data-paper=a4] .odr-frame .reception-view .reception-drawing { width: 100%; }
+  .reception-print[data-paper=a4] p { margin-block: 1.5mm; }
+}

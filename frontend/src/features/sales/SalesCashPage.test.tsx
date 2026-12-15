@@ -218,7 +218,7 @@ describe("módulo de ventas y caja", () => {
   });
 });
 
-async function checkout(method: string, linked = true, configured = true) {
+async function checkout(method: string, linked = true, configured = true, diagnostic?: string) {
     const sale = { id: "sale", number: "V-QR", state: "CONFIRMADA", currency: "ARS", total: 90000,
       lines: [{ id: "line", description: "Auricular", sku: "AUR-001", quantity: 1, unitPrice: 90000, subtotal: 90000 }] };
     const request = vi.fn(async (url: string, init?: RequestInit) => {
@@ -237,9 +237,9 @@ async function checkout(method: string, linked = true, configured = true) {
           { id: "debit", code: "DEBITO", name: "Tarjeta de débito" }] });
       if ((url.endsWith("/sales") && init?.method === "POST") || url.endsWith("/sales/sale")) return Response.json(sale);
       if (url.includes("/sales/invoice-availability")) return Response.json({ enabled: true });
-      if (url.endsWith("/point-payments")) return Response.json({ saleId: sale.id, operationId: "op", state: "PENDIENTE_CONFIRMACION" });
+      if (url.endsWith("/point-payments")) return Response.json({ saleId: sale.id, operationId: "op", diagnostic, state: diagnostic ? "RECHAZADA" : "PENDIENTE_CONFIRMACION" });
       if (url.endsWith("/point-payments/op")) return Response.json({ saleId: sale.id, saleNumber: sale.number,
-        amount: sale.total, currency: sale.currency, state: "CONFIRMADA", updatedAt: "2026-12-12T12:00:00Z" });
+        amount: sale.total, currency: sale.currency, diagnostic, state: diagnostic ? "RECHAZADA" : "CONFIRMADA", updatedAt: "2026-12-12T12:00:00Z" });
       if (url.endsWith("/sales/sale/ticket")) return Response.json({
         header: { ...sale, confirmedAt: "2026-12-12T12:00:00Z", timeZone: "America/Argentina/Buenos_Aires",
           branch: "Caseros", address: "San Martín 42", legalName: "Dimensión Tech SA", commercialName: "Dimensión Tech",
@@ -355,4 +355,15 @@ it("permite QR sin comprobante y exige volver a verificar al cambiar el importe"
   expect((await posted("/sales")).payments[0]).toMatchObject({
     amount: 180000, qr: { accountId: "wallet", verified: true, reference: null }
   });
+});
+
+it.each(["qr", "debit", "credit"])("muestra el rechazo de Point sobre el botón de %s", async method => {
+  const reason = "Mercado Pago · HTTP 400 · invalid_device_id · Terminal desconectada";
+  await checkout(method, true, true, reason);
+  const submit = screen.getByRole("button", { name: /Cobrar .*con Point/ });
+  fireEvent.click(submit);
+  const error = await screen.findByRole("alert");
+  expect(error).toHaveTextContent(reason);
+  expect(error.nextElementSibling).toBe(submit);
+  expect(screen.queryByText(/Solicitud enviada a Mercado Pago Point/)).toBeNull();
 });
