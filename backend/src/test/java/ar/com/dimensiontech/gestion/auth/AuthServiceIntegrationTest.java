@@ -15,6 +15,8 @@ import ar.com.dimensiontech.gestion.integrations.mercadopago.PointOrderGateway;
 import ar.com.dimensiontech.gestion.integrations.mercadopago.PointPosService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.sales.SalesService.TransferConfirmation;
+import ar.com.dimensiontech.gestion.sales.SalesService.QrConfirmation;
+import ar.com.dimensiontech.gestion.sales.SalesService;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.util.UUID;
 import java.util.List;
@@ -1934,8 +1936,9 @@ class AuthServiceIntegrationTest {
 
     }
 
-    @Test
-    void cashSaleAppliesPaymentAndDeductsStockExactlyOnce() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void cashSaleAppliesPaymentAndDeductsStockExactlyOnce(boolean manualQr) {
         UUID branch = UUID.randomUUID();
         UUID box = UUID.randomUUID();
         UUID pos = UUID.randomUUID();
@@ -2021,6 +2024,41 @@ class AuthServiceIntegrationTest {
         var session = cash.openSession(adminSession,
                 new ar.com.dimensiontech.gestion.cash.CashService.OpenSession(
                         box, pos, java.math.BigDecimal.valueOf(10000)));
+        if (manualQr) {
+            UUID qr = UUID.randomUUID();
+            jdbc.update("INSERT INTO dimension_tech.medios_pago VALUES (?, 'MERCADO_PAGO_QR', 'Mercado Pago / QR', 'MERCADO_PAGO', true, false, true)", qr);
+            jdbc.update("""
+                    INSERT INTO dimension_tech.medios_pago_cuentas
+                        (id, medio_pago_id, sucursal_id, cuenta_tesoreria_id, moneda, activo)
+                    VALUES (?, ?, ?, ?, 'ARS', true)
+                    """, UUID.randomUUID(), qr, branch, transferAccount);
+            assertEquals(transferAccount, cash.catalog(adminSession, branch).qrAccounts().getFirst().accountId());
+            java.util.function.Function<QrConfirmation, SalesService.CreateSale> saleFor = check ->
+                    new SalesService.CreateSale(session.id(), warehouse, customer, qr, "sale-manual-qr-01",
+                            List.of(new SalesService.SaleLineInput(product, java.math.BigDecimal.ONE)),
+                            List.of(new SalesService.PaymentAllocationInput(qr, new java.math.BigDecimal("40000.00"), null, check)));
+            for (var invalid : new QrConfirmation[] {null, new QrConfirmation(transferAccount, false, null),
+                    new QrConfirmation(UUID.randomUUID(), true, null)}) {
+                var failure = assertThrows(ResponseStatusException.class, () -> sales.createCashSale(adminSession, saleFor.apply(invalid)));
+                assertEquals(invalid != null && invalid.verified() ? 409 : 400, failure.getStatusCode().value());
+            }
+            var verified = saleFor.apply(new QrConfirmation(transferAccount, true, " MP-998 "));
+            jdbc.update("UPDATE dimension_tech.medios_pago SET codigo = 'MERCADO_PAGO_POINT' WHERE id = ?", qr);
+            assertEquals(400, assertThrows(ResponseStatusException.class,
+                    () -> sales.createCashSale(adminSession, verified)).getStatusCode().value());
+            jdbc.update("UPDATE dimension_tech.medios_pago SET codigo = 'MERCADO_PAGO_QR' WHERE id = ?", qr);
+            var paid = sales.createCashSale(adminSession, verified);
+            assertEquals("CONFIRMADA", paid.state());
+            assertEquals(paid.id(), sales.createCashSale(adminSession, verified).id());
+            assertEquals("MP-998", jdbc.queryForObject("SELECT referencia_externa FROM dimension_tech.tesoreria_movimientos WHERE cuenta_tesoreria_id = ?", String.class, transferAccount));
+            assertEquals(new java.math.BigDecimal("4.0000"), inventory.getStock(adminSession, product, warehouse).available());
+            assertEquals(qr, jdbc.queryForObject("""
+                    SELECT medio_pago_id FROM dimension_tech.caja_movimientos WHERE caja_sesion_id = ?
+                    """, UUID.class, session.id()));
+            assertEquals(409, assertThrows(ResponseStatusException.class, () -> sales.createCashSale(adminSession,
+                    saleFor.apply(new QrConfirmation(transferAccount, true, "otra")))).getStatusCode().value());
+            return;
+        }
         var request = new ar.com.dimensiontech.gestion.sales.SalesService.CreateSale(
                 session.id(), warehouse, customer, null, "sale-key-001",
                 List.of(new ar.com.dimensiontech.gestion.sales.SalesService.SaleLineInput(
@@ -3540,8 +3578,8 @@ class AuthServiceIntegrationTest {
         jdbc.update("""
                 INSERT INTO dimension_tech.medios_pago
                     (id, codigo, nombre, proveedor, requiere_confirmacion, afecta_caja_fisica, activo)
-                VALUES (?, 'MERCADO_PAGO_POINT', 'Mercado Pago Point', 'MERCADO_PAGO', true, false, true)
-                """, pointMethod);
+                VALUES (?, ?, 'Mercado Pago Point', 'MERCADO_PAGO', true, false, true)
+                """, pointMethod, production ? "MERCADO_PAGO_QR" : "MERCADO_PAGO_POINT");
         jdbc.update("""
                 INSERT INTO dimension_tech.tesoreria_cuentas
                     (id, sucursal_id, codigo, nombre, tipo, proveedor, moneda, activa)

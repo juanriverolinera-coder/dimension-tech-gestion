@@ -73,17 +73,24 @@ public class CashService {
                 rs.getObject("caja_id", UUID.class), rs.getObject("puesto_pos_id", UUID.class),
                 rs.getString("caja_codigo"), rs.getString("pos_codigo"), rs.getString("moneda").trim(), cashNumber(rs.getLong("numero_operativo"))), branchId);
         boolean canSell = permissions.contains("ventas.crear");
-        List<TransferAccount> accounts = canSell ? jdbc.query("""
+        List<DestinationAccount> accounts = canSell ? jdbc.query("""
                 SELECT m.id, t.id, t.nombre, t.codigo, t.moneda
                   FROM dimension_tech.medios_pago m
                   JOIN dimension_tech.medios_pago_cuentas mc ON mc.medio_pago_id = m.id
                   JOIN dimension_tech.tesoreria_cuentas t ON t.id = mc.cuenta_tesoreria_id
-                 WHERE upper(m.codigo) = 'TRANSFERENCIA' AND m.activo AND mc.activo AND mc.sucursal_id = ?
-                   AND t.activa AND upper(t.tipo) = 'BANCO' AND t.moneda = mc.moneda
+                 WHERE m.activo AND mc.activo AND mc.sucursal_id = ? AND NOT m.afecta_caja_fisica
+                   AND ((upper(m.codigo) = 'TRANSFERENCIA' AND upper(t.tipo) = 'BANCO')
+                     OR (m.codigo = 'MERCADO_PAGO_QR' AND m.proveedor = 'MERCADO_PAGO'
+                         AND upper(t.tipo) <> 'CAJA'))
+                   AND t.activa AND t.moneda = mc.moneda
                    AND (t.sucursal_id IS NULL OR t.sucursal_id = mc.sucursal_id)
-                """, (rs, n) -> new TransferAccount(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                """, (rs, n) -> new DestinationAccount(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                 rs.getString(3), rs.getString(4), rs.getString(5).strip()), branchId) : List.of();
-        return new CashCatalog(branchId, boxes, positions, paymentMethods, openSessions, accounts,
+        var qrMethods = paymentMethods.stream().filter(m -> "MERCADO_PAGO_QR".equals(m.code()))
+                .map(PaymentMethodOption::id).toList();
+        return new CashCatalog(branchId, boxes, positions, paymentMethods, openSessions,
+                accounts.stream().filter(a -> !qrMethods.contains(a.paymentMethodId())).toList(),
+                accounts.stream().filter(a -> qrMethods.contains(a.paymentMethodId())).toList(),
                 canSell ? point.checkoutTerminals(actor, branchId) : List.of());
     }
 
@@ -414,8 +421,9 @@ public class CashService {
 
     public record CashCatalog(UUID branchId, List<CashBoxOption> boxes, List<PosOption> positions,
                               List<PaymentMethodOption> paymentMethods, List<OpenCashSessionOption> openSessions,
-                              List<TransferAccount> transferAccounts, List<PointPosService.CheckoutTerminal> pointTerminals) {}
-    public record TransferAccount(UUID paymentMethodId, UUID accountId, String name, String code, String currency) {}
+                              List<DestinationAccount> transferAccounts, List<DestinationAccount> qrAccounts,
+                              List<PointPosService.CheckoutTerminal> pointTerminals) {}
+    public record DestinationAccount(UUID paymentMethodId, UUID accountId, String name, String code, String currency) {}
     public record CashBoxOption(UUID id, String code, String name, String currency, String state) {}
     public record PosOption(UUID id, UUID boxId, String code, String name) {}
     public record PaymentMethodOption(UUID id, String code, String name, String provider,
