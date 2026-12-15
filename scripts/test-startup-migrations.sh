@@ -317,6 +317,20 @@ grep -q 'Stock disponible insuficiente' "$work/sin-stock.json"
 [[ $(curl --silent --show-error -o "$work/arqueo-incompleto.json" -w '%{http_code}' -H "$auth" \
     -H 'Content-Type: application/json' --data '{"countedCash":240}' "$api/cash/sessions/$sesion_id/close") == 400 ]]
 grep -q 'Falta declarar el recuento del medio de pago Tarjeta de débito' "$work/arqueo-incompleto.json"
+# La última unidad se cobra por QR verificado, sin credenciales Point ni webhook.
+pago_qr=$(python3 -c '
+import json,sys
+catalog = json.load(sys.stdin)
+method = next(m["id"] for m in catalog["paymentMethods"] if m["code"] == "MERCADO_PAGO_QR")
+account = next(a["accountId"] for a in catalog["qrAccounts"] if a["paymentMethodId"] == method and a["currency"] == "ARS")
+print(json.dumps([{"paymentMethodId": method, "amount": 100, "qr": {"verified": True, "accountId": account, "reference": "MP-TEST-QR"}}]))
+' <<<"$caja")
+venta_qr=$(cobrar 'venta-qr-verificada' "$pago_qr")
+[[ $(json_field state <<<"$venta_qr") == CONFIRMADA ]]
+qr_id=$(json_field id <<<"$venta_qr")
+request -H "$auth" "$api/sales/$qr_id/ticket" | python3 -c 'import json,sys; assert json.load(sys.stdin)["payments"] == [{"name":"Mercado Pago / QR","amount":100}]'
+[[ $(psql_test -Atc "SELECT count(*) FROM dimension_tech.tesoreria_movimientos WHERE referencia_externa = 'MP-TEST-QR'") == 1 ]]
+
 curl --fail --silent --show-error -H "$auth" \
     "$api/inventario/$producto_id/foto?sucursalId=$branch" > "$work/foto-descargada.png"
 cmp "$work/producto.png" "$work/foto-descargada.png"

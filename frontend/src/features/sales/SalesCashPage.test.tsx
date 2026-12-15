@@ -218,22 +218,34 @@ describe("módulo de ventas y caja", () => {
   });
 });
 
-async function checkout(method: string) {
+async function checkout(method: string, linked = true, configured = true) {
+    const sale = { id: "sale", number: "V-QR", state: "CONFIRMADA", currency: "ARS", total: 90000,
+      lines: [{ id: "line", description: "Auricular", sku: "AUR-001", quantity: 1, unitPrice: 90000, subtotal: 90000 }] };
     const request = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/inventory/branches")) return Response.json([{ id: "cas", name: "Caseros", code: "CAS" }]);
       if (url.includes("/inventory/catalog")) return Response.json({ warehouses: [{ id: "dep", name: "Principal", code: "DP" }],
         products: [{ id: "prod", name: "Auricular", sku: "AUR-001", currency: "ARS", salePrice: 90000 }] });
       if (url.includes("/cash/catalog")) return Response.json({ boxes: [], positions: [],
         openSessions: [{ id: "session", number: "CAJ-000001", boxId: "main", boxCode: "CJ", posCode: "POS", currency: "ARS" }],
-        pointTerminals: [{ boxId: "other", terminalId: "OTHER" }, { boxId: "main", terminalId: "NCD300235653", paymentMethodId: "mp" }],
+        pointTerminals: linked ? [{ boxId: "other", terminalId: "OTHER" }, { boxId: "main", terminalId: "NCD300235653", paymentMethodId: "mp" }] : [],
+        qrAccounts: configured ? [{ accountId: "wallet", paymentMethodId: "qr", name: "MP Caseros", code: "MP1", currency: "ARS" }] : [],
         transferAccounts: [{ accountId: "bank", paymentMethodId: "bank-pay", name: "Banco principal", code: "CTA", currency: "ARS" }],
         paymentMethods: [{ id: "credit", code: "CREDITO", name: "Crédito" },
+          { id: "qr", code: "MERCADO_PAGO_QR", provider: "MERCADO_PAGO", requiresConfirmation: true, name: "Mercado Pago / QR" },
           { id: "bank-pay", code: "TRANSFERENCIA", name: "Transferencia bancaria" },
           { id: "cash", code: "EFECTIVO", name: "Efectivo" },
           { id: "debit", code: "DEBITO", name: "Tarjeta de débito" }] });
-      if (init?.method === "POST") {
-        return Response.json({ message: "Venta capturada para la prueba" }, { status: 409 });
-      }
+      if ((url.endsWith("/sales") && init?.method === "POST") || url.endsWith("/sales/sale")) return Response.json(sale);
+      if (url.includes("/sales/invoice-availability")) return Response.json({ enabled: true });
+      if (url.endsWith("/point-payments")) return Response.json({ saleId: sale.id, operationId: "op", state: "PENDIENTE_CONFIRMACION" });
+      if (url.endsWith("/point-payments/op")) return Response.json({ saleId: sale.id, saleNumber: sale.number,
+        amount: sale.total, currency: sale.currency, state: "CONFIRMADA", updatedAt: "2026-12-12T12:00:00Z" });
+      if (url.endsWith("/sales/sale/ticket")) return Response.json({
+        header: { ...sale, confirmedAt: "2026-12-12T12:00:00Z", timeZone: "America/Argentina/Buenos_Aires",
+          branch: "Caseros", address: "San Martín 42", legalName: "Dimensión Tech SA", commercialName: "Dimensión Tech",
+          cuit: "30111222333", customer: "Consumidor Final" },
+        lines: sale.lines, payments: [{ name: method, amount: sale.total }], fiscal: null
+      });
       return Response.json([]);
     });
     vi.stubGlobal("fetch", request);
@@ -253,10 +265,10 @@ async function checkout(method: string) {
 
 it.each(["debit", "credit"])("ofrece el Point de la caja para %s y permite posnet manual", async method => {
   const posted = await checkout(method);
-  const toggle = screen.getByLabelText("Usar posnet manual");
+  const toggle = screen.getByLabelText("Registrar cobro con posnet externo");
   fireEvent.click(toggle);
   expect(screen.getByText("Confirmar venta y cobro")).toBeEnabled();
-  fireEvent.click(toggle);
+  fireEvent.click(screen.getByLabelText(/Enviar cobro al Point vinculado/));
   fireEvent.click(screen.getByText("Cobrar con Point (NCD300235653)"));
   expect(await posted("/point-payments")).toMatchObject({
     expectedTerminalId: "NCD300235653", cashSessionId: "session", paymentMethodId: "mp", expectedAmount: 90000
@@ -286,4 +298,61 @@ it("requiere identificar al receptor de factura C desde el umbral inclusive", ()
   expect(screen.queryByText("Consumidor Final sin documento")).toBeNull();
   expect(screen.getByLabelText("Documento del receptor")).toHaveValue("96");
   expect(screen.getByLabelText("Número de documento")).toBeRequired();
+});
+
+it.each([true, false])("cierra QR verificado y habilita Factura C con Point vinculado = %s", async linked => {
+  const posted = await checkout("qr", linked);
+  if (linked) fireEvent.click(screen.getByLabelText("Confirmar acreditación QR en mostrador"));
+  expect(screen.getByText(/MP Caseros/)).toBeInTheDocument();
+  const submit = screen.getByText("Confirmar venta y cobro");
+  expect(submit).toBeDisabled();
+  const check = screen.getByLabelText("Verifiqué el ingreso del pago QR en Mercado Pago");
+  fireEvent.click(check);
+  expect(submit).toBeEnabled();
+  fireEvent.change(screen.getByLabelText(/N.º de operación .*Mercado Pago/), { target: { value: " 9876 " } });
+  expect(check).not.toBeChecked();
+  fireEvent.click(check);
+  fireEvent.change(screen.getByLabelText("Tipo de comprobante a emitir"), { target: { value: "C" } });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  expect((await posted("/sales")).payments).toEqual([{ paymentMethodId: "qr", amount: 90000,
+    qr: { accountId: "wallet", verified: true, reference: "9876" } }]);
+  expect(await screen.findByText("Emitir factura electrónica")).toBeEnabled();
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/point-payments"))).toBe(false);
+});
+
+it("envía QR al Point de la caja y abre el ticket tras la confirmación", async () => {
+  const posted = await checkout("qr");
+  fireEvent.click(screen.getByText("Cobrar QR con Point (NCD300235653)"));
+  expect(await posted("/point-payments")).toMatchObject({
+    expectedTerminalId: "NCD300235653", cashSessionId: "session", paymentMethodId: "mp", expectedAmount: 90000
+  });
+  expect(await screen.findByRole("dialog", { name: "Ticket de venta" })).toBeInTheDocument();
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/sales"))).toBe(false);
+});
+
+it("bloquea QR manual sin cuenta configurada", async () => {
+  await checkout("qr", false, false);
+  expect(screen.getByText("Confirmar venta y cobro")).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Configurá una cuenta de destino");
+});
+
+it.each(["credit", "debit"])("registra %s con posnet externo aunque haya Point", async method => {
+  const posted = await checkout(method);
+  fireEvent.click(screen.getByLabelText("Registrar cobro con posnet externo"));
+  fireEvent.click(screen.getByText("Confirmar venta y cobro"));
+  expect((await posted("/sales")).payments).toEqual([{ paymentMethodId: method, amount: 90000 }]);
+});
+
+it("permite QR sin comprobante y exige volver a verificar al cambiar el importe", async () => {
+  const posted = await checkout("qr", false);
+  const check = screen.getByLabelText("Verifiqué el ingreso del pago QR en Mercado Pago");
+  fireEvent.click(check);
+  fireEvent.click(screen.getByText("Agregar artículo al carrito"));
+  expect(check).not.toBeChecked();
+  fireEvent.click(check);
+  fireEvent.click(screen.getByText("Confirmar venta y cobro"));
+  expect((await posted("/sales")).payments[0]).toMatchObject({
+    amount: 180000, qr: { accountId: "wallet", verified: true, reference: null }
+  });
 });

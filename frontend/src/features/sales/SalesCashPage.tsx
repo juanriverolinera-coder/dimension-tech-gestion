@@ -1,4 +1,4 @@
-import { useBankTransfer, type TransferAccount } from "./useBankTransfer";
+import { usePaymentVerification, type DestinationAccount } from "./usePaymentVerification";
 import { cashBoxLabels, cashSessionLabel } from "../cash/cashLabels";
 import type { InvoiceType } from "./SaleInvoiceForm";
 import { SaleTicketDialog, TodaySales } from "./SaleTicket";
@@ -18,7 +18,8 @@ type CustomerCredit = { id: string; documentNumber: string; issueDate: string; o
 type CashSession = { id: string; number?: string; boxId: string; posId: string; state: string; initialFund: number; currency: string; theoreticalCash: number };
 type CashCatalog = {
   pointTerminals?: { boxId: string; terminalId: string; paymentMethodId: string | null }[];
-  transferAccounts?: TransferAccount[];
+  qrAccounts?: DestinationAccount[];
+  transferAccounts?: DestinationAccount[];
   branchId: string;
   boxes: { id: string; code: string; name: string; currency: string; state: string }[];
   positions: { id: string; boxId: string; code: string; name: string }[];
@@ -159,19 +160,24 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   const primaryAmount = paymentAmount === "" ? Math.max(0, dueCents - additionalCents) / 100 : Number(paymentAmount);
   const sessionBox = openSessions.find(s => s.id === cashSessionId)?.boxId;
   const methodCode = methods.find(m => m.id === activeMethod)?.code;
+  const isQr = methodCode === "MERCADO_PAGO_QR";
   const linkedPoint = sessionBox && activeSessionCurrency === "ARS" && dueCents > 0
-    && (methodCode === "DEBITO" || methodCode === "CREDITO")
+    && (isQr || methodCode === "DEBITO" || methodCode === "CREDITO")
     ? cashCatalog.data?.pointTerminals?.find(t => t.boxId === sessionBox) : undefined;
-  const [manualPosnet, setManualPosnet] = useState(false);
-  useEffect(() => setManualPosnet(false), [cashSessionId, activeMethod, linkedPoint?.terminalId]);
-  const cardPoint = manualPosnet ? undefined : linkedPoint;
+  const [manualPayment, setManualPayment] = useState(false);
+  useEffect(() => setManualPayment(false), [cashSessionId, activeMethod, linkedPoint?.terminalId]);
+  const selectedPoint = manualPayment || !linkedPoint?.paymentMethodId ? undefined : linkedPoint;
+  const manualQr = isQr && !selectedPoint && dueCents > 0;
+  const qrAccount = cashCatalog.data?.qrAccounts?.find(a => a.paymentMethodId === activeMethod && a.currency === activeSessionCurrency);
+  const qr = usePaymentVerification(qrAccount, manualQr ? primaryAmount : 0,
+    [cashSessionId, activeMethod, cartLines, activeCustomer], busy || pointBlocking, "qr");
   const transferId = methods.find(m => m.code === "TRANSFERENCIA")?.id;
   const bank = cashCatalog.data?.transferAccounts?.find(a => a.paymentMethodId === transferId && a.currency === activeSessionCurrency);
   const transferAmount = activeMethod === transferId ? primaryAmount
     : additionalPayments.find(p => p.paymentMethodId === transferId)?.amount ?? 0;
-  const transfer = useBankTransfer(bank, dueCents > 0 ? transferAmount : 0,
+  const transfer = usePaymentVerification(bank, dueCents > 0 ? transferAmount : 0,
     [cashSessionId, activeMethod, cartLines, activeCustomer], busy);
-  const exchangeTransfer = useBankTransfer(bank, exchangePaymentMethodId === transferId ? Number(exchangeDifference) : 0,
+  const exchangeTransfer = usePaymentVerification(bank, exchangePaymentMethodId === transferId ? Number(exchangeDifference) : 0,
     [cashSessionId, sale?.id, refundDetailId, refundQty, replacementProductId, replacementQty], busy);
   const invalidPayments = dueCents > 0 && (!activeMethod || !Number.isFinite(primaryAmount) || primaryAmount <= 0
     || Math.round(primaryAmount * 100) + additionalCents !== dueCents);
@@ -184,9 +190,8 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
     : !cashSessionId || !activeWarehouse ? "Seleccioná una sesión de caja abierta y un depósito."
     : invalidCredit ? "El importe del saldo a favor debe ser positivo y no superar el disponible ni el total de la venta."
     : invalidPayments ? `Los medios de pago deben sumar ${money(expectedPaymentDue, activeSessionCurrency || "ARS")}.`
-    : cardPoint && !cardPoint.paymentMethodId ? "Configurá la cuenta de Mercado Pago o usá posnet manual."
-    : cardPoint && (additionalPayments.length || appliedCreditAmount > 0) ? "Point requiere el total. Para combinar medios usá posnet manual."
-    : transfer.error;
+    : selectedPoint && (additionalPayments.length || appliedCreditAmount > 0) ? "Point requiere el total. Para combinar medios elegí la opción de mostrador o posnet externo."
+    : qr.error || transfer.error;
   const boxes = cashCatalog.data?.boxes ?? [];
   const boxLabels = cashBoxLabels(boxes);
   const positions = cashCatalog.data?.positions ?? [];
@@ -198,6 +203,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
     ?? boxPositions.find(pos => pos.code === "PRINCIPAL")?.id ?? boxPositions[0]?.id ?? "";
 
   function resetSaleDraft() {
+    setManualPayment(false);
     setCartLines([]);
     setProductId("");
     setQuantity("1");
@@ -242,9 +248,10 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
     }
     const pointPayment = payments.find(payment => {
       const method = cashCatalog.data?.paymentMethods.find(candidate => candidate.id === payment.paymentMethodId);
+      if (manualQr && payment.paymentMethodId === activeMethod) return false;
       return Boolean(method && /MERCADO_PAGO|MERCADOPAGO|POINT/i.test(`${method.provider ?? ""} ${method.code}`));
     });
-    if (cardPoint || pointPayment) {
+    if (selectedPoint || pointPayment) {
       if (payments.length !== 1 || creditValue > 0 || (pointPayment && pointPayment.paymentMethodId !== activeMethod)
         || Math.round(Number(primaryAmount) * 100) / 100 !== amountDue) {
         setSaleError("Mercado Pago Point debe cubrir el importe completo en una sola operación. Los pagos mixtos y saldos a favor con Point requieren un circuito específico.");
@@ -254,7 +261,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
         method: "POST",
         body: JSON.stringify({
           cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer || null,
-          paymentMethodId: cardPoint?.paymentMethodId ?? activeMethod, expectedTerminalId: cardPoint?.terminalId,
+          paymentMethodId: selectedPoint?.paymentMethodId ?? activeMethod, expectedTerminalId: selectedPoint?.terminalId,
           expectedAmount: amountDue, idempotencyKey: pointIdempotencyKey,
           lines: cartLines
         })
@@ -272,7 +279,10 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
       cashSessionId, warehouseId: activeWarehouse, customerId: activeCustomer || null,
       paymentMethodId: payments.length === 1 ? payments[0].paymentMethodId : null,
       lines: cartLines,
-      payments: payments.map(p => p.paymentMethodId === transferId ? { ...p, transfer: transfer.confirmation } : p),
+      payments: payments.map(p => {
+        if (manualQr && p.paymentMethodId === activeMethod) return { ...p, qr: qr.confirmation };
+        return p.paymentMethodId === transferId ? { ...p, transfer: transfer.confirmation } : p;
+      }),
       creditDocumentId: creditDocumentId || null,
       creditAmount: creditDocumentId ? creditValue : null
     };
@@ -440,11 +450,21 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
               }
               if (additionalMethodId === method) { setAdditionalMethodId(""); setAdditionalAmount(""); }
             }}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
-            {linkedPoint && <fieldset>
-              <legend>Mercado Pago Point · {linkedPoint.terminalId}</legend>
-              <label><input type="checkbox" checked={manualPosnet} disabled={busy || pointBlocking}
-                onChange={e => setManualPosnet(e.target.checked)} /> Usar posnet manual</label>
+            {linkedPoint && <fieldset className="form-span" disabled={busy || pointBlocking}>
+              <legend>Cómo cobrar</legend>
+              <label className="check-label"><input type="radio" name="payment-route"
+                disabled={!linkedPoint.paymentMethodId} checked={Boolean(selectedPoint)}
+                onChange={() => { setManualPayment(false); setSaleError(""); }} />
+                {isQr ? "Enviar cobro QR" : "Enviar cobro"} al Point vinculado ({linkedPoint.terminalId})
+              </label>
+              <label className="check-label"><input type="radio" name="payment-route" checked={!selectedPoint}
+                onChange={() => { setManualPayment(true); setSaleError(""); }} />
+                {isQr ? "Confirmar acreditación QR en mostrador" : "Registrar cobro con posnet externo"}
+              </label>
+              {!linkedPoint.paymentMethodId && <p>Para enviar al Point, configurá la cuenta de Mercado Pago de esta sucursal.</p>}
+              {selectedPoint && isQr && <p>Elegí QR en la terminal. La venta se cerrará cuando Mercado Pago confirme el pago.</p>}
             </fieldset>}
+            {qr.fields}
             {transfer.fields}
             <div><label htmlFor="sale-payment-amount">Importe del medio principal</label><input id="sale-payment-amount" type="number" min="0.01" step="0.01" required={expectedPaymentDue > 0} disabled={expectedPaymentDue === 0} value={paymentAmount || (expectedPaymentDue > 0 ? primaryAmount.toFixed(2) : "")} onChange={e => setPaymentAmount(e.target.value)}/></div>
             <div><label htmlFor="secondary-payment-method">Medio adicional</label><select id="secondary-payment-method" value={additionalMethodId} onChange={e => setAdditionalMethodId(e.target.value)}><option value="">Agregar otro medio…</option>{cashCatalog.data?.paymentMethods.filter(m => !isExternalPaymentMethod(m) && m.id !== activeMethod && !additionalPayments.some(p => p.paymentMethodId === m.id)).map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</select></div>
@@ -467,7 +487,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
             onClick={() => void invoiceAvailability.refetch()}>Reintentar consulta de ARCA</button>}
           {saleError && <p className="form-error" role="alert">{saleError}</p>}
           {!saleError && cartLines.length > 0 && saleValidation && <p className="field-hint">{saleValidation}</p>}
-          <button disabled={busy || cartLines.length === 0 || Boolean(saleValidation || invoiceWarning)}>{cardPoint ? `Cobrar con Point (${cardPoint.terminalId})` : "Confirmar venta y cobro"}</button>
+          <button disabled={busy || cartLines.length === 0 || Boolean(saleValidation || invoiceWarning)}>{selectedPoint ? `Cobrar${isQr ? " QR" : ""} con Point (${selectedPoint.terminalId})` : "Confirmar venta y cobro"}</button>
         </form>
       </div>}
       <div className="data-panel">

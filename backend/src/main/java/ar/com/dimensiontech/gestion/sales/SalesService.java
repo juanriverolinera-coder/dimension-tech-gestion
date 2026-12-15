@@ -211,7 +211,15 @@ public class SalesService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada medio de pago debe ser único y tener un importe positivo válido");
             }
             PaymentMethod method = loadPaymentMethod(allocation.paymentMethodId());
-            if (PaymentMethodPolicy.requiresExternalConfirmation(
+            boolean qr = "MERCADO_PAGO_QR".equals(method.code()) && "MERCADO_PAGO".equals(method.provider())
+                    && !method.affectsPhysicalCash();
+            if (allocation.qr() != null && (!qr || allocation.transfer() != null)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La acreditación QR solo corresponde a Mercado Pago / QR");
+            }
+            if (qr && (allocation.qr() == null || !allocation.qr().verified())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Verificá el ingreso del pago QR en Mercado Pago");
+            }
+            if (!qr && PaymentMethodPolicy.requiresExternalConfirmation(
                     method.provider(), method.code(), method.requiresConfirmation())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Este medio requiere confirmación del proveedor; no se registra como cobrado hasta integrar su confirmación");
@@ -220,7 +228,13 @@ public class SalesService {
                     ? loadCashAccount(cash.boxId(), cash.currency())
                     : loadConfiguredPaymentAccount(method, cash.branchId(), cash.currency());
             String reference = null;
-            if ("TRANSFERENCIA".equalsIgnoreCase(method.code())) {
+            if (qr) {
+                if (!accountId.equals(allocation.qr().accountId())) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Cambió la cuenta de Mercado Pago. Actualizá la venta y verificá la acreditación");
+                }
+                reference = checkedReference(allocation.qr().reference());
+            } else if ("TRANSFERENCIA".equalsIgnoreCase(method.code())) {
                 var transfer = allocation.transfer();
                 if (transfer == null || !transfer.verified()) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -230,12 +244,7 @@ public class SalesService {
                     throw new ResponseStatusException(HttpStatus.CONFLICT,
                             "La cuenta de transferencia cambió. Actualizá la venta y verificá la acreditación");
                 }
-                if (transfer.reference() != null && !transfer.reference().isBlank()) {
-                    reference = transfer.reference().strip();
-                    if (reference.length() > 128 || reference.chars().anyMatch(Character::isISOControl)) {
-                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Referencia de transferencia inválida");
-                    }
-                }
+                reference = checkedReference(transfer.reference());
             } else if (allocation.transfer() != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La verificación bancaria solo corresponde a transferencias");
             }
@@ -558,6 +567,15 @@ public class SalesService {
         return available;
     }
 
+    private static String checkedReference(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String reference = raw.strip();
+        if (reference.length() > 128 || reference.chars().anyMatch(Character::isISOControl)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Referencia de pago inválida");
+        }
+        return reference;
+    }
+
     private UUID loadConfiguredPaymentAccount(PaymentMethod method, UUID branchId, String currency) {
         List<UUID> rows = jdbc.query("""
                 SELECT mpc.cuenta_tesoreria_id
@@ -568,8 +586,9 @@ public class SalesService {
                    AND tc.moneda = mpc.moneda
                    AND (tc.sucursal_id IS NULL OR tc.sucursal_id = mpc.sucursal_id)
                    AND (upper(?) <> 'TRANSFERENCIA' OR upper(tc.tipo) = 'BANCO')
+                   AND (? <> 'MERCADO_PAGO_QR' OR upper(tc.tipo) <> 'CAJA')
                  FOR SHARE OF mpc, tc
-                """, (rs, row) -> rs.getObject(1, UUID.class), method.id(), branchId, currency, method.code());
+                """, (rs, row) -> rs.getObject(1, UUID.class), method.id(), branchId, currency, method.code(), method.code());
         if (rows.size() != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "El medio de pago no tiene una única cuenta de tesorería configurada para esta sucursal y moneda");
@@ -628,7 +647,8 @@ public class SalesService {
             command.payments().stream().sorted(java.util.Comparator.comparing(p -> p.paymentMethodId().toString()))
                     .forEach(p -> value.append('|').append(p.paymentMethodId()).append(':')
                             .append(p.amount().stripTrailingZeros().toPlainString())
-                            .append(p.transfer() == null ? "" : p.transfer().fingerprint()));
+                            .append(p.transfer() == null ? "" : p.transfer().fingerprint())
+                            .append(p.qr() == null ? "" : p.qr().fingerprint()));
         }
         for (SaleLineInput line : command.lines().stream()
                 .sorted(java.util.Comparator.comparing(item -> item.productId().toString())).toList()) {
@@ -697,7 +717,17 @@ public class SalesService {
             return ":transfer:" + accountId + ":" + verified + ":" + (reference == null ? "" : reference.strip());
         }
     }
-    public record PaymentAllocationInput(UUID paymentMethodId, BigDecimal amount, TransferConfirmation transfer) {
+    public record QrConfirmation(UUID accountId, boolean verified,
+            @jakarta.validation.constraints.Size(max = 128) String reference) {
+        String fingerprint() {
+            return ":qr:" + accountId + ":" + verified + ":" + (reference == null ? "" : reference.strip());
+        }
+    }
+    public record PaymentAllocationInput(UUID paymentMethodId, BigDecimal amount, TransferConfirmation transfer,
+                                         QrConfirmation qr) {
+        public PaymentAllocationInput(UUID paymentMethodId, BigDecimal amount, TransferConfirmation transfer) {
+            this(paymentMethodId, amount, transfer, null);
+        }
         public PaymentAllocationInput(UUID paymentMethodId, BigDecimal amount) { this(paymentMethodId, amount, null); }
     }
     public record CreateSale(UUID cashSessionId, UUID warehouseId, UUID customerId,

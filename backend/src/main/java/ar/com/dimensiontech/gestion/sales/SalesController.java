@@ -39,7 +39,7 @@ public class SalesController {
                 new SalesService.CreateSale(request.cashSessionId(), request.warehouseId(),
                         request.customerId(), request.paymentMethodId(), request.idempotencyKey(), lines,
                         request.payments() == null ? null : request.payments().stream()
-                                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount(), p.transfer())).toList(),
+                                .map(p -> new SalesService.PaymentAllocationInput(p.paymentMethodId(), p.amount(), p.transfer(), p.qr())).toList(),
                         request.creditDocumentId(), request.creditAmount()));
     }
 
@@ -117,7 +117,8 @@ public class SalesController {
                                     UUID creditDocumentId, BigDecimal creditAmount) {}
     public record PaymentAllocationRequest(@NotNull UUID paymentMethodId,
                                            @NotNull @jakarta.validation.constraints.DecimalMin("0.01") BigDecimal amount,
-                                           @Valid SalesService.TransferConfirmation transfer) {}
+                                           @Valid SalesService.TransferConfirmation transfer,
+                                           @Valid SalesService.QrConfirmation qr) {}
     public record SaleLineRequest(@NotNull UUID productId,
                                   @NotNull @jakarta.validation.constraints.DecimalMin("0.0001") BigDecimal quantity) {}
     public record RefundRequest(@NotBlank String refundType, @NotBlank @Size(max = 500) String reason,
