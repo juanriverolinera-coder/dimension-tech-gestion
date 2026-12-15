@@ -74,7 +74,7 @@ describe("recepción de órdenes", () => {
       if (url.endsWith("/payments")) return Response.json({ state: "SIN_PRESUPUESTO" });
       if (url.endsWith("/order-1/reception/unlock")) return Response.json({ type: "PATRON", pattern: [1, 2, 3, 6] });
       if (url.endsWith("/order-1/reception")) return Response.json({
-        inspection: { checks: { CAMARA_FRONTAL: "FUNCIONA" }, estimate: 9000.50, deposit: 1200.75, unlockType: "PATRON" },
+        inspection: { checks: { CAMARA_FRONTAL: "REGULAR" }, estimate: 9000.50, deposit: 1200.75, unlockType: "PATRON" },
         ...reception, order: { ...reception.order, diagram: "NOTEBOOK" },
         physicalConditions: [{ id: "marca", zone: "FRENTE", condition: "HUMEDAD", detail: "Humedad en la esquina", x: 500, y: 500 }],
       });
@@ -161,10 +161,11 @@ describe("recepción de órdenes", () => {
     expect(keys).toEqual([keys[0], keys[0]]);
     expect(await screen.findByText(/Frente · Humedad · Humedad en la esquina/)).toBeInTheDocument();
     const receipt = document.querySelector(".reception-print");
+    expect(receipt?.querySelector(".receipt-inspection > .odr-checklist + .odr-frame")).toBeInTheDocument();
     expect(receipt?.querySelectorAll(".reception-view")).toHaveLength(6);
     expect(receipt?.querySelectorAll(".reception-marker")).toHaveLength(1);
     const voucher = within(receipt as HTMLElement);
-    expect(voucher.getByText("Funciona")).toBeInTheDocument();
+    expect(voucher.getByLabelText("Cámaras frontales · Regular")).toHaveTextContent("◉");
     expect(voucher.queryByLabelText("Patrón de desbloqueo")).not.toBeInTheDocument();
     fireEvent.click(voucher.getByRole("button", { name: "Mostrar desbloqueo" }));
     const pattern = await voucher.findByLabelText("Patrón de desbloqueo");
@@ -221,6 +222,14 @@ describe("recepción de órdenes", () => {
     expect(screen.getByText(/frente\.jpg.*image\/jpeg/)).toBeInTheDocument();
     expect(screen.getByText("frente.jpg · FOTO · 1.0 KB")).toBeInTheDocument();
     expect(screen.queryByText("Elementos y accesorios recibidos")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Ficha de recepción" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Seguimiento" }));
+    expect(screen.getByText("Historial de estados")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Impresión" }));
+    expect(screen.getByRole("button", { name: "Imprimir comprobante" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Imprimir etiqueta del equipo" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar ficha" }));
+    expect(screen.getByRole("button", { name: "Abrir ficha" })).toBeVisible();
     const permissionRequest = fetchMock.mock.calls.find(([url]) => String(url).includes("/auth/me/permissions?branchId=branch-1"));
     const receptionRequest = fetchMock.mock.calls.find(([url]) => String(url).includes("/orders/order-1/reception"));
     expect(permissionRequest).toBeDefined();

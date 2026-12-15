@@ -47,6 +47,23 @@ public class PointPaymentSettlementService {
     }
 
     @Transactional
+    public void markUncertain(UUID operationId, String diagnostic) {
+        jdbc.update("""
+                WITH pending AS (
+                    UPDATE dimension_tech.operaciones_pago
+                       SET estado = 'RESULTADO_INCIERTO', actualizado_en = now()
+                     WHERE id = ? AND estado IN ('PENDIENTE_CONFIRMACION','RESULTADO_INCIERTO')
+                     RETURNING terminal_operacion_id
+                )
+                UPDATE dimension_tech.terminal_operaciones
+                   SET estado = 'RESULTADO_INCIERTO', actualizado_en = now(),
+                       response_saneada = coalesce(response_saneada, '{}'::jsonb)
+                            || jsonb_build_object('diagnostic', ?)
+                 WHERE id IN (SELECT terminal_operacion_id FROM pending)
+                """, operationId, diagnostic);
+    }
+
+    @Transactional
     public void attachOrder(UUID operationId, Scope scope, PointOrderGateway.PointOrder order) {
         var changed = jdbc.query("""
                 UPDATE dimension_tech.operaciones_pago SET id_externo = ?, estado = 'PENDIENTE_CONFIRMACION', actualizado_en = now()
@@ -311,7 +328,7 @@ public class PointPaymentSettlementService {
      * remote order identifier was ever persisted. Ambiguous/network failures retain stock.
      */
     @Transactional
-    public void rejectUncreatedOperation(UUID operationId, Scope scope, int httpStatus) {
+    public void rejectUncreatedOperation(UUID operationId, Scope scope, int httpStatus, String diagnostic) {
         List<Payment> rows = jdbc.query("""
                 SELECT op.id, op.estado, op.proveedor, op.ambiente, op.cuenta_proveedor_ref,
                        op.referencia_interna, op.importe, op.moneda, op.medio_pago_id,
@@ -363,9 +380,9 @@ public class PointPaymentSettlementService {
         jdbc.update("""
                 UPDATE dimension_tech.terminal_operaciones
                    SET estado = 'RECHAZADA', actualizado_en = now(),
-                       response_saneada = jsonb_build_object('result', 'provider_rejected', 'httpStatus', ?)
+                       response_saneada = jsonb_build_object('result', 'provider_rejected', 'httpStatus', ?, 'diagnostic', ?)
                  WHERE id = ?
-                """, httpStatus, payment.terminalOperationId());
+                """, httpStatus, diagnostic, payment.terminalOperationId());
         jdbc.update("""
                 UPDATE dimension_tech.ventas
                    SET estado = 'ANULADA', anulada_en = now(),
@@ -450,9 +467,11 @@ public class PointPaymentSettlementService {
                 """, operationState, operationId);
         jdbc.update("""
                 UPDATE dimension_tech.terminal_operaciones
-                   SET estado = ?, actualizado_en = now()
+                   SET estado = ?, actualizado_en = now(),
+                       response_saneada = coalesce(response_saneada, '{}'::jsonb)
+                            || jsonb_build_object('diagnostic', ?)
                  WHERE id = ?
-                """, operationState, payment.terminalOperationId());
+                """, operationState, PointFailure.clean(order.statusDetail()), payment.terminalOperationId());
         jdbc.update("""
                 UPDATE dimension_tech.ventas
                    SET estado = 'ANULADA', anulada_en = now(),

@@ -79,12 +79,12 @@ public class PointOrderReconciliationWorker {
                 if (item.providerOrderId() == null
                         && java.util.Set.of(400, 401, 403, 404, 422).contains(statusCode)) {
                     settlement.rejectUncreatedOperation(item.operationId(),
-                            scope, statusCode);
+                            scope, statusCode, PointFailure.describe(failure));
                 } else {
-                    markUncertain(item.operationId());
+                    settlement.markUncertain(item.operationId(), PointFailure.describe(failure));
                 }
             } catch (RuntimeException failure) {
-                markUncertain(item.operationId());
+                settlement.markUncertain(item.operationId(), PointFailure.describe(failure));
             }
         }
     }
@@ -129,13 +129,6 @@ public class PointOrderReconciliationWorker {
                 """, order.id(), order.status(), order.statusDetail(), operationId);
     }
 
-    private void markUncertain(UUID operationId) {
-        jdbc.update("""
-                UPDATE dimension_tech.operaciones_pago
-                   SET estado = 'RESULTADO_INCIERTO', actualizado_en = now()
-                 WHERE id = ? AND estado = 'PENDIENTE_CONFIRMACION'
-                """, operationId);
-    }
 
     private record PendingOrder(UUID operationId, String state, java.math.BigDecimal amount,
             String currency, String externalReference, String providerIdempotencyKey,

@@ -1,4 +1,3 @@
-import { DiagnosticSheet } from "./DiagnosticSheet";
 import { useRef, useState, type PointerEvent } from "react";
 import { ApiError } from "../../api/client";
 import { getReceptionUnlock, type InspectionDraft, type InspectionSummary, type Unlock, type WorkshopInspection } from "./orderApi";
@@ -121,7 +120,6 @@ export function WorkshopInspectionReceipt({ inspection, orderId, canReveal }: {
       </div>}
       {unlock?.type === "PATRON" && <div className={include ? "" : "no-print"}><Pattern points={unlock.pattern} /></div>}
     </section>}
-    <DiagnosticSheet value={inspection} />
     <h3>Presupuesto inicial</h3><Amounts inspection={inspection} />
   </>;
 }

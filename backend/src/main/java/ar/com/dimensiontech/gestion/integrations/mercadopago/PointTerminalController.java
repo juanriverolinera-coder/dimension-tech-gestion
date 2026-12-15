@@ -90,6 +90,16 @@ public class PointTerminalController {
         return linked;
     }
 
+    public record EditManualRequest(
+            @NotBlank @Pattern(regexp = "[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}") String terminalId) {}
+
+    @org.springframework.web.bind.annotation.PutMapping("/manual/{id}")
+    public PointTerminalAssignmentService.Assignment editManual(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID id, @Valid @RequestBody EditManualRequest request) {
+        return assignments.editManual(auth.authenticate(bearer(authorization)), id, request.terminalId());
+    }
+
     @DeleteMapping("/{terminalId}/link")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void unlink(

@@ -28,7 +28,10 @@ it("registra Point sin descubrimiento, conserva la vinculación y cobra desde Ca
       saved = true;
       return Response.json(linked, { status: 201 });
     }
-    if (url.endsWith("/assignments")) return Response.json(saved ? [linked] : []);
+    if (url.endsWith("/assignments")) return Response.json(saved ? [{ ...linked, id: "assignment", state: "MANUAL" }] : []);
+    if (url.endsWith("/manual/assignment") && init?.method === "PUT") {
+      return Response.json({ ...linked, id: "assignment", state: "MANUAL", terminalId: JSON.parse(String(init.body)).terminalId });
+    }
     if (url.endsWith("/point-payments") && init?.method === "POST") return Response.json({ operationId: "op", saleId: "sale" }, { status: 202 });
     if (url.endsWith("/point-payments/op")) return Response.json({ state: "PENDIENTE_CONFIRMACION", amount: 40000, currency: "ARS" });
     return Response.json([]);
@@ -53,6 +56,11 @@ it("registra Point sin descubrimiento, conserva la vinculación y cobra desde Ca
   await screen.findByText("Listado de terminales actualizado desde Mercado Pago.");
   expect(screen.getByText("Caseros · Caja 1 (Principal)")).toBeInTheDocument();
   expect(screen.getByText("Desvincular")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Editar ID"));
+  change("ID completo de la terminal", "NEWLAND_N950__NCD300235653");
+  fireEvent.click(screen.getByText("Guardar ID"));
+  expect(await screen.findByText("NEWLAND_N950__NCD300235653")).toBeInTheDocument();
+  expect(body("/manual/assignment")).toEqual({ terminalId: "NEWLAND_N950__NCD300235653" });
   page.unmount();
   render(<QueryClientProvider client={client}>
     <SalesCashPage permissions={["ventas.crear"]} onBack={() => undefined} />

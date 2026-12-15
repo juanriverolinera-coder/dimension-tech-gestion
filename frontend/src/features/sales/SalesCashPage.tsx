@@ -12,8 +12,8 @@ import { inventoryBranches, inventoryCatalog } from "../inventory/inventoryApi";
 
 type SaleLine = { id: string; productId: string; description: string; sku: string; quantity: number; price: number; subtotal: number };
 type Sale = { id: string; number: string; state: string; total: number; currency: string; lines: SaleLine[] };
-type PointPaymentStart = { saleId: string; operationId: string; externalReference: string; providerOrderId: string | null; amount: number; currency: string; state: string };
-type PointPaymentStatus = { operationId: string; saleId: string; saleNumber: string; saleState: string; state: string; providerOrderId: string | null; amount: number; currency: string; updatedAt: string };
+type PointPaymentStart = { diagnostic?: string; saleId: string; operationId: string; externalReference: string; providerOrderId: string | null; amount: number; currency: string; state: string };
+type PointPaymentStatus = { diagnostic?: string; operationId: string; saleId: string; saleNumber: string; saleState: string; state: string; providerOrderId: string | null; amount: number; currency: string; updatedAt: string };
 type CustomerCredit = { id: string; documentNumber: string; issueDate: string; originalAmount: number; netApplied: number; availableAmount: number; currency: string };
 type CashSession = { id: string; number?: string; boxId: string; posId: string; state: string; initialFund: number; currency: string; theoreticalCash: number };
 type CashCatalog = {
@@ -93,6 +93,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pointFailure, setPointFailure] = useState<{ id: string; reason: string } | null>(null);
   const [pointOperationId, setPointOperationId] = useState("");
   const [pointIdempotencyKey, setPointIdempotencyKey] = useState(() => crypto.randomUUID());
   const [pointCancelIdempotencyKey, setPointCancelIdempotencyKey] = useState(() => crypto.randomUUID());
@@ -119,6 +120,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   }, [pointPaymentQuery.data?.state, pointPaymentQuery.data?.saleId, branchId, queryClient]);
   useEffect(() => {
     if (["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data?.state ?? "")) {
+      setMessage("");
       setPointIdempotencyKey(crypto.randomUUID());
       setPointCancelIdempotencyKey(crypto.randomUUID());
     }
@@ -151,6 +153,8 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
   const appliedCreditAmount = creditDocumentId ? Number(creditAmount) : 0;
   const expectedPaymentDue = Math.max(0, Math.round((estimatedSaleTotal - appliedCreditAmount) * 100) / 100);
   const pointTerminal = ["CONFIRMADA", "RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data?.state ?? "");
+  const pointDiagnostic = ["CONFIRMADA", "PENDIENTE_CONFIRMACION"].includes(pointPaymentQuery.data?.state ?? "") ? undefined
+    : pointPaymentQuery.data?.diagnostic || (pointFailure?.id === pointOperationId ? pointFailure.reason : undefined);
   const pointBlocking = Boolean(pointOperationId) && (!pointPaymentQuery.data || !pointTerminal);
   const invalidCredit = creditDocumentId !== "" && (!selectedCredit || appliedCreditAmount <= 0
     || Math.round(appliedCreditAmount * 100) / 100 !== appliedCreditAmount
@@ -267,6 +271,11 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
         })
       }), "Solicitud enviada a Mercado Pago Point. La venta y el stock quedan pendientes de confirmación.", setSaleError);
       if (pointResult) {
+        if (pointResult.diagnostic || ["RECHAZADA", "CANCELADA", "RESULTADO_INCIERTO"].includes(pointResult.state)) {
+          setMessage("");
+          setPointFailure({ id: pointResult.operationId, reason: pointResult.diagnostic ||
+            "Mercado Pago no confirmó el cobro. Consultá la operación antes de repetirlo." });
+        } else setPointFailure(null);
         if (invoiceType !== "TICKET") setInvoiceSelections(current => ({ ...current, [pointResult.saleId]: invoiceType }));
         setPointOperationId(pointResult.operationId);
         setPointLookupId("");
@@ -487,6 +496,8 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
             onClick={() => void invoiceAvailability.refetch()}>Reintentar consulta de ARCA</button>}
           {saleError && <p className="form-error" role="alert">{saleError}</p>}
           {!saleError && cartLines.length > 0 && saleValidation && <p className="field-hint">{saleValidation}</p>}
+          {!saleError && pointDiagnostic && (selectedPoint || isQr || pointBlocking || methodCode === "MERCADO_PAGO_POINT") &&
+            <p className="form-error" role="alert">Último cobro Point · {pointDiagnostic}</p>}
           <button disabled={busy || cartLines.length === 0 || Boolean(saleValidation || invoiceWarning)}>{selectedPoint ? `Cobrar${isQr ? " QR" : ""} con Point (${selectedPoint.terminalId})` : "Confirmar venta y cobro"}</button>
         </form>
       </div>}
@@ -510,6 +521,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
           {["PENDIENTE_CONFIRMACION", "RESULTADO_INCIERTO"].includes(pointPaymentQuery.data.state)
             && pointPaymentQuery.data.providerOrderId && <button type="button" className="button-secondary" disabled={busy}
               onClick={() => void cancelPointPayment()}>Solicitar cancelación en terminal</button>}
+          {pointDiagnostic && <p className="field-hint">{pointDiagnostic}</p>}
           {pointPaymentQuery.data.state === "CONFIRMADA" && <p className="success-note">Pago confirmado por Mercado Pago. La venta ya puede consultarse y continuar con su circuito fiscal.</p>}
           {["RECHAZADA", "CANCELADA"].includes(pointPaymentQuery.data.state)
             && <p className="field-hint">El cobro no fue confirmado. Consultá el registro antes de iniciar una nueva operación.</p>}
