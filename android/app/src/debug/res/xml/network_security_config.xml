@@ -3,6 +3,7 @@
     <base-config cleartextTrafficPermitted="true" />
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="false">dimensiontech.lan</domain>
+        <domain includeSubdomains="false">192.168.0.31</domain>
         <trust-anchors>
             <certificates src="system" />
             <certificates src="user" />

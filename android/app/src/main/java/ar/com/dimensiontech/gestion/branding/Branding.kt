@@ -14,7 +14,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import ar.com.dimensiontech.gestion.BuildConfig
+import ar.com.dimensiontech.gestion.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
+import com.google.gson.annotations.SerializedName
 import com.caverock.androidsvg.SVG
 import com.google.gson.Gson
 import java.io.ByteArrayInputStream
@@ -29,7 +36,7 @@ import okhttp3.Request
 internal data class Branding(
     val commercialName: String = "DIMENSIÓN TECH",
     val slogan: String? = "TECNOLOGÍA SIN LÍMITES",
-    val darkLogoUrl: String? = null,
+    @SerializedName(value = "darkLogoUrl", alternate = ["logoUrl"]) val darkLogoUrl: String? = null,
 )
 
 internal data class LoadedBranding(val details: Branding = Branding(), val logo: Bitmap? = null)
@@ -38,14 +45,9 @@ internal val LocalBranding = staticCompositionLocalOf { LoadedBranding() }
 internal object BrandingRemote {
     private const val limit = 2 * 1024 * 1024
     private val client = OkHttpClient.Builder().followRedirects(false).build()
-    private val base = BuildConfig.API_BASE_URL.toHttpUrl()
-
-    suspend fun load(): LoadedBranding = withContext(Dispatchers.IO) {
-        val details = runCatching {
-            val url = requireNotNull(base.resolve("/api/config/branding"))
-            val bytes = get(url).second
-            Gson().fromJson(bytes.toString(Charsets.UTF_8), Branding::class.java)
-        }.getOrNull() ?: Branding()
+    suspend fun load(server: String): LoadedBranding = withContext(Dispatchers.IO) {
+        val base = server.toHttpUrl()
+        val details = loadDetails(base) { get(it).second.toString(Charsets.UTF_8) }
         val logo = runCatching {
             val url = details.darkLogoUrl?.let { resolveDarkLogo(base, it) } ?: return@runCatching null
             val (mime, bytes) = get(url)
@@ -76,23 +78,50 @@ internal object BrandingRemote {
     }
 }
 
+internal fun loadDetails(base: HttpUrl, fetch: (HttpUrl) -> String): Branding {
+    for (path in listOf("/api/v1/branding/public", "/api/config/branding")) {
+        val details = runCatching {
+            Gson().fromJson(fetch(requireNotNull(base.resolve(path))), Branding::class.java)
+        }.getOrNull() ?: continue
+        if (!details.commercialName.isNullOrBlank()) return details
+    }
+    return Branding()
+}
+
 internal fun resolveDarkLogo(base: HttpUrl, path: String): HttpUrl? {
     val url = base.resolve(path) ?: return null
     return url.takeIf {
-        path.startsWith("/api/config/branding/logos/dark?") &&
-            it.host == base.host && it.scheme == base.scheme && it.port == base.port &&
-            it.encodedPath == "/api/config/branding/logos/dark"
+        it.host == base.host && it.scheme == base.scheme && it.port == base.port &&
+            it.username.isEmpty() && it.password.isEmpty() &&
+            it.encodedPath in setOf("/api/config/branding/logos/dark", "/api/v1/branding/logos/dark",
+                "/api/v1/branding/public/logo", "/api/v1/branding/logo")
     }
 }
 
 @Composable
-internal fun BrandHeader(modifier: Modifier = Modifier) {
+internal fun BrandHeader(modifier: Modifier = Modifier, login: Boolean = false) {
     val brand = LocalBranding.current
     val name = brand.details.commercialName
-    if (brand.logo == null) {
-        Text(name, modifier, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+    val logo = brand.logo
+    val image: @Composable () -> Unit = {
+        if (logo == null) {
+            Image(painterResource(R.drawable.dimension_mark), null,
+                modifier = Modifier.size(if (login) 76.dp else 36.dp))
+        } else {
+            Image(logo.asImageBitmap(), contentDescription = if (login) null else name,
+                modifier = Modifier.widthIn(max = 280.dp).heightIn(max = if (login) 84.dp else 44.dp),
+                contentScale = ContentScale.Fit)
+        }
+    }
+    if (login) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            image()
+            Text(name, style = MaterialTheme.typography.titleLarge)
+        }
     } else {
-        Image(brand.logo.asImageBitmap(), contentDescription = name,
-            modifier = modifier.widthIn(max = 300.dp).heightIn(max = 84.dp), contentScale = ContentScale.Fit)
+        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            image()
+            if (logo == null) Text(name, style = MaterialTheme.typography.titleLarge)
+        }
     }
 }

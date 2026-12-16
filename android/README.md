@@ -16,6 +16,12 @@ Primera base funcional de Etapa 4 con Kotlin, Jetpack Compose y conexión a la A
 
 La URL se configura mediante la propiedad Gradle `dimensionTechApiBaseUrl`. El valor predeterminado es ficticio (`https://api.dimensiontech.invalid/`) para impedir conexiones accidentales a un servicio inexistente.
 
+En el acceso, tocá **Servidor** para editar la dirección y **Confirmar URL** para guardarla. Se admiten el valor de Gradle, `https://dimensiontech.lan/` y direcciones HTTPS de `192.168.0.1` a `192.168.0.254` con puerto opcional. Al cambiar de servidor se descarta la sesión. **Usar URL de instalación** recupera el valor de Gradle para confirmar.
+
+Tanto debug como release aceptan la CA instalada por el usuario únicamente para `dimensiontech.lan` y `192.168.0.31`. El certificado debe incluir el nombre DNS o la IP correspondiente en el SAN. Para otra IP se requiere una CA del sistema o usar el nombre DNS y actualizar su resolución local.
+
+La pantalla de acceso y el encabezado consultan `/api/v1/branding/public` y admiten la ruta web actual `/api/config/branding`. El logo oscuro se descarga del mismo servidor. El ícono adaptativo del lanzador se empaqueta al compilar y comparte el vector local `res/drawable/dimension_mark.xml` con el acceso sin conexión.
+
 Para desarrollo con un backend local en el emulador Android, agregar en `~/.gradle/gradle.properties`:
 
 ```properties

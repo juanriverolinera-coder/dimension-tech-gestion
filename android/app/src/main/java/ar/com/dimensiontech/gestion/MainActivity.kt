@@ -1,6 +1,10 @@
 package ar.com.dimensiontech.gestion
 
 import android.os.Bundle
+import android.content.Intent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import ar.com.dimensiontech.gestion.data.remote.serverAddress
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -65,12 +69,27 @@ import ar.com.dimensiontech.gestion.ui.AuthUiState
 import ar.com.dimensiontech.gestion.ui.AuthViewModel
 
 class MainActivity : ComponentActivity() {
+    private val settings by lazy { getSharedPreferences("connection", MODE_PRIVATE) }
+    private val server by lazy {
+        serverAddress(settings.getString("server", null).orEmpty(), BuildConfig.API_BASE_URL)
+            ?: BuildConfig.API_BASE_URL
+    }
+
+    private fun changeServer(address: String) {
+        if (address == server) return
+        tokenStore.clear()
+        settings.edit().putString("server", address).apply()
+        // Create a fresh ViewModel and clients. Never reuse a session across origins.
+        startActivity(Intent(this, MainActivity::class.java))
+        finish()
+    }
+
     private val tokenStore by lazy(LazyThreadSafetyMode.NONE) {
         TokenStore(applicationContext)
     }
     private val authViewModel: AuthViewModel by viewModels {
         AuthViewModelFactory(
-            AuthRepository(NetworkModule.authApi(tokenStore), tokenStore, applicationContext)
+            AuthRepository(NetworkModule.authApi(tokenStore, server), tokenStore, applicationContext)
         )
     }
 
@@ -81,15 +100,19 @@ class MainActivity : ComponentActivity() {
             var branding by remember { mutableStateOf(LoadedBranding()) }
             val scope = rememberCoroutineScope()
             LifecycleResumeEffect(Unit) {
-                val job = scope.launch { branding = BrandingRemote.load() }
+                val job = scope.launch { branding = BrandingRemote.load(server) }
                 onPauseOrDispose { job.cancel() }
             }
             CompositionLocalProvider(LocalBranding provides branding) {
                 DimensionTheme {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         val session by authViewModel.state.collectAsState()
-                        val updateApi = remember { NetworkModule.updateApi(tokenStore) }
-                        AuthApplication(authViewModel, NetworkModule.authApi(tokenStore), NetworkModule.operationsApi(tokenStore), NetworkModule.financeApi(tokenStore))
+                        val updateApi = remember { NetworkModule.updateApi(tokenStore, server) }
+                        AuthApplication(authViewModel,
+                            remember { NetworkModule.authApi(tokenStore, server) },
+                            remember { NetworkModule.operationsApi(tokenStore, server) },
+                            remember { NetworkModule.financeApi(tokenStore, server) },
+                            server, ::changeServer)
                         AppUpdateDialog(updateApi, tokenStore, session, authViewModel::isTerminalRecognized)
                     }
                 }
@@ -111,7 +134,8 @@ private class AuthViewModelFactory(
 }
 
 @Composable
-private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operationsApi: OperationsApi, financeApi: FinanceApi) {
+private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operationsApi: OperationsApi, financeApi: FinanceApi,
+                            server: String, changeServer: (String) -> Unit) {
     val state by viewModel.state.collectAsState()
     var showDemo by rememberSaveable { mutableStateOf(false) }
     if (BuildConfig.DEBUG && showDemo) {
@@ -129,7 +153,7 @@ private fun AuthApplication(viewModel: AuthViewModel, authApi: AuthApi, operatio
                 recognized = viewModel.isTerminalRecognized()
             }
             LoginScreen(error = (current as? AuthUiState.Error)?.message, recognized = recognized,
-                onLogin = viewModel::login, onDemo = { showDemo = true })
+                server = server, changeServer = changeServer, onLogin = viewModel::login, onDemo = { showDemo = true })
         }
         is AuthUiState.MustChangePassword -> PasswordScreen(
             email = current.email,
@@ -146,23 +170,43 @@ internal fun LoginScreen(
     error: String? = null,
     recognized: Boolean?,
     onLogin: (String, String, String?) -> Unit,
+    server: String = BuildConfig.API_BASE_URL,
+    changeServer: (String) -> Unit = {},
     onDemo: () -> Unit = {}
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var address by rememberSaveable(server) { mutableStateOf(server) }
     var pairingCode by remember { mutableStateOf("") }
     var showPairing by rememberSaveable { mutableStateOf(false) }
     val showPairingField = recognized == false || showPairing
     Column(
-        modifier = Modifier.fillMaxSize().padding(28.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        BrandHeader()
+        BrandHeader(login = true)
         LocalBranding.current.details.slogan?.takeIf(String::isNotBlank)?.let {
             Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
         }
         Text("Gestión del taller", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
         Text("Ingresá con las credenciales asignadas por el administrador.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
+        if (editing) {
+            val validated = serverAddress(address, BuildConfig.API_BASE_URL)
+            OutlinedTextField(address, { address = it }, label = { Text("URL del servidor") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(), isError = validated == null,
+                supportingText = { Text("Usá https://dimensiontech.lan o https://192.168.0.31 con un certificado válido.") })
+            Row {
+                Button(enabled = validated != null, onClick = {
+                    editing = false
+                    validated?.let(changeServer)
+                }) { Text("Confirmar URL") }
+                TextButton(onClick = { address = server; editing = false }) { Text("Cancelar") }
+            }
+            TextButton(onClick = { address = BuildConfig.API_BASE_URL }) { Text("Usar URL de instalación") }
+        } else {
+            TextButton(onClick = { editing = true }) { Text("Servidor · $server") }
+        }
         OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(password, { password = it }, label = { Text("Contraseña") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         if (showPairingField) {
@@ -184,7 +228,7 @@ internal fun LoginScreen(
         }
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
         Button(onClick = { onLogin(email.trim(), password, pairingCode.trim().takeIf { showPairingField && it.isNotBlank() }) },
-            enabled = recognized != null && email.isNotBlank() && password.isNotBlank(),
+            enabled = !editing && recognized != null && email.isNotBlank() && password.isNotBlank(),
             modifier = Modifier.fillMaxWidth().padding(top = 20.dp)) {
             Text("Ingresar al sistema")
         }
