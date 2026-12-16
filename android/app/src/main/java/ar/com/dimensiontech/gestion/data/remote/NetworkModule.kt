@@ -17,33 +17,33 @@ object NetworkModule {
         }
         .build()
 
-    fun authApi(tokenStore: TokenStore): AuthApi =
+    fun authApi(tokenStore: TokenStore, baseUrl: String = BuildConfig.API_BASE_URL): AuthApi =
         Retrofit.Builder()
-            .baseUrl(BuildConfig.API_BASE_URL)
+            .baseUrl(baseUrl)
             .client(client(tokenStore))
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(AuthApi::class.java)
 
-    fun financeApi(tokenStore: TokenStore): FinanceApi =
+    fun financeApi(tokenStore: TokenStore, baseUrl: String = BuildConfig.API_BASE_URL): FinanceApi =
         Retrofit.Builder()
-            .baseUrl(BuildConfig.API_BASE_URL)
+            .baseUrl(baseUrl)
             .client(client(tokenStore))
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(FinanceApi::class.java)
 
-    fun updateApi(tokenStore: TokenStore): AppUpdateApi =
+    fun updateApi(tokenStore: TokenStore, baseUrl: String = BuildConfig.API_BASE_URL): AppUpdateApi =
         Retrofit.Builder()
-            .baseUrl(BuildConfig.API_BASE_URL)
+            .baseUrl(baseUrl)
             .client(client(tokenStore).newBuilder().followRedirects(false).build())
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(AppUpdateApi::class.java)
 
-    fun operationsApi(tokenStore: TokenStore): OperationsApi =
+    fun operationsApi(tokenStore: TokenStore, baseUrl: String = BuildConfig.API_BASE_URL): OperationsApi =
         Retrofit.Builder()
-            .baseUrl(BuildConfig.API_BASE_URL)
+            .baseUrl(baseUrl)
             .client(client(tokenStore))
             .addConverterFactory(GsonConverterFactory.create())
             .build()
