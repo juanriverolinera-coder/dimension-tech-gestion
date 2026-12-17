@@ -3,6 +3,11 @@ package ar.com.dimensiontech.gestion
 import android.os.Bundle
 import android.content.Intent
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.verticalScroll
 import ar.com.dimensiontech.gestion.data.remote.serverAddress
 import androidx.activity.ComponentActivity
@@ -176,8 +181,8 @@ internal fun LoginScreen(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var address by rememberSaveable(server) { mutableStateOf(server) }
+    var editing by remember(server) { mutableStateOf(false) }
+    var address by remember(server) { mutableStateOf(server) }
     var pairingCode by remember { mutableStateOf("") }
     var showPairing by rememberSaveable { mutableStateOf(false) }
     val showPairingField = recognized == false || showPairing
@@ -185,12 +190,21 @@ internal fun LoginScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        BrandHeader(login = true)
+        BrandHeader(login = true, logoModifier = Modifier.testTag("login-logo").pointerInput(server) {
+            awaitEachGesture {
+                awaitFirstDown()
+                // Both release and cancellation finish the wait. Only a timeout opens settings.
+                val ended = withTimeoutOrNull(3_000L) {
+                    waitForUpOrCancellation()
+                    true
+                }
+                if (ended == null) editing = true
+            }
+        })
         LocalBranding.current.details.slogan?.takeIf(String::isNotBlank)?.let {
             Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
         }
         Text("Gestión del taller", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
-        Text("Ingresá con las credenciales asignadas por el administrador.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
         if (editing) {
             val validated = serverAddress(address, BuildConfig.API_BASE_URL)
             OutlinedTextField(address, { address = it }, label = { Text("URL del servidor") },
@@ -204,10 +218,8 @@ internal fun LoginScreen(
                 TextButton(onClick = { address = server; editing = false }) { Text("Cancelar") }
             }
             TextButton(onClick = { address = BuildConfig.API_BASE_URL }) { Text("Usar URL de instalación") }
-        } else {
-            TextButton(onClick = { editing = true }) { Text("Servidor · $server") }
         }
-        OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(email, { email = it }, label = { Text("Correo electrónico") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
         OutlinedTextField(password, { password = it }, label = { Text("Contraseña") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         if (showPairingField) {
             OutlinedTextField(

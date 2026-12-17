@@ -22,12 +22,17 @@ class ServerAddressTest {
             "https://other.example").forEach { assertNull(it, serverAddress(it, configured)) }
     }
 
-    @Test fun bothBuildsTrustUserCaOnlyForTheTwoLocalHosts() {
+    @Test fun bothBuildsTrustSystemAndUserCaInBaseConfig() {
         for (variant in listOf("main", "debug")) {
             val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder()
                 .parse(File("src/$variant/res/xml/network_security_config.xml"))
             val domains = xml.getElementsByTagName("domain")
-            val anchors = xml.getElementsByTagName("certificates")
+            val base = xml.getElementsByTagName("base-config").item(0) as org.w3c.dom.Element
+            assertEquals((variant == "debug").toString(), base.getAttribute("cleartextTrafficPermitted"))
+            val anchors = base.getElementsByTagName("certificates")
+            assertEquals(2, anchors.length)
+            // Local domains must inherit the base trust anchors.
+            assertEquals(1, xml.getElementsByTagName("trust-anchors").length)
             assertEquals(setOf("dimensiontech.lan", "192.168.0.31"),
                 (0 until domains.length).map { domains.item(it).textContent }.toSet())
             assertEquals(setOf("system", "user"),
@@ -36,7 +41,6 @@ class ServerAddressTest {
                 val domain = domains.item(index)
                 assertEquals("false", domain.attributes.getNamedItem("includeSubdomains").nodeValue)
                 assertEquals("false", domain.parentNode.attributes.getNamedItem("cleartextTrafficPermitted").nodeValue)
-                for (i in 0 until anchors.length) assertSame(domain.parentNode, anchors.item(i).parentNode.parentNode)
             }
         }
     }
