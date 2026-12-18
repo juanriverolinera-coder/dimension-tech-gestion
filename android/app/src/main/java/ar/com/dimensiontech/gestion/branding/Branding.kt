@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -99,7 +100,7 @@ internal fun resolveDarkLogo(base: HttpUrl, path: String): HttpUrl? {
 }
 
 @Composable
-internal fun BrandHeader(modifier: Modifier = Modifier, login: Boolean = false) {
+internal fun BrandHeader(modifier: Modifier = Modifier, login: Boolean = false, logoModifier: Modifier = Modifier) {
     val brand = LocalBranding.current
     val name = brand.details.commercialName
     val logo = brand.logo
@@ -115,7 +116,7 @@ internal fun BrandHeader(modifier: Modifier = Modifier, login: Boolean = false) 
     }
     if (login) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            image()
+            Box(logoModifier) { image() }
             Text(name, style = MaterialTheme.typography.titleLarge)
         }
     } else {
