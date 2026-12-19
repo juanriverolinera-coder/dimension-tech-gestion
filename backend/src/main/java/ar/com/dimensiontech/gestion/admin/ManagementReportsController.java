@@ -37,11 +37,93 @@ public class ManagementReportsController {
 
     private final JdbcTemplate jdbc;
     private final AuthService auth;
-
     public ManagementReportsController(JdbcTemplate jdbc, AuthService auth) {
         this.jdbc = jdbc;
         this.auth = auth;
     }
+
+    public record Shortage(UUID branchId, String branch, UUID warehouseId, String warehouse,
+                           UUID productId, String sku, String productName, UUID orderId, String orderNumber,
+                           String equipment, UUID requestId, String requestState, BigDecimal required,
+                           BigDecimal available, BigDecimal incoming, BigDecimal missing) {}
+
+    @GetMapping("/shortages")
+    public List<Shortage> shortages(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(value = "branchId", required = false) UUID branchId) {
+        var actor = auth.authenticate(bearer(authorization));
+        auth.requireAdministrator(actor);
+        UUID scope = auth.managementReportBranch(actor, branchId);
+        // El faltante de taller ya excluye reservas. Asignar el disponible una sola vez,
+        // por antigüedad de la solicitud, antes de calcular la reposición del mínimo.
+        return jdbc.query("""
+                WITH warehouses AS (
+                    SELECT d.id, d.nombre, d.sucursal_id, s.nombre AS sucursal, upper(d.tipo) = 'PRINCIPAL' AS principal
+                      FROM dimension_tech.depositos d
+                      JOIN dimension_tech.sucursales s ON s.id = d.sucursal_id
+                     WHERE d.activo AND upper(s.estado) IN ('ACTIVA','ACTIVO')
+                       AND (?::uuid IS NULL OR s.id = ?)
+                ), inbound AS (
+                    SELECT c.sucursal_id, c.solicitud_compra_id, l.producto_id,
+                           sum(greatest(0, l.cantidad_pedida - l.cantidad_cancelada - coalesce((
+                               SELECT sum(rd.cantidad_recibida) FROM dimension_tech.compras_recepciones_detalles rd
+                                WHERE rd.orden_compra_detalle_id = l.id), 0))) AS pendiente
+                      FROM dimension_tech.ordenes_compra c
+                      JOIN dimension_tech.ordenes_compra_detalles l ON l.orden_compra_id = c.id
+                     WHERE c.estado NOT IN ('CANCELADA','ANULADA','RECIBIDA')
+                       AND EXISTS (SELECT 1 FROM warehouses w WHERE w.sucursal_id = c.sucursal_id)
+                     GROUP BY c.sucursal_id, c.solicitud_compra_id, l.producto_id
+                ), demand AS (
+                    SELECT r.producto_id, r.deposito_id, o.id AS orden_id, o.numero_orden,
+                           concat_ws(' ', b.nombre, coalesce(m.nombre, e.fabricante_modelo_texto)) AS equipo,
+                           sc.id AS solicitud, sc.estado, r.cantidad_requerida AS requerida,
+                           r.cantidad_faltante AS necesidad, coalesce(i.pendiente, 0) AS en_camino, r.creado_en, r.id
+                      FROM dimension_tech.orden_repuestos r
+                      JOIN warehouses w ON w.id = r.deposito_id AND w.sucursal_id = r.sucursal_id
+                      JOIN dimension_tech.ordenes o ON o.id = r.orden_id AND o.sucursal_id = w.sucursal_id
+                      JOIN dimension_tech.estados_orden eo ON eo.id = o.estado_orden_id
+                      JOIN dimension_tech.equipos e ON e.id = o.equipo_id
+                      JOIN dimension_tech.marcas b ON b.id = e.marca_id
+                      LEFT JOIN dimension_tech.modelos m ON m.id = e.modelo_id
+                      LEFT JOIN dimension_tech.solicitudes_compra sc ON sc.id = r.solicitud_compra_id
+                      LEFT JOIN inbound i ON i.solicitud_compra_id = sc.id AND i.producto_id = r.producto_id
+                     WHERE NOT eo.es_final AND r.cantidad_faltante > 0 AND r.estado <> 'CANCELADO'
+                    UNION ALL
+                    SELECT p.id, w.id, NULL, NULL, NULL, NULL, NULL, p.stock_minimo, p.stock_minimo,
+                           coalesce(i.pendiente, 0), NULL, NULL
+                      FROM dimension_tech.productos p
+                      JOIN warehouses w ON (p.sucursal_id = w.sucursal_id OR p.sucursal_id IS NULL)
+                      LEFT JOIN dimension_tech.inventario_existencias x ON x.producto_id = p.id AND x.deposito_id = w.id
+                      LEFT JOIN inbound i ON i.sucursal_id = w.sucursal_id AND i.producto_id = p.id
+                                         AND i.solicitud_compra_id IS NULL AND w.principal
+                     WHERE p.stock_minimo > coalesce(x.cantidad_disponible, 0)
+                       AND (x.producto_id IS NOT NULL OR (w.principal AND p.sucursal_id IS NOT NULL))
+                ), allocation AS (
+                    SELECT d.*, coalesce(x.cantidad_disponible, 0) AS disponible,
+                           coalesce(sum(greatest(0, necesidad - en_camino)) OVER (
+                               PARTITION BY d.producto_id, d.deposito_id ORDER BY d.creado_en NULLS LAST, d.id
+                               ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS anterior
+                      FROM demand d
+                      LEFT JOIN dimension_tech.inventario_existencias x
+                        ON x.producto_id = d.producto_id AND x.deposito_id = d.deposito_id
+                )
+                SELECT w.sucursal_id, w.sucursal, w.id, w.nombre, p.id, p.sku, p.nombre,
+                       a.orden_id, a.numero_orden, a.equipo, a.solicitud, a.estado, a.requerida,
+                       a.disponible, a.en_camino, greatest(0, a.necesidad - a.en_camino - greatest(0, a.disponible - a.anterior))
+                  FROM allocation a
+                  JOIN warehouses w ON w.id = a.deposito_id
+                  JOIN dimension_tech.productos p ON p.id = a.producto_id
+                 WHERE p.controla_stock AND lower(p.estado) = 'activo'
+                   AND (p.sucursal_id IS NULL OR p.sucursal_id = w.sucursal_id)
+                   AND a.necesidad > greatest(0, a.disponible - a.anterior)
+                 ORDER BY a.creado_en NULLS LAST, w.sucursal, p.sku, w.nombre, a.id
+                """, (rs, n) -> new Shortage(rs.getObject(1, UUID.class), rs.getString(2),
+                rs.getObject(3, UUID.class), rs.getString(4), rs.getObject(5, UUID.class), rs.getString(6),
+                rs.getString(7), rs.getObject(8, UUID.class), rs.getString(9), rs.getString(10),
+                rs.getObject(11, UUID.class), rs.getString(12), rs.getBigDecimal(13), rs.getBigDecimal(14),
+                rs.getBigDecimal(15), rs.getBigDecimal(16)), scope, scope);
+    }
+
 
     @GetMapping
     public ManagementReport summary(

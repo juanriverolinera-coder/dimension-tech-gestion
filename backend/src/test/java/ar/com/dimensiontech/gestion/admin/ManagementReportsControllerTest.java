@@ -15,6 +15,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 class ManagementReportsControllerTest {
+    @Test
+    void shortagesRequireAnAdministratorBeforeQueryingInventory() {
+        var jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
+        var auth = org.mockito.Mockito.mock(AuthService.class);
+        var actor = new AuthService.SessionUser(UUID.randomUUID(), UUID.randomUUID(), "staff@example.invalid", false);
+        when(auth.authenticate("staff")).thenReturn(actor);
+        org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(auth).requireAdministrator(actor);
+        var controller = new ManagementReportsController(jdbc, auth);
+        assertThrows(ResponseStatusException.class, () -> controller.shortages("Bearer staff", null));
+        verifyNoInteractions(jdbc);
+    }
 
     @Test
     void requiresAdministratorAndRejectsPeriodsLongerThan367Days() {

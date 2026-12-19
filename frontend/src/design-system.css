@@ -161,3 +161,18 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .report-data-panel .field-hint{margin:12px 0 0}
 @media(max-width:900px){.report-two-columns{grid-template-columns:1fr}}
 @media print{.report-two-columns{grid-template-columns:1fr 1fr}.report-data-panel{break-inside:avoid}.report-data-panel .data-table-wrap{overflow:visible}}
+
+.shortage-alert {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  padding: 16px 20px; margin: 16px 0; border: 1px solid #f5b55d; border-left: 5px solid #bf4908;
+  background: #fff3dc; color: #792e08; border-radius: 12px;
+}
+.shortage-alert strong { display: block; font-size: 18px; margin-bottom: 4px; }
+.shortage-alert span { font-size: 14px; }
+.shortage-alert button { background: #8c330a; color: white; border: 0; border-radius: 8px; padding: 10px 16px; cursor: pointer; }
+#shortage-detail .data-table-wrap { max-height: 440px; overflow: auto; }
+#shortage-detail th { position: sticky; top: 0; }
+#shortage-detail p { font-size: 13px; line-height: 1.5; color: var(--dt-muted); }
+#shortage-detail button { border: 0; border-radius: 7px; cursor: pointer; padding: 8px 10px; font-size: 12px; white-space: nowrap; }
+#shortage-detail td:nth-child(2) { min-width: 140px; }
+#shortage-detail .data-table :is(th, td) { padding-inline: 7px; }

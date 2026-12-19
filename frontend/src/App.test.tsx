@@ -22,6 +22,67 @@ afterEach(() => {
 });
 
 describe("inicio de sesión web", () => {
+  it("lleva el módulo sin stock desde la alerta hasta la compra vinculada, con aprobación previa", async () => {
+    let approved = false;
+    const row = {
+      branchId: "caseros", branch: "Caseros", warehouseId: "principal", warehouse: "Depósito central",
+      orderId: "ot", orderNumber: "OT-001", equipment: "Samsung A54", sku: "MOD-54", productId: "module",
+      productName: "Módulo OLED", requestId: "sc", requestState: "PENDIENTE",
+      required: 2, available: 0, incoming: 0, missing: 2,
+    };
+    const request = { ...row, requirementId: "req", requestNumber: "SC-001", requestedQuantity: 2, remainingQuantity: 2 };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/auth/login")) return Response.json({
+        accessToken: "admin-test", mustChangeCredential: false, permissions: ["compras.crear", "compras.aprobar"],
+        workContext: { isAdministrator: true, branchName: "Administración central" },
+      });
+      if (url.endsWith("/admin/reports/shortages")) return Response.json([row]);
+      if (url.includes("/admin/reports")) return Response.json({}, { status: 503 });
+      if (url.endsWith("/inventory/branches")) return Response.json([{ id: "otra", name: "Otra" }, { id: "caseros", name: "Caseros" }]);
+      if (url.endsWith("/inventory/catalog?branchId=caseros")) return Response.json({
+        products: [{ id: "otro", name: "Otro" }, { id: "module", sku: "MOD-54", name: "Módulo OLED" }], warehouses: [],
+      });
+      if (url.endsWith("/suppliers")) return Response.json([{ id: "prov", name: "Proveedor", code: "P1" }]);
+      if (url.endsWith("/purchase-requests?branchId=caseros")) return Response.json(approved ? [] : [request]);
+      if (url.endsWith("/purchase-requests/approved-spare-parts?branchId=caseros")) return Response.json(approved ? [request] : []);
+      if (url.endsWith("/spare-parts/req/purchase-decision") && init?.method === "POST") approved = true;
+      if (url.endsWith("/purchases")) return Response.json({ id: "oc", lines: [] });
+      return Response.json([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp();
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "admin@example.test" } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "Password123!" } });
+    const submit = screen.getByRole("button", { name: "Ingresar al sistema" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect(await screen.findByText("1 orden afectada")).toBeVisible();
+    expect(screen.getByText("1 repuesto faltante")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Ver faltantes" }));
+    const detail = screen.getByRole("row", { name: /MOD-54/ });
+    expect(detail).toHaveTextContent("OT-001");
+    expect(detail).toHaveTextContent("Samsung A54");
+    expect(Array.from(detail.querySelectorAll("td")).slice(3, 7).map(cell => cell.textContent)).toEqual(["2", "0", "0", "2"]);
+    fireEvent.click(screen.getByRole("button", { name: "Ir a Compras" }));
+    const approval = await screen.findByRole("button", { name: "Aprobar solicitud" });
+    const create = screen.getByRole("button", { name: "Crear orden" });
+    expect(create).toBeDisabled();
+    expect(screen.getByLabelText("Cantidad a comprar")).toHaveValue(2);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/purchases"))).toBe(false);
+    fireEvent.click(approval);
+    await waitFor(() => expect(create).toBeEnabled());
+    expect(screen.getByLabelText("Producto a comprar")).toHaveValue("module");
+    expect(screen.getByLabelText("Solicitud de repuesto")).toHaveValue("sc");
+    fireEvent.change(screen.getByLabelText("Costo unitario ARS"), { target: { value: "12000" } });
+    fireEvent.click(create);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/purchases"))).toBe(true));
+    const payload = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/purchases"))?.[1]?.body;
+    expect(JSON.parse(String(payload))).toMatchObject({
+      branchId: "caseros", purchaseRequestId: "sc", lines: [{ productId: "module", quantity: 2 }],
+    });
+  });
+
   it("abre el informe gerencial desde el panel principal y separa sus accesos del mostrador", async () => {
     const fetchMock = vi.fn(async (request: RequestInfo | URL) => {
       const url = String(request);
@@ -31,6 +92,7 @@ describe("inicio de sesión web", () => {
         workContext: { isAdministrator: true, branchName: "Administración central" },
       });
       if (url.endsWith("/admin/branches")) return Response.json([]);
+      if (url.endsWith("/admin/reports/shortages")) return Response.json([]);
       if (url.includes("/admin/reports/visuals?")) return Response.json({
         revenue: [{ day: "2026-01-01", currency: "ARS", amount: 140 }],
         states: [{ label: "En reparación", count: 3 }, { label: "Recibida", count: 1 }],

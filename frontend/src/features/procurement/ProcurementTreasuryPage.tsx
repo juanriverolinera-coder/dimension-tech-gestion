@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
+import type { Shortage } from "../admin/ShortageReport";
 import { ApiError, apiRequest } from "../../api/client";
 import { inventoryBranches, inventoryCatalog } from "../inventory/inventoryApi";
 
@@ -18,12 +19,12 @@ type SupplierQuarantineCandidate = { inventoryReturnId: string; receiptId: strin
 type SupplierReturn = { id: string; number: string; state: string; reason: string; dispatchNote: string | null; supplierReference: string | null; receiptId: string; lines: { id: string; receiptDetailId: string; inventoryReturnId: string | null; quantity: number; sku: string; productName: string }[] };
 const amount = (n: number, currency = "ARS") => new Intl.NumberFormat("es-AR", { style: "currency", currency }).format(n);
 
-export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, initialSection, allowedSections }: { permissions: string[]; isAdministrator: boolean; onBack(): void; initialSection?: "purchases" | "suppliers" | "treasury"; allowedSections?: ("purchases" | "suppliers" | "treasury")[] }) {
+export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, initialSection, allowedSections, shortage }: { shortage?: Shortage; permissions: string[]; isAdministrator: boolean; onBack(): void; initialSection?: "purchases" | "suppliers" | "treasury"; allowedSections?: ("purchases" | "suppliers" | "treasury")[] }) {
   const [section, setSection] = useState<"purchases" | "suppliers" | "treasury">(initialSection ?? "purchases");
   useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
   useEffect(() => { if (!isAdministrator && section === "treasury") setSection("purchases"); }, [isAdministrator, section]);
   const branches = useQuery({ queryKey: ["inventory-branches"], queryFn: inventoryBranches });
-  const [selectedBranchId, setSelectedBranchId] = useState("");
+  const [selectedBranchId, setSelectedBranchId] = useState(shortage?.branchId ?? "");
   const branchId = selectedBranchId || branches.data?.[0]?.id || "";
   const catalog = useQuery({ queryKey: ["inventory-catalog", branchId], queryFn: () => inventoryCatalog(branchId), enabled: Boolean(branchId) && (permissions.includes("compras.aprobar") || permissions.includes("compras.crear")) });
   const pendingSparePartRequests = useQuery({
@@ -43,10 +44,20 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
   const supplierCreditNotes = useQuery({ queryKey: ["supplier-credit-notes", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierCreditNote[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/credit-notes`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) && permissions.includes("compras.ver") });
   const quarantineCandidates = useQuery({ queryKey: ["supplier-quarantine-candidates", supplierId || suppliers.data?.[0]?.id], queryFn: () => apiRequest<SupplierQuarantineCandidate[]>(`/suppliers/${supplierId || suppliers.data?.[0]?.id}/quarantine-candidates`), enabled: Boolean(supplierId || suppliers.data?.[0]?.id) && permissions.includes("compras.ver") });
   const accounts = useQuery({ queryKey: ["treasury-accounts", branchId], queryFn: () => apiRequest<Account[]>(`/treasury/accounts?branchId=${encodeURIComponent(branchId)}`), enabled: Boolean(branchId) && isAdministrator });
-  const [productId, setProductId] = useState("");
-  const [purchaseRequestId, setPurchaseRequestId] = useState("");
-  const [warehouseId, setWarehouseId] = useState("");
-  const [quantity, setQuantity] = useState("1");
+  const [productId, setProductId] = useState(shortage?.productId ?? "");
+  const [purchaseRequestId, setPurchaseRequestId] = useState(shortage?.requestId ?? "");
+  const [warehouseId, setWarehouseId] = useState(shortage?.warehouseId ?? "");
+  const [quantity, setQuantity] = useState(String(shortage?.missing ?? 1));
+  const [source, setSource] = useState(shortage);
+  const approved = approvedSparePartRequests.data?.find(item => item.requestId === purchaseRequestId);
+  const pending = pendingSparePartRequests.data?.find(item => item.requestId === purchaseRequestId);
+  const needsApproval = Boolean(purchaseRequestId && !approved);
+  const needsReservation = Boolean(source?.orderId && source.available > 0);
+  const invalidSelection = needsApproval || needsReservation || Boolean(source && (
+    !catalog.data?.products.some(item => item.id === productId) ||
+    !branches.data?.some(item => item.id === branchId) ||
+    (approved && approved.remainingQuantity < Number(quantity))
+  ));
   const [unitCost, setUnitCost] = useState("");
   const [shipping, setShipping] = useState("0");
   const [purchase, setPurchase] = useState<Purchase | null>(null);
@@ -118,6 +129,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
 
   async function createPurchase(e: FormEvent) {
     e.preventDefault();
+    if (invalidSelection) return;
     const result = await run(() => apiRequest<Purchase>("/purchases", { method: "POST", body: JSON.stringify({
       supplierId: activeSupplier, branchId, currency: "ARS", shipping: Number(shipping), expectedDelivery: null, notes: null,
       purchaseRequestId: purchaseRequestId || null,
@@ -125,7 +137,13 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
     }) }), "Orden de compra creada.");
     if (result) {
       setPurchase(result); setPurchaseId(result.id); setReceiptLineId(result.lines[0]?.id ?? "");
-      setPurchaseRequestId(""); await approvedSparePartRequests.refetch();
+      setPurchaseRequestId("");
+      if (source) {
+        setSource(undefined);
+        setQuantity("");
+        setUnitCost("");
+      }
+      await approvedSparePartRequests.refetch();
     }
   }
   async function loadPurchase(e: FormEvent) {
@@ -344,17 +362,25 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
     {catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos y depósitos.</p>}
     {suppliers.isError && <p className="form-error" role="alert">No se pudieron consultar los proveedores.</p>}
     {accounts.isError && <p className="form-error" role="alert">No se pudieron consultar las cuentas de tesorería.</p>}
-      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setProductId(""); setWarehouseId(""); setPurchase(null); setPurchaseId(""); setReceiptLineId(""); setPayables([]); setPaymentId(""); setPayInvoiceId(""); setSourceAccountId(""); setDestinationAccountId(""); setReconciliationAccountId(""); setReconciliationId(""); setReconciliationData(null); setReconciliationDetailId(""); setTreasuryMovementId(""); setMovementCandidates([]); setMessage(""); setError(""); }} disabled={!branches.data?.length || busy}><option value="">Seleccionar sucursal</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
+      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setSource(undefined); setPurchaseRequestId(""); setQuantity("1"); setProductId(""); setWarehouseId(""); setPurchase(null); setPurchaseId(""); setReceiptLineId(""); setPayables([]); setPaymentId(""); setPayInvoiceId(""); setSourceAccountId(""); setDestinationAccountId(""); setReconciliationAccountId(""); setReconciliationId(""); setReconciliationData(null); setReconciliationDetailId(""); setTreasuryMovementId(""); setMovementCandidates([]); setMessage(""); setError(""); }} disabled={!branches.data?.length || busy}><option value="">Seleccionar sucursal</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
     </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     {allowedSections?.length !== 1 && <div className="module-tabs">{([
       ["purchases", "Compras y recepción"], ["suppliers", "Proveedores y pagos"], ["treasury", "Tesorería y conciliación"],
     ] as const).filter(([id]) => (id !== "treasury" || isAdministrator) && (!allowedSections || allowedSections.includes(id)))
       .map(([id, label]) => <button key={id} className={section === id ? "tab active" : "tab"} onClick={() => setSection(id)}>{label}</button>)}</div>}
     {section === "purchases" && <>
+      {source && <div className="data-panel" role="status">
+        <strong>{source.orderNumber ?? "Reposición"} · {source.sku} · {source.productName}</strong>
+        <p>{source.branch} · {source.warehouse} · A pedir {source.missing}</p>
+        {needsReservation && <p>Reservá primero el stock disponible desde la orden y volvé a consultar el faltante.</p>}
+        {needsApproval && <p>{pending ? "Aprobá la solicitud de taller antes de crear la orden." :
+          "La solicitud aún no está disponible para comprar. Revisá la aprobación y el saldo pendiente."}</p>}
+        {approved && approved.remainingQuantity < Number(quantity) && <p>El saldo aprobado cambió. Volvé a consultar los faltantes.</p>}
+      </div>}
       {permissions.includes("compras.aprobar") && <div className="data-panel"><div className="data-panel-heading"><strong>Solicitudes de repuestos pendientes</strong><span>{pendingSparePartRequests.data?.length ?? 0}</span></div>
         {pendingSparePartRequests.isPending && <p className="empty-state">Cargando solicitudes pendientes…</p>}
         {pendingSparePartRequests.isError && <p className="form-error">No se pudieron consultar las solicitudes de compra.</p>}
-        {pendingSparePartRequests.data?.map(request => <div className="quality-control" key={request.requestId}>
+        {(pending ? [pending, ...(pendingSparePartRequests.data?.filter(item => item !== pending) ?? [])] : pendingSparePartRequests.data)?.map(request => <div className="quality-control" key={request.requestId}>
           <div className="data-panel-heading"><strong>{request.requestNumber} · {request.orderNumber}</strong><span className="status-pill">PENDIENTE</span></div>
           <p><strong>{request.productName} · {request.sku}</strong> · Cantidad: {request.requestedQuantity}</p>
           <p className="muted">Origen: {request.origin} · {request.reason}</p>
@@ -375,7 +401,53 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
           </div>
         </div>)}
       </div>}
-      {permissions.includes("compras.crear") && <div className="data-panel"><h2>Nueva orden de compra</h2><form className="customer-form" onSubmit={createPurchase}><div className="form-grid"><div><label>Solicitud de repuesto aprobada (opcional)</label><select value={purchaseRequestId} onChange={e=>{const id=e.target.value;setPurchaseRequestId(id);const request=approvedSparePartRequests.data?.find(item=>item.requestId===id);if(request){setProductId(request.productId);setQuantity(String(request.remainingQuantity));}else{setProductId("");setQuantity("1");}}}><option value="">Compra general / sin solicitud</option>{approvedSparePartRequests.data?.map(request=><option key={request.requestId} value={request.requestId}>{request.requestNumber} · {request.orderNumber} · {request.productName} · faltan {request.remainingQuantity}</option>)}</select></div><div><label>Proveedor</label><select value={activeSupplier} onChange={e=>setSupplierId(e.target.value)}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div><div><label>Producto</label><select value={activeProduct} disabled={Boolean(purchaseRequestId)} onChange={e=>setProductId(e.target.value)}>{catalog.data?.products.map(p=><option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div><div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" value={quantity} disabled={Boolean(purchaseRequestId)} onChange={e=>setQuantity(e.target.value)}/></div><div><label>Costo unitario ARS</label><input type="number" min="0" step="0.01" value={unitCost} onChange={e=>setUnitCost(e.target.value)}/></div><div><label>Flete</label><input type="number" min="0" step="0.01" value={shipping} onChange={e=>setShipping(e.target.value)}/></div></div><button disabled={busy || !activeSupplier || !branchId || !activeProduct || Number(quantity)<=0 || Number(unitCost)<0}>Crear orden</button></form></div>}
+      {permissions.includes("compras.crear") && <div className="data-panel">
+        <h2>Nueva orden de compra</h2>
+        <form className="customer-form" onSubmit={createPurchase}>
+          <div className="form-grid">
+            <label>Solicitud de repuesto aprobada (opcional)
+              <select aria-label="Solicitud de repuesto" value={purchaseRequestId} onChange={event => {
+                const id = event.target.value;
+                const request = approvedSparePartRequests.data?.find(item => item.requestId === id);
+                setSource(undefined);
+                setWarehouseId("");
+                setPurchaseRequestId(id);
+                setProductId(request?.productId ?? "");
+                setQuantity(String(request?.remainingQuantity ?? 1));
+              }}>
+                <option value="">Compra general / sin solicitud</option>
+                {needsApproval && <option disabled value={purchaseRequestId}>{source?.orderNumber} · Sin aprobación disponible</option>}
+                {approvedSparePartRequests.data?.map(request => <option key={request.requestId} value={request.requestId}>
+                  {request.requestNumber} · {request.orderNumber} · {request.productName} · faltan {request.remainingQuantity}
+                </option>)}
+              </select>
+            </label>
+            <label>Proveedor
+              <select value={activeSupplier} onChange={e => setSupplierId(e.target.value)}>
+                {suppliers.data?.map(s => <option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}
+              </select>
+            </label>
+            <label>Producto
+              <select aria-label="Producto a comprar" value={activeProduct} disabled={Boolean(purchaseRequestId)}
+                onChange={e => { setSource(undefined); setProductId(e.target.value); }}>
+                {catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}
+              </select>
+            </label>
+            <label>Cantidad
+              <input type="number" min="0.0001" step="0.0001" aria-label="Cantidad a comprar" value={quantity}
+                disabled={Boolean(purchaseRequestId)} onChange={e => setQuantity(e.target.value)} />
+            </label>
+            <label>Costo unitario ARS
+              <input type="number" min="0" step="0.01" value={unitCost} required={Boolean(source)} onChange={e => setUnitCost(e.target.value)} />
+            </label>
+            <label>Flete
+              <input type="number" min="0" step="0.01" value={shipping} onChange={e => setShipping(e.target.value)} />
+            </label>
+          </div>
+          <button disabled={busy || invalidSelection || !activeSupplier || !branchId || !activeProduct ||
+            Number(quantity) <= 0 || Number(unitCost) < 0}>Crear orden</button>
+        </form>
+      </div>}
       <div className="data-panel"><h2>Orden y recepción</h2><form className="search-controls" onSubmit={loadPurchase}><input value={purchaseId} onChange={e=>setPurchaseId(e.target.value)} placeholder="UUID de orden de compra" required/><button disabled={busy}>Consultar</button></form>
         {purchase && <><div className="sale-summary"><div><small>Orden</small><strong>{purchase.number}</strong></div><div><small>Estado</small><strong>{purchase.state}</strong></div><div><small>Total</small><strong>{amount(purchase.total,purchase.currency)}</strong></div></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Producto</th><th>Solicitado</th><th>Recibido</th><th>Id de línea</th></tr></thead><tbody>{purchase.lines.map(line=><tr key={line.id}><td>{line.description}</td><td>{line.ordered}</td><td>{line.received}</td><td><code>{line.id}</code></td></tr>)}</tbody></table></div>
           {purchase.state !== "RECIBIDA" && permissions.includes("compras.aprobar") && <button onClick={()=>void approvePurchase()} disabled={busy}>Aprobar orden</button>}

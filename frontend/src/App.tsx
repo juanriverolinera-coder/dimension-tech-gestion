@@ -1,3 +1,4 @@
+import type { Shortage } from "./features/admin/ShortageReport";
 import { useQuery } from "@tanstack/react-query";
 import { IntegrationsPage } from "./features/admin/IntegrationsPage";
 import { ManagementDashboard } from "./features/admin/ManagementDashboard";
@@ -324,6 +325,7 @@ function Dashboard() {
     enabled: isAdmin,
   });
   const [branchSelection, setSelectedBranch] = useState("");
+  const [shortage, setShortage] = useState<Shortage>();
   const selectedBranch = branches.some(branch => branch.id === branchSelection) ? branchSelection : "";
   const [activeModule, setActiveModule] = useState<string | null>(null);
   const [businessOpen, setBusinessOpen] = useState(true);
@@ -333,6 +335,7 @@ function Dashboard() {
   const adminTitle = [...businessNav, ...configNav].find(([id]) => id === activeModule)?.[1] ?? "Dashboard";
   const [visitedModules, setVisitedModules] = useState<string[]>([]);
   function openModule(moduleId: string) {
+    setShortage(undefined);
     setVisitedModules((current) => current.includes(moduleId) ? current : [...current, moduleId]);
     setActiveModule(moduleId);
   }
@@ -411,7 +414,7 @@ function Dashboard() {
         </header>
         {isAdmin && activeModule === null && <section className="workspace-page">
           <header className="workspace-heading"><div><p className="eyebrow">Administración y supervisión</p><h1>Dashboard</h1></div></header>
-          <ManagementDashboard branchId={selectedBranch} />
+          <ManagementDashboard branchId={selectedBranch} onPurchase={permissions.some(p => ["compras.crear", "compras.aprobar"].includes(p)) ? row => { setShortage(row); setActiveModule("proveedores"); } : undefined} />
         </section>}
         {!isAdmin && activeModule === null && (
           <>
@@ -468,7 +471,7 @@ function Dashboard() {
         {visitedModules.includes("inventario") && <div hidden={activeModule !== "inventario"}><InventoryPage key={selectedBranch} initialBranchId={selectedBranch} sessionBranchId={workContext?.branchId} permissions={permissions} isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
         {(visitedModules.includes("ventas") || visitedModules.includes("caja")) && <div hidden={activeModule !== "ventas" && activeModule !== "caja"}><SalesCashPage permissions={permissions} onBack={() => setActiveModule(null)} initialSection={activeModule === "caja" ? "cash" : "sales"} /></div>}
         {isAdmin && activeModule === "proveedores" && <ProcurementTreasuryPage key="proveedores" permissions={permissions}
-          isAdministrator initialSection="suppliers" allowedSections={["suppliers", "purchases"]} onBack={() => setActiveModule(null)} />}
+          isAdministrator shortage={shortage} initialSection={shortage ? "purchases" : "suppliers"} allowedSections={["suppliers", "purchases"]} onBack={() => setActiveModule(null)} />}
         {isAdmin && activeModule === "tesoreria" && <>
           {permissions.includes("caja.ver") && <div className="module-tabs" aria-label="Finanzas">
             <button type="button" className={financeSection === "banks" ? "tab active" : "tab"} onClick={() => setFinanceSection("banks")}>Bancos y tesorería</button>

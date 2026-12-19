@@ -3,6 +3,9 @@ package ar.com.dimensiontech.gestion.inventory;
 import static org.junit.jupiter.api.Assertions.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
+import ar.com.dimensiontech.gestion.admin.ManagementReportsController;
+import ar.com.dimensiontech.gestion.orders.SparePartService;
+import ar.com.dimensiontech.gestion.purchases.PurchaseService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.math.BigDecimal;
@@ -29,6 +32,68 @@ import org.springframework.web.server.ResponseStatusException;
  * database created by backend CI.
  */
 class InventoryServiceFullSchemaIntegrationTest {
+    @Test
+    void dashboardShowsWorkshopModuleWithoutStockAndItsPurchaseRequest() {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank());
+        var source = new DriverManagerDataSource(url, System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres"),
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres"));
+        var jdbc = new JdbcTemplate(source);
+        new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            Fixture f = seed(jdbc);
+            var actor = new AuthService.SessionUser(UUID.randomUUID(), f.userId(), "admin@example.invalid", false);
+            var auth = org.mockito.Mockito.mock(AuthService.class);
+            org.mockito.Mockito.when(auth.authenticate("admin")).thenReturn(actor);
+            org.mockito.Mockito.when(auth.effectivePermissions(actor, f.branchId())).thenReturn(java.util.List.of("ordenes.ver"));
+            org.mockito.Mockito.when(auth.managementReportBranch(actor, null)).thenReturn(f.branchId());
+            var reports = new ManagementReportsController(jdbc, auth);
+            jdbc.update("UPDATE dimension_tech.inventario_existencias SET cantidad_disponible=0, cantidad_fisica=0 WHERE producto_id=?", f.productId());
+            jdbc.update("""
+                    UPDATE dimension_tech.inventario_ubicacion_existencias SET cantidad_disponible=0, cantidad_fisica=0
+                    WHERE ubicacion_id IN (SELECT id FROM dimension_tech.inventario_ubicaciones WHERE producto_id=?)
+                    """, f.productId());
+            assertTrue(reports.shortages("Bearer admin", null).isEmpty());
+            var parts = new SparePartService(jdbc, auth, new InventoryService(jdbc, auth));
+            var part = parts.create(actor, f.orderId(), new SparePartService.CreateSparePart(
+                    f.productId(), f.warehouseId(), null, BigDecimal.ONE, "TALLER", "dashboard-" + f.tag()));
+            var rows = reports.shortages("Bearer admin", null);
+            assertEquals(1, rows.size());
+            var row = rows.getFirst();
+            assertEquals(part.purchaseRequestId(), row.requestId());
+            assertEquals("PENDIENTE", row.requestState());
+            assertEquals("CI-OT-" + f.tag(), row.orderNumber());
+            assertTrue(row.equipment().contains("Modelo sintético"));
+            assertEquals("CI-SKU-" + f.tag(), row.sku());
+            assertEquals(0, row.available().signum());
+            assertEquals(0, row.missing().compareTo(BigDecimal.ONE));
+            jdbc.update("UPDATE dimension_tech.productos SET stock_minimo=3 WHERE id=?", f.productId());
+            assertEquals(2, reports.shortages("Bearer admin", null).size());
+            jdbc.update("UPDATE dimension_tech.inventario_existencias SET cantidad_disponible=2, cantidad_fisica=2 WHERE producto_id=?", f.productId());
+            var refill = reports.shortages("Bearer admin", null);
+            assertEquals(1, refill.size());
+            assertNull(refill.getFirst().orderId());
+            assertEquals(0, refill.getFirst().missing().compareTo(BigDecimal.valueOf(2)));
+            jdbc.update("UPDATE dimension_tech.inventario_existencias SET cantidad_disponible=5, cantidad_fisica=5 WHERE producto_id=?", f.productId());
+            assertTrue(reports.shortages("Bearer admin", null).isEmpty());
+
+            jdbc.update("UPDATE dimension_tech.productos SET stock_minimo=0 WHERE id=?", f.productId());
+            jdbc.update("UPDATE dimension_tech.inventario_existencias SET cantidad_disponible=0, cantidad_fisica=0 WHERE producto_id=?", f.productId());
+            parts.decidePurchase(actor, part.id(), new SparePartService.PurchaseDecision(true, null));
+            UUID supplier = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO dimension_tech.proveedores(id, codigo_proveedor, persona_id, estado, creado_en, actualizado_en)
+                    SELECT ?, ?, persona_id, 'ACTIVO', now(), now() FROM dimension_tech.usuarios WHERE id=?
+                    """, supplier, "P-" + f.tag(), f.userId());
+            new PurchaseService(jdbc, auth).create(actor, new PurchaseService.CreatePurchase(supplier, f.branchId(),
+                    "ARS", BigDecimal.ZERO, null, null, java.util.List.of(
+                    new PurchaseService.PurchaseLineInput(f.productId(), BigDecimal.ONE, BigDecimal.TEN)), row.requestId()));
+            var ordered = reports.shortages("Bearer admin", null).getFirst();
+            assertEquals(0, ordered.incoming().compareTo(BigDecimal.ONE));
+            assertEquals(0, ordered.missing().signum());
+        });
+    }
+
 
     @Test
     void physicalWithdrawalCustodyResolutionAndIdempotencyMatchMigratedSchema() {
