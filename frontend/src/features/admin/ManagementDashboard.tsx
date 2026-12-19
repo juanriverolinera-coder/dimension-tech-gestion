@@ -1,3 +1,4 @@
+import { ShortageReport, type Shortage } from "./ShortageReport";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
@@ -13,7 +14,7 @@ const format = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 const message = (error: unknown) => error instanceof ApiError && error.status < 500
   ? error.message : "No se pudieron cargar estos indicadores.";
 
-export function ManagementDashboard({ branchId }: { branchId: string }) {
+export function ManagementDashboard({ branchId, onPurchase }: { branchId: string; onPurchase?: (row: Shortage) => void }) {
   const today = calendar.format(new Date());
   const [from, setFrom] = useState(today.slice(0, 8) + "01");
   const [to, setTo] = useState(today);
@@ -46,6 +47,7 @@ export function ManagementDashboard({ branchId }: { branchId: string }) {
   }
 
   return <>
+    <ShortageReport key={branchId} branchId={branchId} onPurchase={onPurchase} />
     <form className="data-panel" onSubmit={apply}>
       <div className="form-grid report-filters">
         <label>Desde<input type="date" value={from} max={to} required onChange={event => setFrom(event.target.value)} /></label>
