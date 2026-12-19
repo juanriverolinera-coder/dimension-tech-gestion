@@ -8,7 +8,7 @@ type Position = { id: string; areaId: string; areaName: string; name: string; ro
 type Area = { id: string; name: string };
 type Role = { id: string; code: string; name: string };
 type Organization = { id: string; name: string };
-type Device = { id: string; name?: string | null; platform: string; confidence: string; employeeName: string; userId?: string | null; branchId?: string | null; branchName?: string | null; workstationCode?: string | null; lastSeenAt?: string | null; revoked: boolean };
+type Device = { assignedEmployeeName?: string; id: string; name?: string | null; platform: string; confidence: string; employeeName: string; userId?: string | null; branchId?: string | null; branchName?: string | null; workstationCode?: string | null; lastSeenAt?: string | null; revoked: boolean };
 type BranchIndicator = { branchId: string; branchName: string; openOrders: number; overdueOrders: number; salesToday: number; openCashSessions: number; lowStockProducts: number };
 type Tab = "branches" | "employees" | "devices";
 
@@ -86,7 +86,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
   const unassignedEmployees = useMemo(() => employees.filter((employee) => !employee.userId && employee.status === "ACTIVO"), [employees]);
   const filteredEmployees = employees.filter((employee) => [employee.name, employee.employeeCode, employee.email ?? "", employee.branchName ?? "", employee.roleName ?? ""].join(" ").toLowerCase().includes(search.toLowerCase()));
   const filteredBranches = branches.filter((branch) => [branch.name, branch.code, branch.city ?? ""].join(" ").toLowerCase().includes(search.toLowerCase()));
-  const filteredDevices = devices.filter((device) => [device.name ?? "", device.employeeName, device.platform, device.branchName ?? ""].join(" ").toLowerCase().includes(search.toLowerCase()));
+  const filteredDevices = devices.filter((device) => [device.name ?? "", device.assignedEmployeeName, device.employeeName, device.platform, device.branchName ?? ""].join(" ").toLowerCase().includes(search.toLowerCase()));
 
   async function submitBranch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
@@ -304,7 +304,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
           <div className="data-panel"><div className="data-panel-heading"><h2>Equipos registrados</h2><span className="muted">{filteredDevices.length} resultados</span></div>
           <p className="field-hint">Cada equipo físico tiene una única sucursal y puesto. Si se mueve físicamente de local o sector, Administración debe actualizar su asignación; los empleados solo pueden iniciar sesión desde equipos compatibles con su puesto y sucursal.</p>
           <div className="admin-list">{filteredDevices.map((device) => <article className="admin-list-item device-admin-item" key={device.id}>
-            <div><strong>{device.name ?? "Dispositivo sin nombre"}</strong><p>{device.employeeName} · {device.platform} · {device.confidence}</p><p>Último acceso: {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString("es-AR") : "Sin registro"}</p></div>
+            <div><strong>{device.name ?? "Dispositivo sin nombre"}</strong><p>Empleado asignado: {device.assignedEmployeeName || "Sin asignar"}</p><p>Último usuario: {device.employeeName} · {device.platform} · {device.confidence}</p><p>Último acceso: {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString("es-AR") : "Sin registro"}</p></div>
             <div className="admin-row-actions">
               <select aria-label="Sucursal del dispositivo" value={deviceAssignment[device.id]?.branchId ?? ""} onChange={(event) => setDeviceAssignment((current) => ({ ...current, [device.id]: { ...current[device.id], branchId: event.target.value } }))}><option value="">Sucursal</option>{branches.filter((item) => item.status === "ACTIVO" || item.status === "ACTIVA").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
               <select aria-label="Puesto físico del dispositivo" value={deviceAssignment[device.id]?.workstationCode ?? ""} onChange={(event) => setDeviceAssignment((current) => ({ ...current, [device.id]: { ...current[device.id], workstationCode: event.target.value } }))}><option value="">Puesto físico</option>{workstationOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>

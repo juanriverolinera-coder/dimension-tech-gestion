@@ -336,6 +336,19 @@ public class AuthService {
         }
     }
 
+    @Transactional
+    public void liberarEquipo(SessionUser actor, UUID empleado) {
+        requireAdministrator(actor);
+        jdbc.update("""
+                UPDATE dimension_tech.dispositivo_vinculaciones SET revocado_en = now()
+                 WHERE empleado_asignado_id = ? AND consumido_en IS NULL AND revocado_en IS NULL
+                """, empleado);
+        jdbc.update("""
+                UPDATE dimension_tech.dispositivos_terminales SET empleado_asignado_id = NULL
+                 WHERE empleado_asignado_id = ?
+                """, empleado);
+    }
+
     @Transactional(readOnly = true)
     public void requireAdministrator(SessionUser actor) {
         ensureCredentialChanged(actor);
@@ -708,6 +721,7 @@ public class AuthService {
                    SET revocada_en = ?, motivo_revocacion = 'TRANSFERENCIA_SUCURSAL'
                  WHERE usuario_id = ? AND revocada_en IS NULL
                 """, timestamp(now), targetUserId);
+        liberarEquipo(actor, employeeId);
         audit(actor.userId(), "EMPLEADO_TRANSFERIDO_SUCURSAL", "ADMINISTRACION",
                 "usuarios", targetUserId, "EXITO",
                 previousBranchId + " -> " + newBranchId + " · puesto " + current.positionId()
@@ -1033,34 +1047,42 @@ public class AuthService {
                     "Terminal no autorizada. Solicitá un código a Administración.");
         }
         List<DevicePairing> pairings = jdbc.query("""
-                SELECT id, sucursal_id, puesto_codigo, creado_por
+                SELECT id, sucursal_id, puesto_codigo, creado_por, empleado_asignado_id, tipo_equipo, nombre_equipo
                   FROM dimension_tech.dispositivo_vinculaciones
                  WHERE codigo_hash = ? AND consumido_en IS NULL AND revocado_en IS NULL
                    AND vence_en > ?
                  FOR UPDATE
                 """, (rs, row) -> new DevicePairing(
                     rs.getObject("id", UUID.class), rs.getObject("sucursal_id", UUID.class),
-                    rs.getString("puesto_codigo"), rs.getObject("creado_por", UUID.class)),
+                    rs.getString("puesto_codigo"), rs.getObject("creado_por", UUID.class),
+                    rs.getObject("empleado_asignado_id", UUID.class), rs.getString("tipo_equipo"), rs.getString("nombre_equipo")),
                 tokens.digest(pairingCode.trim().toUpperCase(java.util.Locale.ROOT)), timestamp(now));
         if (pairings.size() != 1) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "El código de vinculación es inválido, venció o ya fue utilizado");
         }
         DevicePairing pairing = pairings.get(0);
+        if (pairing.deviceType() != null && (pairing.employeeId() == null ||
+                !pairing.employeeId().equals(jdbc.queryForObject(
+                        "SELECT empleado_id FROM dimension_tech.usuarios WHERE id = ?", UUID.class, userId)))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El código no está habilitado para este empleado");
+        }
         if (!branchId.equals(pairing.branchId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "El código corresponde a otra sucursal. Solicitá el código correcto a Administración.");
         }
         UUID deviceId = UUID.randomUUID();
-        String name = deviceName == null || deviceName.isBlank() ? "Equipo registrado" : deviceName.trim();
+        String name = pairing.deviceName() != null ? pairing.deviceName()
+                : deviceName == null || deviceName.isBlank() ? "Equipo registrado" : deviceName.trim();
         jdbc.update("""
                 INSERT INTO dimension_tech.dispositivos_terminales
                     (id, identificador_hash, nombre, plataforma, confianza, sucursal_id,
-                     puesto_codigo, asignado_por, asignado_en, registrado_en, ultimo_acceso_en)
-                VALUES (?, ?, ?, ?, 'CONFIABLE', ?, ?, ?, ?, ?, ?)
+                     puesto_codigo, asignado_por, asignado_en, registrado_en, ultimo_acceso_en,
+                     empleado_asignado_id, tipo_equipo)
+                VALUES (?, ?, ?, ?, 'CONFIABLE', ?, ?, ?, ?, ?, ?, ?, ?)
                 """, deviceId, fingerprintHash, name, normalizedPlatform,
                 branchId, pairing.workstationCode(), pairing.createdBy(),
-                timestamp(now), timestamp(now), timestamp(now));
+                timestamp(now), timestamp(now), timestamp(now), pairing.employeeId(), pairing.deviceType());
         recordDeviceAccess(userId, deviceId, fingerprint, deviceName, platform, now);
         jdbc.update("""
                 UPDATE dimension_tech.dispositivo_vinculaciones
@@ -1326,7 +1348,7 @@ public class AuthService {
     public record SessionUser(UUID sessionId, UUID userId, String email, boolean mustChangeCredential) {}
     private record ExpiredSession(UUID sessionId, UUID userId, String reason) {}
     private record DeviceBinding(UUID deviceId, UUID branchId, String platform, boolean revoked) {}
-    private record DevicePairing(UUID id, UUID branchId, String workstationCode, UUID createdBy) {}
+    private record DevicePairing(UUID id, UUID branchId, String workstationCode, UUID createdBy, UUID employeeId, String deviceType, String deviceName) {}
     private record PositionMapping(UUID positionId, UUID areaId, UUID roleId, String positionName,
                                    String roleCode, String roleName) {}
     private record EmploymentAssignment(UUID id, UUID branchId, UUID areaId, UUID positionId,

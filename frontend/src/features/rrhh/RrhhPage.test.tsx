@@ -187,15 +187,21 @@ it("explica que falta el legajo sin intentar cargar otros empleados", async () =
   expect(fetchMock).toHaveBeenCalledOnce();
 });
 
+const notebook = { id: "d1", name: "Notebook Taller", branchId: "caseros", workstationCode: "TALLER_TECNICO", deviceType: "NOTEBOOK" };
+
 it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/admin/devices")) return Response.json([notebook,
+      { ...notebook, id: "d2", name: "Otra sucursal", branchId: "otra" },
+      { ...notebook, id: "d3", name: "Revocada", revoked: true },
+      { ...notebook, id: "d4", name: "Ocupada", assignedEmployeeId: "e2" }]);
     if (url.endsWith("/admin/positions?incluirSinPerfil=true")) return Response.json([
       { id: "p1", name: "Limpieza", roleCode: null },
       { id: "p2", name: "Taller", roleCode: "TALLER_TECNICO" },
     ]);
     if (url.endsWith("/employees") && init.method === "POST") {
       expect(JSON.parse(String(init.body))).toMatchObject({ nombres: "Lucía", apellidos: "Torres",
-        dni: "30123456", sucursalId: "caseros", puestoId: "p1", requiereAcceso: false, puestosAdicionales: ["p2"], fichaBase: { cuil: "27301234561", email: null } });
+        dni: "30123456", sucursalId: "caseros", equipo: { terminalId: "d1" }, puestoId: "p1", requiereAcceso: false, puestosAdicionales: ["p2"], fichaBase: { cuil: "27301234561", email: null } });
       return Response.json({ employeeId: "e1" });
     }
     if (url.endsWith("/rrhh/empleados/e1")) return Response.json({ ...ficha, historial: [], adjuntos: [], legajo: null });
@@ -213,6 +219,9 @@ it("da de alta un empleado desde Personal y abre la ficha creada", async () => {
   field("Puesto principal", "p1");
   fireEvent.click(screen.getByRole("checkbox", { name: "Taller" }));
   expect(screen.getByRole("checkbox", { name: /Requiere acceso al sistema/ })).not.toBeChecked();
+  await screen.findByRole("option", { name: "Notebook Taller · Notebook · Taller técnico" });
+  expect(screen.queryByRole("option", { name: /Otra sucursal|Revocada|Ocupada/ })).toBeNull();
+  field("Equipo vinculado", "d1");
   click("Dar de alta empleado");
   expect(await screen.findByRole("heading", { name: "Ficha Laboral" })).toBeInTheDocument();
   expect(screen.getByText("Lucía Torres · L-01")).toBeInTheDocument();
@@ -224,7 +233,9 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
   let enviados: unknown;
   let rechazar = true;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-    if (url.includes("/rrhh/empleados?")) return Response.json([empleado]);
+    const titular = { ...empleado, equipo: { terminalId: "d1", nombre: notebook.name, tipo: "NOTEBOOK", puestoFisico: notebook.workstationCode } };
+    if (url.endsWith("/admin/devices")) return Response.json([{ ...notebook, assignedEmployeeId: "e1" }]);
+    if (url.includes("/rrhh/empleados?")) return Response.json([titular]);
     if (url.endsWith("/admin/positions?incluirSinPerfil=true")) return Response.json([
       { id: "p1", name: "Recepción", roleCode: "RECEPCION" },
       { id: "p2", name: "Taller", roleCode: "TALLER_TECNICO" },
@@ -240,7 +251,7 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
         fichaBase: { dni: datos.dni }, requiereAcceso: datos.requiereAcceso,
         credencial: { email: datos.email, temporaryCredential: "clave-temporal-prueba" } });
     }
-    return Response.json({ ...ficha, puestoId: "p1", fichaBase: { dni: "30123456" } });
+    return Response.json({ ...ficha, empleado: titular, puestoId: "p1", fichaBase: { dni: "30123456" } });
   }));
   render(<QueryClientProvider client={new QueryClient()}>
     <RrhhPage sucursalAsignada="caseros" permiteAlta onBack={vi.fn()} />
@@ -248,6 +259,8 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
   fireEvent.click(await screen.findByRole("button", { name: "Ver / Editar ficha" }));
   const editor = within(await screen.findByRole("form", { name: "Editar datos del empleado" }));
   await waitFor(() => expect(editor.getByLabelText("Puesto principal")).toBeEnabled());
+  expect(editor.getByLabelText("Equipo vinculado")).toHaveValue("d1");
+  fireEvent.change(editor.getByLabelText("Equipo vinculado"), { target: { value: "" } });
   expect(editor.getByLabelText("Puesto principal")).toHaveValue("p1");
   fireEvent.change(editor.getByLabelText("Puesto principal"), { target: { value: "p2" } });
   fireEvent.change(editor.getByLabelText("Nombres"), { target: { value: "Luciana" } });
@@ -259,7 +272,41 @@ it("edita un empleado desde la única ficha y actualiza su nombre en el listado"
   expect(editor.getByText("Perfil de permisos: TALLER_TECNICO")).toBeInTheDocument();
   fireEvent.click(editor.getByRole("button", { name: "Guardar datos del empleado" }));
   expect(await screen.findByText("Datos del empleado actualizados.")).toBeInTheDocument();
+  expect(enviados).toHaveProperty("equipo", {});
   expect(enviados).toMatchObject({ nombres: "Luciana", apellidos: "Torres", dni: "30123456", puestoId: "p2", requiereAcceso: true });
   expect(screen.getByText("clave-temporal-prueba")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Luciana Torres/ })).toBeInTheDocument();
+});
+
+it("genera el código en el alta y guarda la referencia sin enviar el código en la ficha", async () => {
+  let body: unknown;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes("/admin/positions")) return Response.json([{ id: "p", name: "Taller", roleCode: "TALLER_TECNICO" }]);
+    if (url.endsWith("/admin/device-pairings")) {
+      expect(JSON.parse(String(init.body))).toMatchObject({ branchId: "caseros", deviceType: "NOTEBOOK", workstationCode: "TALLER_TECNICO" });
+      return Response.json({ pairingId: "pair", code: "TEMP-123", expiresAt: createdAt });
+    }
+    if (url.endsWith("/employees")) {
+      body = JSON.parse(String(init.body));
+      return Response.json({ employeeId: "e1" });
+    }
+    if (url.endsWith("/rrhh/empleados/e1")) return Response.json(ficha);
+    return Response.json([]);
+  }));
+  render(<RrhhPage permiteAlta sucursalAsignada="caseros" onBack={vi.fn()} />);
+  click("+ Nuevo empleado");
+  await screen.findByRole("option", { name: "Taller" });
+  field("Nombres", "Ana");
+  field("Apellidos", "Pérez");
+  field("DNI", "32123456");
+  field("Puesto principal", "p");
+  field("Correo electrónico", "ana@example.com");
+  field("Tipo de equipo nuevo", "NOTEBOOK");
+  field("Puesto físico del equipo nuevo", "TALLER_TECNICO");
+  click("+ Asignar / Generar código para equipo nuevo");
+  expect(await screen.findByText("TEMP-123")).toBeInTheDocument();
+  expect(screen.getByLabelText("Nombres")).toHaveValue("Ana");
+  click("Dar de alta empleado");
+  await waitFor(() => expect(body).toMatchObject({ equipo: { vinculacionId: "pair" } }));
+  expect(JSON.stringify(body)).not.toContain("TEMP-123");
 });

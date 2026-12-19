@@ -305,6 +305,7 @@ public class AdministrationController {
                    SET vigente_hasta = ?, motivo_cambio = 'BAJA ADMINISTRATIVA'
                  WHERE empleado_id = ? AND vigente_hasta IS NULL
                 """, java.sql.Date.valueOf(LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires"))), employeeId);
+        auth.liberarEquipo(actor, employeeId);
         for (UUID userId : users) {
             jdbc.update("UPDATE dimension_tech.usuarios SET estado = 'INACTIVO' WHERE id = ?", userId);
             jdbc.update("""
@@ -467,8 +468,12 @@ public class AdministrationController {
                 SELECT d.id, d.nombre, d.plataforma, d.confianza, last_user.user_id,
                        COALESCE(last_user.empleado_nombre, 'Sin usuario reciente') AS empleado_nombre,
                        d.sucursal_id, b.nombre AS sucursal_nombre, b.codigo AS sucursal_codigo, d.puesto_codigo,
-                       d.registrado_en, d.ultimo_acceso_en, d.revocado_en
+                       d.registrado_en, d.ultimo_acceso_en, d.revocado_en,
+                       d.empleado_asignado_id, trim(concat_ws(' ', titular.nombres, titular.apellidos)) AS titular,
+                       coalesce(d.tipo_equipo, CASE WHEN d.plataforma = 'ANDROID' THEN 'CELULAR' ELSE 'PC / Notebook' END) AS tipo_equipo
                   FROM dimension_tech.dispositivos_terminales d
+                  LEFT JOIN dimension_tech.empleados asignado ON asignado.id = d.empleado_asignado_id
+                  LEFT JOIN dimension_tech.personas titular ON titular.id = asignado.persona_id
                   LEFT JOIN dimension_tech.sucursales b ON b.id = d.sucursal_id
                   LEFT JOIN LATERAL (
                     SELECT u.id AS user_id, COALESCE(NULLIF(trim(concat_ws(' ', p.nombres, p.apellidos)), ''),
@@ -490,7 +495,8 @@ public class AdministrationController {
                     rs.getTimestamp("registrado_en").toInstant(),
                     rs.getTimestamp("ultimo_acceso_en") == null ? null
                         : rs.getTimestamp("ultimo_acceso_en").toInstant(),
-                    rs.getTimestamp("revocado_en") != null));
+                    rs.getTimestamp("revocado_en") != null, rs.getObject("empleado_asignado_id", UUID.class),
+                    rs.getString("titular"), rs.getString("tipo_equipo")));
     }
 
     @PostMapping("/devices/{deviceId}/revoke")
@@ -502,7 +508,7 @@ public class AdministrationController {
         AuthService.SessionUser actor = administrator(authorization);
         if (isDeviceRevoked(deviceId)) return;
 
-        jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET revocado_en = now() WHERE id = ?", deviceId);
+        jdbc.update("UPDATE dimension_tech.dispositivos_terminales SET empleado_asignado_id = NULL, revocado_en = now() WHERE id = ?", deviceId);
         jdbc.update("""
                 UPDATE dimension_tech.sesiones
                    SET revocada_en = now(), motivo_revocacion = 'DISPOSITIVO_REVOCADO'
@@ -560,17 +566,23 @@ public class AdministrationController {
         if (minutes < 5 || minutes > 120) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La vigencia debe ser de 5 a 120 minutos");
         }
+        if (request.deviceType() != null && !List.of("CELULAR", "NOTEBOOK", "PC").contains(request.deviceType())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tipo de equipo no válido");
+        }
+        UUID pairingId = UUID.randomUUID();
         String code = tokens.generate().substring(0, 12).toUpperCase(Locale.ROOT);
         Instant expiresAt = Instant.now().plusSeconds(minutes * 60L);
         jdbc.update("""
                 INSERT INTO dimension_tech.dispositivo_vinculaciones
-                    (id, codigo_hash, sucursal_id, puesto_codigo, creado_por, creado_en, vence_en)
-                VALUES (?, ?, ?, ?, ?, now(), ?)
-                """, UUID.randomUUID(), tokens.digest(code), request.branchId(),
-                workstation, actor.userId(), java.sql.Timestamp.from(expiresAt));
+                    (id, codigo_hash, sucursal_id, puesto_codigo, creado_por, creado_en, vence_en, tipo_equipo, nombre_equipo)
+                VALUES (?, ?, ?, ?, ?, now(), ?, ?, ?)
+                """, pairingId, tokens.digest(code), request.branchId(),
+                workstation, actor.userId(), java.sql.Timestamp.from(expiresAt), request.deviceType(),
+                request.deviceType() == null || request.deviceName() == null || request.deviceName().isBlank()
+                        ? null : request.deviceName().strip());
         audit(actor.userId(), "CODIGO_VINCULACION_DISPOSITIVO_CREADO",
                 "dispositivo_vinculaciones", null, request.branchId() + " / " + workstation);
-        return new DevicePairingCreated(code, request.branchId(), workstation, expiresAt);
+        return new DevicePairingCreated(pairingId, code, request.branchId(), workstation, expiresAt);
     }
 
     @PatchMapping("/devices/{deviceId}/assignment")
@@ -601,9 +613,10 @@ public class AdministrationController {
         }
         jdbc.update("""
                 UPDATE dimension_tech.dispositivos_terminales
-                   SET sucursal_id = ?, puesto_codigo = ?, asignado_por = ?, asignado_en = now()
+                   SET empleado_asignado_id = CASE WHEN sucursal_id = ? THEN empleado_asignado_id END,
+                       sucursal_id = ?, puesto_codigo = ?, asignado_por = ?, asignado_en = now()
                  WHERE id = ? AND revocado_en IS NULL
-                """, request.branchId(), workstation, actor.userId(), deviceId);
+                """, request.branchId(), request.branchId(), workstation, actor.userId(), deviceId);
         jdbc.update("""
                 UPDATE dimension_tech.sesiones
                    SET revocada_en = now(), motivo_revocacion = 'REASIGNACION_DISPOSITIVO'
@@ -691,11 +704,12 @@ public class AdministrationController {
     public record RoleItem(UUID id, String code, String name) {}
     public record DeviceItem(UUID id, String name, String platform, String confidence, UUID userId,
                              String employeeName, UUID branchId, String branchName, String branchCode,
-                             String workstationCode, Instant registeredAt, Instant lastSeenAt, boolean revoked) {}
+                             String workstationCode, Instant registeredAt, Instant lastSeenAt, boolean revoked,
+                             UUID assignedEmployeeId, String assignedEmployeeName, String deviceType) {}
     public record DeviceAssignmentRequest(@NotNull UUID branchId, @NotBlank String workstationCode) {}
     public record DevicePairingRequest(@NotNull UUID branchId, @NotBlank String workstationCode,
-                                       Integer expiresMinutes) {}
-    public record DevicePairingCreated(String code, UUID branchId, String workstationCode, Instant expiresAt) {}
+                                       Integer expiresMinutes, String deviceType, @Size(max = 100) String deviceName) {}
+    public record DevicePairingCreated(UUID pairingId, String code, UUID branchId, String workstationCode, Instant expiresAt) {}
     public record DeviceAssignment(UUID deviceId, UUID branchId, String workstationCode) {}
 
 }

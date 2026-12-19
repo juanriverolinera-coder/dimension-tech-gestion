@@ -18,6 +18,7 @@ export const tiposDocumento = {
 
 export type Sucursal = { id: string; code: string; name: string; status: string };
 export type Empleado = {
+  equipo?: { terminalId: string | null; nombre: string | null; tipo: string; puestoFisico: string; pendiente: boolean } | null;
   empleadoId: string; sucursalId: string | null; nombres: string; apellidos: string;
   legajo: string; fechaIngreso: string; puesto: string | null; estadoLaboral: string;
 };
