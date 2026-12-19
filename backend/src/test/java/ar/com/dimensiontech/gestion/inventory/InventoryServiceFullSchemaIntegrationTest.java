@@ -99,7 +99,7 @@ class InventoryServiceFullSchemaIntegrationTest {
             org.mockito.Mockito.doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
                     .when(auth).requireAdministrator(employee);
             org.mockito.Mockito.when(auth.workContext(actor)).thenReturn(new AuthService.WorkContext(
-                    true, null, null, null, null, "ADMIN", null, null));
+                    true, null, null, null, null, "ADMIN", null, null, null));
             assertEquals(403, assertThrows(ResponseStatusException.class,
                     () -> catalog.cambiarEstado(employee, f.branchId(), f.productId(), true)).getStatusCode().value());
             var previousOrder = parts.list(actor, f.orderId());
