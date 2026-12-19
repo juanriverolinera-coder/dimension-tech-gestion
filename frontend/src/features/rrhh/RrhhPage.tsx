@@ -1,4 +1,4 @@
-import { descripcionEquipo } from "./EquipoAsignado";
+import { descripcionEquipo, EquipoDirecto } from "./EquipoAsignado";
 import { AltaEmpleado } from "./AltaEmpleado";
 import { ApiError } from "../../api/client";
 import { useEffect, useState } from "react";
@@ -57,6 +57,10 @@ function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = fals
   </>;
   const ficha = carga.datos;
   if (!ficha) return null;
+  const actualizarEquipo = (empleado: Empleado) => {
+    setCarga(prev => prev?.datos ? { datos: { ...prev.datos, empleado } } : prev);
+    onEmpleado?.(empleado);
+  };
   return <>
     {administraEmpleados && (editando
       ? <EditarEmpleado ficha={ficha} onCancel={() => setEditando(false)} onSaved={actualizada => {
@@ -70,12 +74,14 @@ function FichaSeleccionada({ empleadoId, soloLectura, administraEmpleados = fals
         setGuardado(false);
         setEditando(true);
       }}>Editar datos del empleado</button>)}
+    {administraEmpleados && !editando && ficha.empleado.estadoLaboral.toUpperCase() === "ACTIVO" && ficha.empleado.sucursalId &&
+      <EquipoDirecto sucursal={ficha.empleado.sucursalId} empleado={ficha.empleado} onSaved={actualizarEquipo} />}
     {ficha.credencial && <CredencialTemporal credencial={ficha.credencial} onClose={() => setCarga({ datos: { ...ficha, credencial: null } })} />}
     {guardado && <p role="status">Datos del empleado actualizados.</p>}
     <FichaLaboral key={revision} inicial={ficha} soloLectura={soloLectura} onLegajo={onLegajo} />
     {administraEmpleados && empleadoId && <details className="customer-create" onToggle={event => setCuenta(event.currentTarget.open)}>
       <summary>Cuenta de acceso</summary>
-      {cuenta && <AdminPage sections={["employees"]} employeeId={empleadoId} isAdministrator onBack={() => setCuenta(false)} />}
+      {cuenta && <AdminPage sections={["employees"]} employeeId={empleadoId} titular={ficha.empleado} onEquipo={actualizarEquipo} isAdministrator onBack={() => setCuenta(false)} />}
     </details>}
   </>;
 }
@@ -126,7 +132,8 @@ function PersonalSucursal({ sucursalId, seleccionInicial = "", administraEmplead
     <div className="rrhh-detalle">{seleccion
       ? <FichaSeleccionada key={`${seleccion}-${editar}`} editarAlAbrir={editar} empleadoId={seleccion} soloLectura={false} administraEmpleados={administraEmpleados}
           onEmpleado={actualizado => setCarga(prev => prev?.datos
-            ? { datos: prev.datos.map(e => e.empleadoId === actualizado.empleadoId ? actualizado : e) } : prev)}
+            ? { datos: prev.datos.map(e => e.empleadoId === actualizado.empleadoId ? actualizado :
+              actualizado.equipo?.terminalId && e.equipo?.terminalId === actualizado.equipo.terminalId ? { ...e, equipo: null } : e) } : prev)}
           onLegajo={(id, legajo, estadoLaboral, puesto) => setCarga((prev) => prev?.datos
             ? { datos: prev.datos.map((e) => e.empleadoId === id ? { ...e, legajo, estadoLaboral, puesto } : e) } : prev)} />
       : <p className="empty-state">Seleccioná un empleado para abrir su ficha laboral.</p>}</div>

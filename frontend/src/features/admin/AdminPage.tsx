@@ -1,3 +1,5 @@
+import { actualizarTitular, EquipoDirecto, guardarEquipo } from "../rrhh/EquipoAsignado";
+import type { Empleado } from "../rrhh/rrhhApi";
 import { publicText } from "../../lib/publicText";
 import { InternalAssets } from "./InternalAssets";
 import { ConfigurationPanel } from "../configuration/ConfigurationPanel";
@@ -13,7 +15,7 @@ type PermissionProfile = { id: string; code: string; name: string };
 type Indicator = { branchId: string; branchName: string; openOrders: number; overdueOrders: number; salesToday: number; openCashSessions: number; lowStockProducts: number };
 type Position = { id: string; code: string; name: string; areaName: string; roleCode: string; roleName: string };
 type Employee = { employeeId: string; personId: string; userId?: string; name: string; email?: string; employeeCode: string; status: string; branchId?: string; branchName?: string; positionId?: string; positionName?: string; roleCode?: string };
-type Device = { assignedEmployeeName?: string; deviceType?: string; id: string; name: string; platform: string; confidence: string; userId?: string; employeeName: string; branchId?: string; branchName?: string; branchCode?: string; workstationCode?: string; registeredAt?: string; lastSeenAt?: string; revoked: boolean };
+type Device = { assignedEmployeeId?: string | null; assignedEmployeeName?: string; deviceType?: string; id: string; name: string; platform: string; confidence: string; userId?: string; employeeName: string; branchId?: string; branchName?: string; branchCode?: string; workstationCode?: string; registeredAt?: string; lastSeenAt?: string; revoked: boolean };
 type Pairing = { code: string; expiresAt: string; branchId: string; workstationCode: string };
 type CreatedUser = { userId: string; email: string; temporaryCredential: string; temporaryCredentialExpiresAt: string };
 type CreatedEmployee = { employeeId: string; personId: string; name: string; employeeCode: string };
@@ -29,7 +31,8 @@ function errorMessage(error: unknown): string {
 
 type AdminTab = "dashboard" | "branches" | "employees" | "devices" | "positions" | "reports" | "integrations" | "branding" | "assets";
 
-export function AdminPage({ onBack, isAdministrator, canConfigure = false, selectedBranch = "", sections, employeeId }: {
+export function AdminPage({ onBack, isAdministrator, canConfigure = false, selectedBranch = "", sections, employeeId, titular, onEquipo }: {
+  titular?: Empleado; onEquipo?(empleado: Empleado): void;
   onBack: () => void; isAdministrator: boolean; canConfigure?: boolean; selectedBranch?: string; sections?: AdminTab[]; employeeId?: string;
 }) {
   const [tab, setTab] = useState<AdminTab>(sections?.[0] ?? "dashboard");
@@ -41,6 +44,7 @@ export function AdminPage({ onBack, isAdministrator, canConfigure = false, selec
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [pendientes, setPendientes] = useState<Record<string, Empleado["equipo"]>>({});
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
   const [loading, setLoading] = useState(true);
@@ -286,6 +290,48 @@ export function AdminPage({ onBack, isAdministrator, canConfigure = false, selec
     }, "Dispositivo reasignado. Las sesiones anteriores quedaron revocadas.");
   }
 
+  function mostrarCambio(actualizado: Empleado) {
+    setDevices(rows => actualizarTitular(rows, actualizado));
+    setPendientes(prev => ({ ...prev, [actualizado.empleadoId]: actualizado.equipo?.pendiente ? actualizado.equipo : null }));
+    if (actualizado.empleadoId === employeeId) onEquipo?.(actualizado);
+  }
+
+  function selectorEquipo(e: Employee) {
+    if (!isAdministrator || !e.branchId || e.status !== "ACTIVO") return "Sin asignación disponible";
+    const terminal = devices.find(t => t.assignedEmployeeId === e.employeeId && !t.revoked && t.branchId === e.branchId);
+    const equipo = titular?.empleadoId === e.employeeId ? titular.equipo : terminal ? {
+      terminalId: terminal.id, nombre: terminal.name, tipo: terminal.deviceType ?? terminal.platform,
+      puestoFisico: terminal.workstationCode ?? "", pendiente: false
+    } : pendientes[e.employeeId];
+    return <EquipoDirecto key={e.employeeId} sucursal={e.branchId} empleado={{ empleadoId: e.employeeId, equipo }}
+      catalogo={titular ? actualizarTitular(devices, titular) : devices} onSaved={mostrarCambio} />;
+  }
+
+  async function cambiarTitular(d: Device, id: string) {
+    if (!d.branchId || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const actualizado = await guardarEquipo({ sucursalId: d.branchId, terminalId: d.id,
+        titularAnteriorId: d.assignedEmployeeId, empleadoId: id || null });
+      if (actualizado) mostrarCambio(actualizado);
+      else setDevices(rows => rows.map(t => t.id === d.id ? { ...t, assignedEmployeeId: null, assignedEmployeeName: "" } : t));
+      setNotice(id ? "Titular actualizado." : "Equipo sin asignar.");
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setBusy(false); }
+  }
+
+  function selectorTitular(d: Device) {
+    if (!isAdministrator || d.revoked || !d.branchId) return d.assignedEmployeeName || "Sin asignar";
+    const opciones = employees.filter(e => e.branchId === d.branchId && e.status === "ACTIVO");
+    return <select aria-label={`Empleado asignado a ${d.name}`} value={d.assignedEmployeeId ?? ""}
+      disabled={busy || loading} onChange={event => void cambiarTitular(d, event.target.value)}>
+      <option value="">Sin asignar</option>
+      {d.assignedEmployeeId && !opciones.some(e => e.employeeId === d.assignedEmployeeId) &&
+        <option disabled value={d.assignedEmployeeId}>{d.assignedEmployeeName}</option>}
+      {opciones.map(e => <option key={e.employeeId} value={e.employeeId}>{e.name} · {e.employeeCode}</option>)}
+    </select>;
+  }
+
   const selectedDevice = devices.find((device) => device.id === selectedDeviceId);
   const selectedEmployee = employees.find((employee) => employee.employeeId === (employeeId ?? selectedEmployeeId));
   const scopedIndicators = indicators.filter(row => !selectedBranch || row.branchId === selectedBranch);
@@ -380,6 +426,7 @@ export function AdminPage({ onBack, isAdministrator, canConfigure = false, selec
             <dt>Puesto laboral</dt><dd>{selectedEmployee.positionName || "Sin asignación"}</dd>
             <dt>Estado</dt><dd>{selectedEmployee.status}</dd>
           </dl>
+          {isAdministrator && selectorEquipo(selectedEmployee)}
           <p className="field-hint">La asistencia, las horas trabajadas, las licencias, las vacaciones y las sanciones requieren registros laborales auditables. No se muestran datos inexistentes.</p>
           {selectedEmployee.userId && <button type="button" className="button-secondary compact" disabled={busy} onClick={() => void resetCredential(selectedEmployee)}>Restablecer credencial</button>}
           {isAdministrator && selectedEmployee.userId && <button type="button" className="button-secondary compact"
@@ -399,13 +446,14 @@ export function AdminPage({ onBack, isAdministrator, canConfigure = false, selec
             <label>Puesto laboral<select required value={employeeForm.positionId} onChange={(e) => setEmployeeForm({ ...employeeForm, positionId: e.target.value })}><option value="">Seleccionar</option>{positions.map((p) => <option key={p.id} value={p.id}>{p.areaName} · {p.name}</option>)}</select></label>
           </div><button type="submit" disabled={busy || !activeBranches.length || !positions.length}>Crear empleado y acceso</button></form>
         </div>}
-        <div className="data-panel"><div className="data-panel-heading"><strong>{employeeId ? "Gestión de acceso" : "Equipo de trabajo"}</strong>{!employeeId && <span>{employees.length} empleados</span>}</div><div className="table-scroll"><table className="data-table"><thead><tr><th>Empleado</th><th>Sucursal asignada</th><th>Puesto único</th><th>Estado</th><th>Administrar</th></tr></thead><tbody>
+        <div className="data-panel"><div className="data-panel-heading"><strong>{employeeId ? "Gestión de acceso" : "Equipo de trabajo"}</strong>{!employeeId && <span>{employees.length} empleados</span>}</div><div className="table-scroll"><table className="data-table"><thead><tr><th>Empleado</th><th>Sucursal asignada</th><th>Puesto único</th>{isAdministrator && <th>Terminal / Equipo asignado</th>}<th>Estado</th><th>Administrar</th></tr></thead><tbody>
           {employees.filter(e => !employeeId || e.employeeId === employeeId).map((e) => <tr key={e.employeeId}><td>{employeeId ? <strong>{e.name}</strong> : <button type="button" className="button-secondary compact" onClick={() => setSelectedEmployeeId(e.employeeId)} aria-label={`Abrir ficha de ${e.name}`}>{e.name}</button>}<small>{e.employeeCode} · {e.email || "Sin acceso"}</small></td><td>{e.userId ? <><select value={rowBranches[e.userId] ?? ""} onChange={(ev) => setRowBranches({ ...rowBranches, [e.userId!]: ev.target.value })}><option value="">Seleccionar sucursal</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select><button type="button" className="button-secondary compact" disabled={busy || !rowBranches[e.userId] || rowBranches[e.userId] === e.branchId} onClick={() => void transferEmployee(e)}>Transferir</button></> : <select value={orphanAccess[e.employeeId]?.branchId ?? ""} onChange={(ev) => setOrphanAccess({ ...orphanAccess, [e.employeeId]: { ...orphanAccess[e.employeeId], branchId: ev.target.value } })}><option value="">Seleccionar sucursal</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</td>
             <td>{e.userId ? <><strong>{e.positionName || "Sin puesto"}</strong><select value={rowPositions[e.userId] ?? ""} onChange={(ev) => setRowPositions({ ...rowPositions, [e.userId!]: ev.target.value })}><option value="">Seleccionar puesto</option>{positions.map((p) => <option key={p.id} value={p.id}>{p.areaName} · {p.name}</option>)}</select><button type="button" className="button-secondary compact" disabled={busy || !rowPositions[e.userId] || rowPositions[e.userId] === e.positionId} onClick={() => void changePosition(e)}>Cambiar puesto</button></> : <select value={orphanAccess[e.employeeId]?.positionId ?? ""} onChange={(ev) => setOrphanAccess({ ...orphanAccess, [e.employeeId]: { ...orphanAccess[e.employeeId], positionId: ev.target.value } })}><option value="">Seleccionar puesto</option>{positions.map((p) => <option key={p.id} value={p.id}>{p.areaName} · {p.name}</option>)}</select>}</td>
+            {isAdministrator && <td>{selectorEquipo(e)}</td>}
             <td><span className={e.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{e.status}</span></td>
             <td>{e.userId ? <><button type="button" className="button-secondary compact" disabled={busy} onClick={() => void resetCredential(e)}>Restablecer clave</button> <button type="button" className="button-secondary compact" disabled={busy || e.status !== "ACTIVO"} onClick={() => void deactivateEmployee(e)}>Dar de baja</button></> : <div className="orphan-access"><input type="email" placeholder="Email de acceso" value={orphanAccess[e.employeeId]?.email ?? ""} onChange={(ev) => setOrphanAccess({ ...orphanAccess, [e.employeeId]: { ...orphanAccess[e.employeeId], email: ev.target.value } })} /><button type="button" className="button-secondary compact" disabled={busy || !orphanAccess[e.employeeId]?.email || !orphanAccess[e.employeeId]?.branchId || !orphanAccess[e.employeeId]?.positionId} onClick={() => void provisionExistingEmployee(e)}>Crear acceso</button></div>}</td>
           </tr>)}
-          {(employeeId ? !selectedEmployee : employees.length === 0) && <tr><td colSpan={5}>No hay empleados registrados.</td></tr>}
+          {(employeeId ? !selectedEmployee : employees.length === 0) && <tr><td colSpan={isAdministrator ? 6 : 5}>No hay empleados registrados.</td></tr>}
         </tbody></table></div></div>
       </>}
       {tab === "devices" && <>
@@ -444,8 +492,8 @@ export function AdminPage({ onBack, isAdministrator, canConfigure = false, selec
           </div><button type="submit" disabled={busy || !activeBranches.length}>Generar código</button></form>
         </div>
         <div className="data-panel"><div className="data-panel-heading"><strong>Terminales registradas</strong><span>{devices.length} dispositivos</span></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Dispositivo</th><th>Empleado asignado</th><th>Empleado reciente</th><th>Sucursal</th><th>Puesto físico</th><th>Último acceso</th><th>Acción</th></tr></thead><tbody>
-          {devices.map((d) => <tr key={d.id}><td><button type="button" className="button-secondary compact" onClick={() => setSelectedDeviceId(d.id)} aria-label={`Abrir ficha de ${d.name}`}>{d.name}</button><small>{d.deviceType} · {d.platform} · {d.revoked ? "REVOCADO" : d.confidence}</small></td><td>{d.assignedEmployeeName || "Sin asignar"}</td><td>{d.employeeName}</td><td><select disabled={d.revoked} value={deviceBranches[d.id] ?? ""} onChange={(e) => setDeviceBranches({ ...deviceBranches, [d.id]: e.target.value })}><option value="">Seleccionar</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></td><td><select disabled={d.revoked} value={deviceStations[d.id] ?? "RECEPCION"} onChange={(e) => setDeviceStations({ ...deviceStations, [d.id]: e.target.value })}>{workstationOptions.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></td><td>{d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString("es-AR") : "—"}</td><td><button type="button" className="button-secondary compact" disabled={busy || d.revoked || !deviceBranches[d.id]} onClick={() => void assignDevice(d)}>Guardar asignación</button></td></tr>)}
-          {devices.length === 0 && <tr><td colSpan={6}>No hay terminales registradas.</td></tr>}
+          {devices.map((d) => <tr key={d.id}><td><button type="button" className="button-secondary compact" onClick={() => setSelectedDeviceId(d.id)} aria-label={`Abrir ficha de ${d.name}`}>{d.name}</button><small>{d.deviceType} · {d.platform} · {d.revoked ? "REVOCADO" : d.confidence}</small></td><td>{selectorTitular(d)}</td><td>{d.employeeName}</td><td><select disabled={d.revoked} value={deviceBranches[d.id] ?? ""} onChange={(e) => setDeviceBranches({ ...deviceBranches, [d.id]: e.target.value })}><option value="">Seleccionar</option>{activeBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></td><td><select disabled={d.revoked} value={deviceStations[d.id] ?? "RECEPCION"} onChange={(e) => setDeviceStations({ ...deviceStations, [d.id]: e.target.value })}>{workstationOptions.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></td><td>{d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString("es-AR") : "—"}</td><td><button type="button" className="button-secondary compact" disabled={busy || d.revoked || !deviceBranches[d.id]} onClick={() => void assignDevice(d)}>Guardar asignación</button></td></tr>)}
+          {devices.length === 0 && <tr><td colSpan={7}>No hay terminales registradas.</td></tr>}
         </tbody></table></div></div>
       </>}
       {tab === "positions" && <>

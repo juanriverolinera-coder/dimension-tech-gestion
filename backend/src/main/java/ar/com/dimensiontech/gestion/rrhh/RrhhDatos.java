@@ -29,6 +29,8 @@ public final class RrhhDatos {
             @NotNull LocalDate fechaFin, String motivo) {}
     public record ResolverLicencia(@NotNull EstadoLicencia estado) {}
 
+    public record CambioEquipo(@NotNull UUID sucursalId, UUID empleadoId, UUID terminalId,
+                               UUID titularAnteriorId, UUID vinculacionId) {}
     public record AsignacionEquipo(UUID terminalId, UUID vinculacionId) {}
     public record Equipo(UUID terminalId, String nombre, String tipo, String puestoFisico, boolean pendiente) {}
     public record Empleado(UUID empleadoId, UUID sucursalId, String nombres, String apellidos, String legajo,

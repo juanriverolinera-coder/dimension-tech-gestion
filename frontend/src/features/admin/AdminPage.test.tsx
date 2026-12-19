@@ -93,7 +93,7 @@ describe("administración central Web", () => {
     let revoked = false;
     const registeredAt = "2026-12-01T13:00:00Z";
     const lastSeenAt = "2026-12-09T16:15:00Z";
-    const device = { id: "terminal-1", name: "Notebook Taller", assignedEmployeeName: "Luis Gómez", platform: "WEB", confidence: "CONFIABLE",
+    const device = { id: "terminal-1", name: "Notebook Taller", assignedEmployeeId: "persona", assignedEmployeeName: "Luis Gómez", platform: "WEB", confidence: "CONFIABLE",
       employeeName: "Ana Pérez", branchId: "branch-1", branchName: "Caseros", branchCode: "CASEROS",
       workstationCode: "TALLER_TECNICO", registeredAt, lastSeenAt };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -158,4 +158,38 @@ describe("administración central Web", () => {
     fireEvent.click(getFicha().getByRole("button", { name: "Cerrar ficha" }));
     expect(screen.queryByRole("region", { name: "Ficha de Notebook Taller" })).not.toBeInTheDocument();
   });
+});
+
+it("cambia y quita el titular de un celular desde Terminales registradas", async () => {
+  const cambios: unknown[] = [];
+  const empleados = [
+    { employeeId: "a", name: "Ana", employeeCode: "L1", status: "ACTIVO", branchId: "caseros" },
+    { employeeId: "b", name: "Pablo", employeeCode: "L2", status: "ACTIVO", branchId: "caseros" },
+    { employeeId: "c", name: "Otra sucursal", status: "ACTIVO", branchId: "otra" },
+    { employeeId: "d", name: "Baja", status: "INACTIVO", branchId: "caseros" }
+  ];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/admin/devices")) return Response.json([{ id: "moto", name: "motorola moto g42",
+      branchId: "caseros", assignedEmployeeId: "a", assignedEmployeeName: "Ana", employeeName: "Ana" }]);
+    if (url.endsWith("/admin/employees")) return Response.json(empleados);
+    if (url.endsWith("/rrhh/equipo")) {
+      const payload = JSON.parse(String(init.body));
+      cambios.push(payload);
+      return payload.empleadoId ? Response.json({ empleadoId: "b", nombres: "Pablo", apellidos: "Pérez", equipo: { terminalId: "moto" } })
+        : new Response(null, { status: 204 });
+    }
+    return Response.json([]);
+  }));
+  render(<AdminPage isAdministrator sections={["devices"]} onBack={vi.fn()} />);
+  const selector = await screen.findByLabelText("Empleado asignado a motorola moto g42");
+  expect(selector).toHaveValue("a");
+  expect(within(selector).getAllByRole("option")).toHaveLength(3);
+  fireEvent.change(selector, { target: { value: "b" } });
+  await waitFor(() => expect(selector).toHaveValue("b"));
+  fireEvent.change(selector, { target: { value: "" } });
+  await waitFor(() => expect(selector).toHaveValue(""));
+  expect(cambios).toEqual([
+    { sucursalId: "caseros", empleadoId: "b", titularAnteriorId: "a", terminalId: "moto" },
+    { sucursalId: "caseros", empleadoId: null, titularAnteriorId: "b", terminalId: "moto" }
+  ]);
 });

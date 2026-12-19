@@ -310,3 +310,42 @@ it("genera el código en el alta y guarda la referencia sin enviar el código en
   await waitFor(() => expect(body).toMatchObject({ equipo: { vinculacionId: "pair" } }));
   expect(JSON.stringify(body)).not.toContain("TEMP-123");
 });
+
+it("asigna al abrir la ficha existente y genera un código desde Gestión de acceso", async () => {
+  const cambios: unknown[] = [];
+  let titular: string | null = null;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes("/rrhh/empleados?")) return Response.json([empleado]);
+    if (url.endsWith("/rrhh/empleados/e1")) return Response.json(ficha);
+    if (url.endsWith("/admin/employees")) return Response.json([{
+      employeeId: "e1", name: "Lucía Torres", branchId: "caseros", status: "ACTIVO", employeeCode: "L-01"
+    }]);
+    if (url.endsWith("/admin/devices")) return Response.json([{ ...notebook, assignedEmployeeId: titular }]);
+    if (url.endsWith("/admin/device-pairings")) return Response.json({ pairingId: "pair", code: "TEMPORAL", expiresAt: createdAt });
+    if (url.endsWith("/rrhh/equipo") && init.method === "PUT") {
+      const cambio = JSON.parse(String(init.body));
+      cambios.push(cambio);
+      titular = cambio.terminalId ? "e1" : null;
+      return Response.json({ ...empleado, equipo: { terminalId: cambio.terminalId, nombre: titular ? notebook.name : null,
+        tipo: titular ? "NOTEBOOK" : "CELULAR", pendiente: !titular, puestoFisico: "TALLER_TECNICO" } });
+    }
+    return Response.json([]);
+  }));
+  render(<RrhhPage sucursalAsignada="caseros" permiteAlta onBack={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Lucía Torres/ }));
+  await screen.findByRole("option", { name: /Notebook Taller/ });
+  const selector = screen.getByLabelText("Equipo vinculado");
+  fireEvent.change(selector, { target: { value: "d1" } });
+  await waitFor(() => expect(selector).toHaveValue("d1"));
+  expect(cambios[0]).toMatchObject({ empleadoId: "e1", sucursalId: "caseros", terminalId: "d1" });
+  expect(screen.getByRole("button", { name: /Lucía Torres/ })).toHaveTextContent("Notebook Taller");
+  fireEvent.click(screen.getByText("Cuenta de acceso"));
+  const gestion = within(await screen.findByRole("region", { name: "Ficha de Lucía Torres" }));
+  expect(gestion.getByLabelText("Equipo vinculado")).toHaveValue("d1");
+  const tabla = within(screen.getByRole("columnheader", { name: "Terminal / Equipo asignado" }).closest("table")!);
+  fireEvent.click(tabla.getByText("Vincular equipo nuevo"));
+  fireEvent.click(tabla.getByRole("button", { name: /Generar código para equipo nuevo/ }));
+  expect(await tabla.findByText("TEMPORAL")).toBeInTheDocument();
+  expect(cambios[1]).toMatchObject({ empleadoId: "e1", vinculacionId: "pair" });
+  expect(selector).toHaveValue("pendiente");
+});
