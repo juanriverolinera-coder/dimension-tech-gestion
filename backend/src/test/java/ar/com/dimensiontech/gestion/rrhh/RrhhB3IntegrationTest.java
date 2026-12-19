@@ -174,12 +174,19 @@ class RrhhB3IntegrationTest {
 
     @Test
     void altaCompletaAbreFichaSinCuentaNiHistorial() throws Exception {
+        UUID terminal = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.dispositivos_terminales
+                    (id, identificador_hash, nombre, plataforma, confianza, sucursal_id,
+                     puesto_codigo, asignado_por, asignado_en, registrado_en)
+                VALUES (?, ?, 'Notebook RRHH', 'WEB', 'CONFIABLE', ?, 'RECEPCION', ?, now(), now())
+                """, terminal, tokens.digest(terminal.toString()), caseros, admin.usuario());
         String payload = """
                 {"nombres":"Nombre de prueba","apellidos":"Empleado","dni":"88123456",
                  "sucursalId":"%s","puestoId":"%s",
-                 "requiereAcceso":false,"numeroLegajo":"RRHH-88123456",
+                 "requiereAcceso":false,"numeroLegajo":"RRHH-88123456","equipo":{"terminalId":"%s"},
                  "fichaBase":{"cuil":"20881234560","fechaNacimiento":"1990-01-02","banco":"Banco de prueba"}}
-                """.formatted(caseros, puesto);
+                """.formatted(caseros, puesto, terminal);
         http.perform(post("/api/v1/employees").header(AUTH, tecnico.token()).contentType("application/json")
                 .content(payload)).andExpect(status().isForbidden());
         var response = http.perform(post("/api/v1/employees").header(AUTH, admin.token())
@@ -191,6 +198,7 @@ class RrhhB3IntegrationTest {
             http.perform(get("/api/v1/employees/" + employeeId).header(AUTH, admin.token()))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.sucursalId").value(caseros.toString()))
                     .andExpect(jsonPath("$.requiereAcceso").value(false))
+                    .andExpect(jsonPath("$.empleado.equipo.nombre").value("Notebook RRHH"))
                     .andExpect(jsonPath("$.empleado.legajo").value("RRHH-88123456"))
                     .andExpect(jsonPath("$.empleado.puesto").value("Prueba RRHH"))
                     .andExpect(jsonPath("$.fichaBase.nombreCompleto").value("Nombre de prueba Empleado"))
@@ -217,6 +225,37 @@ class RrhhB3IntegrationTest {
                     .andExpect(jsonPath("$.empleado.fechaIngreso").value("2024-01-02"))
                     .andExpect(jsonPath("$.fichaBase.dni").value("88123450"))
                     .andExpect(jsonPath("$.fichaBase.email").value("nuevo@example.com"));
+            var edit = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(cambios);
+            edit.putObject("equipo");
+            http.perform(put("/api/v1/employees/" + employeeId).header(AUTH, admin.token())
+                    .contentType("application/json").content(edit.toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.equipo").doesNotExist());
+            edit.putObject("equipo").put("terminalId", terminal.toString());
+            http.perform(put("/api/v1/employees/" + employeeId).header(AUTH, admin.token())
+                    .contentType("application/json").content(edit.toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.equipo.nombre").value("Notebook RRHH"));
+            http.perform(get("/api/v1/admin/devices").header(AUTH, admin.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.assignedEmployeeName == 'Nombre actualizado Apellido actualizado')]").isNotEmpty());
+            String pairing = """
+                    {"branchId":"%s","workstationCode":"TALLER_TECNICO","deviceType":"CELULAR"}
+                    """;
+            for (UUID branch : new UUID[] {otraSucursal, caseros}) {
+                var code = http.perform(post("/api/v1/admin/device-pairings").header(AUTH, admin.token())
+                        .contentType("application/json").content(pairing.formatted(branch)))
+                        .andExpect(status().isCreated()).andExpect(jsonPath("$.code").isNotEmpty())
+                        .andReturn().getResponse().getContentAsByteArray();
+                edit.putObject("equipo").put("vinculacionId", json.readTree(code).get("pairingId").asText());
+                var result = http.perform(put("/api/v1/employees/" + employeeId).header(AUTH, admin.token())
+                        .contentType("application/json").content(edit.toString()));
+                if (branch.equals(caseros)) {
+                    result.andExpect(status().isOk()).andExpect(jsonPath("$.empleado.equipo.pendiente").value(true))
+                            .andExpect(jsonPath("$.empleado.equipo.tipo").value("CELULAR"));
+                } else {
+                    result.andExpect(status().isConflict());
+                    http.perform(get("/api/v1/employees/" + employeeId).header(AUTH, admin.token()))
+                            .andExpect(jsonPath("$.empleado.equipo.nombre").value("Notebook RRHH"));
+                }
+            }
             String dniOcupado = "88123451";
             jdbc.update("UPDATE dimension_tech.personas SET tipo_documento = 'DNI', numero_documento = ? WHERE id = ?",
                     dniOcupado, tecnico.persona());
@@ -250,6 +289,8 @@ class RrhhB3IntegrationTest {
                     .contentType("application/json").content(habilitar))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.credencial.temporaryCredential").isNotEmpty());
         } finally {
+            jdbc.update("DELETE FROM dimension_tech.dispositivo_vinculaciones WHERE creado_por = ?", admin.usuario());
+            jdbc.update("DELETE FROM dimension_tech.dispositivos_terminales WHERE id = ?", terminal);
             jdbc.update("DELETE FROM dimension_tech.auditoria_eventos WHERE actor_usuario_id = ?", admin.usuario());
             jdbc.update("DELETE FROM dimension_tech.usuario_roles WHERE usuario_id IN (SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ?)", employeeId);
             jdbc.update("DELETE FROM dimension_tech.usuario_sucursal_asignaciones WHERE usuario_id IN (SELECT id FROM dimension_tech.usuarios WHERE empleado_id = ?)", employeeId);

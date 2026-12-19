@@ -67,7 +67,36 @@ public class RrhhService {
         if (datos.puestosAdicionales() != null && !datos.puestosAdicionales().isEmpty()) {
             guardarPuestosAdicionales(actor, alta.employeeId(), datos.sucursalId(), datos.puestosAdicionales());
         }
+        asignarEquipo(actor, alta.employeeId(), datos.sucursalId(), datos.equipo());
         return new AltaResultado(alta.employeeId(), alta.personId(), alta.employeeCode(), alta.name(), alta.status(), credencial);
+    }
+
+    // Ausencia del campo conserva la asignación. Un objeto vacío la quita explícitamente.
+    private void asignarEquipo(SessionUser actor, UUID empleado, UUID sucursal, AsignacionEquipo equipo) {
+        if (equipo == null) return;
+        auth.requireAdministrator(actor);
+        if (equipo.terminalId() != null && equipo.vinculacionId() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Elegí una terminal o un código de vinculación");
+        }
+        auth.liberarEquipo(actor, empleado);
+        if (equipo.terminalId() != null) {
+            int rows = jdbc.update("""
+                    UPDATE dimension_tech.dispositivos_terminales SET empleado_asignado_id = ?
+                     WHERE id = ? AND sucursal_id = ? AND revocado_en IS NULL AND empleado_asignado_id IS NULL
+                    """, empleado, equipo.terminalId(), sucursal);
+            if (rows != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El equipo no está disponible en la sucursal o ya tiene otro empleado asignado");
+        } else if (equipo.vinculacionId() != null) {
+            int rows = jdbc.update("""
+                    UPDATE dimension_tech.dispositivo_vinculaciones SET empleado_asignado_id = ?
+                     WHERE id = ? AND sucursal_id = ? AND creado_por = ? AND tipo_equipo IS NOT NULL
+                       AND empleado_asignado_id IS NULL AND revocado_en IS NULL AND consumido_en IS NULL AND vence_en > now()
+                    """, empleado, equipo.vinculacionId(), sucursal, actor.userId());
+            if (rows != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "El código venció o no está disponible para esta sucursal. Generá uno nuevo.");
+        }
+        auditar(actor, equipo.terminalId() != null ? "EQUIPO_ASIGNADO" :
+                equipo.vinculacionId() != null ? "EQUIPO_PENDIENTE" : "EQUIPO_DESASIGNADO", "empleados", empleado);
     }
 
     @Transactional(readOnly = true)
@@ -280,6 +309,7 @@ public class RrhhService {
         if (datos.puestosAdicionales() != null) {
             guardarPuestosAdicionales(actor, empleadoId, empleado.sucursalId(), datos.puestosAdicionales());
         }
+        asignarEquipo(actor, empleadoId, empleado.sucursalId(), datos.equipo());
         auditar(actor, "DATOS_EMPLEADO_EDITADOS", "empleados", empleadoId);
         return ficha(actor, empleadoId, credencial);
     }

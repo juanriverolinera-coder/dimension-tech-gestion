@@ -830,6 +830,7 @@ class AuthServiceIntegrationTest {
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.dispositivos_terminales (
+                    empleado_asignado_id UUID, tipo_equipo VARCHAR(12),
                     id UUID PRIMARY KEY,
                     identificador_hash BYTEA NOT NULL UNIQUE,
                     nombre VARCHAR(100),
@@ -864,6 +865,7 @@ class AuthServiceIntegrationTest {
                 """);
         jdbc.execute("""
                 CREATE TABLE dimension_tech.dispositivo_vinculaciones (
+                    empleado_asignado_id UUID, tipo_equipo VARCHAR(12), nombre_equipo VARCHAR(100),
                     id UUID PRIMARY KEY,
                     codigo_hash BYTEA NOT NULL UNIQUE,
                     sucursal_id UUID NOT NULL,
@@ -1629,12 +1631,24 @@ class AuthServiceIntegrationTest {
                 VALUES (?, ?, ?, 'TALLER_TECNICO', ?, now(), now() + interval '30 minutes')
                 """, UUID.randomUUID(), codeHash, branch, adminUser);
 
+        jdbc.update("UPDATE dimension_tech.dispositivo_vinculaciones SET tipo_equipo = 'NOTEBOOK', nombre_equipo = 'Notebook técnica' WHERE codigo_hash = ?", codeHash);
+        assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test", created.temporaryCredential(),
+                "browser-device-fingerprint-01", "PC Taller", "WEB", "PAIRING-CODE-01"));
+        jdbc.update("UPDATE dimension_tech.dispositivo_vinculaciones SET empleado_asignado_id = ? WHERE codigo_hash = ?",
+                UUID.randomUUID(), codeHash);
+        assertThrows(ResponseStatusException.class, () -> auth.login("pairing@dimension.test", created.temporaryCredential(),
+                "browser-device-fingerprint-01", "PC Taller", "WEB", "PAIRING-CODE-01"));
+        jdbc.update("UPDATE dimension_tech.dispositivo_vinculaciones SET empleado_asignado_id = ? WHERE codigo_hash = ?",
+                employee, codeHash);
         AuthService.LoginResult login = auth.login("pairing@dimension.test", created.temporaryCredential(),
                 "browser-device-fingerprint-01", "PC Taller", "WEB", "PAIRING-CODE-01");
         assertTrue(login.mustChangeCredential());
         UUID deviceId = jdbc.queryForObject("""
                 SELECT dispositivo_id FROM dimension_tech.sesiones WHERE id = ?
                 """, UUID.class, login.sessionId());
+        assertEquals(employee, jdbc.queryForObject("""
+                SELECT empleado_asignado_id FROM dimension_tech.dispositivos_terminales WHERE id = ? AND tipo_equipo = 'NOTEBOOK' AND nombre = 'Notebook técnica'
+                """, UUID.class, deviceId));
         assertNotNull(deviceId);
         assertEquals(branch, jdbc.queryForObject("""
                 SELECT sucursal_id FROM dimension_tech.dispositivos_terminales WHERE id = ?

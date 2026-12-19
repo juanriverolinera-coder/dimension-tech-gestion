@@ -1,3 +1,4 @@
+import { cambioEquipo, EquipoAsignado } from "./EquipoAsignado";
 import { QuickPosition } from "./QuickPosition";
 import { PuestosAdicionales } from "./PuestosAdicionales";
 import { useEffect, useState, type FormEvent } from "react";
@@ -21,9 +22,11 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
 }) {
   const [puestos, setPuestos] = useState<Puesto[]>();
   const [requiereAcceso, setRequiereAcceso] = useState(true);
+  const [sucursal, setSucursal] = useState(inicial);
   const [principal, setPrincipal] = useState("");
   const [adicionales, setAdicionales] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [generando, setGenerando] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -36,7 +39,7 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || generando) return;
     const form = new FormData(event.currentTarget);
     const value = (key: string) => String(form.get(key) ?? "").trim();
     setSaving(true);
@@ -44,7 +47,7 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
     try {
       const sucursalId = value("sucursalId");
       const created = await apiRequest<Alta>("/employees", { method: "POST", body: JSON.stringify({
-        nombres: value("nombres"), apellidos: value("apellidos"), dni: value("dni"), sucursalId,
+        nombres: value("nombres"), apellidos: value("apellidos"), dni: value("dni"), sucursalId, equipo: cambioEquipo(form),
         puestoId: value("puestoId"), numeroLegajo: value("numeroLegajo") || null, requiereAcceso, puestosAdicionales: adicionales.filter(id => id !== principal), fichaBase: Object.fromEntries(personales.map(([key]) => [key, value(key) || null])),
       }) });
       onCreated(created.employeeId, sucursalId, created.credencial);
@@ -68,7 +71,7 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
             inputMode={name === "cuil" || name === "cbu" ? "numeric" : undefined}
             pattern={name === "cuil" ? "[0-9]{11}" : name === "cbu" ? "[0-9]{22}" : undefined} />
         </label>)}
-        <label>Sucursal asignada<select name="sucursalId" defaultValue={inicial} required>
+        <label>Sucursal asignada<select name="sucursalId" disabled={generando} value={sucursal} onChange={e => setSucursal(e.target.value)} required>
           <option value="">Seleccionar</option>
           {sucursales.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select></label>
@@ -83,7 +86,8 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
       <QuickPosition select={row => { setPuestos(current => [...(current ?? []), row]); setPrincipal(row.id); setRequiereAcceso(!/limpieza|mantenimiento|cadeter/i.test(row.name)); }} />
         {puestos && principal && <PuestosAdicionales puestos={puestos} principal={principal}
           seleccion={adicionales} onChange={setAdicionales} />}
-        <button type="submit" disabled={!puestos?.length || !sucursales.length}>{saving ? "Guardando…" : "Dar de alta empleado"}</button>
+        <EquipoAsignado key={sucursal} sucursal={sucursal} generando={generando} setGenerando={setGenerando} />
+        <button type="submit" disabled={generando || !puestos?.length || !sucursales.length}>{saving ? "Guardando…" : "Dar de alta empleado"}</button>
         <button type="button" className="button-secondary" onClick={onCancel}>Cancelar</button>
       </fieldset>
       {!puestos && !error && <p role="status">Cargando puestos…</p>}

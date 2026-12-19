@@ -1,3 +1,4 @@
+import { descripcionEquipo } from "./EquipoAsignado";
 import { AltaEmpleado } from "./AltaEmpleado";
 import { ApiError } from "../../api/client";
 import { useEffect, useState } from "react";
@@ -114,6 +115,7 @@ function PersonalSucursal({ sucursalId, seleccionInicial = "", administraEmplead
         <button type="button" className="button-secondary" aria-pressed={seleccion === e.empleadoId}
           onClick={() => { setEditar(false); seleccionar(e.empleadoId); }}>
           <strong id={`rrhh-empleado-${e.empleadoId}`}>{e.nombres} {e.apellidos}</strong>
+          <span>{descripcionEquipo(e.equipo)}</span>
           <span>{e.legajo}{e.puesto ? ` · ${e.puesto}` : ""}</span>
           <span className={e.estadoLaboral.toUpperCase() === "ACTIVO" ? "status-pill active" : "status-pill"}>{estadoLaboral(e.estadoLaboral)}</span>
         </button>

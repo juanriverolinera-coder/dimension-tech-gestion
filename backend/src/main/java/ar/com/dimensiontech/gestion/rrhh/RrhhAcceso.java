@@ -21,7 +21,10 @@ import org.springframework.web.server.ResponseStatusException;
 class RrhhAcceso {
     private static final String EMPLEADOS = """
             SELECT e.id, coalesce(a.sucursal_id, cuenta.sucursal_id) AS sucursal_id, p.nombres, p.apellidos, e.legajo, e.fecha_ingreso,
-                   puesto.nombre AS puesto, e.estado_laboral
+                   puesto.nombre AS puesto, e.estado_laboral,
+                   d.id AS terminal_id, coalesce(d.nombre, v.nombre_equipo) AS terminal_nombre,
+                   coalesce(d.tipo_equipo, v.tipo_equipo, CASE WHEN d.plataforma = 'ANDROID' THEN 'CELULAR' ELSE 'PC / Notebook' END) AS tipo_equipo,
+                   coalesce(d.puesto_codigo, v.puesto_codigo) AS puesto_fisico
               FROM dimension_tech.empleados e
               JOIN dimension_tech.personas p ON p.id = e.persona_id
               LEFT JOIN LATERAL (
@@ -43,6 +46,11 @@ class RrhhAcceso {
                   HAVING count(DISTINCT us.sucursal_id) = 1
               ) cuenta ON a.sucursal_id IS NULL
               LEFT JOIN dimension_tech.puestos puesto ON puesto.id = a.puesto_id
+              LEFT JOIN dimension_tech.dispositivos_terminales d ON d.empleado_asignado_id = e.id
+                   AND d.revocado_en IS NULL AND d.sucursal_id = coalesce(a.sucursal_id, cuenta.sucursal_id)
+              LEFT JOIN dimension_tech.dispositivo_vinculaciones v ON v.empleado_asignado_id = e.id
+                   AND v.consumido_en IS NULL AND v.revocado_en IS NULL AND v.vence_en > now()
+                   AND v.sucursal_id = coalesce(a.sucursal_id, cuenta.sucursal_id)
             """;
 
     private final JdbcTemplate jdbc;
@@ -189,6 +197,8 @@ class RrhhAcceso {
         return jdbc.query(EMPLEADOS + filtro, (rs, n) -> new Empleado(rs.getObject("id", UUID.class),
                 rs.getObject("sucursal_id", UUID.class), rs.getString("nombres"), rs.getString("apellidos"),
                 rs.getString("legajo"), rs.getObject("fecha_ingreso", LocalDate.class), rs.getString("puesto"),
-                rs.getString("estado_laboral")), id);
+                rs.getString("estado_laboral"), rs.getString("puesto_fisico") == null ? null :
+                new RrhhDatos.Equipo(rs.getObject("terminal_id", UUID.class), rs.getString("terminal_nombre"),
+                        rs.getString("tipo_equipo"), rs.getString("puesto_fisico"), rs.getObject("terminal_id") == null)), id);
     }
 }

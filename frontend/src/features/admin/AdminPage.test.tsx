@@ -93,7 +93,7 @@ describe("administración central Web", () => {
     let revoked = false;
     const registeredAt = "2026-12-01T13:00:00Z";
     const lastSeenAt = "2026-12-09T16:15:00Z";
-    const device = { id: "terminal-1", name: "Notebook Taller", platform: "WEB", confidence: "CONFIABLE",
+    const device = { id: "terminal-1", name: "Notebook Taller", assignedEmployeeName: "Luis Gómez", platform: "WEB", confidence: "CONFIABLE",
       employeeName: "Ana Pérez", branchId: "branch-1", branchName: "Caseros", branchCode: "CASEROS",
       workstationCode: "TALLER_TECNICO", registeredAt, lastSeenAt };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -119,6 +119,7 @@ describe("administración central Web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dispositivos" }));
     fireEvent.click(await screen.findByRole("button", { name: "Abrir ficha de Notebook Taller" }));
     const getFicha = () => within(screen.getByRole("region", { name: "Ficha de Notebook Taller" }));
+    expect(screen.getAllByText("Luis Gómez")).toHaveLength(2);
     const ficha = getFicha();
     for (const value of ["WEB", "Caseros · CASEROS", "Taller técnico", "Ana Pérez", "CONFIABLE",
       new Date(registeredAt).toLocaleString("es-AR"), new Date(lastSeenAt).toLocaleString("es-AR")]) {

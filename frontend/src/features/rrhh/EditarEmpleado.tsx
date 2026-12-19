@@ -1,3 +1,4 @@
+import { cambioEquipo, EquipoAsignado } from "./EquipoAsignado";
 import { QuickPosition } from "./QuickPosition";
 import { PuestosAdicionales } from "./PuestosAdicionales";
 import { useState, type FormEvent } from "react";
@@ -12,6 +13,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
 }) {
   const [adicionales, setAdicionales] = useState(ficha.puestosAdicionales ?? []);
   const [error, setError] = useState("");
+  const [generando, setGenerando] = useState(false);
   const [saving, setSaving] = useState(false);
   const [requiereAcceso, setRequiereAcceso] = useState(ficha.requiereAcceso ?? false);
   const [position, setPosition] = useState(ficha.puestoId ?? "");
@@ -26,6 +28,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (generando || saving) return;
     if (!window.confirm("¿Guardar los cambios en los datos del empleado?")) return;
     setSaving(true);
     setError("");
@@ -37,7 +40,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
         body: JSON.stringify({
           nombres: value("nombres"), apellidos: value("apellidos"), dni: value("dni"),
           telefono: value("telefono") || null, email: value("email") || null,
-          fechaIngreso: value("fechaIngreso"), puestoId: value("puestoId") || null, requiereAcceso,
+          fechaIngreso: value("fechaIngreso"), equipo: cambioEquipo(values), puestoId: value("puestoId") || null, requiereAcceso,
           puestosAdicionales: puestos.data ? adicionales.filter(id => id !== (position || puestoId)) : undefined,
         }),
       }));
@@ -65,6 +68,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
         {puestoId && !puestoEnCatalogo && <option value={puestoId}>{empleado.puesto ?? "Puesto actual"}</option>}
         {puestos.data?.map(puesto => <option key={puesto.id} value={puesto.id}>{puesto.name}</option>)}
       </select></label>
+      <EquipoAsignado empleado={empleado} sucursal={empleado.sucursalId ?? ""} generando={generando} setGenerando={setGenerando} />
       <QuickPosition select={row => { setPosition(row.id); }} />
       {puestos.data && <PuestosAdicionales puestos={puestos.data} principal={position || puestoId || ""}
         seleccion={adicionales} onChange={setAdicionales} />}
@@ -78,7 +82,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
     </div>}
     {error && <p role="alert" className="form-error">{error}</p>}
     <div className="action-row">
-      <button type="submit" disabled={saving}>Guardar datos del empleado</button>
+      <button type="submit" disabled={saving || generando}>Guardar datos del empleado</button>
       <button type="button" className="button-secondary" disabled={saving} onClick={onCancel}>Cancelar edición</button>
     </div>
   </form>;
