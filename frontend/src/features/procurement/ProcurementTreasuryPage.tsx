@@ -141,7 +141,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
       lines: [{ productId: activeProduct, quantity: Number(quantity), unitCost: Number(unitCost) }]
     }) }), "Orden de compra creada.");
     if (result) {
-      setPurchase(result); setSearch(result.number); setMatches(undefined); setReceiptLineId(result.lines[0]?.id ?? "");
+      setPurchase(result); setSearch(result.number ?? ""); setMatches(undefined); setReceiptLineId(result.lines[0]?.id ?? "");
       setPurchaseRequestId("");
       if (source) {
         setSource(undefined);
