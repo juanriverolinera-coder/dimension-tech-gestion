@@ -142,8 +142,8 @@ fun FinanceScreen(api: FinanceApi, operationsApi: OperationsApi, permissions: Li
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column { Text("Operaciones comerciales", style = MaterialTheme.typography.headlineSmall); Text("Ventas · Caja · Compras · Proveedores · Tesorería", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            OutlinedButton(onClick = onBack) { Text("Volver") }
+            Column(Modifier.weight(1f)) { Text("Operaciones comerciales", style = MaterialTheme.typography.headlineSmall); Text("Ventas · Caja · Compras · Proveedores · Tesorería", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            OutlinedButton(onClick = onBack) { Text("Volver", maxLines = 1, softWrap = false) }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             FinanceArea.values().filter { item ->

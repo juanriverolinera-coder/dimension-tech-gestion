@@ -60,6 +60,14 @@ public class ReceptionEvidenceController {
                 new ReceptionEvidenceService.PhysicalConditionCommand(request.zone(), request.condition(), request.detail()));
     }
 
+    @PostMapping(value = "/{orderId}/workshop-photos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public ReceptionEvidenceService.Attachment workshopPhoto(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable UUID orderId, @RequestPart("file") MultipartFile file) {
+        return evidence.workshopPhoto(auth.authenticate(bearer(authorization)), orderId, file);
+    }
+
     @PostMapping(value = "/{orderId}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public ReceptionEvidenceService.Attachment upload(
