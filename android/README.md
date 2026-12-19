@@ -69,6 +69,11 @@ La selección de productos, clientes, proveedores y sucursales todavía requiere
 
 ## Taller técnico Android y backend compartido
 
+- Los técnicos con sucursal y permiso de consulta ingresan directamente a Taller. Se muestra el nombre del empleado y el puesto. Si falta el nombre se usa el correo de la sesión.
+- Una OT sin presupuesto devuelve 404 en la consulta de presupuesto vigente. Se muestra «Todavía no hay presupuesto». Los errores HTTP de otras consultas se informan por separado.
+- El selector muestra repuestos e insumos. Una búsqueda por código o nombre incluye los productos comerciales del catálogo de la sucursal.
+- **Abrir cámara** inicia la captura del sistema y adjunta la foto a la OT mediante `POST /api/v1/orders/{orderId}/workshop-photos`. Requiere `intervenciones.ver` e `intervenciones.trabajar` en esa sucursal. El límite es 10 MB. No hay reenvío automático.
+
 - La cola de Taller consulta `/api/v1/branches/{branchId}/workshop/orders`, que exige `intervenciones.ver` en la sucursal seleccionada.
 - Las intervenciones, asignaciones, inicio, pausa y finalización se ejecutan mediante los endpoints del backend; Android no calcula transiciones ni tiempos.
 - Los períodos y técnicos asignados se leen dentro de la intervención devuelta por `/api/v1/orders/{orderId}/interventions`; son registros persistidos por el servidor.
@@ -94,7 +99,7 @@ La selección de productos, clientes, proveedores y sucursales todavía requiere
 - Los permisos efectivos se guardan por cuenta y sucursal solo después de validarlos online. Ante una excepción de red se permite consultar el último conjunto verificado mientras no haya vencido; respuestas HTTP de rechazo no habilitan fallback.
 - Las instantáneas de Taller usan claves de recurso y ámbito de sucursal separados, con el mismo cifrado AES-GCM y vencimiento de 24 horas.
 - No se cachean presupuestos, tarifas, stock, catálogo de repuestos, reservas ni movimientos de inventario. Tampoco se guardan intervenciones nuevas, asignaciones, períodos, resultados de calidad, autorizaciones ni comandos para reintentar.
-- Al cambiar de orden, la pantalla entra primero en modo de solo lectura y limpia los datos de la selección anterior. La sucursal no se puede cambiar desde Android. Solo vuelve a habilitar escrituras después de consultar online los permisos y todos los datos necesarios de la orden; si alguna consulta falla, permanece en modo offline/solo lectura.
+- Al cambiar de orden, la pantalla entra primero en modo de solo lectura y limpia los datos de la selección anterior. La sucursal no se puede cambiar desde Android. Solo vuelve a habilitar escrituras después de consultar online los permisos y todos los datos necesarios de la orden; si alguna consulta falla, permanece en modo de solo lectura.
 - La recuperación de conexión es explícita mediante **Reintentar conexión y actualizar**. El botón vuelve a consultar permisos, cola, intervenciones, calidad y los datos online necesarios para la sucursal/orden seleccionada. Un error parcial mantiene bloqueadas las escrituras.
 - No existe una cola de comandos offline ni un worker que los reproduzca. WorkManager se utiliza únicamente para limpiar snapshots vencidos; el borrador de recepción es un documento local y no se envía ni se ejecuta al recuperar conexión.
 - En modo offline se ocultan o deshabilitan las acciones de escritura de Taller. Al volver la conexión, las operaciones deben ejecutarse de nuevo contra la API; el backend vuelve a validar permisos, sucursal, estado e invariantes.

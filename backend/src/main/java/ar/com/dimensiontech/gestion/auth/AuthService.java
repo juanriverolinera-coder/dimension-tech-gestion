@@ -1106,7 +1106,7 @@ public class AuthService {
         ensureCredentialChanged(actor);
         if (hasAdministratorRole(actor.userId())) {
             return new WorkContext(true, null, "Administración central", null, "Administración central",
-                    "ADMINISTRACION", "Administración central", "Administración central");
+                    "ADMINISTRACION", "Administración central", "Administración central", null);
         }
         UUID branchId = findActiveEmployeeBranch(actor.userId());
         if (branchId == null) {
@@ -1115,8 +1115,10 @@ public class AuthService {
         }
         List<WorkContext> contexts = jdbc.query("""
                 SELECT b.id, b.nombre, p.id AS puesto_id, p.nombre AS puesto_nombre,
-                       r.codigo AS rol_codigo, r.nombre AS rol_nombre
+                       r.codigo AS rol_codigo, r.nombre AS rol_nombre,
+                       nullif(trim(concat_ws(' ', persona.nombres, persona.apellidos)), '') AS empleado_nombre
                   FROM dimension_tech.usuarios u
+                  LEFT JOIN dimension_tech.personas persona ON persona.id = u.persona_id
                   JOIN dimension_tech.asignaciones_laborales al
                     ON al.empleado_id = u.empleado_id AND al.vigente_desde <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date AND (al.vigente_hasta IS NULL OR al.vigente_hasta >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
                   JOIN dimension_tech.puestos p ON p.id = al.puesto_id AND p.activo = true
@@ -1138,7 +1140,7 @@ public class AuthService {
                     rs.getObject("id", UUID.class), rs.getString("nombre"),
                     rs.getObject("puesto_id", UUID.class), rs.getString("puesto_nombre"),
                     rs.getString("rol_codigo"), rs.getString("rol_nombre"),
-                    workstationTitle(rs.getString("rol_codigo"))),
+                    workstationTitle(rs.getString("rol_codigo")), rs.getString("empleado_nombre")),
                 actor.userId(), branchId);
         if (contexts.size() != 1) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
@@ -1340,7 +1342,7 @@ public class AuthService {
                                          UUID branchId, boolean changed) {}
     public record WorkContext(boolean isAdministrator, UUID branchId, String branchName,
                               UUID positionId, String positionName, String roleCode,
-                              String roleName, String workstationTitle) {}
+                              String roleName, String workstationTitle, String employeeName) {}
     private record UserRow(UUID id, UUID employeeId, String passwordHash, String state, boolean mfaRequired,
                            boolean mustChange, Instant temporaryUntil, int failedAttempts, Instant lockedUntil) {}
 }
