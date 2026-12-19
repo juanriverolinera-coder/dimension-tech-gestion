@@ -1608,7 +1608,7 @@ class AuthServiceIntegrationTest {
         UUID employee = UUID.randomUUID();
         UUID role = UUID.randomUUID();
         UUID branch = UUID.randomUUID();
-        jdbc.update("INSERT INTO dimension_tech.personas(id) VALUES (?)", person);
+        jdbc.update("INSERT INTO dimension_tech.personas(id, nombres, apellidos) VALUES (?, 'Ana', 'Pérez')", person);
         jdbc.update("INSERT INTO dimension_tech.empleados(id, persona_id, estado_laboral) VALUES (?, ?, 'ACTIVO')",
                 employee, person);
         jdbc.update("INSERT INTO dimension_tech.roles(id, codigo, nombre, activo) VALUES (?, 'TECNICO', 'Taller técnico', true)",
@@ -1654,6 +1654,7 @@ class AuthServiceIntegrationTest {
         assertFalse(context.isAdministrator());
         assertEquals(branch, context.branchId());
         assertEquals("Taller técnico", context.workstationTitle());
+        assertEquals("Ana Pérez", context.employeeName());
         assertDoesNotThrow(() -> auth.authenticate(login.accessToken()));
         auth.logout(auth.authenticate(login.accessToken()));
         AuthService.LoginResult repeatLogin = auth.login("pairing@dimension.test", "ClavePairingNueva-2026",

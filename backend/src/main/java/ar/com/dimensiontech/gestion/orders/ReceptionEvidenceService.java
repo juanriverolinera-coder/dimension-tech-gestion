@@ -265,6 +265,14 @@ public class ReceptionEvidenceService {
         return upload(actor, orderId, file, category, description, false);
     }
 
+    @Transactional
+    public Attachment workshopPhoto(SessionUser actor, UUID orderId, MultipartFile file) {
+        OrderScope scope = orderScope(orderId);
+        auth.requirePermission(actor, "intervenciones.ver", scope.branchId());
+        auth.requirePermission(actor, "intervenciones.trabajar", scope.branchId());
+        return storeAttachment(actor, orderId, file, "FOTO", "Evidencia de reparación", false, "FOTO_TALLER_AGREGADA");
+    }
+
     Attachment initialPhoto(SessionUser actor, UUID orderId, MultipartFile file) {
         return upload(actor, orderId, file, "FOTO", null, true);
     }
@@ -273,6 +281,11 @@ public class ReceptionEvidenceService {
                               boolean initial) {
         OrderScope scope = orderScope(orderId);
         auth.requirePermission(actor, "ordenes.crear", scope.branchId());
+        return storeAttachment(actor, orderId, file, category, description, initial, "ARCHIVO_RECEPCION_AGREGADO");
+    }
+
+    private Attachment storeAttachment(SessionUser actor, UUID orderId, MultipartFile file, String category,
+                                       String description, boolean initial, String action) {
         if (file == null || file.isEmpty() || file.getSize() > MAX_FILE_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El archivo está vacío o supera 10 MB");
         }
@@ -330,7 +343,7 @@ public class ReceptionEvidenceService {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """, UUID.randomUUID(), orderId, fileId, safeCategory,
                     blankToNull(description), actor.userId(), Timestamp.from(now), initial);
-            audit(actor, orderId, "ARCHIVO_RECEPCION_AGREGADO");
+            audit(actor, orderId, action);
         } catch (IOException ex) {
             try { Files.deleteIfExists(destination); } catch (IOException ignored) { }
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "No se pudo guardar el archivo");

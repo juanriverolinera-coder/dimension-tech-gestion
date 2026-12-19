@@ -279,6 +279,10 @@ interface OperationsApi {
     ): ReceptionPhysicalConditionDto
 
     @Multipart
+    @POST("api/v1/orders/{orderId}/workshop-photos")
+    suspend fun uploadWorkshopPhoto(@Path("orderId") orderId: String, @Part file: MultipartBody.Part): ReceptionAttachmentDto
+
+    @Multipart
     @POST("api/v1/orders/{orderId}/attachments")
     suspend fun uploadReceptionAttachment(
         @Path("orderId") orderId: String,

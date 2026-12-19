@@ -30,7 +30,8 @@ data class WorkContextResponse(
     val positionName: String?,
     val roleCode: String?,
     val roleName: String?,
-    val workstationTitle: String?
+    val workstationTitle: String?,
+    val employeeName: String? = null
 )
 
 interface AuthApi {

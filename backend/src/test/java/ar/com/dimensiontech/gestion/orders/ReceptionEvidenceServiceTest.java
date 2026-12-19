@@ -74,6 +74,24 @@ class ReceptionEvidenceServiceTest {
     }
 
     @Test
+    void workshopPhotoRequiresBranchWorkPermissionAndCannotAttachDocuments() {
+        var jpeg = new MockMultipartFile("file", "ot.jpg", "image/jpeg", new byte[]{-1, -40, -1, 1});
+        var saved = service.workshopPhoto(actor, orderId, jpeg);
+        assertEquals("FOTO", saved.category());
+        assertEquals(false, saved.initial());
+        verify(auth).requirePermission(actor, "intervenciones.ver", branchId);
+        verify(auth).requirePermission(actor, "intervenciones.trabajar", branchId);
+        verify(auth, never()).requirePermission(actor, "ordenes.crear", branchId);
+        var pdf = new MockMultipartFile("file", "x.jpg", "image/jpeg", "%PDF-".getBytes());
+        assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, assertThrows(ResponseStatusException.class,
+                () -> service.workshopPhoto(actor, orderId, pdf)).getStatusCode());
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(auth)
+                .requirePermission(actor, "intervenciones.trabajar", branchId);
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> service.workshopPhoto(actor, orderId, jpeg)).getStatusCode());
+    }
+
+    @Test
     void photoUploadWritesPrivateFileAndPersistsMetadata() throws Exception {
         byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 1};
         var upload = new MockMultipartFile("file", "../frente.png", "application/octet-stream", png);

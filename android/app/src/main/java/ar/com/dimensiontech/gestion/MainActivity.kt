@@ -65,6 +65,7 @@ import ar.com.dimensiontech.gestion.ui.EquipmentScreen
 import ar.com.dimensiontech.gestion.ui.AppUpdateDialog
 import ar.com.dimensiontech.gestion.ui.OrderIntakeScreen
 import ar.com.dimensiontech.gestion.ui.WorkshopScreen
+import ar.com.dimensiontech.gestion.ui.opensWorkshop
 import ar.com.dimensiontech.gestion.ui.InventoryScreen
 import ar.com.dimensiontech.gestion.ui.FinanceScreen
 import ar.com.dimensiontech.gestion.data.repository.AuthRepository
@@ -307,6 +308,12 @@ private fun Dashboard(
     }
     // The backend already returns only the permissions of the employee's single assigned position and branch.
     // Do not impose a second hard-coded role map here: newly configured positions must follow their server profile.
+    if (workContext.opensWorkshop(permissions)) {
+        WorkshopScreen(api, authApi, permissions, workContext.branchId.orEmpty(),
+            technician = workContext.employeeName?.takeIf { it.isNotBlank() } ?: email,
+            position = workstationTitle, onBack = onLogout)
+        return
+    }
     val workstationModules = if (workContext.isAdministrator) visible.filter { it.title == "Tesorería" } else visible
 
     when (activeScreen) {
