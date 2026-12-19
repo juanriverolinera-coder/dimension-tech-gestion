@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { useState } from "react";
 
 export type DestinationAccount = {
@@ -20,7 +21,7 @@ export function usePaymentVerification(account: DestinationAccount | undefined, 
     confirmation: { accountId: account.accountId, verified: check.verified, reference: check.reference.trim() || null },
     fields: <fieldset className="form-span" disabled={busy}>
       <legend>{qr ? "Acreditación QR en mostrador" : "Transferencia bancaria"}</legend>
-      <p>Cuenta de destino · <strong>{account.name} ({account.code}) · {account.currency}</strong></p>
+      <p>Cuenta de destino · <strong>{account.name} ({publicText(account.code)}) · {account.currency}</strong></p>
       <label>{qr ? "N.º de operación / comprobante Mercado Pago" : "Referencia / N.º de operación"} (opcional)
         <input maxLength={128} value={check.reference}
           onChange={e => setCheck({ key, reference: e.target.value, verified: false })} />

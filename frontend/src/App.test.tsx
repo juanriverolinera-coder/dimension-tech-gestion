@@ -47,7 +47,7 @@ describe("inicio de sesión web", () => {
       if (url.endsWith("/purchase-requests?branchId=caseros")) return Response.json(approved ? [] : [request]);
       if (url.endsWith("/purchase-requests/approved-spare-parts?branchId=caseros")) return Response.json(approved ? [request] : []);
       if (url.endsWith("/spare-parts/req/purchase-decision") && init?.method === "POST") approved = true;
-      if (url.endsWith("/purchases")) return Response.json({ id: "oc", lines: [] });
+      if (url.endsWith("/purchases")) return Response.json({ id: "oc", number: "OC-123", state: "BORRADOR", total: 24000, currency: "ARS", lines: [] });
       return Response.json([]);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -77,6 +77,7 @@ describe("inicio de sesión web", () => {
     fireEvent.change(screen.getByLabelText("Costo unitario ARS"), { target: { value: "12000" } });
     fireEvent.click(create);
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/purchases"))).toBe(true));
+    await screen.findByDisplayValue("OC-123");
     const payload = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/purchases"))?.[1]?.body;
     expect(JSON.parse(String(payload))).toMatchObject({
       branchId: "caseros", purchaseRequestId: "sc", lines: [{ productId: "module", quantity: 2 }],

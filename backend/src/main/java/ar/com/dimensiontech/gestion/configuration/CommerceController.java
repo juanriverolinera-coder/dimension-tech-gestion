@@ -84,7 +84,7 @@ public class CommerceController {
     public CashSetup cashSetup(@RequestHeader(value = "Authorization", required = false) String authorization,
                                @PathVariable UUID branchId) {
         access.administrator(authorization);
-        return cashSetup(branchId);
+        return cashSetup(branchId, null);
     }
 
     @PostMapping("/branches/{branchId}/cash/boxes")
@@ -101,7 +101,7 @@ public class CommerceController {
                 VALUES (?, ?, ?, ?, 'ARS', 'ACTIVA', true, now())
                 """, id, branchId, cashCode("CJ-", id), name);
         audit(actor.userId(), "CAJA_CREADA", "cajas", id);
-        return cashSetup(branchId);
+        return cashSetup(branchId, id);
     }
 
     @PostMapping("/branches/{branchId}/cash/boxes/{boxId}/positions")
@@ -123,10 +123,10 @@ public class CommerceController {
                 VALUES (?, ?, ?, ?, ?, true)
                 """, id, branchId, boxId, cashCode("POS-", id), name);
         audit(actor.userId(), "PUESTO_POS_CREADO", "puestos_pos", id);
-        return cashSetup(branchId);
+        return cashSetup(branchId, id);
     }
 
-    private CashSetup cashSetup(UUID branchId) {
+    private CashSetup cashSetup(UUID branchId, UUID createdId) {
         var boxes = jdbc.query("""
                 SELECT id, nombre, codigo FROM dimension_tech.cajas WHERE sucursal_id = ? AND upper(estado) = 'ACTIVA'
                  ORDER BY (codigo LIKE 'PRINCIPAL-%') DESC, nombre
@@ -136,7 +136,7 @@ public class CommerceController {
                   JOIN dimension_tech.cajas c ON c.id = p.caja_id AND c.sucursal_id = p.sucursal_id
                  WHERE p.sucursal_id = ? AND p.activo AND upper(c.estado) = 'ACTIVA' ORDER BY p.nombre
                 """, (rs, row) -> new ConfigPos(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3)), branchId);
-        return new CashSetup(boxes, positions);
+        return new CashSetup(boxes, positions, createdId);
     }
 
     private void requireActiveBranch(UUID id) {
@@ -161,7 +161,7 @@ public class CommerceController {
     public record NamedResource(String name) {}
     public record ConfigBox(UUID id, String name, String code) {}
     public record ConfigPos(UUID id, UUID boxId, String name) {}
-    public record CashSetup(List<ConfigBox> boxes, List<ConfigPos> positions) {}
+    public record CashSetup(List<ConfigBox> boxes, List<ConfigPos> positions, UUID createdId) {}
 
     private Commerce commerce() {
         var company = jdbc.queryForObject("SELECT legal_name, company_cuit, commercial_name FROM dimension_tech.company_branding WHERE id = 1",

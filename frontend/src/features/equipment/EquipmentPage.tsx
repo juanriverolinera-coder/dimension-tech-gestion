@@ -1,3 +1,5 @@
+import { publicText } from "../../lib/publicText";
+import { QuickCatalog } from "./QuickCatalog";
 import { NewEquipmentType } from "./QuickEquipment";
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,8 +82,8 @@ export function EquipmentPage({ permissions, onBack }: { permissions: string[]; 
   const equipmentForm = catalog.isPending ? <p className="empty-state">Cargando catálogos…</p> : catalog.isError ? <p className="form-error">No se pudieron cargar los catálogos de equipos.</p> :
       <form className="customer-form" onSubmit={submit}><div className="form-grid">
         <div><label htmlFor="equipment-type">Tipo *</label><select id="equipment-type" required value={form.typeId} onChange={(e) => update("typeId", e.target.value)}><option value="">Seleccionar</option>{catalog.data?.types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>{canCreate && catalog.data && <NewEquipmentType onSelect={id => update("typeId", id)} />}</div>
-        <div><label htmlFor="equipment-brand">Marca *</label><select id="equipment-brand" required value={form.brandId} onChange={(e) => { update("brandId", e.target.value); update("modelId", null); }}><option value="">Seleccionar</option>{catalog.data?.brands.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-        <div><label htmlFor="equipment-model">Modelo</label><select id="equipment-model" value={form.modelId ?? ""} onChange={(e) => update("modelId", e.target.value || null)}><option value="">Sin modelo de catálogo</option>{models.map((x) => <option key={x.id} value={x.id}>{x.name}{x.variant ? ` · ${x.variant}` : ""}</option>)}</select></div>
+        <div><label htmlFor="equipment-brand">Marca *</label><select id="equipment-brand" required value={form.brandId} onChange={(e) => { update("brandId", e.target.value); update("modelId", null); }}><option value="">Seleccionar</option>{catalog.data?.brands.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>{canCreate && <QuickCatalog select={id => { update("brandId", id); update("modelId", null); }} />}</div>
+        <div><label htmlFor="equipment-model">Modelo</label><select id="equipment-model" value={form.modelId ?? ""} onChange={(e) => update("modelId", e.target.value || null)}><option value="">Sin modelo de catálogo</option>{models.map((x) => <option key={x.id} value={x.id}>{x.name}{x.variant ? ` · ${x.variant}` : ""}</option>)}</select>{canCreate && <QuickCatalog brandId={form.brandId} select={id => update("modelId", id)} />}</div>
         <div><label htmlFor="equipment-manufacturer-model">Modelo / variante libre</label><input id="equipment-manufacturer-model" maxLength={160} value={form.manufacturerModel} onChange={(e) => update("manufacturerModel", e.target.value)}/></div>
         <div><label htmlFor="equipment-color">Color</label><input id="equipment-color" maxLength={48} value={form.color} onChange={(e) => update("color", e.target.value)}/></div>
         <div><label htmlFor="equipment-capacity">Capacidad</label><input id="equipment-capacity" maxLength={32} value={form.capacity} onChange={(e) => update("capacity", e.target.value)}/></div>
@@ -119,14 +121,14 @@ export function EquipmentPage({ permissions, onBack }: { permissions: string[]; 
           disabled={create.isPending} onClick={() => beginEdit(item)}>Editar equipo</button>)}
         <h3>Clientes asociados por órdenes</h3>
         {detail.data.customers.length ? <ul>{detail.data.customers.map((customer) =>
-          <li key={customer.id}>{customer.name ? `${customer.name} · ${customer.code}` : customer.code}</li>)}</ul>
+          <li key={customer.id}>{customer.name ? `${customer.name} · ${publicText(customer.code)}` : publicText(customer.code)}</li>)}</ul>
           : <p>No hay clientes en el historial disponible.</p>}
         <h3>Historial de órdenes de reparación</h3>
         {detail.data.orders.length ? <div className="table-scroll"><table className="data-table">
           <thead><tr><th>Orden</th><th>Recepción</th><th>Sucursal</th><th>Cliente</th><th>Estado</th></tr></thead>
           <tbody>{detail.data.orders.map((order) => <tr key={order.id}>
             <td>{order.number}</td><td>{new Date(order.receivedAt).toLocaleDateString("es-AR")}</td>
-            <td>{order.branch}</td><td>{order.customer.name ?? order.customer.code}</td><td>{order.status}</td>
+            <td>{order.branch}</td><td>{order.customer.name ?? publicText(order.customer.code)}</td><td>{order.status}</td>
           </tr>)}</tbody>
         </table></div> : <p>No hay órdenes en el historial disponible.</p>}
       </>}

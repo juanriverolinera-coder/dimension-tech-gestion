@@ -1,3 +1,5 @@
+import { publicText } from "../../lib/publicText";
+import { QuickFinance } from "../configuration/QuickFinance";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
@@ -39,8 +41,8 @@ export function BranchPaymentRouting({ branchId, mercadoPagoOnly = false }: { br
         <label>{method.name}<select value={edits[method.id] ?? method.accountId ?? ""}
           onChange={e => setEdits(data => ({ ...data, [method.id]: e.target.value }))}>
           <option value="">Seleccionar cuenta</option>
-          {query.data!.accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {account.code}</option>)}
-        </select></label>
+          {query.data!.accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {publicText(account.code)}</option>)}
+        </select></label><QuickFinance branch={branchId} kind="account" select={id => setEdits(current => ({ ...current, [method.id]: id }))} />
         <button disabled={save.isPending || !edits[method.id] || edits[method.id] === method.accountId}>Guardar cuenta</button>
       </form>)}
       {save.isSuccess && <p role="status">Cuenta de cobro actualizada.</p>}

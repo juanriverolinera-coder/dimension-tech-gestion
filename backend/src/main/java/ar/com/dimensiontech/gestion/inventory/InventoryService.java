@@ -47,7 +47,7 @@ public class InventoryService {
         auth.requireAdministrator(actor);
         UUID deposito = DepositoOperativo.resolver(jdbc, datos.sucursalId(), datos.depositoId());
         validatePosition(datos.sucursalId(), deposito);
-        if (datos.cantidadInicial() <= 0) throw badInventoryRequest("La cantidad inicial debe ser mayor que cero");
+        if (datos.cantidadInicial() < 0) throw badInventoryRequest("La cantidad inicial no puede ser negativa");
         String nombre = optionalText(datos.nombre(), 180);
         String referencia = optionalText(datos.referencia(), 120);
         var comercial = datos.comercial() == null
@@ -117,6 +117,13 @@ public class InventoryService {
                 comercial.precioVentaArs(), comercial.precioVentaUsd(), marcaId, modeloProducto, colorProducto);
         if (inserted == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un ítem con ese SKU");
 
+        // Una solicitud de compra o de taller no acredita unidades en el depósito.
+        if (datos.cantidadInicial() == 0) {
+            auth.requirePermission(actor, "inventario.ajustar", datos.sucursalId());
+            ensureStockRow(itemId, deposito);
+            audit(actor.userId(), "ALTA_SIN_EXISTENCIAS", itemId);
+            return new InventarioB2.Saldo(itemId, datos.sucursalId(), deposito, sku, BigDecimal.ZERO, 0, null);
+        }
         return moverStockB2(actor, datos.sucursalId(), deposito, itemId, datos.cantidadInicial(),
                 TipoMovimientoInventario.INGRESO, "Alta inicial de inventario", referencia);
     }

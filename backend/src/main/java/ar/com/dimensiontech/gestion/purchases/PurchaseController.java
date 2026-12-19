@@ -24,6 +24,13 @@ public class PurchaseController {
         this.auth = auth;
     }
 
+    @GetMapping
+    public List<PurchaseService.Match> search(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam UUID branchId, @RequestParam String q) {
+        return purchases.search(auth.authenticate(bearer(authorization)), branchId, q);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PurchaseService.PurchaseOrder create(

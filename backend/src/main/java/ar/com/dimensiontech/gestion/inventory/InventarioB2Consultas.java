@@ -43,7 +43,7 @@ public class InventarioB2Consultas {
               FROM dimension_tech.productos p
               LEFT JOIN dimension_tech.marcas_productos m ON m.id = p.marca_producto_id
               LEFT JOIN saldos s ON s.producto_id = p.id
-             WHERE p.controla_stock AND upper(p.estado) = 'ACTIVO'
+             WHERE p.controla_stock AND upper(p.estado) = :estado
                AND (p.sucursal_id IS NULL OR p.sucursal_id = :sucursalId)
                AND (CAST(:depositoId AS uuid) IS NULL OR s.producto_id IS NOT NULL)
                AND (NOT :soloRepuestos OR p.tipo_item = 'REPUESTO')
@@ -77,17 +77,22 @@ public class InventarioB2Consultas {
 
     @Transactional
     public Categoria crearRubro(SessionUser actor, UUID sucursalId, String nombre) {
+        return crearRubro(actor, sucursalId, nombre, TipoItemInventario.PRODUCTO);
+    }
+
+    @Transactional
+    public Categoria crearRubro(SessionUser actor, UUID sucursalId, String nombre, TipoItemInventario tipo) {
         auth.requireAdministrator(actor);
         scope(actor, sucursalId, null);
         String limpio = nombre.strip();
         var creadas = jdbc.query("""
                 INSERT INTO dimension_tech.categorias_productos
                     (codigo, nombre, tipo_item, orden_visual, activa, creado_en)
-                VALUES (?, ?, 'PRODUCTO', 0, true, now())
+                VALUES (?, ?, ?, 0, true, now())
                 ON CONFLICT DO NOTHING RETURNING id, codigo, nombre
                 """, (rs, row) -> new Categoria(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3)),
-                "COM-" + UUID.randomUUID().toString().replace("-", "").substring(0, 28), limpio);
-        if (creadas.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un rubro comercial con ese nombre");
+                (tipo == TipoItemInventario.PRODUCTO ? "COM-" : "REP-") + UUID.randomUUID().toString().replace("-", "").substring(0, 28), limpio, tipo.name());
+        if (creadas.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una categoría con ese nombre");
         var rubro = creadas.getFirst();
         jdbc.update("""
                 INSERT INTO dimension_tech.auditoria_eventos
@@ -101,9 +106,35 @@ public class InventarioB2Consultas {
 
     public Pagina<Item> listar(SessionUser actor, UUID sucursalId, UUID depositoId, TipoItemInventario tipo,
                                String q, boolean soloEnCuarentena, int page, int size) {
+        return listar(actor, sucursalId, depositoId, tipo, q, soloEnCuarentena, page, size, false);
+    }
+
+    @Transactional
+    public void cambiarEstado(SessionUser actor, UUID sucursalId, UUID itemId, boolean discontinuar) {
+        auth.requireAdministrator(actor);
+        scope(actor, sucursalId, null);
+        int changed = jdbc.update("""
+                UPDATE dimension_tech.productos SET estado = ?, actualizado_en = now()
+                 WHERE id = ? AND controla_stock AND (sucursal_id IS NULL OR sucursal_id = ?)
+                   AND upper(estado) = ?
+                """, discontinuar ? "discontinuado" : "activo", itemId, sucursalId,
+                discontinuar ? "ACTIVO" : "DISCONTINUADO");
+        if (changed != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "El ítem no pertenece al catálogo o cambió de estado. Actualizá el listado.");
+        jdbc.update("""
+                INSERT INTO dimension_tech.auditoria_eventos
+                   (actor_usuario_id, accion, modulo, entidad, entidad_id, resultado, ocurrido_en)
+                VALUES (?, ?, 'INVENTARIO', 'productos', ?, 'EXITO', now())
+                """, actor.userId(), discontinuar ? "PRODUCTO_DISCONTINUADO" : "PRODUCTO_REACTIVADO", itemId);
+    }
+
+    public Pagina<Item> listar(SessionUser actor, UUID sucursalId, UUID depositoId, TipoItemInventario tipo,
+                               String q, boolean soloEnCuarentena, int page, int size, boolean discontinuados) {
+        if (discontinuados) auth.requireAdministrator(actor);
         var scope = scope(actor, sucursalId, depositoId);
         var params = parametros(scope).addValue("tipo", tipo == null ? null : tipo.name())
                 .addValue("soloEnCuarentena", soloEnCuarentena).addValue("q", q == null ? "" : q.trim());
+        if (discontinuados) params.addValue("estado", "DISCONTINUADO");
         return paginar(CATALOGO + FILTROS, "nombre, sku, id", params, page, size,
                 (rs, row) -> item(rs, scope));
     }
@@ -167,7 +198,7 @@ public class InventarioB2Consultas {
 
     private MapSqlParameterSource parametros(Scope scope) {
         return new MapSqlParameterSource("sucursalId", scope.sucursalId()).addValue("depositoId", scope.depositoId())
-                .addValue("administrador", scope.administrador()).addValue("soloRepuestos", scope.soloRepuestos());
+                .addValue("estado", "ACTIVO").addValue("administrador", scope.administrador()).addValue("soloRepuestos", scope.soloRepuestos());
     }
 
     private Item unico(String sql, MapSqlParameterSource params, Scope scope) {

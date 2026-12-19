@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { FotoProducto } from "./FotoProducto";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -5,7 +6,7 @@ import { EtiquetaQrPrintModal, preciosEtiqueta } from "./EtiquetaQrPrintModal";
 import { IngresoInventario, mensajeInventario } from "./IngresoInventario";
 import { InventarioDialog } from "./InventarioDialog";
 import {
-  guardarCodigos, enviarACuarentena, escanearCodigo, listarInventario, listarMovimientosCuarentena,
+  cambiarEstado, guardarCodigos, enviarACuarentena, escanearCodigo, listarInventario, listarMovimientosCuarentena,
   registrarDevolucion, resolverCuarentena, transferirStockInterno, type Item, type Sucursal
 } from "./inventarioB2Api";
 import type { Warehouse } from "./inventoryApi";
@@ -21,7 +22,7 @@ function EdicionCodigos({ item, onClose, onSaved }: { item: Item; onClose(): voi
       event.preventDefault();
       save.mutate(new FormData(event.currentTarget));
     }}>
-      <label>Código comercial<input name="sku" defaultValue={item.sku} maxLength={48} required /></label>
+      <label>Código comercial<input name="sku" defaultValue={publicText(item.sku).includes("—") ? "" : item.sku} maxLength={48} required /></label>
       <label>Código de barras fabricante<input name="fabricante" defaultValue={item.codigoBarrasFabricante ?? ""} maxLength={100} /></label>
       {save.isError && <p role="alert">{mensajeInventario(save.error, "No se pudieron guardar los códigos.")}</p>}
       <button disabled={save.isPending}>Guardar códigos</button>
@@ -31,7 +32,7 @@ function EdicionCodigos({ item, onClose, onSaved }: { item: Item; onClose(): voi
 
 const PAGE_SIZE = 25;
 const filtros = [
-  ["REPUESTO", "Repuestos (Taller)"], ["PRODUCTO", "Productos (Venta al público)"], ["CUARENTENA", "En Cuarentena"]
+  ["REPUESTO", "Repuestos (Taller)"], ["PRODUCTO", "Productos (Venta al público)"], ["CUARENTENA", "En Cuarentena"], ["BAJA", "Discontinuados"]
 ] as const;
 type Filtro = (typeof filtros)[number][0];
 type Accion = "cuarentena" | "devolucion" | "resolver";
@@ -69,9 +70,9 @@ function MovimientoDialog({ item, accion, scope, depositos, onClose, onSaved }: 
       }
     },
     onSuccess: (saldo, data) => onSaved(
-      accion === "cuarentena" ? `${saldo.sku}: envío a cuarentena registrado.`
-        : accion === "devolucion" ? `${saldo.sku}: devolución registrada en cuarentena.`
-          : data.get("resultado") === "reingresar" ? `${saldo.sku}: reingreso aprobado.` : `${saldo.sku}: baja definitiva RMA registrada.`
+      accion === "cuarentena" ? `${publicText(saldo.sku)}: envío a cuarentena registrado.`
+        : accion === "devolucion" ? `${publicText(saldo.sku)}: devolución registrada en cuarentena.`
+          : data.get("resultado") === "reingresar" ? `${publicText(saldo.sku)}: reingreso aprobado.` : `${publicText(saldo.sku)}: baja definitiva RMA registrada.`
     )
   });
 
@@ -82,7 +83,7 @@ function MovimientoDialog({ item, accion, scope, depositos, onClose, onSaved }: 
 
   const max = accion === "resolver" ? item.stockCuarentena : accion === "cuarentena" ? Math.floor(item.stockDisponible) : undefined;
   return <InventarioDialog title={acciones[accion]} busy={mutation.isPending} onClose={onClose}>
-    <p>{item.nombre} · {item.sku}</p>
+    <p>{item.nombre} · {publicText(item.sku)}</p>
     <form className="customer-form" onSubmit={submit}>
       <fieldset disabled={mutation.isPending}>
         <div className="form-grid">
@@ -124,7 +125,7 @@ function TransferenciaDialog({ item, scope, onClose, onSaved }: {
     onSuccess: onSaved,
   });
   return <InventarioDialog title="Transferencia interna" busy={save.isPending} onClose={onClose}>
-    <p>{item.nombre} · {item.sku}</p>
+    <p>{item.nombre} · {publicText(item.sku)}</p>
     <StockComercial item={item} />
     <form className="customer-form" onSubmit={event => {
       event.preventDefault();
@@ -168,7 +169,19 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
   const [movimiento, setMovimiento] = useState<{ item: Item; accion: Accion } | null>(null);
   const scope = { sucursalId, depositoId: depositoId || undefined };
 
+  const [target, setTarget] = useState<Item | null>(null);
+  const discontinued = filtro === "BAJA";
+  const change = useMutation({
+    mutationFn: (item: Item) => cambiarEstado(item.itemId, sucursalId, !discontinued),
+    onSuccess: () => {
+      setTarget(null);
+      setLectura("");
+      setNotice(discontinued ? "Ítem reactivado." : "Ítem discontinuado.");
+      actualizar();
+    }
+  });
   const filtrosCatalogo = {
+    discontinuados: discontinued || undefined,
     ...scope, page, size: PAGE_SIZE, q,
     tipoItem: filtro === "REPUESTO" || filtro === "PRODUCTO" ? filtro : undefined,
     soloEnCuarentena: filtro === "CUARENTENA"
@@ -188,7 +201,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
   });
 
   function actualizar() {
-    for (const key of ["inventario-b2", "inventario-b2-escaneo", "inventario-b2-historial", "inventory-catalog", "stock", "inventory-locations"]) {
+    for (const key of ["inventario-b2", "inventario-b2-escaneo", "inventario-b2-historial", "inventory-catalog", "spare-parts-catalog", "approved-spare-part-requests", "dashboard-shortages", "stock", "inventory-locations"]) {
       void cache.invalidateQueries({ queryKey: [key] });
     }
   }
@@ -232,6 +245,13 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
     {vista !== "ingreso" && <div className="b2-deposito form-grid"><label>Filtrar por depósito<select value={depositoId} onChange={(event) => {
       setDepositoId(event.target.value); setPage(0); setHistoryPage(0); setLectura("");
     }}><option value="">Todos los depósitos</option>{depositos.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>}
+    {target && esAdministrador && <InventarioDialog title={discontinued ? "Reactivar ítem" : "Discontinuar ítem"}
+      busy={change.isPending} onClose={() => setTarget(null)}>
+      <p>{publicText(target.sku)} · {target.nombre}</p>
+      <p>{discontinued ? "Volverá a los selectores activos." : "Se ocultará en ventas, compras y taller. Si es compartido, se ocultará en todas las sucursales. Se conservarán las existencias y el historial."}</p>
+      {change.isError && <p role="alert">{mensajeInventario(change.error, "No se pudo cambiar el estado.")}</p>}
+      <button type="button" disabled={change.isPending} onClick={() => change.mutate(target)}>Confirmar</button>
+    </InventarioDialog>}
     {notice && <p role="status" className="success-note">{notice}</p>}
     {vista === "ingreso" && esAdministrador && <section className="data-panel">
       <h2>Ingreso a Inventario</h2>
@@ -241,7 +261,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
         <button type="button" className="button-secondary" aria-pressed={tipoAlta === "PRODUCTO"}
           onClick={() => { setTipoAlta("PRODUCTO"); setAlta(null); }}>Ingresar producto / accesorio (Mostrador)</button>
       </div>
-      {alta ? <div className="success-note"><p role="status">Ítem registrado. SKU: <strong>{alta.sku}</strong></p>
+      {alta ? <div className="success-note"><p role="status">Ítem registrado. SKU: <strong>{publicText(alta.sku)}</strong></p>
         <div className="b2-actions">
           <button type="button" className="button-secondary" onClick={() => imprimir(alta.itemId, alta.depositoId)}>Imprimir etiqueta QR</button>
           <button type="button" className="button-secondary" onClick={() => setAlta(null)}>Registrar otro ítem</button>
@@ -252,7 +272,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
     {vista === "catalogo" && <>
       <section className="data-panel">
         <h2>Catálogo, cuarentena y devoluciones</h2>
-        <div className="module-tabs" aria-label="Filtros del catálogo">{filtros.map(([id, label]) =>
+        <div className="module-tabs" aria-label="Filtros del catálogo">{filtros.filter(([id]) => esAdministrador || id !== "BAJA").map(([id, label]) =>
           <button type="button" className={filtro === id ? "tab active" : "tab"} key={id} aria-pressed={filtro === id}
             onClick={() => { setFiltro(id); setPage(0); }}>{label}</button>)}</div>
         <div className="b2-searches">
@@ -267,7 +287,7 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
             else setLectura(codigo.trim());
           }}>
             <label htmlFor="b2-escanear">QR, SKU o código de barras</label>
-            <div className="search-controls"><input id="b2-escanear" required value={codigo} maxLength={640}
+            <div className="search-controls"><input id="b2-escanear" type={codigo.startsWith("DT-INV|") ? "password" : "text"} autoComplete="off" required value={codigo} maxLength={640}
               onChange={(event) => setCodigo(event.target.value)} /><button type="submit" disabled={!codigo.trim()}>Escanear / Validar QR</button></div>
           </form>
         </div>
@@ -297,12 +317,15 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
           <tbody>{listado.data.items.map((item) => <tr key={item.itemId}>
             <td>{item.tipoItem === "PRODUCTO" && <FotoProducto item={item} esAdministrador={esAdministrador}
               onUpdated={() => void listado.refetch()} />}</td>
-            <td><strong>{item.nombre}</strong><small>{item.sku}</small></td><td><span className="status-pill">{item.tipoItem}</span></td>
+            <td><strong>{item.nombre}</strong><small>{publicText(item.sku)}</small></td><td><span className="status-pill">{item.tipoItem}</span></td>
             <td>{(item.tipoItem === "REPUESTO" ? [item.modeloCompatible, item.ubicacionGaveta] :
               [item.categoriaComercial, item.marca && `Marca: ${item.marca}`,
                 item.modelo && `Modelo: ${item.modelo}`, item.color && `Color: ${item.color}`, preciosEtiqueta(item)]).filter(Boolean).join(" · ") || "—"}</td>
             <td><StockComercial item={item} /></td><td><span className={item.stockCuarentena > 0 ? "b2-cuarentena" : undefined}>{item.stockCuarentena}</span></td>
-            <td>{botones(item)}</td>
+            <td>{!discontinued && botones(item)}
+              {esAdministrador && <button type="button" className="button-secondary compact"
+                onClick={() => { change.reset(); setTarget(item); }}>{discontinued ? "Reactivar" : "Dar de baja / Discontinuar"}</button>}
+            </td>
           </tr>)}</tbody>
         </table></div>}
         {listado.data && <Paginador page={page} total={listado.data.total} onPage={setPage} />}
@@ -314,11 +337,11 @@ export function InventarioB2Panel({ sucursalId, depositos, esAdministrador, pued
       {historial.isError && <p role="alert" className="form-error">{mensajeInventario(historial.error, "No se pudo consultar el historial.")}</p>}
       {historial.data?.items.length === 0 && <p>No hay movimientos de cuarentena en este depósito o sucursal.</p>}
       {!!historial.data?.items.length && <div className="table-scroll"><table className="data-table">
-        <thead><tr><th>Fecha</th><th>Ítem</th><th>Movimiento</th><th>Cantidad</th><th>Motivo</th><th>Referencia</th><th>Usuario</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Ítem</th><th>Movimiento</th><th>Cantidad</th><th>Motivo</th><th>Referencia</th></tr></thead>
         <tbody>{historial.data.items.map((item) => <tr key={item.id}>
-          <td>{new Date(item.creadoEn).toLocaleString("es-AR")}</td><td>{item.sku}</td>
+          <td>{new Date(item.creadoEn).toLocaleString("es-AR")}</td><td>{publicText(item.sku)}</td>
           <td>{movimientoNombre[item.tipoMovimiento] ?? item.tipoMovimiento}</td><td>{item.cantidad}</td>
-          <td>{item.motivo}</td><td>{item.referenciaExterna || "—"}</td><td>{item.usuarioId || "—"}</td>
+          <td>{item.motivo}</td><td>{publicText(item.referenciaExterna || "—")}</td>
         </tr>)}</tbody>
       </table></div>}
       {historial.data && <Paginador page={historyPage} total={historial.data.total} onPage={setHistoryPage} />}

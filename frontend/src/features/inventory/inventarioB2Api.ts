@@ -49,7 +49,7 @@ function post(path: string, payload: object) {
 }
 
 export const listarCategorias = (sucursalId: string, tipoItem: TipoItem) => get<Categoria[]>("/categorias", { sucursalId, tipoItem });
-export const crearRubro = (sucursalId: string, nombre: string) => apiRequest<Categoria>(base + "/categorias/comerciales", {
+export const crearRubro = (sucursalId: string, nombre: string, repuesto = false) => apiRequest<Categoria>(base + (repuesto ? "/categorias/repuestos" : "/categorias/comerciales"), {
   method: "POST", body: JSON.stringify({ sucursalId, nombre }),
 });
 export const crearRepuesto = (payload: AltaRepuesto) => post("/repuestos", payload);
@@ -71,7 +71,9 @@ const rutaFoto = (item: Item) => `${base}/${encodeURIComponent(item.itemId)}/fot
 export const obtenerFoto = (item: Item, signal: AbortSignal) => apiBlob(rutaFoto(item), { signal });
 export const actualizarFoto = (item: Item, foto: File) =>
   apiRequest<void>(rutaFoto(item), { method: "PUT", body: archivoFoto(foto) });
-export const listarInventario = (filters: Paginacion & { tipoItem?: TipoItem; q?: string; soloEnCuarentena?: boolean }) =>
+export const cambiarEstado = (itemId: string, sucursalId: string, discontinuar: boolean) =>
+  post(`/${itemId}/estado`, { sucursalId, discontinuar });
+export const listarInventario = (filters: Paginacion & { tipoItem?: TipoItem; q?: string; soloEnCuarentena?: boolean; discontinuados?: boolean }) =>
   get<Pagina<Item>>("", filters);
 export type CambioStock = Sucursal & { cantidad: number; motivo: string };
 type EntradaCuarentena = CambioStock & { referenciaExterna?: string };

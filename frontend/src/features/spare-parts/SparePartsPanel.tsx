@@ -1,3 +1,5 @@
+import { publicText } from "../../lib/publicText";
+import { QuickStock } from "../QuickAdd";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
@@ -18,7 +20,7 @@ function newKey() {
   return globalThis.crypto?.randomUUID?.() ?? ("spare-" + Date.now() + "-" + Math.random().toString(36).slice(2));
 }
 
-export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canReserve, interventions = [] }: {
+export function SparePartsPanel({ branch = "", orderId, origin, canCreate, canApprove, canReserve, interventions = [] }: { branch?: string;
   orderId: string; origin: "RECEPCION" | "TALLER"; canCreate: boolean; canApprove: boolean; canReserve: boolean;
   interventions?: { id: string; type: string; description: string; state: string }[];
 }) {
@@ -80,7 +82,7 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
     {requirements.isPending && <p className="empty-state">Consultando repuestos de la orden…</p>}
     {requirements.isError && <p className="form-error">{requirements.error instanceof ApiError ? requirements.error.message : "No se pudieron consultar los repuestos."}</p>}
     {requirements.data?.map((item) => <article className="quality-control" key={item.id}>
-      <div className="data-panel-heading"><strong>{item.productName} · {item.sku}</strong><span className="status-pill">{item.state}</span></div>
+      <div className="data-panel-heading"><strong>{item.productName} · {publicText(item.sku)}</strong><span className="status-pill">{item.state}</span></div>
       <div className="form-grid">
         <p><strong>Requerido:</strong> {item.requiredQuantity}</p>
         <p><strong>Reservado:</strong> {item.reservedQuantity}</p>
@@ -108,8 +110,8 @@ export function SparePartsPanel({ orderId, origin, canCreate, canApprove, canRes
       <strong>Registrar necesidad de repuesto</strong>
       {catalog.isPending ? <p className="empty-state">Cargando productos y depósitos…</p> : catalog.isError ? <p className="form-error">No se pudo cargar el catálogo de repuestos.</p> : <form className="customer-form" onSubmit={(event) => { event.preventDefault(); setError(""); setNotice(""); create.mutate(); }}>
         <div className="form-grid">
-          <div><label>Repuesto</label><select required value={productId} onChange={(event) => setProductId(event.target.value)}><option value="">Seleccionar producto</option>{catalog.data?.products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.sku}</option>)}</select></div>
-          <div><label>Depósito</label><select required value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} · {warehouse.code}</option>)}</select></div>
+          <div><label>Repuesto</label><select required value={productId} onChange={(event) => setProductId(event.target.value)}><option value="">Seleccionar producto</option>{catalog.data?.products.map((product) => <option key={product.id} value={product.id}>{product.name} · {publicText(product.sku)}</option>)}</select><QuickStock branch={branch} spare select={setProductId} /></div>
+          <div><label>Depósito</label><select required value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} · {publicText(warehouse.code)}</option>)}</select></div>
           <div><label>Cantidad requerida</label><input type="number" min="0.0001" max="999999" step="0.0001" required value={quantity} onChange={(event) => setQuantity(event.target.value)} /></div>
           {origin === "TALLER" && <div><label>Intervención asociada</label>
             <select value={interventionId} onChange={(event) => setInterventionId(event.target.value)}>

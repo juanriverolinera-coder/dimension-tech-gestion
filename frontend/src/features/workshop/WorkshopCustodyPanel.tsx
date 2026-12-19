@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
@@ -89,7 +90,7 @@ export function WorkshopCustodyPanel({ orderId, interventions, canWithdraw, canR
       const releaseWhy = releaseReason[item.id] ?? "";
       return <article className="operation-row" key={item.id}>
         <div className="operation-row-main">
-          <strong>Reserva {item.id.slice(0, 8)} · {item.state}</strong>
+          <strong>Reserva · {item.state}</strong>
           <p className="muted">Cantidad: {item.quantity} · Reservado sin retirar: {item.remainingQuantity} · Retirado total: {item.withdrawnQuantity}</p>
           <p className="muted">En custodia: {item.custodyPendingQuantity} · Consumido: {item.consumedQuantity} · Devuelto: {item.returnedQuantity} · Cuarentena: {item.quarantineQuantity} · Liberado: {item.releasedQuantity}</p>
           {item.remainingQuantity > 0 && item.state === "activa" && canWithdraw && <div className="form-grid">
@@ -129,9 +130,9 @@ export function WorkshopCustodyPanel({ orderId, interventions, canWithdraw, canR
       const reason = resolutionReason[item.id] ?? "";
       return <article className="operation-row" key={item.id}>
         <div className="operation-row-main">
-          <strong>{item.productName} · {item.sku} · {item.state}</strong>
+          <strong>{item.productName} · {publicText(item.sku)} · {item.state}</strong>
           <p className="muted">Retirado: {item.withdrawnQuantity} · Pendiente: {item.pendingQuantity} · Consumido: {item.consumedQuantity} · Devuelto: {item.returnedQuantity} · Cuarentena: {item.quarantineQuantity}</p>
-          <p className="muted">Intervención: {interventions.find((x) => x.id === item.interventionId)?.description ?? item.interventionId}</p>
+          <p className="muted">Intervención: {interventions.find((x) => x.id === item.interventionId)?.description ?? "Intervención anterior"}</p>
           {item.pendingQuantity > 0 && canWithdraw && <div className="form-grid">
             <div><label htmlFor={`custody-qty-${item.id}`}>Cantidad a resolver</label>
               <input id={`custody-qty-${item.id}`} type="number" min="0.0001" step="0.0001" max={item.pendingQuantity}
