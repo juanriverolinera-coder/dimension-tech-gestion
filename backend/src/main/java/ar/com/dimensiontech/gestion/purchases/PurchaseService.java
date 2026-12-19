@@ -406,6 +406,29 @@ public class PurchaseService {
         if (count == null || count == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El depósito no pertenece a la sucursal o está inactivo");
     }
 
+    public record Match(UUID id, String number, String supplier, String state) {}
+
+    @Transactional(readOnly = true)
+    public List<Match> search(SessionUser actor, UUID branchId, String query) {
+        auth.requirePermission(actor, "compras.ver", branchId);
+        return jdbc.query("""
+                WITH ordenes AS (
+                    SELECT oc.id, oc.numero_orden_compra, oc.estado, oc.fecha_emision,
+                           coalesce(nullif(trim(o.nombre_fantasia), ''), o.razon_social,
+                                    trim(pe.nombres || ' ' || pe.apellidos)) AS proveedor
+                      FROM dimension_tech.ordenes_compra oc
+                      JOIN dimension_tech.proveedores p ON p.id = oc.proveedor_id
+                      LEFT JOIN dimension_tech.organizaciones o ON o.id = p.organizacion_id
+                      LEFT JOIN dimension_tech.personas pe ON pe.id = p.persona_id
+                     WHERE oc.sucursal_id = ?
+                )
+                SELECT id, numero_orden_compra, proveedor, estado FROM ordenes
+                 WHERE strpos(lower(concat_ws(' ', numero_orden_compra, proveedor)), lower(?)) > 0
+                 ORDER BY fecha_emision DESC, numero_orden_compra DESC LIMIT 50
+                """, (rs, row) -> new Match(rs.getObject(1, UUID.class), rs.getString(2),
+                rs.getString(3), rs.getString(4)), branchId, query.trim());
+    }
+
     private PurchaseScope loadPurchase(UUID id) {
         List<PurchaseScope> rows = jdbc.query("""
                 SELECT proveedor_id, sucursal_id, estado, moneda

@@ -1,3 +1,4 @@
+import { QuickFinance } from "../configuration/QuickFinance";
 import { cashBoxLabels } from "../cash/cashLabels";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ type CashSetup = {
 };
 
 export function BranchCashSettings({ branchId, branchName }: { branchId: string; branchName: string }) {
+  const [selectedBox, setSelectedBox] = useState("");
   const [open, setOpen] = useState(false);
   const client = useQueryClient();
   const path = `/configuration/commerce/branches/${branchId}/cash`;
@@ -50,8 +52,8 @@ export function BranchCashSettings({ branchId, branchName }: { branchId: string;
           <button disabled={save.isPending}>Agregar caja</button>
         </form>
         <form className="customer-form" onSubmit={event => submit(event, true)}>
-          <label>Caja del puesto POS <select name="box" required>{catalog.data.boxes.map(box =>
-            <option key={box.id} value={box.id}>{boxLabels.get(box.id)}</option>)}</select></label>
+          <label>Caja del puesto POS <select name="box" value={selectedBox || catalog.data.boxes[0]?.id || ""} onChange={e => setSelectedBox(e.target.value)} required>{catalog.data.boxes.map(box =>
+            <option key={box.id} value={box.id}>{boxLabels.get(box.id)}</option>)}</select></label><QuickFinance branch={branchId} kind="box" select={setSelectedBox} />
           <label>Nombre del puesto POS <input name="name" maxLength={80} required /></label>
           <button disabled={save.isPending || !catalog.data.boxes.length}>Agregar puesto POS</button>
         </form>

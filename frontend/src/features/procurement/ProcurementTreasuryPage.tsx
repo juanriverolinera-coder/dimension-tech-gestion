@@ -1,3 +1,6 @@
+import { publicText } from "../../lib/publicText";
+import { QuickFinance } from "../configuration/QuickFinance";
+import { QuickStock, QuickAdd } from "../QuickAdd";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Shortage } from "../admin/ShortageReport";
@@ -61,7 +64,9 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
   const [unitCost, setUnitCost] = useState("");
   const [shipping, setShipping] = useState("0");
   const [purchase, setPurchase] = useState<Purchase | null>(null);
-  const [purchaseId, setPurchaseId] = useState("");
+  const [search, setSearch] = useState("");
+  type Match = { id: string; number: string; supplier: string; state: string };
+  const [matches, setMatches] = useState<Match[]>();
   const [receiptLineId, setReceiptLineId] = useState("");
   const [acceptedQuantity, setAcceptedQuantity] = useState("1");
   const [rejectedQuantity, setRejectedQuantity] = useState("0");
@@ -114,7 +119,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const activeSupplier = supplierId || suppliers.data?.[0]?.id || "";
-  const activeProduct = productId || catalog.data?.products[0]?.id || "";
+  const activeProduct = productId ? (catalog.data?.products.some(p => p.id === productId) ? productId : "") : catalog.data?.products[0]?.id || "";
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const selectedReturnableLine = returnableLines.data?.find(line => line.receiptDetailId === returnLineId);
   const selectedSupplierReturn = supplierReturns.data?.find(item => item.id === supplierReturnId);
@@ -136,7 +141,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
       lines: [{ productId: activeProduct, quantity: Number(quantity), unitCost: Number(unitCost) }]
     }) }), "Orden de compra creada.");
     if (result) {
-      setPurchase(result); setPurchaseId(result.id); setReceiptLineId(result.lines[0]?.id ?? "");
+      setPurchase(result); setSearch(result.number); setMatches(undefined); setReceiptLineId(result.lines[0]?.id ?? "");
       setPurchaseRequestId("");
       if (source) {
         setSource(undefined);
@@ -146,8 +151,15 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
       await approvedSparePartRequests.refetch();
     }
   }
-  async function loadPurchase(e: FormEvent) {
+  async function findOrders(e: FormEvent) {
     e.preventDefault();
+    const params = new URLSearchParams({ branchId, q: search.trim() });
+    setPurchase(null);
+    const rows = await run(() => apiRequest<Match[]>(`/purchases?${params}`), "");
+    setMatches(rows);
+    if (rows?.length === 1) await loadPurchase(rows[0].id);
+  }
+  async function loadPurchase(purchaseId: string) {
     const result = await run(() => apiRequest<Purchase>(`/purchases/${purchaseId.trim()}`), "Orden de compra consultada.");
     if (result) { setPurchase(result); setReceiptLineId(result.lines[0]?.id ?? ""); }
   }
@@ -164,7 +176,23 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
     }) }), "Recepción registrada. Solo las unidades aceptadas ingresan al inventario.");
     if (result) { const updated = await apiRequest<Purchase>(`/purchases/${purchase.id}`).catch(() => null); if (updated) setPurchase(updated); }
   }
-  async function createSupplier(e: FormEvent<HTMLFormElement>) {
+  function supplierForm(close?: () => void) {
+    return <form className="customer-form" onSubmit={e => void createSupplier(e, close)}>
+          <div className="form-grid">
+            <label>Nombre / Razón social<input name="name" required maxLength={180} /></label>
+            <label>CUIT<input name="cuit" maxLength={16} /></label>
+            <label>Teléfono<input name="phone" type="tel" maxLength={32} /></label>
+            <label>Correo electrónico<input name="email" type="email" maxLength={254} /></label>
+            <label>Dirección<input name="address" maxLength={180} /></label>
+            <label>Código interno<input name="code" maxLength={24} placeholder="Automático si se deja vacío" /></label>
+          </div>
+          <button disabled={busy}>Registrar proveedor</button>
+        </form>;
+  }
+  const quickSupplier = permissions.includes("compras.crear") && <QuickAdd title="Nuevo proveedor">{close =>
+    <>{supplierForm(close)}{error && <p role="alert">{error}</p>}</>
+  }</QuickAdd>;
+  async function createSupplier(e: FormEvent<HTMLFormElement>, close?: () => void) {
     e.preventDefault();
     const form = e.currentTarget;
     const data = Object.fromEntries(new FormData(form));
@@ -174,6 +202,8 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
       form.reset();
       await suppliers.refetch();
       setSupplierId(created.id);
+      setReturnLineId(""); setQuarantineReturnItemId(""); setSupplierReturnId(""); setPayables([]);
+      close?.();
     }
   }
 
@@ -362,7 +392,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
     {catalog.isError && <p className="form-error" role="alert">No se pudo cargar el catálogo de productos y depósitos.</p>}
     {suppliers.isError && <p className="form-error" role="alert">No se pudieron consultar los proveedores.</p>}
     {accounts.isError && <p className="form-error" role="alert">No se pudieron consultar las cuentas de tesorería.</p>}
-      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setSource(undefined); setPurchaseRequestId(""); setQuantity("1"); setProductId(""); setWarehouseId(""); setPurchase(null); setPurchaseId(""); setReceiptLineId(""); setPayables([]); setPaymentId(""); setPayInvoiceId(""); setSourceAccountId(""); setDestinationAccountId(""); setReconciliationAccountId(""); setReconciliationId(""); setReconciliationData(null); setReconciliationDetailId(""); setTreasuryMovementId(""); setMovementCandidates([]); setMessage(""); setError(""); }} disabled={!branches.data?.length || busy}><option value="">Seleccionar sucursal</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div></div>
+      <div className="form-grid"><div><label>Sucursal de operación</label><select value={branchId} onChange={e => { setSelectedBranchId(e.target.value); setSearch(""); setMatches(undefined); setPurchase(null); setSource(undefined); setPurchaseRequestId(""); setQuantity("1"); setProductId(""); setWarehouseId(""); setReceiptLineId(""); setPayables([]); setPaymentId(""); setPayInvoiceId(""); setSourceAccountId(""); setDestinationAccountId(""); setReconciliationAccountId(""); setReconciliationId(""); setReconciliationData(null); setReconciliationDetailId(""); setTreasuryMovementId(""); setMovementCandidates([]); setMessage(""); setError(""); }} disabled={!branches.data?.length || busy}><option value="">Seleccionar sucursal</option>{branches.data?.map(b => <option key={b.id} value={b.id}>{b.name} · {publicText(b.code)}</option>)}</select></div></div>
     </div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
     {allowedSections?.length !== 1 && <div className="module-tabs">{([
       ["purchases", "Compras y recepción"], ["suppliers", "Proveedores y pagos"], ["treasury", "Tesorería y conciliación"],
@@ -370,7 +400,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
       .map(([id, label]) => <button key={id} className={section === id ? "tab active" : "tab"} onClick={() => setSection(id)}>{label}</button>)}</div>}
     {section === "purchases" && <>
       {source && <div className="data-panel" role="status">
-        <strong>{source.orderNumber ?? "Reposición"} · {source.sku} · {source.productName}</strong>
+        <strong>{source.orderNumber ?? "Reposición"} · {publicText(source.sku)} · {source.productName}</strong>
         <p>{source.branch} · {source.warehouse} · A pedir {source.missing}</p>
         {needsReservation && <p>Reservá primero el stock disponible desde la orden y volvé a consultar el faltante.</p>}
         {needsApproval && <p>{pending ? "Aprobá la solicitud de taller antes de crear la orden." :
@@ -382,7 +412,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
         {pendingSparePartRequests.isError && <p className="form-error">No se pudieron consultar las solicitudes de compra.</p>}
         {(pending ? [pending, ...(pendingSparePartRequests.data?.filter(item => item !== pending) ?? [])] : pendingSparePartRequests.data)?.map(request => <div className="quality-control" key={request.requestId}>
           <div className="data-panel-heading"><strong>{request.requestNumber} · {request.orderNumber}</strong><span className="status-pill">PENDIENTE</span></div>
-          <p><strong>{request.productName} · {request.sku}</strong> · Cantidad: {request.requestedQuantity}</p>
+          <p><strong>{request.productName} · {publicText(request.sku)}</strong> · Cantidad: {request.requestedQuantity}</p>
           <p className="muted">Origen: {request.origin} · {request.reason}</p>
           <div className="operation-actions">
             <button type="button" disabled={busy} onClick={() => void run(async () => {
@@ -424,15 +454,17 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
             </label>
             <label>Proveedor
               <select value={activeSupplier} onChange={e => setSupplierId(e.target.value)}>
-                {suppliers.data?.map(s => <option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}
+                {suppliers.data?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </label>
+            {quickSupplier}
             <label>Producto
               <select aria-label="Producto a comprar" value={activeProduct} disabled={Boolean(purchaseRequestId)}
                 onChange={e => { setSource(undefined); setProductId(e.target.value); }}>
-                {catalog.data?.products.map(p => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}
+                {catalog.data?.products.map(p => <option key={p.id} value={p.id}>{publicText(p.sku)} · {p.name}</option>)}
               </select>
             </label>
+            {!purchaseRequestId && <QuickStock branch={branchId} select={id => { setSource(undefined); setProductId(id); }} />}
             <label>Cantidad
               <input type="number" min="0.0001" step="0.0001" aria-label="Cantidad a comprar" value={quantity}
                 disabled={Boolean(purchaseRequestId)} onChange={e => setQuantity(e.target.value)} />
@@ -448,27 +480,26 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
             Number(quantity) <= 0 || Number(unitCost) < 0}>Crear orden</button>
         </form>
       </div>}
-      <div className="data-panel"><h2>Orden y recepción</h2><form className="search-controls" onSubmit={loadPurchase}><input value={purchaseId} onChange={e=>setPurchaseId(e.target.value)} placeholder="UUID de orden de compra" required/><button disabled={busy}>Consultar</button></form>
-        {purchase && <><div className="sale-summary"><div><small>Orden</small><strong>{purchase.number}</strong></div><div><small>Estado</small><strong>{purchase.state}</strong></div><div><small>Total</small><strong>{amount(purchase.total,purchase.currency)}</strong></div></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Producto</th><th>Solicitado</th><th>Recibido</th><th>Id de línea</th></tr></thead><tbody>{purchase.lines.map(line=><tr key={line.id}><td>{line.description}</td><td>{line.ordered}</td><td>{line.received}</td><td><code>{line.id}</code></td></tr>)}</tbody></table></div>
+      <div className="data-panel"><h2>Orden y recepción</h2><form className="search-controls" onSubmit={findOrders}>
+        <input value={search} onChange={e => { setSearch(e.target.value); setMatches(undefined); }}
+          placeholder="OC-… o proveedor" aria-label="Número de orden o proveedor" required />
+        <button disabled={busy || !branchId || !search.trim()}>Consultar</button>
+      </form>
+      {matches?.length === 0 && <p>No se encontraron órdenes en esta sucursal.</p>}
+      {matches && matches.length > 1 && matches.map(row => <button type="button" className="button-secondary"
+        key={row.id} disabled={busy} onClick={() => void loadPurchase(row.id)}>
+        {row.number} · {row.supplier} · {row.state}
+      </button>)}
+        {purchase && <><div className="sale-summary"><div><small>Orden</small><strong>{purchase.number}</strong></div><div><small>Estado</small><strong>{purchase.state}</strong></div><div><small>Total</small><strong>{amount(purchase.total,purchase.currency)}</strong></div></div><div className="table-scroll"><table className="data-table"><thead><tr><th>Producto</th><th>Solicitado</th><th>Recibido</th></tr></thead><tbody>{purchase.lines.map(line=><tr key={line.id}><td>{line.description}</td><td>{line.ordered}</td><td>{line.received}</td></tr>)}</tbody></table></div>
           {purchase.state !== "RECIBIDA" && permissions.includes("compras.aprobar") && <button onClick={()=>void approvePurchase()} disabled={busy}>Aprobar orden</button>}
-          {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={receivePurchase}><h3>Registrar recepción parcial o total</h3><div className="form-grid"><div><label>Depósito de destino</label><select value={activeWarehouse} onChange={e=>setWarehouseId(e.target.value)}>{catalog.data?.warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></div><div><label>Línea de compra</label><select value={receiptLineId} onChange={e=>setReceiptLineId(e.target.value)}>{purchase.lines.map(l=><option key={l.id} value={l.id}>{l.description} · {l.id}</option>)}</select></div><div><label>Unidades aceptadas</label><input type="number" min="0" step="0.0001" value={acceptedQuantity} onChange={e=>setAcceptedQuantity(e.target.value)}/></div><div><label>Unidades rechazadas</label><input type="number" min="0" step="0.0001" value={rejectedQuantity} onChange={e=>setRejectedQuantity(e.target.value)}/></div><div><label>Remito del proveedor</label><input value={deliveryNote} onChange={e=>setDeliveryNote(e.target.value)}/></div></div><button disabled={busy || !receiptLineId || Number(acceptedQuantity)+Number(rejectedQuantity)<=0}>Confirmar recepción</button></form>}
+          {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={receivePurchase}><h3>Registrar recepción parcial o total</h3><div className="form-grid"><div><label>Depósito de destino</label><select value={activeWarehouse} onChange={e=>setWarehouseId(e.target.value)}>{catalog.data?.warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></div><div><label>Línea de compra</label><select value={receiptLineId} onChange={e=>setReceiptLineId(e.target.value)}>{purchase.lines.map(l=><option key={l.id} value={l.id}>{l.description}</option>)}</select></div><div><label>Unidades aceptadas</label><input type="number" min="0" step="0.0001" value={acceptedQuantity} onChange={e=>setAcceptedQuantity(e.target.value)}/></div><div><label>Unidades rechazadas</label><input type="number" min="0" step="0.0001" value={rejectedQuantity} onChange={e=>setRejectedQuantity(e.target.value)}/></div><div><label>Remito del proveedor</label><input value={deliveryNote} onChange={e=>setDeliveryNote(e.target.value)}/></div></div><button disabled={busy || !receiptLineId || Number(acceptedQuantity)+Number(rejectedQuantity)<=0}>Confirmar recepción</button></form>}
         </>}
       </div>
     </>}
     {section === "suppliers" && <>
-      <div className="data-panel"><h2>Proveedores</h2>{suppliers.data?.map(s=><div className="supplier-row" key={s.id}><div><strong>{s.name}</strong><small>{s.code} · {s.state} · {s.id}</small></div><button className="button-secondary" onClick={()=>{setSupplierId(s.id);void loadAccount(s.id);}}>Ver cuenta</button></div>)}</div>
+      <div className="data-panel"><h2>Proveedores</h2>{suppliers.data?.map(s=><div className="supplier-row" key={s.id}><div><strong>{s.name}</strong><small>{s.state}</small></div><button className="button-secondary" onClick={()=>{setSupplierId(s.id);void loadAccount(s.id);}}>Ver cuenta</button></div>)}</div>
       {permissions.includes("compras.crear") && <div className="data-panel"><h2>Alta de proveedor</h2>
-        <form className="customer-form" onSubmit={createSupplier}>
-          <div className="form-grid">
-            <label>Nombre / Razón social<input name="name" required maxLength={180} /></label>
-            <label>CUIT<input name="cuit" maxLength={16} /></label>
-            <label>Teléfono<input name="phone" type="tel" maxLength={32} /></label>
-            <label>Correo electrónico<input name="email" type="email" maxLength={254} /></label>
-            <label>Dirección<input name="address" maxLength={180} /></label>
-            <label>Código interno<input name="code" maxLength={24} placeholder="Automático si se deja vacío" /></label>
-          </div>
-          <button disabled={busy}>Registrar proveedor</button>
-        </form>
+        {supplierForm()}
       </div>}
       {permissions.includes("compras.ver") && <div className="data-panel"><h2>Devoluciones a proveedores</h2>
         <p className="muted">Solo se ofrecen unidades rechazadas en una recepción confirmada y todavía no devueltas. Estas unidades nunca ingresaron al stock vendible.</p>
@@ -476,10 +507,10 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
           <h3>Preparar devolución de productos que fallaron después de ingresar al stock</h3>
           <p className="muted">Solo aparecen unidades defectuosas de proveedor en cuarentena vinculadas a una recepción confirmada. No requieren evaluación. Al preparar el documento no se modifica el stock; el descuento se realiza al registrar el despacho.</p>
           <div className="form-grid">
-            <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setQuarantineReturnItemId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
+            <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setQuarantineReturnItemId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>{quickSupplier}</div>
             <div><label>Unidad defectuosa en cuarentena</label><select value={quarantineReturnItemId} onChange={e=>setQuarantineReturnItemId(e.target.value)}>
               <option value="">Seleccionar unidad en cuarentena</option>
-              {quarantineCandidates.data?.map(item=><option key={item.inventoryReturnId} value={item.inventoryReturnId}>{item.receiptNumber} · {item.sku} · {item.productName} · {item.quantity} · {item.evaluationNotes ?? "Sin nota de procedencia"}</option>)}
+              {quarantineCandidates.data?.map(item=><option key={item.inventoryReturnId} value={item.inventoryReturnId}>{item.receiptNumber} · {publicText(item.sku)} · {item.productName} · {item.quantity} · {item.evaluationNotes ?? "Sin nota de procedencia"}</option>)}
             </select></div>
             <div><label>Motivo de devolución al proveedor</label><input value={quarantineReturnReason} onChange={e=>setQuarantineReturnReason(e.target.value)} placeholder="Ej.: falla confirmada en garantía"/></div>
           </div>
@@ -488,18 +519,18 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
         {permissions.includes("compras.recibir") && <form className="customer-form" onSubmit={createSupplierReturn}>
           <h3>Preparar devolución</h3>
           <div className="form-grid">
-            <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setReturnLineId("");setQuarantineReturnItemId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></div>
-            <div><label>Renglón rechazado de recepción</label><select value={returnLineId} onChange={e=>setReturnLineId(e.target.value)}><option value="">Seleccionar unidad rechazada</option>{returnableLines.data?.map(line=><option key={line.receiptDetailId} value={line.receiptDetailId}>{line.receiptNumber} · {line.sku} · {line.productName} · Disponible {line.remainingQuantity}</option>)}</select></div>
+            <div><label>Proveedor</label><select value={activeSupplier} onChange={e=>{setSupplierId(e.target.value);setReturnLineId("");setQuarantineReturnItemId("");setSupplierReturnId("");}}>{suppliers.data?.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>{quickSupplier}</div>
+            <div><label>Renglón rechazado de recepción</label><select value={returnLineId} onChange={e=>setReturnLineId(e.target.value)}><option value="">Seleccionar unidad rechazada</option>{returnableLines.data?.map(line=><option key={line.receiptDetailId} value={line.receiptDetailId}>{line.receiptNumber} · {publicText(line.sku)} · {line.productName} · Disponible {line.remainingQuantity}</option>)}</select></div>
             <div><label>Cantidad a devolver</label><input type="number" min="0.0001" max={selectedReturnableLine?.remainingQuantity} step="0.0001" value={returnQuantity} onChange={e=>setReturnQuantity(e.target.value)}/></div>
             <div><label>Motivo</label><input value={returnReason} onChange={e=>setReturnReason(e.target.value)} placeholder="Ej.: producto dañado al recibir"/></div>
           </div>
           <button disabled={busy || !activeSupplier || !returnLineId || Number(returnQuantity)<=0 || Number(returnQuantity)>(selectedReturnableLine?.remainingQuantity ?? 0) || !returnReason.trim()}>Preparar devolución</button>
         </form>}
         {supplierReturns.data?.map(item=><div className="supplier-row" key={item.id}>
-          <div><strong>{item.number} · {item.state}</strong><small>{item.reason} · {item.lines.map(line=>`${line.sku} × ${line.quantity}`).join(", ")}</small></div>
+          <div><strong>{item.number} · {item.state}</strong><small>{item.reason} · {item.lines.map(line=>`${publicText(line.sku)} × ${line.quantity}`).join(", ")}</small></div>
           <button className="button-secondary" onClick={()=>setSupplierReturnId(item.id)}>Gestionar</button>
         </div>)}
-        {selectedSupplierReturn && <div className="payment-actions"><p>Devolución seleccionada: <strong>{selectedSupplierReturn.number} · {selectedSupplierReturn.state}</strong> · <code>{supplierReturnId}</code></p>
+        {selectedSupplierReturn && <div className="payment-actions"><p>Devolución seleccionada: <strong>{selectedSupplierReturn.number} · {selectedSupplierReturn.state}</strong></p>
           {isAdministrator && selectedSupplierReturn.state === "PREPARADA" && <form onSubmit={dispatchSupplierReturn}><label>Remito de salida / transporte</label><input value={returnDispatchNote} onChange={e=>setReturnDispatchNote(e.target.value)} placeholder="Número de remito o constancia de despacho"/><button disabled={busy || !returnDispatchNote.trim()}>Registrar despacho</button></form>}
           {isAdministrator && selectedSupplierReturn.state === "ENVIADA" && <form onSubmit={confirmSupplierReturn}><label>Constancia o referencia de recepción del proveedor</label><input value={returnSupplierReference} onChange={e=>setReturnSupplierReference(e.target.value)} placeholder="Acuse, nota de crédito o constancia"/><button disabled={busy || !returnSupplierReference.trim()}>Confirmar recepción del proveedor</button></form>}
           {isAdministrator && selectedSupplierReturn.state === "CONFIRMADA" && <form className="customer-form" onSubmit={createSupplierCreditNote}>
@@ -513,8 +544,8 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
             </div>
             <button disabled={busy || !payables.some(p=>p.invoiceId===(creditInvoiceId || payables.find(x=>x.balance>0)?.invoiceId) && p.balance>0) || !creditNoteNumber.trim() || Number(creditNoteAmount)<=0}>Registrar nota pendiente</button>
           </form>}
-          {creditNoteId && isAdministrator && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="PENDIENTE") && <div className="payment-actions"><p>Nota de crédito seleccionada: <code>{creditNoteId}</code></p><button className="button-secondary" onClick={()=>void validateSupplierCreditNote()} disabled={busy}>Validar y aplicar a la factura</button></div>}
-          {supplierCreditNotes.data?.map(note=><div className="supplier-row" key={note.id}><div><strong>NC {note.number} · {note.state}</strong><small>{amount(note.amount,note.currency)} · devolución {note.supplierReturnId} · factura {note.invoiceId}</small></div><button className="button-secondary" onClick={()=>setCreditNoteId(note.id)}>Seleccionar</button></div>)}
+          {creditNoteId && isAdministrator && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="PENDIENTE") && <div className="payment-actions"><p>Nota de crédito seleccionada: {supplierCreditNotes.data?.find(n => n.id === creditNoteId)?.number}</p><button className="button-secondary" onClick={()=>void validateSupplierCreditNote()} disabled={busy}>Validar y aplicar a la factura</button></div>}
+          {supplierCreditNotes.data?.map(note=><div className="supplier-row" key={note.id}><div><strong>NC {note.number} · {note.state}</strong><small>{amount(note.amount,note.currency)} · devolución {supplierReturns.data?.find(r => r.id === note.supplierReturnId)?.number ?? "registrada"} · factura {payables.find(i => i.invoiceId === note.invoiceId)?.number ?? "registrada"}</small></div><button className="button-secondary" onClick={()=>setCreditNoteId(note.id)}>Seleccionar</button></div>)}
           {creditNoteId && isAdministrator && supplierCreditNotes.data?.some(note=>note.id===creditNoteId && note.state==="VALIDADA") && <div className="payment-actions"><p>La reversión recuperará el importe de la nota en la deuda de la factura. Se conservará el crédito original y se creará un débito relacionado.</p><button className="button-secondary" onClick={()=>void reverseSupplierCreditNote()} disabled={busy}>Reversar nota de crédito validada</button></div>}
         </div>}
       </div>}
@@ -522,19 +553,19 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
         {payables.map(p=><div className="supplier-row" key={p.invoiceId}><div><strong>{p.type} {p.number}</strong><small>Vence: {p.dueDate || "Sin vencimiento"} · Pagado {amount(p.paid,p.currency)} · Créditos {amount(p.credited,p.currency)} · Saldo {amount(p.balance,p.currency)}</small></div><button className="button-secondary" onClick={()=>setPayInvoiceId(p.invoiceId)}>Seleccionar factura</button></div>)}
         {permissions.includes("compras.crear") && <form className="customer-form" onSubmit={createInvoice}><h3>Registrar factura del proveedor</h3><div className="form-grid"><div><label>Tipo</label><select value={invoiceType} onChange={e=>setInvoiceType(e.target.value)}><option value="FACTURA">Factura</option><option value="TICKET">Ticket</option><option value="NOTA_CREDITO">Nota de crédito</option></select></div><div><label>Número</label><input value={invoiceNumber} onChange={e=>setInvoiceNumber(e.target.value)}/></div><div><label>Neto</label><input type="number" min="0" step="0.01" value={invoiceNet} onChange={e=>setInvoiceNet(e.target.value)}/></div><div><label>Impuestos</label><input type="number" min="0" step="0.01" value={invoiceTax} onChange={e=>setInvoiceTax(e.target.value)}/></div><div><label>Total</label><input type="number" min="0.01" step="0.01" value={invoiceTotal} onChange={e=>setInvoiceTotal(e.target.value)}/></div><div><label>Vencimiento</label><input type="date" value={invoiceDue} onChange={e=>setInvoiceDue(e.target.value)}/></div></div><button disabled={busy || !activeSupplier || Number(invoiceTotal)<=0}>Guardar factura</button></form>}
         <form className="customer-form" onSubmit={requestPayment}><h3>Solicitar pago</h3><div className="form-grid"><div><label>Importe</label><input type="number" min="0.01" step="0.01" value={payAmount} onChange={e=>setPayAmount(e.target.value)}/></div><div><label>Fecha programada</label><input type="date" value={payDate} onChange={e=>setPayDate(e.target.value)}/></div></div><button disabled={busy || !activeSupplier || Number(payAmount)<=0}>Crear solicitud</button></form>
-        {paymentId && <div className="payment-actions"><p>Solicitud: <code>{paymentId}</code></p>{isAdministrator && <><button className="button-secondary" onClick={()=>void approvePayment()}>Aprobar pago</button><form onSubmit={confirmPayment}><label>Referencia externa del pago</label><input required value={externalPaymentReference} onChange={e=>setExternalPaymentReference(e.target.value)} placeholder="Comprobante bancario / transferencia"/><label>Cuenta de tesorería</label><select value={sourceAccountId} onChange={e=>setSourceAccountId(e.target.value)}>{accounts.data?.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select><button disabled={busy || !sourceAccountId || !externalPaymentReference.trim()}>Confirmar pago</button></form><form onSubmit={applyPayment}><label>Factura seleccionada</label><select value={payInvoiceId} onChange={e=>setPayInvoiceId(e.target.value)}>{payables.map(p=><option key={p.invoiceId} value={p.invoiceId}>{p.type} {p.number} · saldo {amount(p.balance,p.currency)}</option>)}</select><label>Importe a aplicar</label><input type="number" min="0.01" step="0.01" value={applyAmount} onChange={e=>setApplyAmount(e.target.value)}/><button disabled={busy || !payInvoiceId || Number(applyAmount)<=0}>Aplicar pago</button></form></>}</div>}
+        {paymentId && <div className="payment-actions"><p>Solicitud de pago seleccionada</p>{isAdministrator && <><button className="button-secondary" onClick={()=>void approvePayment()}>Aprobar pago</button><form onSubmit={confirmPayment}><label>Referencia externa del pago</label><input required value={externalPaymentReference} onChange={e=>setExternalPaymentReference(e.target.value)} placeholder="Comprobante bancario / transferencia"/><label>Cuenta de tesorería</label><select value={sourceAccountId} onChange={e=>setSourceAccountId(e.target.value)}>{accounts.data?.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select><QuickFinance branch={branchId} kind="account" currency={bankCurrency} select={setSourceAccountId} /><button disabled={busy || !sourceAccountId || !externalPaymentReference.trim()}>Confirmar pago</button></form><form onSubmit={applyPayment}><label>Factura seleccionada</label><select value={payInvoiceId} onChange={e=>setPayInvoiceId(e.target.value)}>{payables.map(p=><option key={p.invoiceId} value={p.invoiceId}>{p.type} {p.number} · saldo {amount(p.balance,p.currency)}</option>)}</select><label>Importe a aplicar</label><input type="number" min="0.01" step="0.01" value={applyAmount} onChange={e=>setApplyAmount(e.target.value)}/><button disabled={busy || !payInvoiceId || Number(applyAmount)<=0}>Aplicar pago</button></form></>}</div>}
       </div>
     </>}
     {section === "treasury" && isAdministrator && <>
-      <div className="data-panel"><h2>Cuentas de tesorería</h2><p className="field-hint">Estas operaciones están restringidas a administradores; el backend vuelve a validar el rol antes de ejecutar cualquier movimiento.</p>{accounts.data?.map(a=><div className="supplier-row" key={a.id}><div><strong>{a.name}</strong><small>{a.code} · {a.type} · {a.currency} · {a.active ? "Activa" : "Inactiva"} · {a.id}</small></div></div>)}</div>
+      <div className="data-panel"><h2>Cuentas de tesorería</h2><p className="field-hint">Estas operaciones están restringidas a administradores; el backend vuelve a validar el rol antes de ejecutar cualquier movimiento.</p>{accounts.data?.map(a=><div className="supplier-row" key={a.id}><div><strong>{a.name}</strong><small>{publicText(a.code)} · {a.type} · {a.currency} · {a.active ? "Activa" : "Inactiva"}</small></div></div>)}</div>
       {isAdministrator && <div className="data-panel"><h2>Registrar cuenta bancaria</h2><form className="customer-form" onSubmit={createBankAccount}><div className="form-grid"><div><label>Código</label><input value={bankCode} onChange={e=>setBankCode(e.target.value)} required/></div><div><label>Nombre</label><input value={bankName} onChange={e=>setBankName(e.target.value)} required/></div><div><label>Moneda</label><select value={bankCurrency} onChange={e=>setBankCurrency(e.target.value)}><option>ARS</option><option>USD</option></select></div></div><button disabled={busy || !branchId}>Crear cuenta bancaria</button></form></div>}
-      <div className="data-panel"><h2>Transferencia entre cuentas</h2><form className="customer-form" onSubmit={transfer}><div className="form-grid"><div><label>Cuenta origen</label><select value={sourceAccountId} onChange={e=>setSourceAccountId(e.target.value)}>{accounts.data?.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select></div><div><label>Cuenta destino</label><select value={destinationAccountId} onChange={e=>setDestinationAccountId(e.target.value)}>{accounts.data?.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select></div><div><label>Importe</label><input type="number" min="0.01" step="0.01" value={transferAmount} onChange={e=>setTransferAmount(e.target.value)}/></div></div><button disabled={busy || !sourceAccountId || !destinationAccountId || sourceAccountId===destinationAccountId || Number(transferAmount)<=0}>Transferir</button></form></div>
-      <div className="data-panel"><h2>Conciliación bancaria</h2><p className="muted">Cargá los movimientos del extracto. Las coincidencias exactas se emparejan automáticamente; no se cierra si quedan diferencias o renglones pendientes.</p><form className="customer-form" onSubmit={reconcile}><div className="form-grid"><div><label>Cuenta</label><select value={reconciliationAccountId} onChange={e=>setReconciliationAccountId(e.target.value)}>{accounts.data?.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></div><div><label>Desde</label><input type="date" required value={reconStart} onChange={e=>setReconStart(e.target.value)}/></div><div><label>Hasta</label><input type="date" required value={reconEnd} onChange={e=>setReconEnd(e.target.value)}/></div><div><label>Saldo inicial</label><input type="number" step="0.01" value={openingBalance} onChange={e=>setOpeningBalance(e.target.value)}/></div><div><label>Saldo final</label><input type="number" step="0.01" value={closingBalance} onChange={e=>setClosingBalance(e.target.value)}/></div><div className="form-span"><label>Renglones del extracto (JSON)</label><textarea rows={5} value={statementLines} onChange={e=>setStatementLines(e.target.value)}/></div></div><button disabled={busy || !reconciliationAccountId}>Crear conciliación</button></form>
-        {reconciliationId && <div className="supplier-row"><strong>Conciliación {reconciliationId}</strong><button className="button-secondary" onClick={()=>void closeReconciliation()} disabled={busy || (reconciliationData?.unmatchedCount ?? 0) > 0}>Intentar cierre</button></div>}
+      <div className="data-panel"><h2>Transferencia entre cuentas</h2><form className="customer-form" onSubmit={transfer}><div className="form-grid"><div><label>Cuenta origen</label><select value={sourceAccountId} onChange={e=>setSourceAccountId(e.target.value)}>{accounts.data?.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select><QuickFinance branch={branchId} kind="account" currency={bankCurrency} select={setSourceAccountId} /></div><div><label>Cuenta destino</label><select value={destinationAccountId} onChange={e=>setDestinationAccountId(e.target.value)}>{accounts.data?.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select><QuickFinance branch={branchId} kind="account" currency={bankCurrency} select={setDestinationAccountId} /></div><div><label>Importe</label><input type="number" min="0.01" step="0.01" value={transferAmount} onChange={e=>setTransferAmount(e.target.value)}/></div></div><button disabled={busy || !sourceAccountId || !destinationAccountId || sourceAccountId===destinationAccountId || Number(transferAmount)<=0}>Transferir</button></form></div>
+      <div className="data-panel"><h2>Conciliación bancaria</h2><p className="muted">Cargá los movimientos del extracto. Las coincidencias exactas se emparejan automáticamente; no se cierra si quedan diferencias o renglones pendientes.</p><form className="customer-form" onSubmit={reconcile}><div className="form-grid"><div><label>Cuenta</label><select value={reconciliationAccountId} onChange={e=>setReconciliationAccountId(e.target.value)}>{accounts.data?.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select><QuickFinance branch={branchId} kind="account" currency={bankCurrency} select={setReconciliationAccountId} /></div><div><label>Desde</label><input type="date" required value={reconStart} onChange={e=>setReconStart(e.target.value)}/></div><div><label>Hasta</label><input type="date" required value={reconEnd} onChange={e=>setReconEnd(e.target.value)}/></div><div><label>Saldo inicial</label><input type="number" step="0.01" value={openingBalance} onChange={e=>setOpeningBalance(e.target.value)}/></div><div><label>Saldo final</label><input type="number" step="0.01" value={closingBalance} onChange={e=>setClosingBalance(e.target.value)}/></div><div className="form-span"><label>Renglones del extracto (JSON)</label><textarea rows={5} value={statementLines} onChange={e=>setStatementLines(e.target.value)}/></div></div><button disabled={busy || !reconciliationAccountId}>Crear conciliación</button></form>
+        {reconciliationId && <div className="supplier-row"><strong>Conciliación bancaria</strong><button className="button-secondary" onClick={()=>void closeReconciliation()} disabled={busy || (reconciliationData?.unmatchedCount ?? 0) > 0}>Intentar cierre</button></div>}
       </div>
     </>}
-      {reconciliationData && <div className="data-panel"><div className="sale-summary"><div><small>Estado</small><strong>{reconciliationData.state}</strong></div><div><small>Emparejados</small><strong>{reconciliationData.matchedCount}</strong></div><div><small>Pendientes</small><strong>{reconciliationData.unmatchedCount}</strong></div></div><button className="button-secondary" onClick={()=>void refreshReconciliation()} disabled={busy}>Actualizar conciliación</button><div className="table-scroll"><table className="data-table"><thead><tr><th>Fecha</th><th>Detalle</th><th>Importe</th><th>Sentido</th><th>Estado</th><th>ID</th></tr></thead><tbody>{reconciliationData.lines.map(line=><tr key={line.id}><td>{line.date}</td><td>{line.description || "—"}</td><td>{amount(line.amount, bankCurrency)}</td><td>{line.direction}</td><td>{line.state}</td><td><code>{line.id}</code></td></tr>)}</tbody></table></div></div>}
-      {reconciliationId && <div className="data-panel"><h3>Emparejar renglón pendiente</h3><p className="field-hint">Usá los identificadores del detalle del extracto y del movimiento interno. El servidor valida importe, sentido, moneda y consistencia antes de asociarlos.</p><form className="customer-form" onSubmit={matchReconciliationLine}><div className="form-grid"><div><label>Renglón pendiente</label><output><code>{reconciliationDetailId || "No quedan renglones pendientes"}</code></output></div><div><label>Movimiento interno compatible</label><select value={treasuryMovementId} onChange={e=>setTreasuryMovementId(e.target.value)}><option value="">Seleccionar coincidencia exacta…</option>{movementCandidates.map(m=><option key={m.id} value={m.id}>{m.date} · {m.direction} · {amount(m.amount, bankCurrency)} · {m.reference || m.type}</option>)}</select>{movementCandidates.length===0 && <small className="field-hint">No hay movimientos disponibles con coincidencia exacta.</small>}</div></div><button disabled={busy || !reconciliationDetailId || !treasuryMovementId}>Emparejar movimiento</button></form></div>}
+      {reconciliationData && <div className="data-panel"><div className="sale-summary"><div><small>Estado</small><strong>{reconciliationData.state}</strong></div><div><small>Emparejados</small><strong>{reconciliationData.matchedCount}</strong></div><div><small>Pendientes</small><strong>{reconciliationData.unmatchedCount}</strong></div></div><button className="button-secondary" onClick={()=>void refreshReconciliation()} disabled={busy}>Actualizar conciliación</button><div className="table-scroll"><table className="data-table"><thead><tr><th>Fecha</th><th>Detalle</th><th>Importe</th><th>Sentido</th><th>Estado</th></tr></thead><tbody>{reconciliationData.lines.map(line=><tr key={line.id}><td>{line.date}</td><td>{line.description || "—"}</td><td>{amount(line.amount, bankCurrency)}</td><td>{line.direction}</td><td>{line.state}</td></tr>)}</tbody></table></div></div>}
+      {reconciliationId && <div className="data-panel"><h3>Emparejar renglón pendiente</h3><p className="field-hint">Elegí el movimiento que corresponde al extracto. El servidor valida importe, sentido, moneda y consistencia antes de asociarlos.</p><form className="customer-form" onSubmit={matchReconciliationLine}><div className="form-grid"><div><label>Renglón pendiente</label><output><code>{reconciliationData?.lines.find(l => l.id === reconciliationDetailId)?.description || (reconciliationDetailId ? "Movimiento sin descripción" : "No quedan renglones pendientes")}</code></output></div><div><label>Movimiento interno compatible</label><select value={treasuryMovementId} onChange={e=>setTreasuryMovementId(e.target.value)}><option value="">Seleccionar coincidencia exacta…</option>{movementCandidates.map(m=><option key={m.id} value={m.id}>{m.date} · {m.direction} · {amount(m.amount, bankCurrency)} · {publicText(m.reference || m.type)}</option>)}</select>{movementCandidates.length===0 && <small className="field-hint">No hay movimientos disponibles con coincidencia exacta.</small>}</div></div><button disabled={busy || !reconciliationDetailId || !treasuryMovementId}>Emparejar movimiento</button></form></div>}
     {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-note" role="status">{message}</p>}
   </section>;
 }

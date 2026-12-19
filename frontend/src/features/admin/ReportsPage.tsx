@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { DocumentBrand, DocumentFooter } from "../branding/Branding";
 import { useEffect, useState } from "react";
 import { ApiError, apiRequest } from "../../api/client";
@@ -177,7 +178,7 @@ export function ReportsPage({ branches, fixedBranchId, initialBranchId = "" }: {
       {([["Consumo real de repuestos", rankings.consumption.filter(row => !zeroMovement || row.units === 0)], ["Ventas netas", rankings.sales.filter(row => (!rankingCurrency || row.currency === rankingCurrency) && (!zeroMovement || row.units === 0))]] as const).map(([heading, rows]) => <div className="data-panel report-data-panel" key={heading}>
         <div className="data-panel-heading"><strong>{heading}</strong></div>
         <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidades</th><th>Importe</th><th>Disponible</th><th>Mínimo</th><th>Estado</th></tr></thead><tbody>
-        {[...rows].sort((a,b) => (ascending ? a.units-b.units : b.units-a.units) || a.sku.localeCompare(b.sku)).map(row => <tr key={`${row.sku}-${row.currency ?? ""}`}><td>{row.sku}</td><td>{row.name}</td><td>{row.units}</td><td>{row.currency && row.amount !== null ? currency(row.amount,row.currency) : "—"}</td><td>{row.available}</td><td>{row.minimum}</td><td>{row.available <= row.minimum ? "Stock bajo" : "Disponible"}</td></tr>)}
+        {[...rows].sort((a,b) => (ascending ? a.units-b.units : b.units-a.units) || a.sku.localeCompare(b.sku)).map(row => <tr key={`${row.sku}-${row.currency ?? ""}`}><td>{publicText(row.sku)}</td><td>{row.name}</td><td>{row.units}</td><td>{row.currency && row.amount !== null ? currency(row.amount,row.currency) : "—"}</td><td>{row.available}</td><td>{row.minimum}</td><td>{row.available <= row.minimum ? "Stock bajo" : "Disponible"}</td></tr>)}
         </tbody></table></div>{!rows.length && <p className="empty-state">No hay productos para los filtros seleccionados.</p>}
       </div>)}
       <DocumentFooter />

@@ -1,3 +1,5 @@
+import { InventarioDialog } from "../inventory/InventarioDialog";
+import { QuickCatalog } from "./QuickCatalog";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
@@ -19,19 +21,20 @@ export function NewEquipmentType({ onSelect }: { onSelect(id: string): void }) {
       setImei(false);
     },
   });
-  return open ? <div className="form-grid">
+  return open ? <InventarioDialog title="Nuevo tipo" busy={create.isPending} onClose={() => setOpen(false)}><div className="form-grid">
     <label>Nombre del tipo <input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
     <label className="check-label"><input type="checkbox" checked={imei} onChange={e => setImei(e.target.checked)} /> Requiere IMEI</label>
     <button type="button" disabled={!name.trim() || create.isPending} onClick={() => create.mutate()}>Guardar tipo</button>
     <button type="button" className="button-secondary" disabled={create.isPending} onClick={() => { create.reset(); setOpen(false); }}>Cancelar tipo</button>
     {create.isError && <p role="alert">{create.error instanceof ApiError ? create.error.message : "No se pudo guardar el tipo."}</p>}
-  </div> : <button type="button" className="button-secondary compact" onClick={() => setOpen(true)}>+ Nuevo tipo</button>;
+  </div></InventarioDialog> : <button type="button" className="button-secondary compact" onClick={() => setOpen(true)}>+ Agregar nuevo</button>;
 }
 
 export function QuickEquipment({ customerId, onCreated, onCancel }: {
   customerId: string; onCreated(equipment: Equipment): void; onCancel(): void;
 }) {
   const [typeId, setTypeId] = useState("");
+  const [modelId, setModelId] = useState("");
   const [brandId, setBrandId] = useState("");
   const catalog = useQuery({ queryKey: ["equipment-catalog"], queryFn: getEquipmentCatalog });
   const create = useMutation({
@@ -53,15 +56,17 @@ export function QuickEquipment({ customerId, onCreated, onCancel }: {
         {catalog.data?.types.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
       </select></label>
       {catalog.data && <NewEquipmentType onSelect={setTypeId} />}
-      <label>Marca <select required value={brandId} onChange={e => setBrandId(e.target.value)}>
+      <label>Marca <select required value={brandId} onChange={e => { setBrandId(e.target.value); setModelId(""); }}>
         <option value="">Seleccionar marca</option>
         {catalog.data?.brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
       </select></label>
-      <label>Modelo de catálogo <select name="modelId" key={brandId}>
+      <QuickCatalog select={id => { setBrandId(id); setModelId(""); }} />
+      <label>Modelo de catálogo <select name="modelId" value={modelId} onChange={e => setModelId(e.target.value)}>
         <option value="">Sin modelo de catálogo</option>
         {catalog.data?.models.filter(model => model.brandId === brandId).map(model =>
           <option key={model.id} value={model.id}>{model.name}</option>)}
       </select></label>
+      <QuickCatalog brandId={brandId} select={setModelId} />
       <label>Modelo / variante libre <input name="model" maxLength={160} /></label>
       <label>IMEI / número de serie <input name="serial" maxLength={100} /></label>
       <label>Color <input name="color" maxLength={48} /></label>

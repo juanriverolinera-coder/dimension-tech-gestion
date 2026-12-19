@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { PrintableDocument } from "../branding/Branding";
 import { useState } from "react";
 import { SparePartsPanel } from "../spare-parts/SparePartsPanel";
@@ -96,7 +97,7 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
     {activeBranch && orders.isPending && <p className="empty-state">Cargando cola del taller…</p>}
     {!activeOrder && !orders.isPending && <p className="empty-state">No hay órdenes pendientes de taller para esta sucursal.</p>}
     {activeOrder && <>
-      <SparePartsPanel orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.crear")} canApprove={hasPermission("compras.aprobar")} canReserve={hasPermission("inventario.reservar")} interventions={interventions.data ?? []} />
+      <SparePartsPanel branch={activeBranch} orderId={activeOrder} origin="TALLER" canCreate={hasPermission("intervenciones.crear")} canApprove={hasPermission("compras.aprobar")} canReserve={hasPermission("inventario.reservar")} interventions={interventions.data ?? []} />
       {hasPermission("inventario.ver") && <WorkshopCustodyPanel
         orderId={activeOrder}
         interventions={interventions.data ?? []}
@@ -152,7 +153,7 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
       {hasPermission("calidad.ver") && <div className="data-panel"><div className="data-panel-heading"><strong>Controles de calidad</strong><span>{quality.data?.length ?? 0}</span></div>
         {quality.isError && <p className="form-error">{quality.error instanceof ApiError ? quality.error.message : "No se pudieron cargar los controles de calidad."}</p>}
         {quality.data?.map((control: QualityControl) => <div className="quality-control" key={control.id}><div className="data-panel-heading"><strong>{control.type} · {control.result}</strong><span>{control.finishedAt ? "Finalizado" : "Pendiente"}</span></div>
-          {control.results.map((test) => <div className="quality-test" key={test.id}><div><strong>{test.name}{test.mandatory ? " *" : ""}</strong><small>{test.code} · {test.result}</small></div>
+          {control.results.map((test) => <div className="quality-test" key={test.id}><div><strong>{test.name}{test.mandatory ? " *" : ""}</strong><small>{publicText(test.code)} · {test.result}</small></div>
             {hasPermission("calidad.registrar") && !control.finishedAt && <div className="operation-actions"><select aria-label={`Resultado ${test.name}`} value={selectedTestResults[test.id] ?? ""} onChange={(e) => setSelectedTestResults((v) => ({ ...v, [test.id]: e.target.value }))}><option value="">Seleccionar resultado</option><option value="APROBADO">Aprobado</option><option value="FALLIDO">Fallido</option><option value="NO_APLICA">No aplica</option></select><input aria-label={`Observaciones ${test.name}`} value={qualityNotes[test.id] ?? test.notes ?? ""} onChange={(e) => setQualityNotes((v) => ({ ...v, [test.id]: e.target.value }))} placeholder="Observaciones"/><button className="button-secondary compact" onClick={() => void run(() => recordQuality(control.id, test.id, selectedTestResults[test.id], qualityNotes[test.id] ?? ""), "Resultado registrado.")} disabled={!selectedTestResults[test.id]}>Guardar</button></div>}
           </div>)}
           {(() => {

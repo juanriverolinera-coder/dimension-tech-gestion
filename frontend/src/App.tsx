@@ -1,3 +1,4 @@
+import { AdminCatalog } from "./features/QuickAdd";
 import type { Shortage } from "./features/admin/ShortageReport";
 import { useQuery } from "@tanstack/react-query";
 import { IntegrationsPage } from "./features/admin/IntegrationsPage";
@@ -407,7 +408,7 @@ function Dashboard() {
           <span className="status-dot" /> API central · sesión activa
         </div>
       </aside>
-      <main className="main-content">
+      <main className="main-content"><AdminCatalog.Provider value={isAdmin}>
         <header className="topbar">
           <div><span className="topbar-label">{workContext?.branchName ?? "SUCURSAL NO ASIGNADA"}</span><strong>{isAdmin ? adminTitle : activeModule === "informes" ? "Panel gerencial" : activeModule === "configuracion" ? "Configuración" : activeModule === "activos" ? "Activos internos" : activeModule === moduloRrhh ? tituloRrhh : activeModule === "clientes" ? "Gestión de clientes" : activeModule === "equipos" ? "Catálogo de equipos" : activeModule === "ordenes" ? "Recepción y órdenes" : activeModule === "taller" ? "Seguimiento del taller" : activeModule === "inventario" ? "Gestión de inventario" : activeModule === "ventas" || activeModule === "caja" ? "Ventas y caja" : activeModule === "compras" || activeModule === "tesoreria" ? "Compras y tesorería" : "Resumen del puesto"}</strong></div>
           <div className="user-menu"><span>{email}</span><button className="button-secondary compact" onClick={() => void logout()}>Salir</button></div>
@@ -484,7 +485,7 @@ function Dashboard() {
         </>}
         {!isAdmin && (visitedModules.includes("compras") || visitedModules.includes("tesoreria")) && <div hidden={activeModule !== "compras" && activeModule !== "tesoreria"}><ProcurementTreasuryPage permissions={permissions} isAdministrator={Boolean(workContext?.isAdministrator)} onBack={() => setActiveModule(null)} initialSection={activeModule === "tesoreria" ? "treasury" : "purchases"} /></div>}
 
-      </main>
+      </AdminCatalog.Provider></main>
     </div>
   );
 }

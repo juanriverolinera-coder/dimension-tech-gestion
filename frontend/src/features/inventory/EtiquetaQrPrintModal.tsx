@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { useRef, useState } from "react";
 import { useBranding } from "../branding/Branding";
 import "./etiquetaQr.css";
@@ -19,8 +20,8 @@ export function preciosEtiqueta(item: Pick<Etiqueta, "precioVentaArs" | "precioV
 function Label({ etiqueta, marca }: { etiqueta: Etiqueta; marca: string }) {
   const detalle = etiqueta.tipoItem === "REPUESTO" ? etiqueta.ubicacionGaveta : preciosEtiqueta(etiqueta);
   return <article className="b2-etiqueta">
-    <img src={`data:image/png;base64,${etiqueta.qrImageBase64}`} alt={`QR de ${etiqueta.sku}`} />
-    <div><small className="b2-marca-etiqueta">{marca}</small><strong>{etiqueta.sku}</strong><span>{etiqueta.nombre}</span>
+    <img src={`data:image/png;base64,${etiqueta.qrImageBase64}`} alt={`QR de ${publicText(etiqueta.sku)}`} />
+    <div><small className="b2-marca-etiqueta">{marca}</small><strong>{publicText(etiqueta.sku)}</strong><span>{etiqueta.nombre}</span>
       <small>{etiqueta.sucursalNombre}{detalle ? ` · ${detalle}` : ""}</small>
     </div>
   </article>;

@@ -90,7 +90,7 @@ describe("Inventario B2 web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ingresar producto / accesorio (Mostrador)" }));
     fill("Nombre del producto", "Funda");
     expect(screen.queryByLabelText("Categoría de repuesto")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "+ Nueva" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Agregar nuevo" }));
     fill("Nombre del rubro", "Fundas");
     fireEvent.click(screen.getByRole("button", { name: "Guardar rubro" }));
     expect(await screen.findByRole("option", { name: "Fundas" })).toBeInTheDocument();
@@ -194,7 +194,7 @@ describe("Inventario B2 web", () => {
     fireEvent.click(screen.getByRole("button", { name: "Movimientos de cuarentena" }));
     expect(await screen.findByText("Baja definitiva RMA")).toBeInTheDocument();
     expect(screen.getByText("ORD-5")).toBeInTheDocument();
-    expect(screen.getByText("usuario-1")).toBeInTheDocument();
+    expect(screen.queryByText("usuario-1")).not.toBeInTheDocument();
   });
 
   it("escanea con la sucursal seleccionada y mantiene el mensaje del backend", async () => {
@@ -272,4 +272,26 @@ it("muestra la tabla vacía, selecciona el depósito principal y permite iniciar
   expect(screen.getByLabelText("Filtrar por depósito")).toHaveValue("dep-1");
   fireEvent.click(screen.getByRole("button", { name: "+ Alta de producto o repuesto" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Guardar repuesto" })).toBeEnabled());
+});
+
+it("confirma la baja y permite consultar y reactivar discontinuados", async () => {
+  const { request } = setup();
+  fireEvent.click(await screen.findByRole("button", { name: /Dar de baja/ }));
+  expect(request.mock.calls.some(([url]) => String(url).endsWith("/estado"))).toBe(false);
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("Confirmar"));
+  await screen.findByText("Ítem discontinuado.");
+  fireEvent.click(screen.getByText("Discontinuados"));
+  fireEvent.click(await screen.findByText("Reactivar"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("Confirmar"));
+  await screen.findByText("Ítem reactivado.");
+  expect(request.mock.calls.filter(([url]) => String(url).endsWith("/estado"))
+    .map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { sucursalId, discontinuar: true }, { sucursalId, discontinuar: false }
+    ]);
+});
+
+it("no ofrece la baja a operadores", async () => {
+  setup(false);
+  await screen.findByText(item.nombre);
+  expect(screen.queryByText(/Dar de baja|Discontinuados/)).toBeNull();
 });

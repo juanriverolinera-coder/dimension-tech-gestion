@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../../api/client";
@@ -46,7 +47,7 @@ export function ShortageReport({ branchId, onPurchase }: { branchId: string; onP
         <thead><tr><th>Repuesto / producto</th><th>Orden y equipo</th><th>Sucursal y depósito</th>
           <th>Requerido</th><th>Disponible</th><th>En pedido</th><th>A pedir</th><th>Compras</th></tr></thead>
         <tbody>{rows.map(row => <tr key={[row.warehouseId, row.productId, row.requestId ?? row.orderId].join(":")}>
-          <td><strong>{row.productName}</strong><small>{row.sku}</small></td>
+          <td><strong>{row.productName}</strong><small>{publicText(row.sku)}</small></td>
           <td>{row.orderNumber ?? "Stock mínimo"}<small>{row.equipment}</small></td>
           <td>{row.branch}<small>{row.warehouse}</small></td>
           <td>{number.format(row.required)}</td><td>{number.format(row.available)}</td>

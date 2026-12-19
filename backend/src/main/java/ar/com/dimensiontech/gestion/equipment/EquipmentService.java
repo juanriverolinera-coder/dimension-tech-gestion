@@ -54,6 +54,36 @@ public class EquipmentService {
     }
 
     @Transactional
+    public Brand brand(SessionUser actor, String name) {
+        auth.requirePermission(actor, "equipos.crear", null);
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(lower(?), 100))", rs -> null, name);
+        var rows = jdbc.query("""
+                INSERT INTO dimension_tech.marcas(nombre, estado, creado_en)
+                SELECT ?, 'ACTIVO', now()
+                 WHERE NOT EXISTS (SELECT 1 FROM dimension_tech.marcas WHERE lower(nombre) = lower(?))
+                ON CONFLICT DO NOTHING RETURNING id
+                """, (rs, n) -> new Brand(rs.getObject(1, UUID.class), name), name, name);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "La marca ya existe");
+        return rows.getFirst();
+    }
+
+    @Transactional
+    public Model model(SessionUser actor, UUID brandId, String name) {
+        auth.requirePermission(actor, "equipos.crear", null);
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(lower(?), 101))", rs -> null, name);
+        var rows = jdbc.query("""
+                INSERT INTO dimension_tech.modelos(marca_id, nombre, estado, creado_en)
+                SELECT id, ?, 'ACTIVO', now() FROM dimension_tech.marcas
+                 WHERE id = ? AND upper(estado) IN ('ACTIVO', 'ACTIVA')
+                   AND NOT EXISTS (SELECT 1 FROM dimension_tech.modelos WHERE marca_id = ? AND lower(nombre) = lower(?))
+                ON CONFLICT DO NOTHING RETURNING id
+                """, (rs, n) -> new Model(rs.getObject(1, UUID.class), brandId, name, null, null),
+                name, brandId, brandId, name);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "El modelo ya existe o la marca está inactiva");
+        return rows.getFirst();
+    }
+
+    @Transactional
     public EquipmentType createType(SessionUser actor, String name, boolean requiresImei) {
         auth.requirePermission(actor, "equipos.crear", null);
         if (name == null || name.isBlank() || name.strip().length() > 80) {

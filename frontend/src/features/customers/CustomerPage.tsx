@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { QuickEquipment } from "../equipment/QuickEquipment";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -57,7 +58,7 @@ function CustomerRecord({ id, canEdit, canCreateEquipment, onClose }: { id: stri
     {notice && <p role="status" className="success-note">{notice}</p>}
     {data && customer && <>
       <dl>
-        <dt>Código</dt><dd>{customer.code}</dd>
+        <dt>Código</dt><dd>{publicText(customer.code)}</dd>
         <dt>Documento</dt><dd>{customer.documentType} {customer.documentNumber} {data.documentCountry}</dd>
         <dt>Estado</dt><dd>{customer.status}</dd>
         <dt>Teléfono</dt><dd>{customer.phone || "Sin teléfono"}</dd>
@@ -134,7 +135,7 @@ export function CustomerPage({
     onSuccess: async (customer) => {
       setForm(emptyForm);
       setFormError("");
-      setNotice(`Cliente ${customer.code} registrado correctamente.`);
+      setNotice(`Cliente ${publicText(customer.code)} registrado correctamente.`);
       await queryClient.invalidateQueries({ queryKey: ["customers"] });
     },
     onError: (error) => {
@@ -225,7 +226,7 @@ export function CustomerPage({
                 <tr key={customer.id}>
                   <td><button type="button" className="button-secondary compact" onClick={() => setSelectedCustomerId(customer.id)}>
                     {customer.lastName}, {customer.firstName}
-                  </button><small>{customer.code}</small></td>
+                  </button><small>{publicText(customer.code)}</small></td>
                   <td>{customer.documentType} {customer.documentNumber}</td>
                   <td>{customer.phone || "—"}<small>{customer.email || "Sin correo"}</small></td>
                   <td><span className={customer.status === "ACTIVO" ? "status-pill active" : "status-pill"}>{customer.status}</span></td>

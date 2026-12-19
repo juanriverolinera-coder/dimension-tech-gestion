@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { useState } from "react";
 
 export type Comparison = {
@@ -61,7 +62,7 @@ export function ReplenishmentAlerts({ alerts }: { alerts: StockAlert[] }) {
         <thead><tr><th>Producto</th><th>Sucursal / Depósito</th><th>Estado</th><th>Disponible</th><th>Mínimo</th>
           <th>Reservado</th><th>Movimiento del período</th><th>Reposición estimada</th></tr></thead>
         <tbody>{rows.map(row => <tr key={`${row.sku}-${row.depotId}`}>
-          <td><b>{row.name}</b><small>{row.sku} · {row.itemType === "REPUESTO" ? "Repuesto" : "Producto"}</small></td>
+          <td><b>{row.name}</b><small>{publicText(row.sku)} · {row.itemType === "REPUESTO" ? "Repuesto" : "Producto"}</small></td>
           <td>{row.branchName} / {row.depotName}</td>
           <td>{row.available <= 0 ? "Sin stock" : row.available === row.minimum ? "En el mínimo" : "Bajo mínimo"}</td>
           <td>{number.format(row.available)}</td><td>{number.format(row.minimum)}</td><td>{number.format(row.reserved)}</td>

@@ -1,3 +1,4 @@
+import { QuickPosition } from "./QuickPosition";
 import { PuestosAdicionales } from "./PuestosAdicionales";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -64,6 +65,7 @@ export function EditarEmpleado({ ficha, onSaved, onCancel }: {
         {puestoId && !puestoEnCatalogo && <option value={puestoId}>{empleado.puesto ?? "Puesto actual"}</option>}
         {puestos.data?.map(puesto => <option key={puesto.id} value={puesto.id}>{puesto.name}</option>)}
       </select></label>
+      <QuickPosition select={row => { setPosition(row.id); }} />
       {puestos.data && <PuestosAdicionales puestos={puestos.data} principal={position || puestoId || ""}
         seleccion={adicionales} onChange={setAdicionales} />}
       <p className="field-hint">Los permisos se asignan mediante el puesto. Elegí otro puesto para aplicar su perfil de permisos.</p>

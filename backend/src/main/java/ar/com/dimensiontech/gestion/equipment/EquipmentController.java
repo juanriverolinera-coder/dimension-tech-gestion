@@ -39,6 +39,22 @@ public class EquipmentController {
                         request.serialNumber(), request.notes()));
     }
 
+    public record NewEntry(@jakarta.validation.constraints.NotBlank @Size(max = 100) String name) {}
+
+    @PostMapping("/brands")
+    @ResponseStatus(HttpStatus.CREATED)
+    public EquipmentService.Brand brand(@RequestHeader("Authorization") String authorization,
+                                         @Valid @RequestBody NewEntry request) {
+        return equipment.brand(auth.authenticate(bearer(authorization)), request.name().strip());
+    }
+
+    @PostMapping("/brands/{brandId}/models")
+    @ResponseStatus(HttpStatus.CREATED)
+    public EquipmentService.Model model(@RequestHeader("Authorization") String authorization,
+                                         @PathVariable UUID brandId, @Valid @RequestBody NewEntry request) {
+        return equipment.model(auth.authenticate(bearer(authorization)), brandId, request.name().strip());
+    }
+
     @PostMapping("/types")
     @ResponseStatus(HttpStatus.CREATED)
     public EquipmentService.EquipmentType createType(
