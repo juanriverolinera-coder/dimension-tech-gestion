@@ -1,3 +1,4 @@
+import { QuickPosition } from "./QuickPosition";
 import { PuestosAdicionales } from "./PuestosAdicionales";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "../../api/client";
@@ -79,6 +80,7 @@ export function AltaEmpleado({ sucursales, inicial, onCancel, onCreated }: {
           <option value="">Seleccionar</option>
           {puestos?.map(row => <option key={row.id} value={row.id}>{row.name}{row.roleCode ? "" : " · sin perfil de acceso"}</option>)}
         </select></label>
+      <QuickPosition select={row => { setPuestos(current => [...(current ?? []), row]); setPrincipal(row.id); setRequiereAcceso(!/limpieza|mantenimiento|cadeter/i.test(row.name)); }} />
         {puestos && principal && <PuestosAdicionales puestos={puestos} principal={principal}
           seleccion={adicionales} onChange={setAdicionales} />}
         <button type="submit" disabled={!puestos?.length || !sucursales.length}>{saving ? "Guardando…" : "Dar de alta empleado"}</button>

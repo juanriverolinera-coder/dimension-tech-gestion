@@ -1,3 +1,4 @@
+import { publicText } from "../lib/publicText";
 import { clearIdempotencyKey, getIdempotencyKey } from "../lib/idempotency";
 
 export class ApiError extends Error {
@@ -6,7 +7,7 @@ export class ApiError extends Error {
     message: string,
     public readonly code?: string
   ) {
-    super(message);
+    super(publicText(message));
     this.name = "ApiError";
   }
 }

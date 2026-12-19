@@ -42,6 +42,15 @@ public class InventarioB2Controller {
         this.fotos = fotos;
     }
 
+    public record CambioEstado(@NotNull UUID sucursalId, @NotNull Boolean discontinuar) {}
+
+    @PostMapping("/{itemId}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstado(@RequestHeader(value = "Authorization", required = false) String authorization,
+                              @PathVariable UUID itemId, @Valid @RequestBody CambioEstado request) {
+        consultas.cambiarEstado(actor(authorization), request.sucursalId(), itemId, request.discontinuar());
+    }
+
     @PostMapping("/{itemId}/transferencias-internas")
     @ResponseStatus(HttpStatus.CREATED)
     public InventarioSalonService.Transferencia transferir(
@@ -121,6 +130,14 @@ public class InventarioB2Controller {
         return consultas.categorias(actor(authorization), sucursalId, tipoItem);
     }
 
+    @PostMapping("/categorias/repuestos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventarioB2Consultas.Categoria crearCategoriaRepuesto(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody NuevoRubro request) {
+        return consultas.crearRubro(actor(authorization), request.sucursalId(), request.nombre(), TipoItemInventario.REPUESTO);
+    }
+
     @PostMapping("/categorias/comerciales")
     @ResponseStatus(HttpStatus.CREATED)
     public InventarioB2Consultas.Categoria crearRubro(
@@ -136,10 +153,11 @@ public class InventarioB2Controller {
             @RequestHeader(value = "Authorization", required = false) String authorization, @RequestParam UUID sucursalId,
             @RequestParam(required = false) UUID depositoId, @RequestParam(required = false) TipoItemInventario tipoItem,
             @RequestParam(required = false) String q, @RequestParam(defaultValue = "false") boolean soloEnCuarentena,
+            @RequestParam(defaultValue = "false") boolean discontinuados,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
         var actor = actor(authorization);
         if (q != null && q.length() > 180) throw incorrecto("La búsqueda admite hasta 180 caracteres");
-        return consultas.listar(actor, sucursalId, depositoId, tipoItem, q, soloEnCuarentena, page, size);
+        return consultas.listar(actor, sucursalId, depositoId, tipoItem, q, soloEnCuarentena, page, size, discontinuados);
     }
 
     @PostMapping("/{itemId}/cuarentena")
@@ -237,7 +255,7 @@ public class InventarioB2Controller {
 
     public record AltaRequest(@NotNull UUID sucursalId, UUID depositoId, UUID categoriaId,
                               @Size(max = 48) String sku, @NotBlank @Size(max = 180) String nombre,
-                              @Positive int stockInicial, @Size(max = 120) String referenciaExterna,
+                              @NotNull @jakarta.validation.constraints.PositiveOrZero Integer stockInicial, @Size(max = 120) String referenciaExterna,
                               BigDecimal stockMinimo, BigDecimal costoUnitario, @Size(max = 3) String monedaCosto,
                               BigDecimal precioVentaArs, BigDecimal precioVentaUsd,
                               @Size(max = 100) String marcaDispositivo, @Size(max = 150) String modeloCompatible,

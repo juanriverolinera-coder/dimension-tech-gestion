@@ -1,3 +1,5 @@
+import { publicText } from "../../lib/publicText";
+import { QuickStock } from "../QuickAdd";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
@@ -42,7 +44,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
-  const activeProduct = productId || catalog.data?.products[0]?.id || "";
+  const activeProduct = productId ? (catalog.data?.products.some(p => p.id === productId) ? productId : "") : catalog.data?.products[0]?.id || "";
   const activeWarehouse = warehouseId || depositos.find(w => w.type.toUpperCase() === "PRINCIPAL")?.id || depositos[0]?.id || "";
   const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
   const quarantine = useQuery({ queryKey: ["inventory-quarantine", activeBranch], queryFn: () => listQuarantine(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
@@ -64,7 +66,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
     {branches.isPending && <p className="empty-state">Cargando sucursales autorizadas…</p>}
     {branches.isError && <p className="form-error">No se pudieron consultar las sucursales de inventario.</p>}
     {branches.data && <div className="data-panel"><div className="form-grid">
-      <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); setOrderId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}</select></div>
+      <div><label htmlFor="inventory-branch">Sucursal</label><select id="inventory-branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); setProductId(""); setWarehouseId(""); setOrderId(""); }}><option value="">Seleccionar</option>{branches.data.map((b) => <option key={b.id} value={b.id}>{b.name} · {publicText(b.code)}</option>)}</select></div>
     </div></div>}
     {activeBranch && warehouses.isPending && <p role="status">Cargando depósitos de la sucursal…</p>}
     {activeBranch && permissions.includes("inventario.ver") && <InventarioB2Panel key={activeBranch}
@@ -79,8 +81,8 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
       onClick={() => setShowAdjustment(open => !open)}>{permissions.includes("inventario.ajustar") ? "Registrar entrada o salida" : "Consultar existencias por depósito"}</button>}
     <section id="inventory-adjustments" aria-label="Ajustes de stock" hidden={!showAdjustment}>
     {branches.data && <div className="data-panel"><div className="form-grid">
-      <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></div>
-      {depositos.length === 1 ? <p>Depósito: <strong>{depositos[0].name}</strong></p> : <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{depositos.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></div>}
+      <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{publicText(p.sku)} · {p.name}</option>)}</select><QuickStock branch={activeBranch} select={setProductId} /></div>
+      {depositos.length === 1 ? <p>Depósito: <strong>{depositos[0].name}</strong></p> : <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{depositos.map((w) => <option key={w.id} value={w.id}>{w.name} · {publicText(w.code)}</option>)}</select></div>}
     </div></div>}
 
     {catalog.data && <div className="data-panel"><div className="data-panel-heading"><strong>{product?.name ?? "Producto"} · {warehouse?.name ?? "Depósito"}</strong><span>Stock mínimo: {product?.minimumStock ?? "—"}</span></div>
@@ -117,9 +119,9 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
       {locations.data?.map((item) => <article className="operation-row" key={item.id}>
         <div>
           <strong>{item.locationCode} · {item.locationName}</strong>
-          <p className="muted">{item.sku} · {item.productName} · {item.zone === "CUARENTENA" ? "Cuarentena" : "Almacenamiento"} · {item.state}</p>
+          <p className="muted">{publicText(item.sku)} · {item.productName} · {item.zone === "CUARENTENA" ? "Cuarentena" : "Almacenamiento"} · {item.state}</p>
           <p className="muted">Físico: {item.physical} · Reservado: {item.reserved} · Bloqueado: {item.blocked} · Disponible: {item.available}</p>
-          <p className="muted">Identificador QR: <code>{item.qrPayload}</code></p>
+
           <button type="button" className="button-secondary" onClick={() => {
             void navigator.clipboard?.writeText(item.qrPayload);
             setMessage("Identificador QR copiado. Un lector QR tipo teclado puede ingresarlo en la consulta.");
@@ -140,7 +142,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
         <p className="muted">Escaneá el QR con un lector que escriba el contenido como teclado y confirmá la consulta.</p>
         <div className="form-grid">
           <div className="form-span"><label htmlFor="inventory-location-qr">Contenido del QR</label>
-            <input id="inventory-location-qr" value={qrPayload} onChange={(e) => setQrPayload(e.target.value)} placeholder="DTLOC:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/>
+            <input id="inventory-location-qr" type="password" autoComplete="off" value={qrPayload} onChange={(e) => setQrPayload(e.target.value)} placeholder="Escaneá la etiqueta"/>
           </div>
         </div>
         <button type="submit" disabled={!qrPayload.trim()}>Consultar ubicación</button>
@@ -181,13 +183,13 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
         <div><label htmlFor="supplier-quarantine-origin">Origen de compra aceptado</label>
           <select id="supplier-quarantine-origin" value={supplierReceiptDetailId} onChange={(e) => setSupplierReceiptDetailId(e.target.value)}>
             <option value="">Seleccionar recepción / producto</option>
-            {supplierOrigins.data?.map((item) => <option key={item.receiptDetailId} value={item.receiptDetailId}>{item.receiptNumber} · {item.supplierCode} · {item.sku} · {item.productName} · disponible para devolución: {item.remainingQuantity}</option>)}
+            {supplierOrigins.data?.map((item) => <option key={item.receiptDetailId} value={item.receiptDetailId}>{item.receiptNumber} · {publicText(item.sku)} · {item.productName} · disponible para devolución: {item.remainingQuantity}</option>)}
           </select>
         </div>
         <div><label htmlFor="supplier-quarantine-warehouse">Depósito físico de origen</label>
           <select id="supplier-quarantine-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>
             <option value="">Seleccionar depósito</option>
-            {depositos.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}
+            {depositos.map((w) => <option key={w.id} value={w.id}>{w.name} · {publicText(w.code)}</option>)}
           </select>
         </div>
         <div><label htmlFor="supplier-quarantine-quantity">Cantidad</label>
@@ -216,7 +218,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
       {quarantine.isError && <p className="form-error">No se pudo consultar la cuarentena de esta sucursal.</p>}
       {quarantine.data?.length === 0 && <p className="empty-state">No hay productos en cuarentena.</p>}
       {quarantine.data?.map((item) => <div className="operation-row" key={item.id}>
-        <div><strong>{item.sku} · {item.productName}</strong>
+        <div><strong>{publicText(item.sku)} · {item.productName}</strong>
           <p className="muted">Cantidad: {item.quantity} · Estado: {item.state}</p>
           <p className="muted">Motivo: {item.reason}</p>
           <p className="muted">Recibido: {new Date(item.createdAt).toLocaleString("es-AR")}</p>
@@ -236,7 +238,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
                   <option value="">Seleccionar recepción del mismo producto</option>
                   {supplierOrigins.data?.filter((origin) => origin.productId === item.productId && origin.remainingQuantity >= item.quantity)
                     .map((origin) => <option key={origin.receiptDetailId} value={origin.receiptDetailId}>
-                      {origin.receiptNumber} · {origin.supplierCode} · {origin.sku} · saldo reclamable: {origin.remainingQuantity}
+                      {origin.receiptNumber} · {publicText(origin.sku)} · saldo reclamable: {origin.remainingQuantity}
                     </option>)}
                 </select>
               </div>
@@ -276,7 +278,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
         <div className="form-grid"><div><label htmlFor="inventory-order">Orden de reparación</label><select id="inventory-order" value={orderId} onChange={(e) => setOrderId(e.target.value)}><option value="">Seleccionar orden</option>{orders.data?.map((o) => <option key={o.id} value={o.id}>{o.number} · {o.statusCode}</option>)}</select></div></div>}
     </div>}
     {orderId && reservations.data && <div className="data-panel"><div className="data-panel-heading"><strong>Repuestos asociados a intervenciones</strong><span>{reservations.data.length}</span></div>
-      {reservations.data.length === 0 ? <p className="empty-state">Todavía no hay repuestos reservados para esta orden.</p> : reservations.data.map((item) => <div className="operation-row" key={item.id}><div><strong>{catalog.data?.products.find((p) => p.id === item.productId)?.name ?? item.productId}</strong><p className="muted">Intervención: {interventions.data?.find((x) => x.id === item.interventionId)?.description ?? "Intervención no disponible"} · Estado: {item.state}</p><p className="muted">Reservado sin retirar: {item.remainingQuantity} · Retirado total: {item.withdrawnQuantity} · En custodia: {item.custodyPendingQuantity}</p><p className="muted">Consumido: {item.consumedQuantity} · Devuelto: {item.returnedQuantity} · Cuarentena: {item.quarantineQuantity} · Liberado: {item.releasedQuantity}</p>
+      {reservations.data.length === 0 ? <p className="empty-state">Todavía no hay repuestos reservados para esta orden.</p> : reservations.data.map((item) => <div className="operation-row" key={item.id}><div><strong>{catalog.data?.products.find((p) => p.id === item.productId)?.name ?? "Repuesto fuera de catálogo"}</strong><p className="muted">Intervención: {interventions.data?.find((x) => x.id === item.interventionId)?.description ?? "Intervención no disponible"} · Estado: {item.state}</p><p className="muted">Reservado sin retirar: {item.remainingQuantity} · Retirado total: {item.withdrawnQuantity} · En custodia: {item.custodyPendingQuantity}</p><p className="muted">Consumido: {item.consumedQuantity} · Devuelto: {item.returnedQuantity} · Cuarentena: {item.quarantineQuantity} · Liberado: {item.releasedQuantity}</p>
         {item.state === "activa" && item.remainingQuantity > 0 && permissions.includes("inventario.liberar") && <div className="form-grid"><div><label htmlFor={`release-reservation-${item.id}`}>Motivo de liberación administrativa</label><input id={`release-reservation-${item.id}`} value={releaseReasonByReservation[item.id] ?? ""} onChange={(e) => setReleaseReasonByReservation((v) => ({ ...v, [item.id]: e.target.value }))} /></div><div><button type="button" className="button-secondary" disabled={!(releaseReasonByReservation[item.id] ?? "").trim()} onClick={() => void run(async () => { await releaseReservation(item.id, releaseReasonByReservation[item.id].trim()); setReleaseReasonByReservation((v) => ({ ...v, [item.id]: "" })); await client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }); await client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }); }, "Saldo nunca retirado liberado administrativamente.")}>Liberar saldo no retirado</button></div></div>}
       </div></div>)}
     </div>}

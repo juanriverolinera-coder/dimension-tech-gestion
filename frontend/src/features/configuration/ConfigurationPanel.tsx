@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { BranchPaymentRouting } from "./BranchPaymentRouting";
 import { BranchCashSettings } from "./BranchCashSettings";
 import { useRef, useState, type FormEvent } from "react";
@@ -164,7 +165,7 @@ function CommerceForm({ company, branch, manageStatus = false }: { company?: Com
       status.reset();
       save.mutate(new FormData(event.currentTarget));
     }}>
-    {branch && <h3>{branch.name} · {branch.code} <small>{active ? "Activa" : "Suspendida"}</small></h3>}
+    {branch && <h3>{branch.name} · {publicText(branch.code)} <small>{active ? "Activa" : "Suspendida"}</small></h3>}
     <fieldset key={revision} className="form-grid" disabled={busy}>
       {branch ? <CamposSucursal key={JSON.stringify(branch)} branch={branch} /> : <>
         <label>Razón social <input name="legalName" maxLength={150} required defaultValue={company?.legalName ?? ""} /></label>

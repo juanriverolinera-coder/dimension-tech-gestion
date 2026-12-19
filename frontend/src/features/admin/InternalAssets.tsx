@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "../../api/client";
 
@@ -56,7 +57,7 @@ export function InternalAssets({ branches, selectedBranch }: { branches: Branch[
     </form>}
     {assets?.length ? <div className="table-scroll"><table className="data-table">
       <thead><tr><th>Código</th><th>Nombre</th><th>Categoría</th></tr></thead>
-      <tbody>{assets.map(asset => <tr key={asset.id}><td>{asset.code}</td><td>{asset.name}</td><td>{categories[asset.category]}</td></tr>)}</tbody>
+      <tbody>{assets.map(asset => <tr key={asset.id}><td>{publicText(asset.code)}</td><td>{asset.name}</td><td>{categories[asset.category]}</td></tr>)}</tbody>
     </table></div> : branch && assets ? <p className="empty-state">No hay activos internos registrados.</p> : branch && !error &&
       <p role="status">Cargando activos internos…</p>}
   </section>;

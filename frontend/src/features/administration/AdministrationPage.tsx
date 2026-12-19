@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "../../api/client";
 
@@ -227,7 +228,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
         {tab === "branches" && <div className="admin-columns">
           <div className="data-panel"><div className="data-panel-heading"><h2>Sucursales registradas</h2><span className="muted">{filteredBranches.length} resultados</span></div>
             <div className="admin-list">{filteredBranches.map((branch) => <article className="admin-list-item" key={branch.id}>
-              <div><strong>{branch.name}</strong><p>{branch.code} · {branch.city ?? "Sin localidad"} · {branch.employeeCount} empleados · {branch.deviceCount} equipos</p><span className={branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "status-pill active" : "status-pill"}>{branch.status}</span></div>
+              <div><strong>{branch.name}</strong><p>{publicText(branch.code)} · {branch.city ?? "Sin localidad"} · {branch.employeeCount} empleados · {branch.deviceCount} equipos</p><span className={branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "status-pill active" : "status-pill"}>{branch.status}</span></div>
               <button className="button-secondary compact" disabled={busy} onClick={() => void setBranchStatus(branch, branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "SUSPENDIDO" : "ACTIVO")}>{branch.status === "ACTIVO" || branch.status === "ACTIVA" ? "Suspender" : "Habilitar"}</button>
             </article>)}</div>
           </div>
@@ -267,7 +268,7 @@ export function AdministrationPage({ onBack }: { onBack: () => void }) {
             <label>Área</label><select required value={positionForm.areaId} onChange={(event) => setPositionForm({ ...positionForm, areaId: event.target.value })}><option value="">Seleccionar área</option>{areas.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
             <label>Nombre del puesto</label><input required maxLength={100} value={positionForm.name} onChange={(event) => setPositionForm({ ...positionForm, name: event.target.value })} />
             <label>Descripción</label><textarea maxLength={500} rows={2} value={positionForm.description} onChange={(event) => setPositionForm({ ...positionForm, description: event.target.value })} />
-            <label>Perfil de permisos</label><select required value={positionForm.roleId} onChange={(event) => setPositionForm({ ...positionForm, roleId: event.target.value })}><option value="">Seleccionar perfil</option>{roles.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select>
+            <label>Perfil de permisos</label><select required value={positionForm.roleId} onChange={(event) => setPositionForm({ ...positionForm, roleId: event.target.value })}><option value="">Seleccionar perfil</option>{roles.map((item) => <option key={item.id} value={item.id}>{item.name} · {publicText(item.code)}</option>)}</select>
             <button type="submit" disabled={busy || areas.length === 0 || roles.length === 0}>{busy ? "Guardando…" : "Crear puesto y vincular permisos"}</button>
             <p className="field-hint">Cada puesto laboral queda asociado a un único perfil de permisos. Los empleados reciben los permisos por su puesto, no por asignaciones individuales.</p>
           </form>

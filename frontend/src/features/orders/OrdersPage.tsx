@@ -1,3 +1,5 @@
+import { publicText } from "../../lib/publicText";
+import { InventarioDialog } from "../inventory/InventarioDialog";
 import { DiagnosticSheet } from "./DiagnosticSheet";
 import { WorkshopInspectionReceipt } from "./WorkshopInspection";
 import { EquipmentDrawing, damages, views } from "./EquipmentDrawing";
@@ -165,7 +167,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
     {catalog.data && <>
       <div hidden={Boolean(selectedOrderId && canView)}>
       <div className="data-panel"><div className="data-panel-heading"><strong>Órdenes de {branchName || "la sucursal"}</strong><span>{orders.data?.length ?? 0} órdenes</span></div>
-        <div className="search-controls"><label className="field-inline">Sucursal <select value={branch} onChange={(e) => { setBranch(e.target.value); setSelectedOrderId(""); update("branchId", e.target.value); }}><option value="">Seleccionar</option>{catalog.data.branches.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.code}</option>)}</select></label>
+        <div className="search-controls"><label className="field-inline">Sucursal <select value={branch} onChange={(e) => { setBranch(e.target.value); setSelectedOrderId(""); update("branchId", e.target.value); }}><option value="">Seleccionar</option>{catalog.data.branches.map((x) => <option key={x.id} value={x.id}>{x.name} · {publicText(x.code)}</option>)}</select></label>
           <label className="field-inline">Estado <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos</option>{catalog.data.statuses.map((x) => <option key={x.id} value={x.code}>{x.name}</option>)}</select></label></div>
         {orders.isPending && <p className="empty-state">Cargando órdenes…</p>}
         {orders.isError && <p className="form-error">{orders.error instanceof ApiError ? orders.error.message : "No se pudieron consultar las órdenes."}</p>}
@@ -177,22 +179,22 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
           {effectivePermissions.includes("equipos.crear") && <button type="button" disabled={!form.customerId || create.isPending}
             onClick={() => setQuick("equipment")}>+ Nuevo equipo</button>}
         </div>
-        {quick === "customer" && <QuickCustomer onCancel={() => setQuick(null)} onCreated={customer => {
+        {quick === "customer" && <InventarioDialog title="Nuevo cliente" onClose={() => setQuick(null)}><QuickCustomer onCancel={() => setQuick(null)} onCreated={customer => {
           setNewCustomers(current => [...current, customer]);
           setForm(current => ({ ...current, customerId: customer.id, equipmentId: "" }));
           setQuick(null);
           void client.invalidateQueries({ queryKey: ["customers"] });
-        }} />}
-        {quick === "equipment" && form.customerId && <QuickEquipment customerId={form.customerId}
+        }} /></InventarioDialog>}
+        {quick === "equipment" && form.customerId && <InventarioDialog title="Nuevo equipo" onClose={() => setQuick(null)}><QuickEquipment customerId={form.customerId}
           onCancel={() => setQuick(null)} onCreated={device => {
             setNewEquipment(current => [...current, device]);
             update("equipmentId", device.id);
             setQuick(null);
             void client.invalidateQueries({ queryKey: ["equipment"] });
-          }} />}
+          }} /></InventarioDialog>}
         {(customers.isPending || equipment.isPending) ? <p className="empty-state">Cargando clientes y equipos…</p> : customers.isError || equipment.isError ? <p className="form-error">No se pudieron cargar los clientes o equipos.</p> : <>
           <form className="customer-form" onSubmit={submit}><fieldset disabled={create.isPending} className="form-grid reception-main-fields">
-            <div><label htmlFor="intake-customer">Cliente *</label><select id="intake-customer" required value={form.customerId} onChange={e => { setQuick(null); setForm(current => ({ ...current, customerId: e.target.value, equipmentId: "" })); }}><option value="">Seleccionar cliente</option>{[...newCustomers.filter(row => !customers.data?.some(item => item.id === row.id)), ...customers.data ?? []].map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {x.code}</option>)}</select></div>
+            <div><label htmlFor="intake-customer">Cliente *</label><select id="intake-customer" required value={form.customerId} onChange={e => { setQuick(null); setForm(current => ({ ...current, customerId: e.target.value, equipmentId: "" })); }}><option value="">Seleccionar cliente</option>{[...newCustomers.filter(row => !customers.data?.some(item => item.id === row.id)), ...customers.data ?? []].map((x) => <option key={x.id} value={x.id}>{x.lastName}, {x.firstName} · {publicText(x.code)}</option>)}</select></div>
             <div><label htmlFor="intake-equipment">Equipo *</label><select id="intake-equipment" required value={form.equipmentId} onChange={(e) => update("equipmentId", e.target.value)}><option value="">Seleccionar equipo</option>{[...newEquipment.filter(row => !equipment.data?.some(item => item.id === row.id)), ...equipment.data ?? []].map((x) => <option key={x.id} value={x.id}>{x.brandName} {x.modelName ?? x.manufacturerModel ?? ""} · {x.serialNumber ?? "Sin serie"}</option>)}</select></div>
             <div><label htmlFor="intake-priority">Prioridad</label><select id="intake-priority" value={form.priority} onChange={(e) => update("priority", e.target.value)}><option>NORMAL</option><option>ALTA</option><option>URGENTE</option></select></div>
             <div><label htmlFor="intake-promised">Fecha prometida</label><input id="intake-promised" type="datetime-local" value={form.promisedAt ? form.promisedAt.slice(0,16) : ""} onChange={(e) => update("promisedAt", e.target.value ? new Date(e.target.value).toISOString() : null)}/></div>
@@ -269,7 +271,7 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
             </button>
           </>}
       </div>}
-      {receipt && <div className="no-print"><SparePartsPanel orderId={selectedOrderId} origin="RECEPCION" canCreate={canCreate} canApprove={effectivePermissions.includes("compras.aprobar")} canReserve={effectivePermissions.includes("inventario.reservar")} /></div>}
+      {receipt && <div className="no-print"><SparePartsPanel branch={branch} orderId={selectedOrderId} origin="RECEPCION" canCreate={canCreate} canApprove={effectivePermissions.includes("compras.aprobar")} canReserve={effectivePermissions.includes("inventario.reservar")} /></div>}
       {receipt && canCreate && <form className="customer-form no-print" onSubmit={event => {
         event.preventDefault();
         if (newNote.trim() && !addNote.isPending) addNote.mutate({ orderId: selectedOrderId, text: newNote.trim() });

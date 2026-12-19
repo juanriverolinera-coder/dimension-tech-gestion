@@ -85,12 +85,36 @@ class InventoryServiceFullSchemaIntegrationTest {
                     INSERT INTO dimension_tech.proveedores(id, codigo_proveedor, persona_id, estado, creado_en, actualizado_en)
                     SELECT ?, ?, persona_id, 'ACTIVO', now(), now() FROM dimension_tech.usuarios WHERE id=?
                     """, supplier, "P-" + f.tag(), f.userId());
-            new PurchaseService(jdbc, auth).create(actor, new PurchaseService.CreatePurchase(supplier, f.branchId(),
+            var purchases = new PurchaseService(jdbc, auth);
+            var purchase = purchases.create(actor, new PurchaseService.CreatePurchase(supplier, f.branchId(),
                     "ARS", BigDecimal.ZERO, null, null, java.util.List.of(
                     new PurchaseService.PurchaseLineInput(f.productId(), BigDecimal.ONE, BigDecimal.TEN)), row.requestId()));
             var ordered = reports.shortages("Bearer admin", null).getFirst();
             assertEquals(0, ordered.incoming().compareTo(BigDecimal.ONE));
             assertEquals(0, ordered.missing().signum());
+
+            assertEquals(purchase.id(), purchases.search(actor, f.branchId(), purchase.number()).getFirst().id());
+            var catalog = new InventarioB2Consultas(jdbc, auth);
+            var employee = new AuthService.SessionUser(UUID.randomUUID(), f.userId(), "employee@example.invalid", false);
+            org.mockito.Mockito.doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
+                    .when(auth).requireAdministrator(employee);
+            org.mockito.Mockito.when(auth.workContext(actor)).thenReturn(new AuthService.WorkContext(
+                    true, null, null, null, null, "ADMIN", null, null));
+            assertEquals(403, assertThrows(ResponseStatusException.class,
+                    () -> catalog.cambiarEstado(employee, f.branchId(), f.productId(), true)).getStatusCode().value());
+            var previousOrder = parts.list(actor, f.orderId());
+            var previousPurchase = purchases.get(actor, purchase.id());
+            assertFalse(previousOrder.isEmpty());
+            catalog.cambiarEstado(actor, f.branchId(), f.productId(), true);
+            assertTrue(parts.catalog(actor, f.orderId()).products().stream().noneMatch(p -> p.id().equals(f.productId())));
+            assertEquals(1, catalog.listar(actor, f.branchId(), null, null, f.tag(), false, 0, 10, true).total());
+            assertEquals(previousOrder, parts.list(actor, f.orderId()));
+            assertEquals(previousPurchase, purchases.get(actor, purchase.id()));
+            catalog.cambiarEstado(actor, f.branchId(), f.productId(), false);
+            assertTrue(parts.catalog(actor, f.orderId()).products().stream().anyMatch(p -> p.id().equals(f.productId())));
+            var equipment = new ar.com.dimensiontech.gestion.equipment.EquipmentService(jdbc, auth);
+            var brand = equipment.brand(actor, "Marca " + f.tag());
+            assertEquals(brand.id(), equipment.model(actor, brand.id(), "Modelo").brandId());
         });
     }
 

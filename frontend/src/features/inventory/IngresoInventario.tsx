@@ -1,3 +1,4 @@
+import { InventarioDialog } from "./InventarioDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
@@ -8,11 +9,13 @@ export function mensajeInventario(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
 }
 
-export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador, onCreated }: {
+export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador, quick = false, currency, onCreated }: {
   tipo: TipoItem;
   sucursalId: string;
   depositos: Warehouse[];
   esAdministrador: boolean;
+  quick?: boolean;
+  currency?: string;
   onCreated(item: { itemId: string; sku: string; depositoId: string }): void;
 }) {
   const client = useQueryClient();
@@ -30,7 +33,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
     enabled: esAdministrador
   });
   const rubro = useMutation({
-    mutationFn: () => crearRubro(sucursalId, nombreRubro.trim()),
+    mutationFn: () => crearRubro(sucursalId, nombreRubro.trim(), repuesto),
     onSuccess: async creado => {
       await client.cancelQueries({ queryKey: categoriasKey });
       client.setQueryData<Categoria[]>(categoriasKey, items => [
@@ -75,6 +78,26 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
     if (esAdministrador && depositoId && (repuesto ? categorias.data?.length : rubroId) && !nuevoRubro && !alta.isPending) alta.mutate(new FormData(event.currentTarget));
   }
 
+  const addCategory = <>
+                {!nuevoRubro && <button type="button" className="button-secondary" onClick={() => {
+                  rubro.reset();
+                  setNuevoRubro(true);
+                }}>+ Agregar nuevo</button>}
+                {nuevoRubro && <InventarioDialog title={repuesto ? "Nueva categoría" : "Nuevo rubro"} busy={rubro.isPending} onClose={() => setNuevoRubro(false)}><div className="b2-actions">
+                  <label>{repuesto ? "Nombre de la categoría" : "Nombre del rubro"}<input maxLength={100} value={nombreRubro} disabled={rubro.isPending}
+                    onChange={event => setNombreRubro(event.target.value)} onKeyDown={event => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        if (nombreRubro.trim() && !rubro.isPending) rubro.mutate();
+                      }
+                    }} /></label>
+                  <button type="button" disabled={!nombreRubro.trim() || rubro.isPending}
+                    onClick={() => rubro.mutate()}>Guardar rubro</button>
+                  <button type="button" className="button-secondary" disabled={rubro.isPending}
+                    onClick={() => { setNuevoRubro(false); setNombreRubro(""); }}>Cancelar rubro</button>
+                  {rubro.isError && <p role="alert">{mensajeInventario(rubro.error, "No se pudo crear el rubro.")}</p>}
+                </div></InventarioDialog>}
+  </>;
   const titulo = repuesto ? "Ingresar repuesto (Taller)" : "Ingresar producto / accesorio (Mostrador)";
   return <section className="b2-ingreso" aria-label={titulo}>
     <h3>{titulo}</h3>
@@ -84,10 +107,10 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
           <div className="form-grid">
             <label>{repuesto ? "Nombre del repuesto" : "Nombre del producto"}<input name="nombre" required maxLength={180} /></label>
             <label>Descripción<input name="descripcion" maxLength={2000} /></label>
-            {repuesto && <label>Categoría de repuesto<select name="categoriaId" required defaultValue="">
+            {repuesto && <div><label>Categoría de repuesto<select name="categoriaId" required value={rubroId} onChange={e => setRubroId(e.target.value)}>
               <option value="">Seleccionar</option>
               {categorias.data?.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
-            </select></label>}
+            </select></label>{addCategory}</div>}
             {depositos.length === 1 ? <p>Depósito: <strong>{depositos[0].name}</strong></p> : <label>Depósito<select name="depositoId" required value={depositoId} onChange={event => setElegido(event.target.value)} disabled={!depositos.length}>
               <option value="">Seleccionar</option>
               {depositos.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -103,24 +126,7 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
                   <option value="">Seleccionar</option>
                   {categorias.data?.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
                 </select></label>
-                {!nuevoRubro && <button type="button" className="button-secondary" onClick={() => {
-                  rubro.reset();
-                  setNuevoRubro(true);
-                }}>+ Nueva</button>}
-                {nuevoRubro && <div className="b2-actions">
-                  <label>Nombre del rubro<input maxLength={100} value={nombreRubro} disabled={rubro.isPending}
-                    onChange={event => setNombreRubro(event.target.value)} onKeyDown={event => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        if (nombreRubro.trim() && !rubro.isPending) rubro.mutate();
-                      }
-                    }} /></label>
-                  <button type="button" disabled={!nombreRubro.trim() || rubro.isPending}
-                    onClick={() => rubro.mutate()}>Guardar rubro</button>
-                  <button type="button" className="button-secondary" disabled={rubro.isPending}
-                    onClick={() => { setNuevoRubro(false); setNombreRubro(""); }}>Cancelar rubro</button>
-                  {rubro.isError && <p role="alert">{mensajeInventario(rubro.error, "No se pudo crear el rubro.")}</p>}
-                </div>}
+                {addCategory}
               </div>
               <label>Marca<input name="marca" maxLength={100} /></label>
               <label>Modelo<input name="modelo" maxLength={150} /></label>
@@ -129,12 +135,13 @@ export function IngresoInventario({ tipo, sucursalId, depositos, esAdministrador
             <label>Código de barras fabricante<input name="codigoBarrasFabricante" maxLength={100}
                 onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /></label>
             <label>Código comercial (opcional)<input name="sku" maxLength={48} placeholder={repuesto ? "Ej. REP-001" : "Ej. AUR-001"} /></label>
-            <label>Stock inicial<input name="stockInicial" type="number" min={1} max={2147483647} step={1} defaultValue={1} required /></label>
+            <label>Stock inicial<input name="stockInicial" type="number" min={quick ? 0 : 1} max={2147483647} step={1} defaultValue={quick ? 0 : 1} required /></label>
+            {quick && <small>Ingresá solo unidades ya recibidas. Para pedir sin existencias, dejá 0.</small>}
             <label>Stock mínimo<input name="stockMinimo" type="number" min={0} step="0.0001" defaultValue={0} /></label>
             <label>Costo unitario<input name="costoUnitario" type="number" min={0} step="0.01" /></label>
             <label>Moneda del costo<select name="monedaCosto"><option>ARS</option><option>USD</option></select></label>
-            <label>{repuesto ? "Precio de referencia ARS" : "Precio de venta ARS"}<input name="precioVentaArs" type="number" min={0} step="0.01" /></label>
-            <label>{repuesto ? "Precio de referencia USD" : "Precio de venta USD"}<input name="precioVentaUsd" type="number" min={0} step="0.01" /></label>
+            <label>{repuesto ? "Precio de referencia ARS" : "Precio de venta ARS"}<input name="precioVentaArs" disabled={currency === "USD"} required={currency === "ARS"} type="number" min={0} step="0.01" /></label>
+            <label>{repuesto ? "Precio de referencia USD" : "Precio de venta USD"}<input name="precioVentaUsd" required={currency === "USD"} type="number" min={0} step="0.01" /></label>
           </div>
           {categorias.isPending && <p role="status">Cargando categorías…</p>}
           {categorias.isError && <p role="alert" className="form-error">{mensajeInventario(categorias.error, "No se pudieron cargar las categorías.")}</p>}

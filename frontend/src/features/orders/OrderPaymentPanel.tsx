@@ -1,3 +1,4 @@
+import { publicText } from "../../lib/publicText";
 import { cashBoxLabels, cashSessionLabel } from "../cash/cashLabels";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -139,7 +140,7 @@ export function OrderPaymentPanel({ orderId, branchId, permissions }: {
         <table><thead><tr><th>Fecha</th><th>Medio</th><th>Referencia</th><th>Importe</th></tr></thead>
           <tbody>{summary.data.payments.map(payment => <tr key={payment.id}>
             <td>{payment.confirmedAt ? new Date(payment.confirmedAt).toLocaleString("es-AR") : "—"}</td>
-            <td>{payment.paymentMethod}</td><td>{payment.reference}</td>
+            <td>{payment.paymentMethod}</td><td>{publicText(payment.reference)}</td>
             <td>{money(payment.amount, payment.currency)}</td>
           </tr>)}</tbody>
         </table>

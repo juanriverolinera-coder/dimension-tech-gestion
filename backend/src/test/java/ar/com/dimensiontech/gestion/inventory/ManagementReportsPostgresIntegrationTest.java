@@ -25,6 +25,56 @@ class ManagementReportsPostgresIntegrationTest {
     private static final LocalDate TO = LocalDate.of(2045, 3, 31);
 
     @Test
+    void onlyAdministratorCanDiscontinueAndReactivateWithoutChangingPastSales() {
+        var source = new DriverManagerDataSource(System.getenv("SCHEMA_TEST_DB_URL"),
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres"),
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres"));
+        var jdbc = new JdbcTemplate(source);
+        var generator = new SessionTokenGenerator();
+        var auth = new AuthService(jdbc, new CredentialEncoder(), generator);
+        var catalog = new InventarioB2Consultas(jdbc, auth);
+        var inventory = new InventoryService(jdbc, auth);
+        new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(transaction -> {
+            transaction.setRollbackOnly();
+            var f = InventoryServiceFullSchemaIntegrationTest.seed(jdbc);
+            UUID id = sales(jdbc, f, new String[][] {{"ARS", "150", "2045-03-11"}});
+            var actor = auth.authenticate(session(jdbc, generator, f.userId()).substring(7));
+            assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                    () -> catalog.cambiarEstado(actor, f.branchId(), id, true)).getStatusCode());
+            jdbc.update("""
+                    INSERT INTO dimension_tech.usuario_roles (usuario_id, rol_id, asignado_por, asignado_en)
+                    SELECT ?, id, ?, now() FROM dimension_tech.roles WHERE codigo = 'ADMIN_PRINCIPAL'
+                    """, f.userId(), f.userId());
+            var category = catalog.crearRubro(actor, f.branchId(), "Módulos " + f.tag(), TipoItemInventario.REPUESTO);
+            var data = new InventarioB2.Alta(f.branchId(), f.warehouseId(), category.id(), "REP-" + f.tag(),
+                    "Módulo a comprar", 0, null);
+            var part = inventory.altaRepuesto(actor, new InventarioB2.AltaRepuesto(data, null, null, null, null));
+            assertNull(part.movimientoId());
+            assertEquals(0, part.stockDisponible().signum());
+            var inStock = inventory.altaRepuesto(actor, new InventarioB2.AltaRepuesto(
+                    new InventarioB2.Alta(f.branchId(), f.warehouseId(), category.id(), "STK-" + f.tag(),
+                            "Módulo en depósito", 3, null), null, null, null, null));
+            String movements = "SELECT * FROM dimension_tech.inventario_movimientos WHERE producto_id = ?";
+            var initialMovement = jdbc.queryForMap(movements, inStock.itemId());
+            catalog.cambiarEstado(actor, f.branchId(), inStock.itemId(), true);
+            assertEquals(initialMovement, jdbc.queryForMap(movements, inStock.itemId()));
+            assertEquals(3, jdbc.queryForObject("""
+                    SELECT cantidad_disponible FROM dimension_tech.inventario_existencias
+                     WHERE producto_id = ? AND deposito_id = ?
+                    """, Integer.class, inStock.itemId(), f.warehouseId()));
+            String history = "SELECT * FROM dimension_tech.ventas_detalles WHERE producto_id = ?";
+            var before = jdbc.queryForMap(history, id);
+            assertTrue(inventory.catalog(actor, f.branchId()).products().stream().anyMatch(item -> item.id().equals(id)));
+            catalog.cambiarEstado(actor, f.branchId(), id, true);
+            assertTrue(inventory.catalog(actor, f.branchId()).products().stream().noneMatch(item -> item.id().equals(id)));
+            assertEquals(before, jdbc.queryForMap(history, id));
+            catalog.cambiarEstado(actor, f.branchId(), id, false);
+            assertTrue(inventory.catalog(actor, f.branchId()).products().stream().anyMatch(item -> item.id().equals(id)));
+            assertEquals(before, jdbc.queryForMap(history, id));
+        });
+    }
+
+    @Test
     void aggregatesCurrenciesAndPreviousMonthWhileScopingManagerAndStockAlerts() {
         var source = new DriverManagerDataSource(System.getenv("SCHEMA_TEST_DB_URL"),
                 System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres"),
@@ -123,7 +173,7 @@ class ManagementReportsPostgresIntegrationTest {
         return "Bearer " + token;
     }
 
-    private static void sales(JdbcTemplate jdbc, InventoryServiceFullSchemaIntegrationTest.Fixture f, String[][] orders) {
+    private static UUID sales(JdbcTemplate jdbc, InventoryServiceFullSchemaIntegrationTest.Fixture f, String[][] orders) {
         UUID box = UUID.randomUUID();
         UUID pos = UUID.randomUUID();
         UUID session = UUID.randomUUID();
@@ -169,6 +219,7 @@ class ManagementReportsPostgresIntegrationTest {
                     VALUES (?, ?, ?, 'Accesorio CI', ?, 1, 0, ?, 0, 0, ?)
                     """, saleId, accessory, f.warehouseId(), f.tag(), total, total);
         }
+        return accessory;
     }
 
     private static void amount(String expected, BigDecimal actual) {

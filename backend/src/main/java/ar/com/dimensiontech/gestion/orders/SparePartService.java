@@ -33,9 +33,10 @@ public class SparePartService {
         List<ProductOption> products = jdbc.query("""
                 SELECT id, sku, nombre FROM dimension_tech.productos
                  WHERE upper(estado) = 'ACTIVO' AND controla_stock = true
-                 ORDER BY nombre, sku LIMIT 500
+                   AND (sucursal_id IS NULL OR sucursal_id = ?)
+                 ORDER BY nombre, sku
                 """, (rs, n) -> new ProductOption(rs.getObject("id", UUID.class),
-                rs.getString("sku"), rs.getString("nombre")));
+                rs.getString("sku"), rs.getString("nombre")), order.branchId());
         List<WarehouseOption> warehouses = jdbc.query("""
                 SELECT id, codigo, nombre FROM dimension_tech.depositos
                  WHERE sucursal_id = ? AND activo = true
@@ -89,6 +90,7 @@ public class SparePartService {
                   JOIN dimension_tech.solicitudes_compra_detalles scd ON scd.solicitud_compra_id = sc.id
                   JOIN dimension_tech.productos p ON p.id = scd.producto_id
                  WHERE sc.sucursal_id = ? AND sc.estado = 'APROBADA'
+                   AND upper(p.estado) = 'ACTIVO'
                    AND LEAST(scd.cantidad_aprobada, r.cantidad_faltante) > COALESCE(
                        (SELECT sum(ocd.cantidad_pedida - ocd.cantidad_cancelada - COALESCE((
                                         SELECT sum(rd.cantidad_rechazada)

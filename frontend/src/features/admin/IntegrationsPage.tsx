@@ -1,3 +1,5 @@
+import { publicText } from "../../lib/publicText";
+import { QuickFinance } from "../configuration/QuickFinance";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cashBoxLabels } from "../cash/cashLabels";
 import { MercadoPagoSettings } from "./MercadoPagoSettings";
@@ -371,7 +373,7 @@ export function IntegrationsPage() {
               setSelectedBranchId(event.target.value); setSelectedBoxId(""); setBoxes([]); setMethodId(""); setAccountId("");
             }}>
               <option value="">Seleccionar sucursal</option>
-              {branches.filter(branch => branch.status.toUpperCase().startsWith("ACTIV")).map(branch => <option key={branch.id} value={branch.id}>{branch.name} · {branch.code}</option>)}
+              {branches.filter(branch => branch.status.toUpperCase().startsWith("ACTIV")).map(branch => <option key={branch.id} value={branch.id}>{branch.name} · {publicText(branch.code)}</option>)}
             </select>
           </label>
           <label>Caja de la sucursal
@@ -379,7 +381,10 @@ export function IntegrationsPage() {
               <option value="">Seleccionar caja</option>
               {boxes.map(box => <option key={box.id} value={box.id}>{boxLabels.get(box.id)} · {box.currency}</option>)}
             </select>
-          </label>
+          </label><QuickFinance branch={selectedBranchId} kind="box" select={async id => {
+            const cash = await apiRequest<CashCatalog>(`/cash/catalog?branchId=${encodeURIComponent(selectedBranchId)}`);
+            setBoxes(cash.boxes); setSelectedBoxId(id);
+          }} />
         </div>
         {manual && <form onSubmit={registerManual}>
           <p className="field-hint">Si Mercado Pago no muestra la terminal, ingresá el ID completo. Verificá que esté en modo integrado. La cuenta se aplica a todos los cobros de ese medio en la sucursal.</p>
@@ -399,9 +404,9 @@ export function IntegrationsPage() {
             <label>Cuenta de tesorería
               <select required value={account} onChange={e => setAccountId(e.target.value)}>
                 <option value="" disabled>Seleccionar cuenta</option>
-                {routing.data?.accounts.map(item => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}
+                {routing.data?.accounts.map(item => <option key={item.id} value={item.id}>{item.name} · {publicText(item.code)}</option>)}
               </select>
-            </label>
+            </label><QuickFinance branch={selectedBranchId} kind="account" select={setAccountId} />
           </div>
           {routing.isError && <p role="alert">{messageOf(routing.error)}</p>}
           {routing.data && (!method || !routing.data.accounts.length) && <p role="alert">Configurá un medio Mercado Pago con confirmación y una cuenta activa en ARS.</p>}
@@ -417,7 +422,7 @@ export function IntegrationsPage() {
             const branch = branches.find(b => b.id === linked?.branchId);
             const box = linked && boxLabels.get(linked.boxId);
             return <tr key={t.id}>
-              <td>{t.id}</td><td>{t.model}</td><td>{t.posId ?? "—"}</td><td>{t.operatingMode ?? "—"}</td>
+              <td>{t.id}</td><td>{t.model}</td><td>{publicText(t.posId ?? "—")}</td><td>{t.operatingMode ?? "—"}</td>
               <td>{linked ? [branch?.name ?? "Sucursal vinculada", box].filter(Boolean).join(" · ") : "Sin vincular"}</td>
               <td>
                 {linked?.state === "MANUAL" && (editing && editing.id === linked.id
@@ -454,7 +459,7 @@ export function IntegrationsPage() {
           <label>Hasta<input required type="datetime-local" value={settlement.periodEnd} onChange={e=>setSettlement({...settlement,periodEnd:e.target.value})}/></label>
         </div><label>Contenido CSV<textarea required rows={7} maxLength={5000000} value={settlement.csvContent} onChange={e=>setSettlement({...settlement,csvContent:e.target.value})}/></label>
         <button type="submit" disabled={busy || !settlement.csvContent.trim()}>Importar y conciliar</button></form>
-        {lastImport && <div className="data-panel"><h3>Resultado de la última importación</h3><p>Estado: {lastImport.state} · {lastImport.replayed ? "Importación repetida (sin duplicar)" : "Importación nueva"}</p><p>Filas: {lastImport.totalLines} · Conciliadas: {lastImport.matchedLines} · Observadas: {lastImport.observedLines}</p><button type="button" className="button-secondary" disabled={busy} onClick={async()=>{setBusy(true);setError("");try{setSettlementDetails(await apiRequest<SettlementDetail[]>(`/point-settlements/reports/${lastImport.reportId}/details`));}catch(reason){setError(messageOf(reason));}finally{setBusy(false);}}}>Ver detalle</button>{settlementDetails.length>0 && <div className="table-scroll"><table className="data-table"><thead><tr><th>Línea</th><th>Referencia</th><th>Bruto</th><th>Neto acreditado</th><th>Neto debitado</th><th>Estado</th><th>Observación</th></tr></thead><tbody>{settlementDetails.map(d=><tr key={d.lineNumber}><td>{d.lineNumber}</td><td>{d.externalReference ?? d.sourceId ?? d.orderId ?? "—"}</td><td>{d.grossAmount}</td><td>{d.netCredit}</td><td>{d.netDebit}</td><td>{d.state}</td><td>{d.note ?? "—"}</td></tr>)}</tbody></table></div>}</div>}
+        {lastImport && <div className="data-panel"><h3>Resultado de la última importación</h3><p>Estado: {lastImport.state} · {lastImport.replayed ? "Importación repetida (sin duplicar)" : "Importación nueva"}</p><p>Filas: {lastImport.totalLines} · Conciliadas: {lastImport.matchedLines} · Observadas: {lastImport.observedLines}</p><button type="button" className="button-secondary" disabled={busy} onClick={async()=>{setBusy(true);setError("");try{setSettlementDetails(await apiRequest<SettlementDetail[]>(`/point-settlements/reports/${lastImport.reportId}/details`));}catch(reason){setError(messageOf(reason));}finally{setBusy(false);}}}>Ver detalle</button>{settlementDetails.length>0 && <div className="table-scroll"><table className="data-table"><thead><tr><th>Línea</th><th>Referencia</th><th>Bruto</th><th>Neto acreditado</th><th>Neto debitado</th><th>Estado</th><th>Observación</th></tr></thead><tbody>{settlementDetails.map(d=><tr key={d.lineNumber}><td>{d.lineNumber}</td><td>{publicText(d.externalReference ?? "—")}</td><td>{d.grossAmount}</td><td>{d.netCredit}</td><td>{d.netDebit}</td><td>{d.state}</td><td>{d.note ?? "—"}</td></tr>)}</tbody></table></div>}</div>}
       </div>
     </>}
   </section>;
