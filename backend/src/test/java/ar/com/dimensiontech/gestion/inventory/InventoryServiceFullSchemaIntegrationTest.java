@@ -4,12 +4,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.admin.ManagementReportsController;
+import ar.com.dimensiontech.gestion.budgets.BudgetService;
+import ar.com.dimensiontech.gestion.budgets.TariffService;
 import ar.com.dimensiontech.gestion.orders.SparePartService;
 import ar.com.dimensiontech.gestion.purchases.PurchaseService;
 import ar.com.dimensiontech.gestion.security.CredentialEncoder;
 import ar.com.dimensiontech.gestion.security.SessionTokenGenerator;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -32,6 +35,43 @@ import org.springframework.web.server.ResponseStatusException;
  * database created by backend CI.
  */
 class InventoryServiceFullSchemaIntegrationTest {
+    @Test
+    void laborPricesAreVersionedAndAppliedToTheOrder() {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank());
+        var source = new DriverManagerDataSource(url, System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres"),
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres"));
+        var jdbc = new JdbcTemplate(source);
+        new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            Fixture f = seed(jdbc);
+            var actor = new AuthService.SessionUser(UUID.randomUUID(), f.userId(), "admin@example.invalid", false);
+            var auth = org.mockito.Mockito.mock(AuthService.class);
+            var service = new TariffService(jdbc, auth);
+            var budgets = new BudgetService(jdbc, auth, new com.fasterxml.jackson.databind.ObjectMapper(), service);
+            var lists = service.initializeCatalog(actor).stream()
+                    .filter(t -> List.of("PARTICULAR", "TALLER_LOCAL").contains(t.code())).toList();
+            assertEquals(2, lists.size());
+            var changes = lists.stream().map(t -> new TariffService.PriceChange(t.id(),
+                    t.currentVersion() == null ? null : t.currentVersion().id(), null, "LAB", "Cambio de módulo",
+                    new BigDecimal(t.code().equals("PARTICULAR") ? "200.00" : "150.00"), true)).toList();
+            var catalog = service.savePrices(actor, changes);
+            for (var change : changes) {
+                var list = catalog.stream().filter(t -> t.id().equals(change.tariffId())).findFirst().orElseThrow();
+                var row = list.currentVersion().details().stream().filter(r -> r.workCode().equals("LAB")).findFirst().orElseThrow();
+                var budget = budgets.createVersionForCurrentTariff(actor, f.orderId(), list.id(),
+                        List.of(new BudgetService.BudgetLine("MANO_OBRA", null, row.id(), BigDecimal.ONE)), null, null);
+                assertEquals(0, change.amount().compareTo(budget.total()));
+                var update = new TariffService.PriceChange(list.id(), list.currentVersion().id(), row.id(),
+                        null, null, BigDecimal.TEN, false);
+                var saved = service.savePrices(actor, List.of(update));
+                assertTrue(saved.stream().filter(t -> t.id().equals(list.id())).flatMap(t -> t.currentVersion().details().stream())
+                        .anyMatch(r -> r.workCode().equals("LAB") && !r.active() && r.amount().compareTo(BigDecimal.TEN) == 0));
+                assertThrows(ResponseStatusException.class, () -> service.savePrices(actor, List.of(update)));
+            }
+        });
+    }
+
     @Test
     void dashboardShowsWorkshopModuleWithoutStockAndItsPurchaseRequest() {
         String url = System.getenv("SCHEMA_TEST_DB_URL");

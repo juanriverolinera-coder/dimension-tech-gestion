@@ -37,7 +37,9 @@ class TariffServicePolicyTest {
                 new TariffService.CreateTariffVersion("ARS", "IMPORTE_DIRECTO", null, "test",
                         List.of(new TariffService.TariffDetailInput("MODULO", "Cambio de módulo",
                                 null, null, null, new BigDecimal("100.00"))))));
-        verify(auth).requireAdministrator(cashier);
+        assertThrows(ResponseStatusException.class, () -> tariffs.administration(cashier));
+        assertThrows(ResponseStatusException.class, () -> tariffs.savePrices(cashier, List.of()));
+        verify(auth, times(3)).requireAdministrator(cashier);
         verifyNoInteractions(jdbc);
     }
 

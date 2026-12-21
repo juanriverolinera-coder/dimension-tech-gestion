@@ -1,3 +1,4 @@
+import { LaborBudget } from "../workshop/LaborRates";
 import { publicText } from "../../lib/publicText";
 import { InventarioDialog } from "../inventory/InventarioDialog";
 import { DiagnosticSheet } from "./DiagnosticSheet";
@@ -21,7 +22,7 @@ function newIdempotencyKey() { return globalThis.crypto?.randomUUID?.() ?? `rece
 
 const initial: CreateOrderInput = { branchId: "", customerId: "", equipmentId: "", initialStatusId: "", priority: "NORMAL", intakeChannel: "MOSTRADOR", promisedAt: null, declaredFault: "", declaredHistory: "", accessories: "", lockPatternDeclared: false, diagnosticConsent: false, dataConsent: false, conditionsVersion: "RECEPCION-1", generalNotes: "" };
 
-export function OrdersPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+export function OrdersPage({ permissions, onBack, admin = false }: { admin?: boolean; permissions: string[]; onBack(): void }) {
   const client = useQueryClient();
   const canAccessCatalog = permissions.includes("ordenes.ver") || permissions.includes("ordenes.crear");
   const [quick, setQuick] = useState<"customer" | "equipment" | null>(null);
@@ -255,6 +256,8 @@ export function OrdersPage({ permissions, onBack }: { permissions: string[]; onB
       </div>
       <div hidden={panel !== "Detalle"}>
       {receipt && <div className="no-print"><h3>Fotografías y documentos</h3><ul>{detailData!.attachments.map(x => <li key={x.id}><span>{x.name} · {x.category} · {(x.sizeBytes/1024).toFixed(1)} KB</span> <button type="button" className="button-secondary" onClick={() => downloadAttachment(x.id, x.name)}>Descargar</button></li>)}</ul></div>}
+      {selectedOrderId && branch && effectivePermissions.includes("presupuestos.crear") &&
+        <LaborBudget key={selectedOrderId} order={selectedOrderId} branch={branch} admin={admin} />}
       {selectedOrderId && branch && <OrderPaymentPanel orderId={selectedOrderId} branchId={branch} permissions={effectivePermissions} />}
       </div>
       <div hidden={panel !== "Seguimiento"}>

@@ -1,3 +1,4 @@
+import { LaborBudget } from "./LaborRates";
 import { publicText } from "../../lib/publicText";
 import { PrintableDocument } from "../branding/Branding";
 import { useState } from "react";
@@ -8,11 +9,11 @@ import { ApiError, apiRequest } from "../../api/client";
 import {
   orderCatalog, ordersForBranch, employeesForBranch, listInterventions, createIntervention,
   assignEmployee, startIntervention, pauseIntervention, completeIntervention, listQuality,
-  createQuality, recordQuality, finalizeQuality, tariffsForBranch, getBudget, createBudget,
+  createQuality, recordQuality, finalizeQuality, getBudget,
   authorizeBudget, approveQualityException, type Intervention, type QualityControl
 } from "./workshopApi";
 
-export function WorkshopPage({ permissions, onBack }: { permissions: string[]; onBack(): void }) {
+export function WorkshopPage({ permissions, onBack, admin = false }: { admin?: boolean; permissions: string[]; onBack(): void }) {
   const client = useQueryClient();
   const canLoadCatalog = ["ordenes.ver", "intervenciones.ver", "intervenciones.crear"].some(code => permissions.includes(code));
   const catalog = useQuery({ queryKey: ["workshop-catalog"], queryFn: orderCatalog, enabled: canLoadCatalog });
@@ -25,9 +26,6 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
   const [qualityNotes, setQualityNotes] = useState<Record<string, string>>({});
   const [qualityExceptionReasons, setQualityExceptionReasons] = useState<Record<string, string>>({});
   const [selectedTestResults, setSelectedTestResults] = useState<Record<string, string>>({});
-  const [tariffDetailId, setTariffDetailId] = useState("");
-  const [quantity, setQuantity] = useState("1");
-  const [conditions, setConditions] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyAction, setBusyAction] = useState(false);
@@ -46,7 +44,6 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
   const interventions = useQuery({ queryKey: ["interventions", activeOrder], queryFn: () => listInterventions(activeOrder), enabled: Boolean(activeOrder) && hasPermission("intervenciones.ver") });
   const employees = useQuery({ queryKey: ["intervention-employees", activeBranch], queryFn: () => employeesForBranch(activeBranch), enabled: Boolean(activeBranch) && hasPermission("intervenciones.asignar") });
   const quality = useQuery({ queryKey: ["quality", activeOrder], queryFn: () => listQuality(activeOrder), enabled: Boolean(activeOrder) && hasPermission("calidad.ver") });
-  const tariffs = useQuery({ queryKey: ["tariffs", activeBranch], queryFn: () => tariffsForBranch(activeBranch), enabled: Boolean(activeBranch) && hasPermission("presupuestos.crear") });
   const budget = useQuery({ queryKey: ["budget", activeOrder], queryFn: () => getBudget(activeOrder), enabled: Boolean(activeOrder) && hasPermission("presupuestos.ver"), retry: false });
 
   const refresh = async () => {
@@ -78,8 +75,6 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
     onSuccess: async () => { setNotice("Control de calidad creado con la lista vigente de pruebas."); await refresh(); },
     onError: (reason) => setError(reason instanceof ApiError ? reason.message : "No se pudo crear el control.")
   });
-  const currentTariff = tariffs.data?.find((item) => item.defaultTariff && item.currentVersion) ?? tariffs.data?.find((item) => item.currentVersion);
-  const tariffDetails = currentTariff?.currentVersion?.details.filter((item) => item.active) ?? [];
 
   return <section className="workspace-page">
     <div className="workspace-heading"><div><p className="eyebrow">OPERACIÓN · TALLER</p><h1>Seguimiento técnico</h1><p className="muted">Intervenciones, presupuestos y controles de calidad por orden.</p></div><button className="button-secondary" onClick={onBack}>Volver al resumen</button></div>
@@ -131,18 +126,7 @@ export function WorkshopPage({ permissions, onBack }: { permissions: string[]; o
         {hasPermission("intervenciones.trabajar") && <div className="search-bar"><label htmlFor="work-notes">Nota de cierre / pausa</label><input id="work-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500}/></div>}
       </div>
 
-      {hasPermission("presupuestos.crear") && <div className="customer-create" style={{ marginTop: 16 }}>
-        <strong>Presupuesto de mano de obra</strong>
-        {tariffs.isPending ? <p className="empty-state">Cargando tarifas vigentes…</p> : tariffs.isError ? <p className="form-error">No se pudo consultar la tarifa autorizada.</p> : <>
-          <p className="muted">{currentTariff ? `${currentTariff.name} · ${currentTariff.currentVersion?.currency}` : "No hay tarifa vigente disponible."}</p>
-          <form className="customer-form" onSubmit={(e) => { e.preventDefault(); if (currentTariff) void run(() => createBudget(activeOrder, currentTariff.id, tariffDetailId, Number(quantity), conditions), "Nueva versión de presupuesto creada."); }}>
-            <div className="form-grid"><div><label htmlFor="budget-work">Trabajo tarifado</label><select id="budget-work" value={tariffDetailId} onChange={(e) => setTariffDetailId(e.target.value)}><option value="">Seleccionar trabajo</option>{tariffDetails.map((d) => <option key={d.id} value={d.id}>{d.workCode} · {d.description} · {d.amount.toLocaleString("es-AR", { style: "currency", currency: currentTariff?.currentVersion?.currency ?? "ARS" })}</option>)}</select></div>
-              <div><label htmlFor="budget-quantity">Cantidad</label><input id="budget-quantity" type="number" min="0.0001" step="0.0001" value={quantity} onChange={(e) => setQuantity(e.target.value)}/></div>
-              <div className="form-span"><label htmlFor="budget-conditions">Condiciones</label><textarea id="budget-conditions" value={conditions} onChange={(e) => setConditions(e.target.value)}/></div></div>
-            <button disabled={!currentTariff || !tariffDetailId || Number(quantity) <= 0 || busyAction}>Crear versión de presupuesto</button>
-          </form>
-        </>}
-      </div>}
+      {hasPermission("presupuestos.crear") && <LaborBudget key={activeOrder} order={activeOrder} branch={activeBranch} admin={admin} />}
       {hasPermission("presupuestos.ver") && <div className="data-panel"><div className="data-panel-heading"><strong>Presupuesto vigente</strong><span>{budget.data?.status ?? "Sin presupuesto"}</span></div>
         {budget.isError && budget.error instanceof ApiError && budget.error.status === 404 ? <p className="empty-state">Todavía no hay presupuesto registrado para esta orden.</p> : budget.isError ? <p className="form-error">{budget.error instanceof ApiError ? budget.error.message : "No se pudo consultar el presupuesto."}</p> : budget.data && <><PrintableDocument label="Imprimir presupuesto"><p><strong>{budget.data.number} · versión {budget.data.version}</strong></p><h2>{budget.data.total.toLocaleString("es-AR", { style: "currency", currency: budget.data.currency })}</h2><ul>{budget.data.lines.map((line, i) => <li key={i}>{line.description} · {line.quantity} × {line.price}</li>)}</ul></PrintableDocument>
           {hasPermission("presupuestos.autorizar") && budget.data.status !== "AUTORIZADO" && <div className="operation-actions"><button onClick={() => void run(() => authorizeBudget(budget.data!.id, budget.data!.versionId, true), "Presupuesto autorizado.")} disabled={busyAction}>Autorizar</button><button className="button-secondary" onClick={() => void run(() => authorizeBudget(budget.data!.id, budget.data!.versionId, false), "Presupuesto rechazado.")} disabled={busyAction}>Rechazar</button></div>}

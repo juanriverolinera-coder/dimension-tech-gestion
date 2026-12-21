@@ -347,8 +347,8 @@ public class BudgetService {
                   FROM dimension_tech.tarifas_versiones tv
                   JOIN dimension_tech.tarifas t ON t.id = tv.tarifa_id
                  WHERE tv.id = ? AND t.activa = true
-                   AND tv.vigente_desde <= now()
-                   AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > now())
+                   AND tv.vigente_desde <= statement_timestamp()
+                   AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > statement_timestamp())
                 """, (rs, row) -> new Tariff(rs.getObject("id", UUID.class), rs.getString("moneda").trim(),
                 rs.getString("formula_tipo"), rs.getString("tarifa_codigo"), rs.getString("tarifa_nombre")), id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La versión de tarifa no existe o no está vigente");
