@@ -71,6 +71,43 @@ public class RrhhService {
         return new AltaResultado(alta.employeeId(), alta.personId(), alta.employeeCode(), alta.name(), alta.status(), credencial);
     }
 
+    @Transactional
+    public Empleado cambiarEquipo(SessionUser actor, CambioEquipo cambio) {
+        auth.requireAdministrator(actor);
+        UUID destino = cambio.empleadoId();
+        UUID anterior = cambio.titularAnteriorId();
+        if ((destino == null && (cambio.terminalId() == null || anterior == null))
+                || (cambio.terminalId() != null && cambio.vinculacionId() != null)
+                || (anterior != null && cambio.terminalId() == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Seleccioná un empleado o una terminal válida");
+        }
+        // Bloquear ambos legajos en orden estable antes de mover la terminal.
+        jdbc.query("""
+                SELECT id FROM dimension_tech.empleados WHERE id IN (?, ?) ORDER BY id FOR UPDATE
+                """, rs -> null, destino, anterior);
+        if (destino != null) {
+            var empleado = acceso.empleado(actor, destino, true);
+            if (!cambio.sucursalId().equals(empleado.sucursalId()) || !"ACTIVO".equalsIgnoreCase(empleado.estadoLaboral())
+                    || Boolean.TRUE.equals(jdbc.queryForObject(
+                        "SELECT fecha_egreso IS NOT NULL FROM dimension_tech.empleados WHERE id = ?", Boolean.class, destino))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Elegí un empleado activo de la misma sucursal");
+            }
+        }
+        if (anterior != null) {
+            int liberadas = jdbc.update("""
+                    UPDATE dimension_tech.dispositivos_terminales SET empleado_asignado_id = NULL
+                     WHERE id = ? AND empleado_asignado_id = ? AND sucursal_id = ? AND revocado_en IS NULL
+                    """, cambio.terminalId(), anterior, cambio.sucursalId());
+            if (liberadas != 1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La asignación cambió. Actualizá la lista de equipos.");
+            auditar(actor, "EQUIPO_DESASIGNADO", "empleados", anterior);
+        }
+        if (destino == null) return null;
+        asignarEquipo(actor, destino, cambio.sucursalId(),
+                new AsignacionEquipo(cambio.terminalId(), cambio.vinculacionId()));
+        return acceso.empleado(actor, destino, false);
+    }
+
     // Ausencia del campo conserva la asignación. Un objeto vacío la quita explícitamente.
     private void asignarEquipo(SessionUser actor, UUID empleado, UUID sucursal, AsignacionEquipo equipo) {
         if (equipo == null) return;

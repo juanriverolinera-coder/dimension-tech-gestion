@@ -122,6 +122,44 @@ class RrhhB3IntegrationTest {
     }
 
     @Test
+    void fichaYTablaPermitenCambiarTitularSoloEnLaMismaSucursal() throws Exception {
+        UUID terminal = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO dimension_tech.dispositivos_terminales
+                    (id, identificador_hash, nombre, plataforma, confianza, sucursal_id,
+                     puesto_codigo, asignado_por, asignado_en, registrado_en)
+                VALUES (?, ?, 'motorola moto g42', 'ANDROID', 'CONFIABLE', ?, 'RECEPCION', ?, now(), now())
+                """, terminal, tokens.digest(terminal.toString()), caseros, admin.usuario());
+        try {
+            var cambio = json.createObjectNode().put("sucursalId", caseros.toString())
+                    .put("terminalId", terminal.toString()).put("empleadoId", tecnico.empleado().toString());
+            cambiarTitular(tecnico.token(), cambio.toString()).andExpect(status().isForbidden());
+            cambiarTitular(admin.token(), cambio.toString()).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.equipo.nombre").value("motorola moto g42"));
+            cambio.put("titularAnteriorId", tecnico.empleado().toString());
+            cambio.put("empleadoId", recepcion.empleado().toString());
+            cambiarTitular(admin.token(), cambio.toString()).andExpect(status().isConflict());
+            cambio.put("empleadoId", gerente.empleado().toString());
+            cambiarTitular(admin.token(), cambio.toString()).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.empleadoId").value(gerente.empleado().toString()));
+            http.perform(get(tecnico.path()).header(AUTH, admin.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.equipo").doesNotExist());
+            cambio.putNull("empleadoId");
+            cambiarTitular(admin.token(), cambio.toString()).andExpect(status().isConflict());
+            cambio.put("titularAnteriorId", gerente.empleado().toString());
+            cambiarTitular(admin.token(), cambio.toString()).andExpect(status().isNoContent());
+            http.perform(get(gerente.path()).header(AUTH, admin.token()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.empleado.equipo").doesNotExist());
+        } finally {
+            jdbc.update("DELETE FROM dimension_tech.dispositivos_terminales WHERE id = ?", terminal);
+        }
+    }
+
+    private ResultActions cambiarTitular(String token, String cambio) throws Exception {
+        return http.perform(put("/api/v1/rrhh/equipo").header(AUTH, token).contentType("application/json").content(cambio));
+    }
+
+    @Test
     void administracionTieneLosPermisosDeConfiguracionInformesYRrhh() throws Exception {
         jdbc.update("""
                 INSERT INTO dimension_tech.usuario_permisos (id, usuario_id, permiso_id, efecto, asignado_por, asignado_en)

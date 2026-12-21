@@ -27,3 +27,24 @@ fieldset.rrhh-campos { border: 0; padding: 0; margin: 0; min-width: 0; }
   .rrhh-maestro, .rrhh-campos { grid-template-columns: minmax(0, 1fr); }
 }
 .rrhh-puestos-adicionales { grid-column: 1 / -1; border: 1px solid #dbe6f1; border-radius: 6px; }
+
+.equipo-asignado {
+  min-width: 0;
+  margin: .75rem 0;
+  padding: .85rem;
+  border: 1px solid #d9e3ef;
+  border-radius: 10px;
+  background: #fff;
+  display: grid;
+  gap: .6rem;
+}
+.equipo-asignado legend { font-weight: 700; padding: 0 .3rem; }
+.equipo-asignado label { display: grid; gap: .3rem; min-width: 0; }
+.equipo-asignado summary { color: #155995; cursor: pointer; font-weight: 600; }
+.equipo-asignado .form-grid { margin: .6rem 0; }
+.equipo-asignado :is(select, input) { width: 100%; min-width: 0; padding: .5rem; border: 1px solid #d8e0eb; border-radius: 7px; }
+.admin-management .data-table .equipo-asignado { width: 17rem; white-space: normal; border: 0; margin: 0; padding: 0; }
+.admin-management .data-table .equipo-asignado legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.admin-management .data-table .equipo-asignado .form-grid { grid-template-columns: minmax(0, 1fr); }
+.admin-management .data-table .equipo-asignado select { max-width: 100%; }
+.admin-management .data-table .equipo-asignado button { height: auto; white-space: normal; }

@@ -41,6 +41,14 @@ public class RrhhController {
                 .body(service.alta(actor(authorization), datos));
     }
 
+    @PutMapping("/rrhh/equipo")
+    public ResponseEntity<Empleado> cambiarEquipo(
+            @RequestHeader(value = AUTH, required = false) String authorization, @Valid @RequestBody CambioEquipo cambio) {
+        var empleado = service.cambiarEquipo(actor(authorization), cambio);
+        return empleado == null ? ResponseEntity.noContent().build()
+                : ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(empleado);
+    }
+
     @GetMapping("/rrhh/empleados")
     public List<Empleado> empleados(@RequestHeader(value = AUTH, required = false) String authorization,
                                     @RequestParam UUID sucursalId) {
