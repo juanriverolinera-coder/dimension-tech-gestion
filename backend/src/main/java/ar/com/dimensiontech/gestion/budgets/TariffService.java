@@ -40,7 +40,7 @@ public class TariffService {
                     VALUES (?, ?, ?, ?, ?, true, ?, now())
                     ON CONFLICT (codigo) DO UPDATE SET activa = true
                     """, UUID.randomUUID(), modality.code(), modality.name(), modality.description(),
-                    modality.defaultTariff(), actor.userId());
+                    false, actor.userId());
         }
         // Taller/Local is the only default. Existing tariff versions and prices are untouched.
         jdbc.update("UPDATE dimension_tech.tarifas SET es_predeterminada = false");
@@ -52,6 +52,62 @@ public class TariffService {
     @Transactional(readOnly = true)
     public List<TariffView> listCatalog(SessionUser actor, UUID branchId) {
         auth.requirePermission(actor, "presupuestos.crear", branchId);
+        return listCatalogInternal(Instant.now());
+    }
+
+    @Transactional(readOnly = true)
+    public List<TariffView> administration(SessionUser actor) {
+        auth.requireAdministrator(actor);
+        return listCatalogInternal(Instant.now());
+    }
+
+    public record PriceChange(UUID tariffId, UUID versionId, UUID detailId, String workCode,
+                              String description, BigDecimal amount, Boolean active) {}
+
+    @Transactional
+    public List<TariffView> savePrices(SessionUser actor, List<PriceChange> changes) {
+        auth.requireAdministrator(actor);
+        if (changes == null || changes.isEmpty() || changes.stream().anyMatch(c ->
+                c == null || c.tariffId() == null || c.active() == null || c.amount() == null || c.amount().precision() - c.amount().scale() > 16)
+                || changes.stream().map(PriceChange::tariffId).distinct().count() != changes.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indicá un importe válido por lista");
+        }
+        // Lock in a stable order before reading the versions to copy.
+        jdbc.query("SELECT id FROM dimension_tech.tarifas WHERE activa ORDER BY id FOR UPDATE",
+                (rs, n) -> rs.getObject(1, UUID.class));
+        var catalog = listCatalogInternal(Instant.now());
+        for (var change : changes) {
+            var tariff = catalog.stream().filter(t -> t.id().equals(change.tariffId())).findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Lista no disponible"));
+            var version = tariff.currentVersion();
+            if (!java.util.Objects.equals(change.versionId(), version == null ? null : version.id())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La lista cambió. Actualizá antes de guardar.");
+            }
+            var details = new ArrayList<TariffDetailInput>();
+            boolean found = false;
+            if (version != null) {
+                for (var row : version.details()) {
+                    boolean edit = row.id().equals(change.detailId());
+                    found |= edit;
+                    if (change.detailId() == null && row.workCode().equalsIgnoreCase(
+                            change.workCode() == null ? "" : change.workCode().trim()) && row.equipmentTypeId() == null) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "El código ya existe en la lista");
+                    }
+                    details.add(new TariffDetailInput(row.workCode(), row.description(), row.equipmentTypeId(),
+                            row.brandId(), row.modelId(), edit ? change.amount() : row.amount(),
+                            edit ? change.active() : row.active()));
+                }
+            }
+            if (change.detailId() == null) {
+                details.add(new TariffDetailInput(change.workCode(), change.description(), null, null, null,
+                        change.amount(), change.active()));
+            } else if (!found) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "El servicio no pertenece a la lista vigente");
+            }
+            createVersion(actor, tariff.id(), new CreateTariffVersion(version == null ? "ARS" : version.currency(),
+                    version == null ? "IMPORTE_DIRECTO" : version.formulaType(), null,
+                    "Actualización de mano de obra", details));
+        }
         return listCatalogInternal(Instant.now());
     }
 
@@ -113,7 +169,7 @@ public class TariffService {
                     'detalles', COALESCE((SELECT jsonb_agg(jsonb_build_object(
                         'codigo', d.codigo_trabajo, 'descripcion', d.descripcion,
                         'tipoEquipoId', d.tipo_equipo_id, 'marcaId', d.marca_id,
-                        'modeloId', d.modelo_id, 'importe', d.importe))
+                        'modeloId', d.modelo_id, 'importe', d.importe, 'activo', d.activo))
                         FROM dimension_tech.tarifas_detalles d WHERE d.tarifa_version_id = tv.id), '[]'::jsonb)
                 )::text
                   FROM dimension_tech.tarifas_versiones tv
@@ -162,10 +218,10 @@ public class TariffService {
                             (id, tarifa_version_id, codigo_trabajo, descripcion,
                              tipo_equipo_id, marca_id, modelo_id, importe, porcentaje,
                              minimo, maximo, activo)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, true)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)
                         """, UUID.randomUUID(), versionId, detail.workCode().trim().toUpperCase(Locale.ROOT),
                         detail.description().trim(), detail.equipmentTypeId(), detail.brandId(),
-                        detail.modelId(), detail.amount().setScale(2, java.math.RoundingMode.HALF_UP));
+                        detail.modelId(), detail.amount().setScale(2, java.math.RoundingMode.HALF_UP), detail.active());
             } catch (org.springframework.dao.DuplicateKeyException ex) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Hay trabajos repetidos para el mismo equipo, marca y modelo en esta tarifa");
@@ -179,7 +235,7 @@ public class TariffService {
                     'detalles', COALESCE((SELECT jsonb_agg(jsonb_build_object(
                         'codigo', d.codigo_trabajo, 'descripcion', d.descripcion,
                         'tipoEquipoId', d.tipo_equipo_id, 'marcaId', d.marca_id,
-                        'modeloId', d.modelo_id, 'importe', d.importe))
+                        'modeloId', d.modelo_id, 'importe', d.importe, 'activo', d.activo))
                         FROM dimension_tech.tarifas_detalles d WHERE d.tarifa_version_id = tv.id), '[]'::jsonb)
                 )::text
                   FROM dimension_tech.tarifas_versiones tv WHERE tv.id = ?
@@ -205,8 +261,8 @@ public class TariffService {
                       FROM dimension_tech.tarifas t
                       JOIN dimension_tech.tarifas_versiones tv ON tv.tarifa_id = t.id
                      WHERE t.activa = true AND t.es_predeterminada = true
-                       AND tv.vigente_desde <= now()
-                       AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > now())
+                       AND tv.vigente_desde <= statement_timestamp()
+                       AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > statement_timestamp())
                      ORDER BY tv.vigente_desde DESC
                      LIMIT 1
                     """, (rs, row) -> rs.getObject(1, UUID.class));
@@ -216,8 +272,8 @@ public class TariffService {
                       FROM dimension_tech.tarifas t
                       JOIN dimension_tech.tarifas_versiones tv ON tv.tarifa_id = t.id
                      WHERE t.id = ? AND t.activa = true
-                       AND tv.vigente_desde <= now()
-                       AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > now())
+                       AND tv.vigente_desde <= statement_timestamp()
+                       AND (tv.vigente_hasta IS NULL OR tv.vigente_hasta > statement_timestamp())
                      ORDER BY tv.vigente_desde DESC
                      LIMIT 1
                     """, (rs, row) -> rs.getObject(1, UUID.class), tariffId);
@@ -263,14 +319,17 @@ public class TariffService {
 
     private List<TariffDetailView> loadDetails(UUID versionId) {
         return jdbc.query("""
-                SELECT id, codigo_trabajo, descripcion, tipo_equipo_id, marca_id, modelo_id, importe, activo
-                  FROM dimension_tech.tarifas_detalles
-                 WHERE tarifa_version_id = ?
-                 ORDER BY codigo_trabajo, tipo_equipo_id NULLS FIRST, marca_id NULLS FIRST, modelo_id NULLS FIRST
+                SELECT d.*, concat_ws(' · ', e.nombre, m.nombre, mo.nombre) AS alcance
+                  FROM dimension_tech.tarifas_detalles d
+                  LEFT JOIN dimension_tech.tipos_equipo e ON e.id = d.tipo_equipo_id
+                  LEFT JOIN dimension_tech.marcas m ON m.id = d.marca_id
+                  LEFT JOIN dimension_tech.modelos mo ON mo.id = d.modelo_id
+                 WHERE d.tarifa_version_id = ?
+                 ORDER BY d.codigo_trabajo, d.tipo_equipo_id NULLS FIRST, d.marca_id NULLS FIRST, d.modelo_id NULLS FIRST
                 """, (rs, row) -> new TariffDetailView(rs.getObject("id", UUID.class),
                 rs.getString("codigo_trabajo"), rs.getString("descripcion"),
                 rs.getObject("tipo_equipo_id", UUID.class), rs.getObject("marca_id", UUID.class),
-                rs.getObject("modelo_id", UUID.class), rs.getBigDecimal("importe"), rs.getBoolean("activo")),
+                rs.getObject("modelo_id", UUID.class), rs.getBigDecimal("importe"), rs.getBoolean("activo"), rs.getString("alcance")),
                 versionId);
     }
 
@@ -316,11 +375,15 @@ public class TariffService {
                              boolean defaultTariff, boolean active) {}
 
     public record TariffDetailInput(String workCode, String description, UUID equipmentTypeId,
-                                    UUID brandId, UUID modelId, BigDecimal amount) {}
+                                    UUID brandId, UUID modelId, BigDecimal amount, boolean active) {
+        public TariffDetailInput(String code, String description, UUID type, UUID brand, UUID model, BigDecimal amount) {
+            this(code, description, type, brand, model, amount, true);
+        }
+    }
     public record CreateTariffVersion(String currency, String formulaType, Instant effectiveFrom,
                                       String reason, List<TariffDetailInput> details) {}
     public record TariffDetailView(UUID id, String workCode, String description, UUID equipmentTypeId,
-                                   UUID brandId, UUID modelId, BigDecimal amount, boolean active) {}
+                                   UUID brandId, UUID modelId, BigDecimal amount, boolean active, String scope) {}
     public record TariffVersionView(UUID id, String currency, String formulaType, Instant effectiveFrom,
                                     Instant effectiveUntil, UUID createdBy, Instant createdAt,
                                     String reason, List<TariffDetailView> details) {}

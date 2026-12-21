@@ -1,3 +1,4 @@
+import { LaborRates } from "./features/workshop/LaborRates";
 import { AdminCatalog } from "./features/QuickAdd";
 import type { Shortage } from "./features/admin/ShortageReport";
 import { useQuery } from "@tanstack/react-query";
@@ -311,7 +312,7 @@ const businessNav = [
 const configNav = [
   ["comercio", "Comercio y Sucursales"], ["identidad", "Logos e Identidad"],
   ["impresion", "Impresoras y Comprobantes"], ["android-apk", "App Android (APK)"],
-  ["integraciones", "Integraciones"],
+  ["integraciones", "Integraciones"], ["tarifario", "Lista de precios de mano de obra"],
 ] as const;
 
 function Dashboard() {
@@ -399,8 +400,8 @@ function Dashboard() {
           </>}
           {(isAdmin || canConfigure) && <details className="erp-nav" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
               <summary><span aria-hidden="true">⚙️ </span>Configuración</summary>
-              {configNav.filter(([id]) => id !== "integraciones" || isAdmin).map(([id, label]) => <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
-                aria-current={activeModule === id ? "page" : undefined} disabled={!canConfigure} onClick={() => openModule(id)}>{label}</button>)}
+              {configNav.filter(([id]) => !["integraciones", "tarifario"].includes(id) || isAdmin).map(([id, label]) => <button key={id} className={activeModule === id ? "nav-link active" : "nav-link"}
+                aria-current={activeModule === id ? "page" : undefined} disabled={!canConfigure && id !== "tarifario"} onClick={() => openModule(id)}>{label}</button>)}
               {!canConfigure && <p className="nav-caption">Se requiere el permiso de configuración.</p>}
             </details>}
         </nav>
@@ -447,6 +448,7 @@ function Dashboard() {
             <InternalAssets key={selectedBranch + branches.length} branches={branches} selectedBranch={selectedBranch} />
             <AdminPage key="terminales" sections={["devices"]} selectedBranch={selectedBranch} isAdministrator onBack={() => setActiveModule(null)} />
           </section>}
+        {isAdmin && activeModule === "tarifario" && <LaborRates />}
         {canConfigure && (activeModule === "configuracion" || activeModule === "comercio" ||
           activeModule === "identidad" || activeModule === "impresion" || activeModule === "android-apk" || activeModule === "integraciones") &&
           <section className="workspace-page" aria-label="Configuración">
@@ -467,8 +469,8 @@ function Dashboard() {
           <MiLegajoPage onBack={() => setActiveModule(null)} />}
         {visitedModules.includes("clientes") && <div hidden={activeModule !== "clientes"}><CustomerPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("equipos") && <div hidden={activeModule !== "equipos"}><EquipmentPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
-        {visitedModules.includes("ordenes") && <div hidden={activeModule !== "ordenes"}><OrdersPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
-        {visitedModules.includes("taller") && <div hidden={activeModule !== "taller"}><WorkshopPage permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
+        {visitedModules.includes("ordenes") && <div hidden={activeModule !== "ordenes"}><OrdersPage admin={isAdmin} permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
+        {visitedModules.includes("taller") && <div hidden={activeModule !== "taller"}><WorkshopPage admin={isAdmin} permissions={permissions} onBack={() => setActiveModule(null)} /></div>}
         {visitedModules.includes("inventario") && <div hidden={activeModule !== "inventario"}><InventoryPage key={selectedBranch} initialBranchId={selectedBranch} sessionBranchId={workContext?.branchId} permissions={permissions} isAdministrator={workContext?.isAdministrator === true} onBack={() => setActiveModule(null)} /></div>}
         {(visitedModules.includes("ventas") || visitedModules.includes("caja")) && <div hidden={activeModule !== "ventas" && activeModule !== "caja"}><SalesCashPage permissions={permissions} onBack={() => setActiveModule(null)} initialSection={activeModule === "caja" ? "cash" : "sales"} /></div>}
         {isAdmin && activeModule === "proveedores" && <ProcurementTreasuryPage key="proveedores" permissions={permissions}

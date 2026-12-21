@@ -25,6 +25,19 @@ public class TariffController {
         this.auth = auth;
     }
 
+    @GetMapping("/tariffs/catalog")
+    public List<TariffService.TariffView> administration(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        return tariffs.administration(auth.authenticate(bearer(authorization)));
+    }
+
+    @PutMapping("/tariffs/catalog/prices")
+    public List<TariffService.TariffView> savePrices(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody List<TariffService.PriceChange> changes) {
+        return tariffs.savePrices(auth.authenticate(bearer(authorization)), changes);
+    }
+
     @PostMapping("/tariffs/catalog/initialize")
     public List<TariffService.TariffView> initializeCatalog(
             @RequestHeader(value = "Authorization", required = false) String authorization) {
