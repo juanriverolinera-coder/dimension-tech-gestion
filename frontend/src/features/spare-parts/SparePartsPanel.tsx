@@ -1,12 +1,13 @@
+import { ProductSearch, type SearchProduct } from "../ProductSearch";
 import { publicText } from "../../lib/publicText";
 import { QuickStock } from "../QuickAdd";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiRequest } from "../../api/client";
 
-type ProductOption = { id: string; sku: string; name: string };
+
 type WarehouseOption = { id: string; code: string; name: string };
-type Catalog = { products: ProductOption[]; warehouses: WarehouseOption[] };
+type Catalog = { products: SearchProduct[]; warehouses: WarehouseOption[] };
 type Requirement = {
   id: string; orderId: string; productId: string; sku: string; productName: string;
   warehouseId: string; warehouseName: string; interventionId: string | null;
@@ -49,6 +50,7 @@ export function SparePartsPanel({ branch = "", orderId, origin, canCreate, canAp
       setError(""); setNotice("Requerimiento registrado en la orden. Se reservó el stock disponible y solo se solicitó el faltante.");
       setProductId(""); setQuantity("1"); setIdempotencyKey(newKey());
       await Promise.all([
+        client.invalidateQueries({ queryKey: ["spare-parts-catalog", orderId] }),
         client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }),
         client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }),
         client.invalidateQueries({ queryKey: ["inventory-custodies", orderId] })
@@ -69,6 +71,7 @@ export function SparePartsPanel({ branch = "", orderId, origin, canCreate, canAp
     onSuccess: async () => {
       setError(""); setNotice("Se reservó el stock disponible para completar el requerimiento.");
       await Promise.all([
+        client.invalidateQueries({ queryKey: ["spare-parts-catalog", orderId] }),
         client.invalidateQueries({ queryKey: ["order-spare-parts", orderId] }),
         client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }),
         client.invalidateQueries({ queryKey: ["inventory-custodies", orderId] })
@@ -110,7 +113,7 @@ export function SparePartsPanel({ branch = "", orderId, origin, canCreate, canAp
       <strong>Registrar necesidad de repuesto</strong>
       {catalog.isPending ? <p className="empty-state">Cargando productos y depósitos…</p> : catalog.isError ? <p className="form-error">No se pudo cargar el catálogo de repuestos.</p> : <form className="customer-form" onSubmit={(event) => { event.preventDefault(); setError(""); setNotice(""); create.mutate(); }}>
         <div className="form-grid">
-          <div><label>Repuesto</label><select required value={productId} onChange={(event) => setProductId(event.target.value)}><option value="">Seleccionar producto</option>{catalog.data?.products.map((product) => <option key={product.id} value={product.id}>{product.name} · {publicText(product.sku)}</option>)}</select><QuickStock branch={branch} spare select={setProductId} /></div>
+          <div><ProductSearch key={orderId} label="Repuesto" products={catalog.data?.products} warehouse={warehouseId} value={productId} onSelect={setProductId} /><QuickStock branch={branch} spare select={setProductId} /></div>
           <div><label>Depósito</label><select required value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} · {publicText(warehouse.code)}</option>)}</select></div>
           <div><label>Cantidad requerida</label><input type="number" min="0.0001" max="999999" step="0.0001" required value={quantity} onChange={(event) => setQuantity(event.target.value)} /></div>
           {origin === "TALLER" && <div><label>Intervención asociada</label>

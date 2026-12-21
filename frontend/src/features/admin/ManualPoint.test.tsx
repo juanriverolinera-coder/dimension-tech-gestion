@@ -66,8 +66,8 @@ it("registra Point sin descubrimiento, conserva la vinculación y cobra desde Ca
     <SalesCashPage permissions={["ventas.crear"]} onBack={() => undefined} />
   </QueryClientProvider>);
   await screen.findByRole("option", { name: /CAJ-000001.*Caja 1/ });
-  await screen.findByRole("option", { name: /Accesorio Point/ });
-  change("Producto", product);
+  change("Producto", "Accesorio Point");
+  fireEvent.click(await screen.findByRole("option", { name: /Accesorio Point/ }));
   fireEvent.click(screen.getByText("Agregar artículo al carrito"));
   change("Medio de pago principal", method);
   fireEvent.click(screen.getByText("Confirmar venta y cobro"));

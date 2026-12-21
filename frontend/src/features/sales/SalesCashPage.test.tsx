@@ -73,7 +73,8 @@ describe("módulo de ventas y caja", () => {
     </QueryClientProvider>);
     await screen.findByRole("option", { name: /CAJ-000001/ });
     expect(screen.getByLabelText("Sesión de caja abierta")).toHaveValue("session");
-    fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "prod" } });
+    fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "AUR-001" } });
+    fireEvent.keyDown(screen.getByLabelText("Producto"), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Agregar artículo al carrito" }));
     fireEvent.change(screen.getByLabelText("Medio adicional"), { target: { value: "debit" } });
     fireEvent.change(screen.getByLabelText("Importe adicional"), { target: { value: "40000" } });
@@ -144,7 +145,8 @@ describe("módulo de ventas y caja", () => {
     fireEvent.change(screen.getByLabelText("Sesión de caja abierta"), { target: { value: "cash-session" } });
     expect(screen.getByLabelText("Cliente (opcional)")).toHaveDisplayValue("Consumidor Final");
     const fillCart = () => {
-      fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "prod" } });
+      fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "PROD-01" } });
+      fireEvent.keyDown(screen.getByLabelText("Producto"), { key: "Enter" });
       fireEvent.click(screen.getByRole("button", { name: "Agregar artículo al carrito" }));
       fireEvent.change(screen.getByLabelText("Importe del medio principal"), { target: { value: "100" } });
     };
@@ -254,7 +256,8 @@ async function checkout(method: string, linked = true, configured = true, diagno
     </QueryClientProvider>);
     await screen.findByRole("option", { name: /CAJ-000001/ });
     expect(screen.getByLabelText("Sesión de caja abierta")).toHaveValue("session");
-    fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "prod" } });
+    fireEvent.change(screen.getByLabelText("Producto"), { target: { value: "AUR-001" } });
+    fireEvent.keyDown(screen.getByLabelText("Producto"), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Agregar artículo al carrito" }));
     fireEvent.change(screen.getByLabelText("Medio de pago principal"), { target: { value: method } });
     return async (path: string) => {

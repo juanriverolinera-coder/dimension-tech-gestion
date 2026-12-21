@@ -30,16 +30,10 @@ public class SparePartService {
     public SparePartCatalog catalog(SessionUser actor, UUID orderId) {
         OrderScope order = orderScope(orderId);
         requireOrderView(actor, order.branchId());
-        List<ProductOption> products = jdbc.query("""
-                SELECT id, sku, nombre FROM dimension_tech.productos
-                 WHERE upper(estado) = 'ACTIVO' AND controla_stock = true
-                   AND (sucursal_id IS NULL OR sucursal_id = ?)
-                 ORDER BY nombre, sku
-                """, (rs, n) -> new ProductOption(rs.getObject("id", UUID.class),
-                rs.getString("sku"), rs.getString("nombre")), order.branchId());
+        var products = InventoryService.catalogProducts(jdbc, order.branchId(), false);
         List<WarehouseOption> warehouses = jdbc.query("""
                 SELECT id, codigo, nombre FROM dimension_tech.depositos
-                 WHERE sucursal_id = ? AND activo = true
+                 WHERE sucursal_id = ? AND activo = true AND upper(tipo) <> 'CUARENTENA'
                  ORDER BY nombre, codigo
                 """, (rs, n) -> new WarehouseOption(rs.getObject("id", UUID.class),
                 rs.getString("codigo"), rs.getString("nombre")), order.branchId());
@@ -596,14 +590,13 @@ public class SparePartService {
     private boolean blank(String value) { return value == null || value.isBlank(); }
 
     private record OrderScope(UUID branchId, String number) {}
-    public record ProductOption(UUID id, String sku, String name) {}
     public record PurchaseRequestView(UUID requestId, String requestNumber, UUID requirementId,
             String orderNumber, String sku, String productName, BigDecimal requestedQuantity,
             String reason, String origin, Instant createdAt) {}
     public record ApprovedPurchaseRequest(UUID requestId, String requestNumber, UUID orderId,
             String orderNumber, UUID productId, String sku, String productName, BigDecimal remainingQuantity) {}
     public record WarehouseOption(UUID id, String code, String name) {}
-    public record SparePartCatalog(List<ProductOption> products, List<WarehouseOption> warehouses) {}
+    public record SparePartCatalog(List<InventoryService.ProductOption> products, List<WarehouseOption> warehouses) {}
     public record CreateSparePart(UUID productId, UUID warehouseId, UUID interventionId,
                                   BigDecimal quantity, String origin, String idempotencyKey) {}
     public record PurchaseDecision(Boolean approved, String reason) {}

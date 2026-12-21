@@ -146,8 +146,11 @@ class InventoryServiceFullSchemaIntegrationTest {
             AuthService.SessionUser actor = new AuthService.SessionUser(
                     UUID.randomUUID(), f.userId(), "inventory-ci@example.invalid", false);
 
+            jdbc.update("UPDATE dimension_tech.productos SET modelo_compatible = 'A04' WHERE id = ?", f.productId());
             InventoryService.InventoryCatalog catalog = inventory.catalog(actor, f.branchId());
-            assertTrue(catalog.products().stream().anyMatch(product -> product.id().equals(f.productId())));
+            var option = catalog.products().stream().filter(product -> product.id().equals(f.productId())).findFirst().orElseThrow();
+            assertTrue(option.model().contains("A04"));
+            assertTrue(option.availableByWarehouse().get(f.warehouseId()).signum() > 0);
             assertTrue(catalog.warehouses().stream().anyMatch(warehouse -> warehouse.id().equals(f.warehouseId())));
 
             InventoryService.ReserveCommand reserveCommand = new InventoryService.ReserveCommand(
