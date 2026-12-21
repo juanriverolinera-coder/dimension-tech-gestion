@@ -5,7 +5,9 @@ import ar.com.dimensiontech.gestion.auth.AuthService.SessionUser;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -381,18 +383,44 @@ public class InventoryService {
     @Transactional(readOnly = true)
     public InventoryCatalog catalog(SessionUser actor, UUID branchId) {
         var warehouses = warehouses(actor, branchId);
-        List<ProductOption> products = jdbc.query("""
-                SELECT id, sku, nombre, tipo_producto, unidad_medida,
-                       precio_venta_actual, moneda_precio_venta, stock_minimo
-                  FROM dimension_tech.productos
-                 WHERE controla_stock = true AND upper(estado) = 'ACTIVO'
-                   AND (sucursal_id IS NULL OR sucursal_id = ?)
-                 ORDER BY nombre, sku
+        var context = auth.workContext(actor);
+        return new InventoryCatalog(branchId, warehouses,
+                catalogProducts(jdbc, branchId, context != null && context.isAdministrator()));
+    }
+
+    // Callers authorize the branch through the inventory permissions or the repair order.
+    public static List<ProductOption> catalogProducts(JdbcTemplate jdbc, UUID branchId, boolean includeCost) {
+        Map<UUID, Map<UUID, BigDecimal>> balances = new HashMap<>();
+        jdbc.query("""
+                SELECT s.producto_id, s.deposito_id, s.cantidad_disponible
+                  FROM dimension_tech.inventario_existencias s
+                  JOIN dimension_tech.depositos d ON d.id = s.deposito_id
+                 WHERE d.sucursal_id = ? AND d.activo AND upper(d.tipo) <> 'CUARENTENA'
+                """, rs -> {
+            balances.computeIfAbsent(rs.getObject("producto_id", UUID.class), key -> new HashMap<>())
+                    .put(rs.getObject("deposito_id", UUID.class), rs.getBigDecimal("cantidad_disponible"));
+        }, branchId);
+        return jdbc.query("""
+                SELECT p.id, p.sku, p.nombre, p.tipo_producto, p.unidad_medida,
+                       p.precio_venta_actual, p.moneda_precio_venta, p.stock_minimo,
+                       concat_ws(' ', p.marca_dispositivo, m.nombre) AS marca,
+                       concat_ws(' ', p.modelo_compatible, p.modelo_producto) AS modelo,
+                       concat_ws(' ', c.nombre, p.categoria_comercial) AS categoria,
+                       CASE WHEN ? THEN p.costo_referencia_actual END AS costo,
+                       CASE WHEN ? THEN p.moneda_costo_referencia END AS moneda_costo
+                  FROM dimension_tech.productos p
+                  LEFT JOIN dimension_tech.marcas_productos m ON m.id = p.marca_producto_id
+                  LEFT JOIN dimension_tech.categorias_productos c ON c.id = p.categoria_id
+                 WHERE p.controla_stock AND upper(p.estado) = 'ACTIVO'
+                   AND (p.sucursal_id IS NULL OR p.sucursal_id = ?)
+                 ORDER BY p.nombre, p.sku
                 """, (rs, row) -> new ProductOption(rs.getObject("id", UUID.class),
                 rs.getString("sku"), rs.getString("nombre"), rs.getString("tipo_producto"),
                 rs.getString("unidad_medida"), rs.getBigDecimal("precio_venta_actual"),
-                rs.getString("moneda_precio_venta"), rs.getBigDecimal("stock_minimo")), branchId);
-        return new InventoryCatalog(branchId, warehouses, products);
+                rs.getString("moneda_precio_venta"), rs.getBigDecimal("stock_minimo"),
+                rs.getString("marca"), rs.getString("modelo"), rs.getString("categoria"),
+                rs.getBigDecimal("costo"), rs.getString("moneda_costo"),
+                balances.getOrDefault(rs.getObject("id", UUID.class), Map.of())), includeCost, includeCost, branchId);
     }
 
     @Transactional(readOnly = true)
@@ -2186,7 +2214,9 @@ public class InventoryService {
     public record BranchOption(UUID id, String code, String name) {}
     public record WarehouseOption(UUID id, String code, String name, String type) {}
     public record ProductOption(UUID id, String sku, String name, String type, String unit,
-                                BigDecimal salePrice, String currency, BigDecimal minimumStock) {}
+                                BigDecimal salePrice, String currency, BigDecimal minimumStock,
+                                String brand, String model, String category, BigDecimal cost, String costCurrency,
+                                Map<UUID, BigDecimal> availableByWarehouse) {}
     public record InventoryCatalog(UUID branchId, List<WarehouseOption> warehouses, List<ProductOption> products) {}
     public record ReservationSummary(UUID id, UUID productId, UUID warehouseId, UUID orderId,
                                       UUID interventionId, BigDecimal quantity, BigDecimal consumedQuantity,

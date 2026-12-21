@@ -72,7 +72,7 @@ describe("inicio de sesión web", () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/purchases"))).toBe(false);
     fireEvent.click(approval);
     await waitFor(() => expect(create).toBeEnabled());
-    expect(screen.getByLabelText("Producto a comprar")).toHaveValue("module");
+    expect(screen.getByLabelText("Producto a comprar")).toHaveValue("MOD-54 · Módulo OLED");
     expect(screen.getByLabelText("Solicitud de repuesto")).toHaveValue("sc");
     fireEvent.change(screen.getByLabelText("Costo unitario ARS"), { target: { value: "12000" } });
     fireEvent.click(create);

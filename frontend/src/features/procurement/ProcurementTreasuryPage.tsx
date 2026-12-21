@@ -1,3 +1,4 @@
+import { ProductSearch } from "../ProductSearch";
 import { publicText } from "../../lib/publicText";
 import { QuickFinance } from "../configuration/QuickFinance";
 import { QuickStock, QuickAdd } from "../QuickAdd";
@@ -119,7 +120,7 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const activeSupplier = supplierId || suppliers.data?.[0]?.id || "";
-  const activeProduct = productId ? (catalog.data?.products.some(p => p.id === productId) ? productId : "") : catalog.data?.products[0]?.id || "";
+  const activeProduct = catalog.data?.products.some(p => p.id === productId) ? productId : "";
   const activeWarehouse = warehouseId || catalog.data?.warehouses[0]?.id || "";
   const selectedReturnableLine = returnableLines.data?.find(line => line.receiptDetailId === returnLineId);
   const selectedSupplierReturn = supplierReturns.data?.find(item => item.id === supplierReturnId);
@@ -174,7 +175,11 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
       warehouseId: activeWarehouse, supplierDeliveryNote: deliveryNote || null, notes: null, idempotencyKey: crypto.randomUUID(),
       lines: [{ purchaseLineId: receiptLineId, receivedQuantity: Number(acceptedQuantity) + Number(rejectedQuantity), acceptedQuantity: Number(acceptedQuantity), rejectedQuantity: Number(rejectedQuantity), notes: null }]
     }) }), "Recepción registrada. Solo las unidades aceptadas ingresan al inventario.");
-    if (result) { const updated = await apiRequest<Purchase>(`/purchases/${purchase.id}`).catch(() => null); if (updated) setPurchase(updated); }
+    if (result) {
+      if (catalog.isEnabled) void catalog.refetch();
+      const updated = await apiRequest<Purchase>(`/purchases/${purchase.id}`).catch(() => null);
+      if (updated) setPurchase(updated);
+    }
   }
   function supplierForm(close?: () => void) {
     return <form className="customer-form" onSubmit={e => void createSupplier(e, close)}>
@@ -458,12 +463,10 @@ export function ProcurementTreasuryPage({ permissions, isAdministrator, onBack, 
               </select>
             </label>
             {quickSupplier}
-            <label>Producto
-              <select aria-label="Producto a comprar" value={activeProduct} disabled={Boolean(purchaseRequestId)}
-                onChange={e => { setSource(undefined); setProductId(e.target.value); }}>
-                {catalog.data?.products.map(p => <option key={p.id} value={p.id}>{publicText(p.sku)} · {p.name}</option>)}
-              </select>
-            </label>
+            <ProductSearch key={branchId + purchaseRequestId} label="Producto a comprar"
+              products={catalog.data?.products} warehouse={activeWarehouse} preferCost
+              value={activeProduct} disabled={Boolean(purchaseRequestId)}
+              onSelect={id => { setSource(undefined); setProductId(id); }} />
             {!purchaseRequestId && <QuickStock branch={branchId} select={id => { setSource(undefined); setProductId(id); }} />}
             <label>Cantidad
               <input type="number" min="0.0001" step="0.0001" aria-label="Cantidad a comprar" value={quantity}

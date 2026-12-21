@@ -1,3 +1,4 @@
+import { ProductSearch } from "../ProductSearch";
 import { publicText } from "../../lib/publicText";
 import { QuickStock } from "../QuickAdd";
 import { useState } from "react";
@@ -44,7 +45,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
   const orders = useQuery({ queryKey: ["inventory-orders", activeBranch], queryFn: () => ordersForInventory(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("ordenes.ver") });
   const interventions = useQuery({ queryKey: ["inventory-order-interventions", orderId], queryFn: () => listInterventions(orderId), enabled: Boolean(orderId) && permissions.includes("intervenciones.ver") });
   const reservations = useQuery({ queryKey: ["inventory-reservations", orderId], queryFn: () => reservationsForOrder(orderId), enabled: Boolean(orderId) && permissions.includes("inventario.ver") });
-  const activeProduct = productId ? (catalog.data?.products.some(p => p.id === productId) ? productId : "") : catalog.data?.products[0]?.id || "";
+  const activeProduct = catalog.data?.products.some(p => p.id === productId) ? productId : "";
   const activeWarehouse = warehouseId || depositos.find(w => w.type.toUpperCase() === "PRINCIPAL")?.id || depositos[0]?.id || "";
   const stock = useQuery({ queryKey: ["stock", activeProduct, activeWarehouse], queryFn: () => getStock(activeProduct, activeWarehouse), enabled: Boolean(activeProduct) && Boolean(activeWarehouse) });
   const quarantine = useQuery({ queryKey: ["inventory-quarantine", activeBranch], queryFn: () => listQuarantine(activeBranch), enabled: Boolean(activeBranch) && permissions.includes("inventario.ver") });
@@ -57,7 +58,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
 
   async function run(action: () => Promise<unknown>, success: string) {
     setError(""); setMessage("");
-    try { await action(); setMessage(success); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); await client.invalidateQueries({ queryKey: ["inventario-b2"] }); await client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }); await client.invalidateQueries({ queryKey: ["inventory-locations", activeBranch] }); }
+    try { await action(); setMessage(success); void catalog.refetch(); await client.invalidateQueries({ queryKey: ["stock", activeProduct, activeWarehouse] }); await client.invalidateQueries({ queryKey: ["inventario-b2"] }); await client.invalidateQueries({ queryKey: ["inventory-reservations", orderId] }); await client.invalidateQueries({ queryKey: ["inventory-locations", activeBranch] }); }
     catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo completar la operación."); }
   }
 
@@ -81,7 +82,7 @@ export function InventoryPage({ permissions, isAdministrator = false, initialBra
       onClick={() => setShowAdjustment(open => !open)}>{permissions.includes("inventario.ajustar") ? "Registrar entrada o salida" : "Consultar existencias por depósito"}</button>}
     <section id="inventory-adjustments" aria-label="Ajustes de stock" hidden={!showAdjustment}>
     {branches.data && <div className="data-panel"><div className="form-grid">
-      <div><label htmlFor="inventory-product">Producto / repuesto</label><select id="inventory-product" value={activeProduct} onChange={(e) => setProductId(e.target.value)}>{catalog.data?.products.map((p) => <option key={p.id} value={p.id}>{publicText(p.sku)} · {p.name}</option>)}</select><QuickStock branch={activeBranch} select={setProductId} /></div>
+      <div><ProductSearch key={activeBranch} label="Producto / repuesto" products={catalog.data?.products} warehouse={activeWarehouse} value={activeProduct} onSelect={setProductId} /><QuickStock branch={activeBranch} select={setProductId} /></div>
       {depositos.length === 1 ? <p>Depósito: <strong>{depositos[0].name}</strong></p> : <div><label htmlFor="inventory-warehouse">Depósito</label><select id="inventory-warehouse" value={activeWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{depositos.map((w) => <option key={w.id} value={w.id}>{w.name} · {publicText(w.code)}</option>)}</select></div>}
     </div></div>}
 

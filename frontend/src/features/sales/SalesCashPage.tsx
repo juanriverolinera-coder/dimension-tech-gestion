@@ -1,3 +1,4 @@
+import { ProductSearch } from "../ProductSearch";
 import { publicText } from "../../lib/publicText";
 import { QuickFinance } from "../configuration/QuickFinance";
 import { QuickAdd, QuickStock } from "../QuickAdd";
@@ -121,6 +122,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
     if (pointPaymentQuery.data?.state === "CONFIRMADA") {
       resetSaleDraft();
       setTicketId(pointPaymentQuery.data.saleId);
+      void queryClient.invalidateQueries({ queryKey: ["inventory-catalog", branchId] });
       void queryClient.invalidateQueries({ queryKey: ["today-sales", branchId] });
     }
   }, [pointPaymentQuery.data?.state, pointPaymentQuery.data?.saleId, branchId, queryClient]);
@@ -313,6 +315,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
       setSale(result);
       setSaleLookupId(result.number);
       setTicketId(result.id);
+      void queryClient.invalidateQueries({ queryKey: ["inventory-catalog", branchId] });
       void queryClient.invalidateQueries({ queryKey: ["today-sales", branchId] });
       if (activeCustomer) void customerCreditsQuery.refetch();
     }
@@ -437,7 +440,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
               }} />
             }</QuickAdd>}</div>
             <div><label htmlFor="sale-warehouse">Depósito</label><select id="sale-warehouse" value={activeWarehouse} onChange={e => setWarehouseId(e.target.value)}><option value="">Seleccionar depósito</option>{catalog.data?.warehouses.map(w => <option key={w.id} value={w.id}>{w.name} · {publicText(w.code)}</option>)}</select></div>
-            <div><label htmlFor="sale-product">Producto</label><select id="sale-product" value={activeProduct} onChange={e => setProductId(e.target.value)}><option value="">Seleccionar producto</option>{saleProducts.map(p => <option key={p.id} value={p.id}>{publicText(p.sku)} · {p.name} · {money(Number(p.salePrice), p.currency || "ARS")}</option>)}</select><QuickStock branch={branchId} spare={false} currency={activeSessionCurrency || "ARS"} select={setProductId} /></div>
+            <div><ProductSearch key={branchId} label="Producto" products={saleProducts} warehouse={activeWarehouse} value={activeProduct} onSelect={setProductId} /><QuickStock branch={branchId} spare={false} currency={activeSessionCurrency || "ARS"} select={setProductId} /></div>
             <div><label>Cantidad</label><input type="number" min="0.0001" step="0.0001" required value={quantity} onChange={e => setQuantity(e.target.value)}/></div>
             <div className="form-span"><button type="button" className="button-secondary" disabled={busy || !activeProduct || !selectedProduct || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0} onClick={() => { const qty = Number(quantity); setCartLines(rows => { const existing = rows.find(line => line.productId === activeProduct); return existing ? rows.map(line => line.productId === activeProduct ? { ...line, quantity: line.quantity + qty } : line) : [...rows, { productId: activeProduct, quantity: qty }]; }); setQuantity("1"); }}>Agregar artículo al carrito</button>
               {cartLines.length === 0 ? <p className="field-hint">El carrito está vacío.</p> : cartLines.map(line => { const product = saleProducts.find(p => p.id === line.productId); return <div className="supplier-row" key={line.productId}><span>{product?.sku} · {product?.name} × {line.quantity} · {money(Number(product?.salePrice ?? 0) * line.quantity, (product?.currency ?? activeSessionCurrency) || "ARS")}</span><button type="button" className="button-secondary" disabled={busy} onClick={() => setCartLines(rows => rows.filter(item => item.productId !== line.productId))}>Quitar</button></div>; })}
@@ -552,7 +555,7 @@ export function SalesCashPage({ permissions, onBack, initialSection, cashOnly = 
             {refundType === "SALDO_FAVOR" && <p className="field-hint form-span">Se genera crédito en la cuenta corriente del cliente. No se entrega efectivo ni se registra un movimiento de tesorería.</p>}
             <div><label>Sesión de caja para reintegro o cambio</label><select value={cashSessionId} onChange={e => setCashSessionId(e.target.value)}><option value="">Seleccionar sesión abierta</option>{cashCatalog.data?.openSessions.map(s => <option key={s.id} value={s.id}>{cashSessionLabel(s, boxLabels)}</option>)}</select></div>
             {permissions.includes("ventas.crear") && <button disabled={busy || !refundDetailId || !refundReason.trim() || (refundType === "MISMO_MEDIO" && !cashSessionId)} onClick={e => { e.preventDefault(); void refund(); }}>Registrar devolución</button>}
-            {permissions.includes("ventas.crear") && <><div><label>Producto de reemplazo</label><select value={replacementProductId} onChange={e => setReplacementProductId(e.target.value)}><option value="">Seleccionar reemplazo</option>{catalog.data?.products.map(p => <option key={p.id} value={p.id}>{publicText(p.sku)} · {p.name}</option>)}</select><QuickStock branch={branchId} select={setReplacementProductId} /></div><div><label>Cantidad de reemplazo</label><input type="number" min="0.0001" step="0.0001" value={replacementQty} onChange={e => setReplacementQty(e.target.value)}/></div><div><label>Medio de pago de la diferencia</label><select value={exchangePaymentMethodId} onChange={e => setExchangePaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {publicText(m.code)}</option>)}</select></div><div><label>Diferencia a cobrar</label><input type="number" min="0" step="0.01" value={exchangeDifference} onChange={e => setExchangeDifference(e.target.value)}/></div>{exchangeTransfer.fields}<button className="button-secondary" disabled={busy || Boolean(exchangeTransfer.error) || !refundDetailId || !replacementProductId || !refundReason.trim() || !cashSessionId || (Number(exchangeDifference) > 0 && !exchangePaymentMethodId)} onClick={e => { e.preventDefault(); void exchange(); }}>Registrar cambio</button></>}
+            {permissions.includes("ventas.crear") && <><div><ProductSearch key={branchId} label="Producto de reemplazo" products={catalog.data?.products} warehouse={activeWarehouse} value={replacementProductId} onSelect={setReplacementProductId} /><QuickStock branch={branchId} select={setReplacementProductId} /></div><div><label>Cantidad de reemplazo</label><input type="number" min="0.0001" step="0.0001" value={replacementQty} onChange={e => setReplacementQty(e.target.value)}/></div><div><label>Medio de pago de la diferencia</label><select value={exchangePaymentMethodId} onChange={e => setExchangePaymentMethodId(e.target.value)}><option value="">Seleccionar medio</option>{cashCatalog.data?.paymentMethods.map(m => <option key={m.id} value={m.id}>{m.name} · {publicText(m.code)}</option>)}</select></div><div><label>Diferencia a cobrar</label><input type="number" min="0" step="0.01" value={exchangeDifference} onChange={e => setExchangeDifference(e.target.value)}/></div>{exchangeTransfer.fields}<button className="button-secondary" disabled={busy || Boolean(exchangeTransfer.error) || !refundDetailId || !replacementProductId || !refundReason.trim() || !cashSessionId || (Number(exchangeDifference) > 0 && !exchangePaymentMethodId)} onClick={e => { e.preventDefault(); void exchange(); }}>Registrar cambio</button></>}
           </div>}
         </>}
       </div>}

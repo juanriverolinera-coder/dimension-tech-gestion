@@ -1,0 +1,12 @@
+.product-search { position: relative; min-width: 0; }
+.product-search label { display: block; margin-bottom: 6px; }
+.product-results {
+  position: absolute; inset: 100% 0 auto; z-index: 12; max-height: min(19rem, 40vh);
+  overflow: auto; overscroll-behavior: contain; background: white; border: 1px solid #cbd9e9;
+  border-radius: 8px; box-shadow: 0 8px 24px #18345324; color: #20334c; font-size: 13px;
+}
+.product-results > div { display: grid; padding: 10px 12px; gap: 3px; overflow-wrap: anywhere; }
+.product-results [role=option] { cursor: pointer; border-bottom: 1px solid #edf1f6; }
+.product-results [role=option]:hover, .product-results [aria-selected=true] { background: #eaf3ff; }
+.product-results small { color: #52647b; }
+.product-results span { font-size: 12px; color: #145698; }
