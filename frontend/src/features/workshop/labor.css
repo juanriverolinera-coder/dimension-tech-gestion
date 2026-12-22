@@ -11,3 +11,9 @@
 .labor td label { display: flex; align-items: center; }
 .labor td input[type=number] { grid-column: 1/-1; padding: 8px; border-radius: 5px; border: 1px solid #cedbeb; width: 100%; min-width: 9rem; }
 .labor [role=alert] { color: #a12121; white-space: normal; }
+.labor-import { margin: 14px 0; }
+.labor-import dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 10px; }
+.labor-import dl div { background: #f3f7fc; padding: 12px; border-radius: 8px; }
+.labor-import dt { color: #40516a; font-size: 12px; }
+.labor-import dd { margin: 6px 0 0; font-weight: 700; font-size: 22px; }
+.labor-import button + button { margin-left: 8px; }

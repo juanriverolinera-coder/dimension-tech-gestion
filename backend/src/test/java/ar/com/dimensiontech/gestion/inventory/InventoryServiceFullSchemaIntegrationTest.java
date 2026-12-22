@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import ar.com.dimensiontech.gestion.auth.AuthService;
 import ar.com.dimensiontech.gestion.admin.ManagementReportsController;
 import ar.com.dimensiontech.gestion.budgets.BudgetService;
+import ar.com.dimensiontech.gestion.budgets.LaborImportService;
+import ar.com.dimensiontech.gestion.equipment.EquipmentService;
+import org.springframework.mock.web.MockMultipartFile;
 import ar.com.dimensiontech.gestion.budgets.TariffService;
 import ar.com.dimensiontech.gestion.orders.SparePartService;
 import ar.com.dimensiontech.gestion.purchases.PurchaseService;
@@ -35,6 +38,96 @@ import org.springframework.web.server.ResponseStatusException;
  * database created by backend CI.
  */
 class InventoryServiceFullSchemaIntegrationTest {
+    private static MockMultipartFile excelCopy(String fixture) {
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+                var output = new java.io.ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet();
+            int index = 0;
+            for (String line : fixture.lines().toList()) {
+                var row = sheet.createRow(index++);
+                int column = 0;
+                for (String cell : line.split(";")) row.createCell(column++).setCellValue(cell);
+            }
+            workbook.write(output);
+            return new MockMultipartFile("file", "ejemplo.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", output.toByteArray());
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void laborSheetUpsertsOncePerListAndKeepsHistory() {
+        String url = System.getenv("SCHEMA_TEST_DB_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank());
+        var source = new DriverManagerDataSource(url, System.getenv().getOrDefault("SCHEMA_TEST_DB_USER", "postgres"),
+                System.getenv().getOrDefault("SCHEMA_TEST_DB_PASSWORD", "postgres"));
+        var jdbc = new JdbcTemplate(source);
+        new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            Fixture f = seed(jdbc);
+            var actor = new AuthService.SessionUser(UUID.randomUUID(), f.userId(), "admin@example.invalid", false);
+            var auth = org.mockito.Mockito.mock(AuthService.class);
+            var service = new TariffService(jdbc, auth);
+            var importer = new LaborImportService(auth, jdbc, service, new EquipmentService(jdbc, auth));
+            String csv = """
+                    Dimensión Tech
+                    Fecha 01/01
+                    Tipo de Servicio;Tipo de Equipo;Particular;Taller/Local;Comisión;Gremio
+                    Cambio de módulo;Celular;$24.500,00;$54.486,60;100;90
+                    CAMBIO  DE MODULO; CELULAR ;24500;54486,60;100;90
+                    Cambio de módulo;Notebook;300;200;100;80
+                    Nota aclaratoria: importes en pesos
+                    """;
+            var file = new MockMultipartFile("file", "ejemplo.csv", "text/csv", csv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var before = service.administration(actor);
+            var preview = importer.process(actor, file, null);
+            assertEquals(before, service.administration(actor));
+            assertEquals(2, preview.created());
+            assertEquals(3, preview.omitted());
+            assertEquals(1, preview.repeated());
+            importer.process(actor, file, preview.revision());
+            var saved = service.administration(actor);
+            assertThrows(ResponseStatusException.class, () -> importer.process(actor, file, preview.revision()));
+            var second = importer.process(actor, file, null);
+            assertEquals(0, second.created());
+            assertEquals(0, second.updated());
+            assertEquals(2, second.unchanged());
+            importer.process(actor, file, second.revision());
+            assertEquals(saved, service.administration(actor));
+            var excel = excelCopy(csv);
+            var crossFormat = importer.process(actor, excel, null);
+            assertEquals(2, crossFormat.unchanged());
+            importer.process(actor, excel, crossFormat.revision());
+            assertEquals(saved, service.administration(actor));
+            var conflict = new MockMultipartFile("file", "conflicto.csv", "text/csv",
+                    csv.replace("24500", "24000").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertThrows(ResponseStatusException.class, () -> importer.process(actor, conflict, null));
+            assertEquals(saved, service.administration(actor));
+            var changed = new MockMultipartFile("file", "ejemplo.csv", "text/csv",
+                    csv.replace("$24.500,00", "26000").replace("24500", "26000")
+                            .replace("Cambio de módulo", "CAMBIO DE MODULO").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var update = importer.process(actor, changed, null);
+            assertEquals(1, update.updated());
+            assertEquals(0, update.created());
+            importer.process(actor, changed, update.revision());
+            for (var list : saved) {
+                if (!List.of("PARTICULAR","TALLER_LOCAL","COMISION","GREMIO").contains(list.code())) continue;
+                var versions = service.listVersions(actor, list.id());
+                var details = list.currentVersion().details();
+                assertEquals(2, details.stream().filter(r -> r.description().equals("Cambio de módulo")).count());
+                var first = details.stream().filter(r -> r.scope().contains("Celular")).findFirst().orElseThrow();
+                assertTrue(first.workCode().startsWith("MO-"));
+                if (list.code().equals("PARTICULAR")) {
+                    assertEquals(new BigDecimal("24500.00"), first.amount());
+                    assertEquals(new BigDecimal("26000.00"), versions.getFirst().details().stream()
+                            .filter(r -> r.workCode().equals(first.workCode())).findFirst().orElseThrow().amount());
+                    assertEquals(list.currentVersion().id(), versions.get(1).id());
+                } else assertEquals(list.currentVersion().id(), versions.getFirst().id());
+            }
+        });
+    }
+
     @Test
     void laborPricesAreVersionedAndAppliedToTheOrder() {
         String url = System.getenv("SCHEMA_TEST_DB_URL");

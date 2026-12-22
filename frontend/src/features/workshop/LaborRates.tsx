@@ -1,3 +1,4 @@
+import { LaborImport } from "./LaborImport";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "../../api/client";
@@ -117,6 +118,7 @@ export function LaborRates() {
       <button disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>Actualizar listas</button>
     </div>
     {catalog.isPending ? <p>Cargando listas…</p> : catalog.error ? <p role="alert">{catalog.error.message}</p> : <>
+      <LaborImport />
       {["PARTICULAR", "TALLER_LOCAL", "GREMIO", "COMISION"].some(code => !lists.some(t => t.code === code)) && <Initialize />}
       {!!lists.length && <div className="data-panel">
         <NewService lists={lists} />
