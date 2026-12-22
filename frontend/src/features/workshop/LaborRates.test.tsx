@@ -69,3 +69,40 @@ it("busca sin tildes, omite inactivos y envía el detalle de la tarifa seleccion
   expect(writes[0]).toMatchObject({url: expect.stringContaining("/orders/ot/budgets/versions/current"),
     body: {tariffId: "PARTICULAR", lines: [{type: "MANO_OBRA", tariffDetailId: "d0", quantity: 1}]}});
 });
+
+it("previsualiza sin escribir, confirma una vez y detecta una segunda importación idéntica", async () => {
+  const file = new File([`Dimensión Tech
+Fecha de vigencia
+Tipo de Servicio;Tipo de Equipo;Particular;Taller/Local;Comisión;Gremio
+Cambio de módulo;Celular;$24.500,00;$54.486,60;100;90
+Nota aclaratoria`], "ejemplo.csv");
+  let writes = 0;
+  const requests: FormData[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/tariffs/catalog")) return Response.json([]);
+    const data = init.body as FormData;
+    requests.push(data);
+    const summary = {created: writes ? 0 : 1, updated: 0, unchanged: writes, omitted: 3, repeated: 0,
+      newTypes: [], revision: "revision"};
+    if (url.endsWith("/confirm")) writes++;
+    return Response.json(summary);
+  }));
+  render(<QueryClientProvider client={new QueryClient()}><LaborRates /></QueryClientProvider>);
+  const button = await screen.findByText("Importar planilla (.xlsx / .csv)");
+  const input = screen.getByLabelText("Planilla de mano de obra");
+  const select = () => fireEvent.change(input, {target: {files: [file]}});
+  fireEvent.click(button);
+  select();
+  await screen.findByText("Servicios nuevos");
+  expect(screen.getByText("Títulos y notas omitidos").nextSibling).toHaveTextContent("3");
+  expect(requests[0].has("revision")).toBe(false);
+  expect(writes).toBe(0);
+  fireEvent.click(screen.getByText("Confirmar importación"));
+  await screen.findByText(/Importación completada/);
+  expect(requests[1].get("revision")).toBe("revision");
+  expect(requests[1].get("file")).toBe(file);
+  select();
+  await screen.findByText(/precios ya están al día/);
+  expect(screen.queryByText("Confirmar importación")).toBeNull();
+  expect(writes).toBe(1);
+});
